@@ -1,8 +1,14 @@
 import { fyForThickness, getGrade, getProfile } from '../catalog/index';
 import type { Profile, SteelGradeId } from '../catalog/types';
 import type { MemberRole } from '../geometry/member';
-import { chi, chiLT, courbes, inertieFaible, mbRd, nbRd } from './buckling';
+import { chi, chiLT, courbes, inertieFaible, mbRd, nbRd, sujetAuDeversement } from './buckling';
 import { elancement } from './elancement';
+import {
+  CM_UNIFORME,
+  interactionAnnexeB,
+  type FacteursCm,
+  type ResultatInteraction,
+} from './interaction';
 import {
   GAMMA_M0,
   classer,
@@ -35,6 +41,11 @@ export interface Sollicitations {
   /** Moment d'axe faible (N·mm), pannes et lisses fléchies dans les deux plans. */
   readonly mzEd: number;
   readonly vEd: number;
+  /**
+   * Coefficients de moment uniforme équivalent (EN 1993-1-1 tableau B.3).
+   * Absents : Cm = 1, borne supérieure du tableau, donc du côté sûr.
+   */
+  readonly cm?: FacteursCm;
 }
 
 export interface LongueursFlambement {
@@ -52,6 +63,8 @@ export interface ElementCheck {
   /** Élancement constaté et limite retenue : le rapport les affiche tous deux. */
   readonly elancement: { readonly valeur: number; readonly limite: number };
   readonly avertissements: readonly string[];
+  /** Facteurs kij et taux des équations 6.61 et 6.62, pour le rapport. */
+  readonly interaction: ResultatInteraction;
 }
 
 /** Limite d'élasticité tenant compte de l'épaisseur de la paroi la plus épaisse. */
@@ -163,18 +176,36 @@ export function verifierElement(
   const mb = lt ? mbRd(p, fy, c.cls, lt.chiLT) : 0;
 
   /**
-   * Interaction flambement + déversement, forme linéaire simplifiée.
-   *
-   * ⚠ L'EN 1993-1-1 § 6.3.3 utilise des facteurs d'interaction kyy, kyz qui
-   * dépendent de la forme du diagramme de moment. La somme linéaire retenue ici
-   * est PLUS SÉVÈRE que 6.3.3 dans la quasi-totalité des cas : un élément
-   * accepté par SteelPlan le serait aussi par le calcul complet, l'inverse
-   * n'étant pas garanti. C'est le sens acceptable de l'approximation. Une barre
-   * TENDUE n'a pas de terme de flambement : My/Mb,Rd seul.
+   * Interaction flambement + flexion : EN 1993-1-1 § 6.3.3, facteurs kij de
+   * l'annexe B (voir `interaction.ts`). Le taux de stabilité retient le pire de
+   * 6.61, 6.62 et du déversement seul (§ 6.3.2), que l'annexe B ne reprend pas
+   * quand Cmy < 1 et qu'il faut pourtant toujours satisfaire.
    */
   const ratioFlambement = comprime && nb > 0 ? Math.abs(s.nEd) / nb : 0;
-  const ratioStabilite =
-    mb > 0 ? Math.abs(s.myEd) / mb + ratioFlambement : ratioFlambement;
+  const nbY = nbRd(p, fy, xy.chi);
+  const nbZ = nbRd(p, fy, xz.chi);
+  const inter = interactionAnnexeB({
+    p,
+    cls: c.cls,
+    nEd: s.nEd,
+    myEd: s.myEd,
+    mzEd: s.mzEd,
+    nbRdY: nbY,
+    nbRdZ: nbZ,
+    lambdaY: xy.lambdaBar,
+    lambdaZ: xz.lambdaBar,
+    mbRd: mb,
+    mzRk: mczRd(p, fy, c.cls),
+    torsion: sujetAuDeversement(p) && lt !== null && lt.chiLT < 1,
+    cm: s.cm ?? CM_UNIFORME,
+  });
+  const ratioDeversement = mb > 0 ? Math.abs(s.myEd) / mb : 0;
+  const ratioStabilite = Math.max(
+    ratioFlambement,
+    ratioDeversement,
+    inter.eq661,
+    inter.eq662,
+  );
 
   if (xz.lambdaBar > 3) {
     avertissements.push(
@@ -208,6 +239,7 @@ export function verifierElement(
     },
     elancement: { valeur: el.lambda, limite: el.limite },
     avertissements,
+    interaction: inter,
   };
 }
 

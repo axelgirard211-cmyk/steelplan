@@ -17,6 +17,7 @@ import { frameStations } from '../model/grid';
 import type { ProjectParams } from '../model/project';
 import { longueurMaille, longueurMaintien, verifierElement } from './element';
 import { kFlambementPlan } from './buckling';
+import { cmDepuisDiagramme, type TronconMoment } from './interaction';
 import { effortsAuxNoeuds, verifierAssemblages } from './assemblages/index';
 import type { EffortsAssemblage } from './assemblages/platineAbout';
 import { sensibilite, type SensibiliteSecondOrdre } from '../analysis/secondOrdre';
@@ -284,10 +285,12 @@ function lignesDuPortique(
     let myEd = 0;
     let vEd = 0;
     let longueur = 0;
+    const troncons: TronconMoment[] = [];
     for (const { seg, i } of entrees) {
       const f = res.endForces[i];
       const e = input.elements[i];
       if (!f || !e) continue;
+      troncons.push({ M1: f.M1, V1: f.V1, q: e.qPerp, L: seg.L });
       const eff = internalForces(e, f, seg.L);
       if (Math.abs(eff.N) > Math.abs(nEd)) nEd = eff.N;
       if (Math.abs(eff.M) > Math.abs(myEd)) myEd = eff.M;
@@ -323,11 +326,35 @@ function lignesDuPortique(
     const fl =
       comb.kind === 'ELS' ? flecheDe(p, fm, res, memberId, segs, role, longueur) : null;
 
+    /*
+     * Cmy du tableau B.3, tiré du diagramme de moment de la barre entière : la
+     * longueur de flambement dans le plan est celle de la barre (k = 1) pour
+     * les poteaux et traverses d'une ossature rigide ou souple. Ailleurs, on
+     * garde Cm = 1 :
+     *  - barres de treillis : elles flambent sur la maille, pas sur la barre ;
+     *  - ossature instable : mode à nœuds déplaçables, Cmy = 0,9 (note du
+     *    tableau B.3) ;
+     *  - CmLT : il porterait sur le tronçon entre pannes, dont on ne lit pas le
+     *    diagramme ; 1 est sa borne supérieure.
+     */
+    const cmy =
+      role === 'poteau' || role === 'traverse' || role === 'console'
+        ? sens.classe === 'instable'
+          ? 0.9
+          : cmDepuisDiagramme(troncons)
+        : 1;
+
     const check = verifierElement(
       premier.profileId,
       premier.grade as SteelGradeId,
       role,
-      { nEd: nEd * a, myEd: myEd * a, mzEd: 0, vEd: vEd * a },
+      {
+        nEd: nEd * a,
+        myEd: myEd * a,
+        mzEd: 0,
+        vEd: vEd * a,
+        cm: { cmy, cmz: 1, cmLT: 1 },
+      },
       { lcrY, lcrZ: lLT, lLT },
       fl ? (fl.valeur * a) / fl.limite : 0,
     );

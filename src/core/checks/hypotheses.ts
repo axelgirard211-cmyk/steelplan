@@ -75,8 +75,10 @@ export function hypotheses(
   }
 
   h.push(
-    'Interaction flambement + déversement : somme linéaire, plus sévère que ' +
-      'l’EN 1993-1-1 § 6.3.3 dans la quasi-totalité des cas.',
+    'Interaction flambement + flexion : EN 1993-1-1 § 6.3.3, équations 6.61 et 6.62 avec les ' +
+      'facteurs kyy, kyz, kzy, kzz de l’annexe B (méthode 2). Cmy est tiré du diagramme de ' +
+      'moment des poteaux et traverses (tableau B.3), 0,95 pour les pannes et lisses ; Cmz et ' +
+      'CmLT sont pris égaux à 1, valeur sûre.',
     'αcr est calculé par la formule simplifiée du § 5.2.1(4)B, valable pour un portique de ' +
       'pente modérée dont l’effort normal dans la traverse reste faible. Sur une toiture très ' +
       'pentue ou une ferme très chargée en compression, il faudrait le mode critique complet.',
