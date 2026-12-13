@@ -276,7 +276,7 @@ SteelPlan est un outil de **pré-dimensionnement indicatif**. Chaque planche por
 **Modèle**
 
 - Aucun joint de dilatation n'est modélisé : un simple avertissement apparaît au-delà de 100 m.
-- Les grugeages sont prévus dans le format mais ne sont pas encore générés.
+- Grugeages : seules les barres libres qui arrivent sur une poutre en I, perpendiculairement à son âme, sont éboutées à la face de l'âme et grugées (semelle et congé, jeu de 10 mm). Une porteuse en U, une barre biaise ou un grugeage plus profond que la demi-hauteur ne sont pas traités. Les barres générées par le modèle n'en reçoivent pas : leurs assemblages évitent tout contact de semelle à semelle.
 - Ouvertures : la menuiserie n'est pas traitée, ni les percements de toiture.
 
 **Fichiers et chiffrage**
