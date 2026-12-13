@@ -18,6 +18,7 @@ import { fenteDuPlat } from './connections/contreventement';
 import { buildColumns, buildSolidRafters } from './buildFrame';
 import { buildSecondary } from './buildSecondary';
 import { buildTruss } from './buildTruss';
+import { grugerLesBarresLibres } from './grugeages';
 import { compterBoulons as compter } from './bolts';
 import { haunchMassKg, haunchPaintM2 } from './jarret';
 import { assignAssemblyMarks, assignHaunchMarks, assignMarks, assignPlateMarks } from './marks';
@@ -40,16 +41,16 @@ export function buildProject(p: ProjectParams): StructuralModel {
   const fermes = buildTruss(p);
   const secondaire = buildSecondary(p);
   const contreventements = buildBracing(p, [...poteaux, ...traverses, ...fermes, ...secondaire.members]);
-  const libres = buildFreeMembers(p);
+  const generees = [...poteaux, ...traverses, ...fermes, ...secondaire.members, ...contreventements.members];
+  /*
+   * Barres libres arrivant sur une poutre en I : éboutées à la face de l'âme et
+   * grugées. On les confronte à la géométrie BRUTE, barres libres comprises —
+   * une solive peut arriver sur une poutre de reprise elle-même ajoutée à la main.
+   */
+  const libresBrutes = buildFreeMembers(p);
+  const libres = grugerLesBarresLibres(libresBrutes, [...generees, ...libresBrutes]);
 
-  const brutes = [
-    ...poteaux,
-    ...traverses,
-    ...fermes,
-    ...secondaire.members,
-    ...contreventements.members,
-    ...libres,
-  ];
+  const brutes = [...generees, ...libres];
 
   // Les assemblages lisent la géométrie déjà construite et renvoient les
   // perçages à porter : le repérage vient APRÈS, pour que deux pièces percées

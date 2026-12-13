@@ -247,7 +247,8 @@ function percage(h: Hole, p: Profile, origine: number): LignePercage | null {
  * s'emboîterait pas.
  *
  * Le contour est parcouru dans le sens direct, en partant de l'origine de la
- * pièce, et il se referme sur son point de départ.
+ * pièce — ou du premier sommet qui suit quand un grugeage l'a emportée —, et il
+ * se referme sur son point de départ.
  */
 function contoursGrugeage(
   m: Member,
@@ -284,7 +285,71 @@ function contoursGrugeage(
   }
   points.push({ x: 0, y: haut }, { x: 0, y: 0 });
 
-  return [['AK', ...points.map((q) => `  v  ${f(q.x)}${sep}${f(q.y)}${sep}0.00`)]];
+  const blocs = [['AK', ...anneau(points).map((q) => `  v  ${f(q.x)}${sep}${f(q.y)}${sep}0.00`)]];
+
+  /*
+   * ⚠ SEMELLES. Le contour d'âme seul ne dit pas à la machine que la semelle est
+   * enlevée sur la longueur du grugeage : chaque face porte son propre contour.
+   * Une semelle grugée sur toute son épaisseur est donc décrite, face o (dessus)
+   * ou u (dessous), par ce qui en reste — un rectangle par tronçon, de toute la
+   * largeur. Un grugeage moins profond que la semelle l'amincirait sans la
+   * couper : ce n'est pas un contour, on ne le traduit pas.
+   */
+  const tf = epaisseurSemelle(p);
+  for (const [cote, face] of [['sup', 'o'], ['inf', 'u']] as const) {
+    const coupees = m.notches
+      .filter((n) => n.side === cote && n.depth >= tf)
+      .map((n) => ({ x0: Math.max(0, a(n.s0)), x1: Math.min(longueur, a(n.s1)) }))
+      .sort((x, y) => x.x0 - y.x0);
+    if (coupees.length === 0) continue;
+    let debut = 0;
+    const troncons: { x0: number; x1: number }[] = [];
+    for (const c of coupees) {
+      if (c.x0 > debut) troncons.push({ x0: debut, x1: c.x0 });
+      debut = Math.max(debut, c.x1);
+    }
+    if (debut < longueur) troncons.push({ x0: debut, x1: longueur });
+    for (const t of troncons) {
+      const coins = [
+        { x: t.x0, y: 0 },
+        { x: t.x1, y: 0 },
+        { x: t.x1, y: p.b },
+        { x: t.x0, y: p.b },
+        { x: t.x0, y: 0 },
+      ];
+      blocs.push(['AK', ...coins.map((q) => `  ${face}  ${f(q.x)}${sep}${f(q.y)}${sep}0.00`)]);
+    }
+  }
+  return blocs;
+}
+
+/**
+ * Contour fermé débarrassé de ses points inutiles.
+ *
+ * ⚠ Un grugeage qui part de l'about produisait un aller-retour sur le chant
+ * d'about — (0, h−d) → (0, h) → (0, 0) — et des points doublés. Un segment de
+ * longueur nulle ou un éperon sans épaisseur peut faire refuser le contour, ou
+ * pire, être suivi par la torche. On retire tout point confondu avec le
+ * précédent ou aligné avec ses deux voisins, puis on referme.
+ */
+function anneau(points: readonly { x: number; y: number }[]): { x: number; y: number }[] {
+  const r = points.slice(0, -1).map((q) => ({ x: Number(q.x.toFixed(2)), y: Number(q.y.toFixed(2)) }));
+  let change = true;
+  while (change && r.length > 3) {
+    change = false;
+    for (let i = 0; i < r.length; i += 1) {
+      const a = r[(i - 1 + r.length) % r.length] as { x: number; y: number };
+      const b = r[i] as { x: number; y: number };
+      const c = r[(i + 1) % r.length] as { x: number; y: number };
+      const croix = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+      if (Math.abs(croix) < 1e-6) {
+        r.splice(i, 1);
+        change = true;
+        break;
+      }
+    }
+  }
+  return [...r, r[0] as { x: number; y: number }];
 }
 
 /* ------------------------------------------------------------------ */
