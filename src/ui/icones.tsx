@@ -97,3 +97,15 @@ export const IconeRetablir = (): JSX.Element => (
     <path d="M16.5 7.5H8a4.5 4.5 0 0 0 0 9h3" />
   </Icone>
 );
+
+export const IconeMenu = (): JSX.Element => (
+  <Icone>
+    <path d="M4 6h12M4 10h12M4 14h12" />
+  </Icone>
+);
+
+export const IconeCoche = (): JSX.Element => (
+  <Icone taille={14}>
+    <path d="M4.5 10.5l3.5 3.5 7.5-8" />
+  </Icone>
+);

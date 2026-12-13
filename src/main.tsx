@@ -4,6 +4,7 @@ import { App, themeMemorise } from './App';
 import './ui/theme/global.css';
 import './ui/theme/finitions.css';
 import './ui/theme/onglets.css';
+import './ui/theme/etapes.css';
 
 /*
  * Le thème retenu est posé AVANT le premier rendu. Appliqué seulement par

@@ -65,6 +65,16 @@ describe('reconnaissance d’une frappe', () => {
     expect(trouverRaccourci(touche('9'))).toBeNull();
   });
 
+  it("numérote les étapes dans l'ordre du travail, puis les vues et les outils", () => {
+    expect(trouverRaccourci(touche('1'))?.id).toBe('onglet-projet');
+    expect(trouverRaccourci(touche('2'))?.id).toBe('onglet-verifications');
+    expect(trouverRaccourci(touche('3'))?.id).toBe('onglet-plans');
+    expect(trouverRaccourci(touche('4'))?.id).toBe('onglet-nomenclatures');
+    expect(trouverRaccourci(touche('5'))?.id).toBe('onglet-vue3d');
+    expect(trouverRaccourci(touche('6'))?.id).toBe('onglet-edition');
+    expect(trouverRaccourci(touche('7'))?.id).toBe('onglet-catalogue');
+  });
+
   it('est insensible à la casse', () => {
     expect(trouverRaccourci(touche('I'))?.id).toBe('vue-iso');
     expect(trouverRaccourci(touche('i'))?.id).toBe('vue-iso');

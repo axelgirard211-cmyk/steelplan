@@ -6,20 +6,18 @@ import { AideRaccourcis } from './ui/AideRaccourcis';
 import { BarreDeFichier } from './ui/BarreDeFichier';
 import { BandeauModele, BarriereErreur } from './ui/GardeFou';
 import { dansUnChamp, trouverRaccourci } from './ui/raccourcis';
-import { useNavigation, type Onglet } from './state/navigation';
+import { ETAPES, etapeDe, useNavigation, type Etape, type Onglet } from './state/navigation';
+import { MenuPrincipal, type Theme } from './ui/MenuPrincipal';
 import { useEtatDuProjet, type EtatDuProjet } from './ui/useEtatDuProjet';
 import { num } from './ui/format';
-import { LANGUES, useLangue, useT, type Cle, type Langue } from './i18n';
+import { useT, type Cle } from './i18n';
 import {
   IconeAnnuler,
+  IconeCoche,
   IconeCube,
   IconeEdition,
-  IconeListe,
-  IconePlans,
-  IconeProfil,
   IconeProjet,
   IconeRetablir,
-  IconeVerification,
   Marque,
 } from './ui/icones';
 
@@ -49,19 +47,32 @@ const VerificationsPanel = lazy(() =>
 
 
 /**
- * Les onglets, dans l'ORDRE DU TRAVAIL : concevoir, voir, vérifier, dessiner,
- * fabriquer — puis les outils, à part. Une barre qui suit le travail se lit
- * comme un mode d'emploi.
+ * Les ÉTAPES, dans l'ordre du travail : concevoir, vérifier, dessiner,
+ * fabriquer. Une barre qui suit le travail se lit comme un mode d'emploi —
+ * à condition de ne pas en dire plus : les vues 3D appartiennent à l'étape
+ * Concevoir, et le catalogue, simple consultation, passe dans le menu.
  */
-const ONGLETS: readonly { readonly id: Onglet; readonly libelle: Cle; readonly icone: () => JSX.Element; readonly outil?: boolean }[] = [
-  { id: 'projet', libelle: 'onglet.projet', icone: IconeProjet },
-  { id: 'vue3d', libelle: 'onglet.vue3d', icone: IconeCube },
-  { id: 'verifications', libelle: 'onglet.verifications', icone: IconeVerification },
-  { id: 'plans', libelle: 'onglet.plans', icone: IconePlans },
-  { id: 'nomenclatures', libelle: 'onglet.nomenclatures', icone: IconeListe },
-  { id: 'edition', libelle: 'onglet.edition', icone: IconeEdition, outil: true },
-  { id: 'catalogue', libelle: 'onglet.catalogue', icone: IconeProfil, outil: true },
+const LIBELLE_ETAPE: Readonly<Record<Etape, Cle>> = {
+  concevoir: 'etape.concevoir',
+  verifier: 'etape.verifier',
+  plans: 'etape.plans',
+  fabriquer: 'etape.fabriquer',
+};
+
+/** Les vues de l'étape Concevoir : la saisie, le modèle, l'édition. */
+const VUES_CONCEVOIR: readonly { readonly id: Onglet; readonly libelle: Cle; readonly icone: () => JSX.Element; readonly touche: string }[] = [
+  { id: 'projet', libelle: 'vue.parametres', icone: IconeProjet, touche: '1' },
+  { id: 'vue3d', libelle: 'vue.modele3d', icone: IconeCube, touche: '5' },
+  { id: 'edition', libelle: 'vue.edition', icone: IconeEdition, touche: '6' },
 ];
+
+/** L'étape est-elle accomplie ? Seules la saisie et la vérification le disent. */
+function etapeFaite(e: Etape, etat: EtatDuProjet | null): boolean {
+  if (!etat) return false;
+  if (e === 'concevoir') return etat.erreurs === 0;
+  if (e === 'verifier') return !etat.horsDomaine && etat.enDefaut === 0;
+  return false;
+}
 
 /** L'état du projet, porté par l'onglet où il se lit en détail. */
 function Pastille({ onglet, etat }: { onglet: Onglet; etat: EtatDuProjet | null }): JSX.Element | null {
@@ -119,8 +130,6 @@ const ONGLET_PAR_RACCOURCI: Readonly<Record<string, Onglet>> = {
   'onglet-catalogue': 'catalogue',
 };
 
-type Theme = 'clair' | 'sombre' | 'auto';
-
 const CLE_THEME = 'steelplan.theme';
 
 /*
@@ -166,8 +175,6 @@ export function App(): JSX.Element {
   const allerA = useNavigation((s) => s.allerA);
   const etat = useEtatDuProjet();
   const t = useT();
-  const langue = useLangue((s) => s.langue);
-  const choisirLangue = useLangue((s) => s.choisir);
 
   useEffect(() => {
     const el = document.documentElement;
@@ -240,6 +247,8 @@ export function App(): JSX.Element {
     return () => window.removeEventListener('keydown', onKey);
   }, [undo, redo, aide]);
 
+  const etapeCourante = etapeDe(onglet);
+
   return (
     <div className="app">
       <header className="entete">
@@ -252,76 +261,94 @@ export function App(): JSX.Element {
           <span className="nom">{meta.nom || t('entete.projetSansNom')}</span>
           {meta.indice && <span className="indice">{t('entete.indice', { indice: meta.indice })}</span>}
         </button>
-        <BarreDeFichier
-          demandeGabarits={demandeGabarits}
-          onGabaritsTraites={() => setDemandeGabarits(0)}
-        />
+
+        <nav className="etapes" role="tablist" aria-label={t('etapes.libelle')}>
+          {ETAPES.map((e, i) => {
+            const faite = etapeFaite(e.id, etat);
+            return (
+              <button
+                key={e.id}
+                type="button"
+                role="tab"
+                className={faite ? 'etape faite' : 'etape'}
+                aria-selected={etapeCourante === e.id}
+                onClick={() => setOnglet(e.entree)}
+                title={t('etape.titre', { etape: t(LIBELLE_ETAPE[e.id]), touche: i + 1 })}
+              >
+                <span className="numero" aria-hidden="true">{faite ? <IconeCoche /> : i + 1}</span>
+                <span>{t(LIBELLE_ETAPE[e.id])}</span>
+                <Pastille onglet={e.entree} etat={etat} />
+              </button>
+            );
+          })}
+        </nav>
+
         {/*
-          * Les commandes d'édition et d'affichage forment UN groupe : quand la
-          * fenêtre est étroite, elles passent à la ligne ensemble. Sans ce
-          * regroupement, le sélecteur de thème et le bouton d'aide partaient seuls
-          * sur une seconde ligne, séparés des boutons Annuler et Rétablir.
+          * Les commandes de tous les instants, et elles seules : enregistrer,
+          * annuler, rétablir. Le reste est dans le menu ☰.
           */}
         <div className="entete-droite">
-          <button type="button" className="plat avec-icone" onClick={undo} disabled={!canUndo} title={t('entete.annuler.titre', { n: nbEditions })}>
-            <IconeAnnuler /> {t('entete.annuler')}
-          </button>
-          <button type="button" className="plat avec-icone" onClick={redo} disabled={!canRedo} title={t('entete.retablir.titre')}>
-            <IconeRetablir /> {t('entete.retablir')}
-          </button>
-          <select
-            value={theme}
-            onChange={(e) => setTheme(e.target.value as Theme)}
-            title={t('entete.theme')}
-            aria-label={t('entete.theme')}
-          >
-            <option value="auto">{t('entete.theme.auto')}</option>
-            <option value="clair">{t('entete.theme.clair')}</option>
-            <option value="sombre">{t('entete.theme.sombre')}</option>
-          </select>
-          {/* Chaque langue est nommée dans sa propre langue : on la reconnaît
-              même sans lire celle de l'interface. */}
-          <select
-            value={langue}
-            onChange={(e) => choisirLangue(e.target.value as Langue)}
-            title={t('langue.libelle')}
-            aria-label={t('langue.libelle')}
-          >
-            {LANGUES.map((l) => (
-              <option key={l.code} value={l.code} lang={l.code}>
-                {l.nom}
-              </option>
-            ))}
-          </select>
+          <BarreDeFichier
+            demandeGabarits={demandeGabarits}
+            onGabaritsTraites={() => setDemandeGabarits(0)}
+          />
           <button
             type="button"
-            className="plat rond"
-            onClick={() => setAide(true)}
-            title={t('entete.aide.titre')}
-            aria-label={t('entete.aide.libelle')}
+            className="plat icone-seule"
+            onClick={undo}
+            disabled={!canUndo}
+            aria-label={t('entete.annuler')}
+            title={t('entete.annuler.titre', { n: nbEditions })}
           >
-            ?
+            <IconeAnnuler />
           </button>
+          <button
+            type="button"
+            className="plat icone-seule"
+            onClick={redo}
+            disabled={!canRedo}
+            aria-label={t('entete.retablir')}
+            title={t('entete.retablir.titre')}
+          >
+            <IconeRetablir />
+          </button>
+          <MenuPrincipal
+            theme={theme}
+            onTheme={setTheme}
+            onNouveau={() => setDemandeGabarits((n) => n + 1)}
+            onCatalogue={() => setOnglet('catalogue')}
+            onAide={() => setAide(true)}
+          />
         </div>
       </header>
 
-      <nav className="onglets" role="tablist">
-        {ONGLETS.map((o, i) => (
-          <button
-            key={o.id}
-            type="button"
-            role="tab"
-            className={o.outil && !ONGLETS[i - 1]?.outil ? 'debut-outils' : undefined}
-            aria-selected={onglet === o.id}
-            onClick={() => setOnglet(o.id)}
-            title={t('onglet.titre', { onglet: t(o.libelle), touche: i + 1 })}
-          >
-            <o.icone />
-            <span>{t(o.libelle)}</span>
-            <Pastille onglet={o.id} etat={etat} />
+      {etapeCourante === 'concevoir' && (
+        <nav className="sous-barre" role="tablist" aria-label={t('vues.libelle')}>
+          <div className="segmente">
+            {VUES_CONCEVOIR.map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                role="tab"
+                aria-selected={onglet === v.id}
+                onClick={() => setOnglet(v.id)}
+                title={`${t(v.libelle)} — ${v.touche}`}
+              >
+                <v.icone />
+                <span>{t(v.libelle)}</span>
+              </button>
+            ))}
+          </div>
+        </nav>
+      )}
+      {onglet === 'catalogue' && (
+        <nav className="sous-barre">
+          <button type="button" className="plat" onClick={() => setOnglet('projet')}>
+            ← {t('menu.retour')}
           </button>
-        ))}
-      </nav>
+          <strong>{t('menu.catalogue')}</strong>
+        </nav>
+      )}
 
       <BandeauModele />
       <main className="corps">

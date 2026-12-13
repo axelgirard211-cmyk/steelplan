@@ -103,41 +103,7 @@ button.rond {
   font-weight: 600;
 }
 
-/* ---- Onglets : l'ordre du travail, l'état du projet ---- */
-
-.onglets {
-  gap: 2px;
-  padding: 0 10px;
-}
-
-.onglets button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 10px 13px 9px;
-  border-bottom-width: 2.5px;
-  border-radius: 6px 6px 0 0;
-  transition:
-    color 0.12s,
-    background 0.12s;
-}
-
-.onglets button:hover {
-  background: var(--fond-alt);
-}
-
-.onglets button .icone {
-  opacity: 0.75;
-}
-
-.onglets button[aria-selected='true'] .icone {
-  opacity: 1;
-}
-
-/* Les outils à part, poussés à droite : on y va pour une tâche précise. */
-.onglets button.debut-outils {
-  margin-left: auto;
-}
+/* ---- Pastilles d'état, portées par les étapes de l'en-tête ---- */
 
 .pastille-onglet {
   display: inline-block;
@@ -179,7 +145,7 @@ button.plat {
 /*
  * L'action PRINCIPALE d'un écran se reconnaît sans lire : pleine, à la
  * couleur d'accent. Elle est désignée une à une — une règle « tout bouton sans
- * classe » repeignait aussi les étapes du parcours, devenues illisibles.
+ * classe » repeignait aussi les étapes de navigation, devenues illisibles.
  */
 button.primaire {
   background: var(--accent);
