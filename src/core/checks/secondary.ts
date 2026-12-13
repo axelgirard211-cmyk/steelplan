@@ -248,7 +248,13 @@ function verifier(
     m.profileId,
     m.grade,
     m.role,
-    { nEd, myEd, mzEd, vEd },
+    /*
+     * Cmy = 0,95 : poutre sur deux appuis sous charge répartie (tableau B.3,
+     * αh = 0), sur la portée entière qui est aussi sa longueur de flambement.
+     * Cmz et CmLT restent à 1 : ils portent sur le tronçon entre liernes, dont
+     * le diagramme n'est pas celui d'une poutre isostatique.
+     */
+    { nEd, myEd, mzEd, vEd, cm: { cmy: 0.95, cmz: 1, cmLT: 1 } },
     // Une panne ou une lisse est maintenue par le bac de couverture d'un côté ;
     // on retient la portée entière, ce qui est du côté sûr.
     { lcrY: L, lcrZ: lFaible, lLT: lFaible },
