@@ -6,6 +6,8 @@
  * raccourci retiré, ce qui est pire que pas d'aide du tout.
  */
 
+import { t } from '../i18n';
+
 export interface Raccourci {
   readonly id: string;
   /** Touche telle que `KeyboardEvent.key`, comparée sans tenir compte de la casse. */
@@ -108,8 +110,8 @@ export function trouverRaccourci(
 export function libelleTouche(r: Raccourci, mac = estMac()): string {
   const parts: string[] = [];
   if (r.ctrl) parts.push(mac ? '⌘' : 'Ctrl');
-  if (r.maj) parts.push(mac ? '⇧' : 'Maj');
-  parts.push(r.touche === 'Escape' ? 'Échap' : r.touche.toUpperCase());
+  if (r.maj) parts.push(mac ? '⇧' : t('touche.maj'));
+  parts.push(r.touche === 'Escape' ? t('touche.echap') : r.touche.toUpperCase());
   return parts.join(mac ? '' : ' + ');
 }
 

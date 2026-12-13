@@ -1,5 +1,6 @@
 import { Modale } from './Modale';
 import { libelleTouche, parGroupe } from './raccourcis';
+import { useT, type Cle } from '../i18n';
 
 /**
  * AIDE DES RACCOURCIS.
@@ -15,13 +16,14 @@ export function AideRaccourcis({
   ouvert: boolean;
   onFermer: () => void;
 }): JSX.Element | null {
+  const t = useT();
   if (!ouvert) return null;
 
   return (
-    <Modale titre="Raccourcis clavier" onFermer={onFermer} etroit>
+    <Modale titre={t('aide.titre')} onFermer={onFermer} etroit>
       {parGroupe().map(([groupe, liste]) => (
         <section key={groupe}>
-          <h3>{groupe}</h3>
+          <h3>{t(`aide.groupe.${groupe}` as Cle)}</h3>
           {/* Liste propre à l'aide : `dl.paires` aligne ses valeurs à droite
               et sur deux colonnes, ce qui mêlerait les touches aux libellés. */}
           <dl className="liste-raccourcis">
@@ -30,7 +32,7 @@ export function AideRaccourcis({
                 <dt>
                   <kbd>{libelleTouche(r)}</kbd>
                 </dt>
-                <dd>{r.libelle}</dd>
+                <dd>{t(`raccourci.${r.id}` as Cle)}</dd>
               </div>
             ))}
           </dl>
@@ -38,8 +40,7 @@ export function AideRaccourcis({
       ))}
 
       <p className="note">
-        Les raccourcis à une seule touche sont sans effet pendant la saisie dans un champ :
-        taper « 3 » dans une cote ne change pas d’onglet.
+        {t('aide.note')}
       </p>
     </Modale>
   );

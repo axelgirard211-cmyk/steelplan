@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useT } from '../i18n';
 
 /**
  * FENÊTRE MODALE — voile, titre, bouton de fermeture, et le clavier qui va avec.
@@ -39,6 +40,7 @@ export function Modale({
 }): JSX.Element {
   const boite = useRef<HTMLDivElement>(null);
   const idTitre = useId();
+  const t = useT();
   /*
    * ⚠ onFermer vit dans une référence : le parent passe souvent une fonction
    * fléchée, nouvelle à chaque rendu. Placée dans les dépendances de l'effet,
@@ -90,7 +92,7 @@ export function Modale({
       >
         <header>
           <h2 id={idTitre}>{titre}</h2>
-          <button type="button" className="plat" onClick={onFermer} aria-label="Fermer">
+          <button type="button" className="plat" onClick={onFermer} aria-label={t('modale.fermer')}>
             ✕
           </button>
         </header>
