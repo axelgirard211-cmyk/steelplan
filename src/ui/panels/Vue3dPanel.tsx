@@ -6,6 +6,7 @@ import type { ColorMode } from '../../render3d/colorMaps';
 import { Legende, LegendeTaux } from './Vue3dLegendes';
 import { FicheBarre, FicheJarret, FicheTole } from './Vue3dFiches';
 import { trouverRaccourci } from '../raccourcis';
+import { useGrilleDuTheme } from '../useGrilleDuTheme';
 import { SteelScene, type ClipConfig, type StandardView } from '../../render3d/scene';
 import { metres, mm, num } from '../format';
 
@@ -70,28 +71,7 @@ export function Vue3dPanel(): JSX.Element {
   // rien reconstruire — chaque modification du projet change aussi le rapport.
   useEffect(() => scene.current?.setColorMode(colorMode, rapport.byMark), [colorMode, rapport]);
 
-  /*
-   * La grille suit le THÈME, choisi ou hérité du système. On relit les jetons
-   * CSS à chaque bascule : changement explicite (attribut de la racine) ou
-   * changement de préférence du système en mode automatique.
-   */
-  useEffect(() => {
-    const appliquer = (): void => {
-      const st = getComputedStyle(document.documentElement);
-      const maj = st.getPropertyValue('--grille-majeure').trim();
-      const min = st.getPropertyValue('--grille-mineure').trim();
-      if (maj && min) scene.current?.teinterGrille(maj, min);
-    };
-    appliquer();
-    const mo = new MutationObserver(appliquer);
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    mq.addEventListener('change', appliquer);
-    return () => {
-      mo.disconnect();
-      mq.removeEventListener('change', appliquer);
-    };
-  }, []);
+  useGrilleDuTheme(scene);
 
   useEffect(() => scene.current?.setHidden(masques), [masques]);
   useEffect(() => scene.current?.setIsolated(isole), [isole]);

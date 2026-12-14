@@ -9,6 +9,38 @@ import type { Poste } from '../core/drawing/postes';
 
 export type Onglet = 'projet' | 'vue3d' | 'plans' | 'edition' | 'nomenclatures' | 'verifications' | 'catalogue';
 
+/**
+ * Les ÉTAPES du travail — ce que montre la barre de navigation.
+ *
+ * Sept onglets à plat obligeaient à savoir où chercher. Ils restent, mais
+ * rangés sous quatre étapes : concevoir, vérifier, dessiner, fabriquer. Le
+ * catalogue de profils est un outil de consultation, hors du parcours.
+ */
+export type Etape = 'concevoir' | 'verifier' | 'plans' | 'fabriquer';
+
+/** Chaque étape, dans l'ordre du travail, avec l'onglet sur lequel elle s'ouvre. */
+export const ETAPES: readonly { readonly id: Etape; readonly entree: Onglet }[] = [
+  { id: 'concevoir', entree: 'projet' },
+  { id: 'verifier', entree: 'verifications' },
+  { id: 'plans', entree: 'plans' },
+  { id: 'fabriquer', entree: 'nomenclatures' },
+];
+
+const ETAPE_PAR_ONGLET: Readonly<Record<Onglet, Etape | null>> = {
+  projet: 'concevoir',
+  vue3d: 'concevoir',
+  edition: 'concevoir',
+  verifications: 'verifier',
+  plans: 'plans',
+  nomenclatures: 'fabriquer',
+  catalogue: null,
+};
+
+/** L'étape à laquelle appartient un onglet ; `null` pour les outils. */
+export function etapeDe(o: Onglet): Etape | null {
+  return ETAPE_PAR_ONGLET[o];
+}
+
 export interface Demande2d {
   readonly planche: string;
   /** Repères à montrer sur la planche : la vue s'y cadre et les sélectionne. */

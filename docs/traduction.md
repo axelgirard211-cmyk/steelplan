@@ -35,6 +35,6 @@ Seule l'**interface** se traduit. Les planches, nomenclatures et exports
 (PDF, DXF, IFC, DSTV, CSV) restent en français : ce sont des documents
 d'exécution, qui ne doivent pas changer selon le navigateur qui les produit.
 
-Déjà extraits : en-tête, onglets, barre de fichier (messages compris), aide des
+Déjà extraits : en-tête, étapes, menu ☰, barre de fichier (messages compris), aide des
 raccourcis, fenêtres. Le contenu des onglets (saisie, vérifications, plans,
 nomenclatures, assistant…) reste à extraire, onglet par onglet.

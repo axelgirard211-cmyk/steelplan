@@ -317,13 +317,20 @@ function Table({
   lignes: readonly (readonly string[])[];
   total?: readonly string[];
 }): JSX.Element {
+  /*
+   * Les nombres s'alignent à droite, les MOTS à gauche : une désignation
+   * calée à droite se lisait en zigzag, d'une longueur de mot à l'autre.
+   * Une colonne est textuelle dès qu'une de ses cellules n'est pas un nombre.
+   */
+  const classe = (j: number): string | undefined =>
+    j === 0 ? 'designation' : lignes.some((l) => !estNombre(l[j] ?? '')) ? 'texte' : undefined;
   return (
     <div className="tableau-enveloppe">
       <table className="profils">
         <thead>
           <tr>
             {entetes.map((e, i) => (
-              <th key={i} className={i === 0 ? 'designation' : undefined}>
+              <th key={i} className={classe(i)}>
                 {e}
               </th>
             ))}
@@ -333,7 +340,7 @@ function Table({
           {lignes.map((l, i) => (
             <tr key={i}>
               {l.map((v, j) => (
-                <td key={j} className={j === 0 ? 'designation' : undefined}>
+                <td key={j} className={classe(j)}>
                   {v}
                 </td>
               ))}
@@ -352,6 +359,11 @@ function Table({
       </table>
     </div>
   );
+}
+
+/** Un nombre, une plage ou une absence (« — ») : tout ce qui s'aligne à droite. */
+function estNombre(v: string): boolean {
+  return /^[\d\s\u202f\u00a0,.\-−—/×]*$/.test(v);
 }
 
 function Synthese({ bom }: { bom: ReturnType<typeof buildBom> }): JSX.Element {

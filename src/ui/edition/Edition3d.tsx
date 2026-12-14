@@ -3,6 +3,7 @@ import type { SteelGradeId } from '../../core/catalog/types';
 import type { Vec3 } from '../../core/math/vec3';
 import { prochainId } from '../../core/model/freeMembers';
 import { Pointage, type PointCible } from '../../render3d/pointage';
+import { useGrilleDuTheme } from '../useGrilleDuTheme';
 import { SteelScene, type StandardView } from '../../render3d/scene';
 import { useStructuralModel } from '../../state/derived';
 import { useProjectStore } from '../../state/store';
@@ -103,6 +104,7 @@ export function Edition3d(): JSX.Element {
       pointage.current = null;
     };
   }, []);
+  useGrilleDuTheme(scene);
 
   useEffect(() => {
     scene.current?.setModel(model);

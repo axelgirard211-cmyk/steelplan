@@ -151,44 +151,6 @@ body {
   margin-left: auto;
 }
 
-.onglets {
-  display: flex;
-  gap: 2px;
-  padding: 0 12px;
-  background: var(--fond-panneau);
-  border-bottom: 1px solid var(--bord);
-  /*
-   * ⚠ La barre DÉFILE plutôt que de tronquer. En fenêtre étroite, les six
-   * onglets ne tenaient pas : « Vérifications » sortait coupé et le Catalogue
-   * disparaissait purement et simplement, sans rien qui indique qu'il existait.
-   */
-  overflow-x: auto;
-  scrollbar-width: thin;
-}
-
-.onglets button {
-  border: none;
-  background: none;
-  color: var(--texte-doux);
-  padding: 8px 14px;
-  font-size: 13px;
-  cursor: pointer;
-  border-bottom: 2px solid transparent;
-  /* « Vue 3D » se cassait sur deux lignes : un onglet se lit d'un tenant. */
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.onglets button:hover {
-  color: var(--texte);
-}
-
-.onglets button[aria-selected='true'] {
-  color: var(--accent);
-  border-bottom-color: var(--accent);
-  font-weight: 600;
-}
-
 .corps {
   flex: 1;
   min-height: 0;

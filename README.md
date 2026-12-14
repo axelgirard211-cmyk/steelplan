@@ -2,20 +2,20 @@
 
 Application web de conception de charpente métallique pour le bureau d'études. On décrit le bâtiment par ses paramètres, et SteelPlan en tire la maquette 3D, les vérifications Eurocode, le dossier de plans jusqu'aux plans d'atelier de chaque poste, les nomenclatures et le chiffrage.
 
-![Onglet Projet : parcours en 4 étapes, saisie par rubriques et aperçu 3D](docs/captures/projet.jpg)
+![Étape Concevoir : barre des 4 étapes, saisie par rubriques et aperçu 3D](docs/captures/projet.jpg)
 
 Les paramètres du projet sont la seule source de vérité. Tout le reste est recalculé à chaque modification valide : maquette, rapport de vérification, planches, nomenclatures et fichiers machine. Ces éléments ne peuvent donc pas diverger entre eux. Tant qu'une saisie comporte une erreur, les vues restent sur le dernier état valide, et un bandeau le signale avec un lien vers la rubrique à corriger. Les perçages, les soudures et les boulons ne se saisissent pas : ils sont déduits des pièces posées.
 
 ## Le parcours
 
-| Étape | Onglet | Ce qu'elle produit |
+| Étape | Écran | Ce qu'elle produit |
 |---|---|---|
-| 1. Décrire le bâtiment | Projet | La maquette 3D complète : barres coupées, jarrets, tôles percées, boulons, cordons de soudure, repères de débit et d'assemblage. Les erreurs de saisie sont listées et renvoient à la rubrique à corriger. |
-| 2. Vérifier | Vérifications | Le verdict, puis le taux de travail de chaque repère et de chaque assemblage avec la combinaison qui le produit, les combinaisons examinées et les hypothèses de calcul. Le dimensionnement automatique se lance depuis cet onglet. |
-| 3. Sortir les plans | Plans | Le dossier d'exécution complet et numéroté, ou le dossier d'un poste d'atelier ou de chantier avec son bordereau d'envoi. Exports PDF et DXF ; le perçage reçoit en plus son lot DSTV et la tôlerie ses DXF de découpe. La descente de charges aux appuis figure sur le plan d'implantation des tiges d'ancrage. |
-| 4. Fabriquer et chiffrer | Nomenclatures | Listes de débit, de tôles, de boulonnerie et de soudures, colisage, synthèse (tonnage, m² à peindre, kg/m²) et chiffrage HT. Export CSV de chaque liste, lot DSTV et lot de DXF de découpe des tôles. |
+| 1. Concevoir | Paramètres, Modèle 3D, Édition 3D / 2D | La maquette 3D complète : barres coupées, jarrets, tôles percées, boulons, cordons de soudure, repères de débit et d'assemblage. Les erreurs de saisie sont listées et renvoient à la rubrique à corriger. |
+| 2. Vérifier | Vérifications | Le verdict, puis le taux de travail de chaque repère et de chaque assemblage avec la combinaison qui le produit, les combinaisons examinées et les hypothèses de calcul. Le dimensionnement automatique se lance depuis cette étape. |
+| 3. Plans | Dossiers par poste | Le dossier d'exécution complet et numéroté, ou le dossier d'un poste d'atelier ou de chantier avec son bordereau d'envoi. Exports PDF et DXF ; le perçage reçoit en plus son lot DSTV et la tôlerie ses DXF de découpe. La descente de charges aux appuis figure sur le plan d'implantation des tiges d'ancrage. |
+| 4. Fabriquer | Nomenclatures et chiffrage | Listes de débit, de tôles, de boulonnerie et de soudures, colisage, synthèse (tonnage, m² à peindre, kg/m²) et chiffrage HT. Export CSV de chaque liste, lot DSTV et lot de DXF de découpe des tôles. |
 
-Le parcours affiché en tête de l'onglet Projet résume l'avancement : erreurs de saisie, taux maximal ou nombre d'éléments à reprendre, tonnage et prix HT. Un clic sur une étape ouvre l'onglet correspondant.
+La barre des étapes, en haut de l'écran, résume l'avancement : erreurs de saisie, taux maximal ou nombre d'éléments à reprendre, tonnage. Une étape accomplie porte une coche. L'en-tête ne garde que Enregistrer, Annuler et Rétablir ; Nouveau, Ouvrir, Enregistrer sous, le catalogue de profils, le thème, la langue et l'aide sont dans le menu ☰.
 
 ## Fonctionnalités
 
@@ -62,7 +62,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
   - attaches des diagonales de contreventement (tube fendu sur gousset) ;
   - têtes de potelets à oblongs, dont la course est comparée à la flèche de la traverse.
 - **Descente de charges** par appui (A1, B3…) : compression, soulèvement, effort horizontal et moment, avec la combinaison qui produit chaque valeur.
-- **Dimensionnement automatique** (onglet Vérifications ou assistant) : poste par poste, le logiciel cherche le profil le plus léger qui tient. En option, il change de famille et règle les assemblages. Il présente ensuite une proposition, appliquée d'un clic et annulable d'un seul Ctrl+Z. Le calcul tourne en tâche de fond (Web Worker), avec suivi de l'avancement, et peut être interrompu.
+- **Dimensionnement automatique** (étape Vérifier ou assistant) : poste par poste, le logiciel cherche le profil le plus léger qui tient. En option, il change de famille et règle les assemblages. Il présente ensuite une proposition, appliquée d'un clic et annulable d'un seul Ctrl+Z. Le calcul tourne en tâche de fond (Web Worker), avec suivi de l'avancement, et peut être interrompu.
 - **Rapport** : une ligne par pièce, qui garde le pire de chaque critère. Les hypothèses sont rédigées avec les valeurs réelles. Les pièces non vérifiées sont nommées avec leur raison.
 
 ### Plans d'atelier par poste
@@ -81,7 +81,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
   8. fiche de contrôle avant expédition ;
   9. bordereaux d'expédition par colis.
 - **Nomenclatures et note de pré-dimensionnement** intégrées au dossier, au même indice que les plans.
-- **11 postes** : bureau d'études, approvisionnement, débit, perçage, tôlerie, assemblage et soudage, traitement de surface, contrôle, expédition, montage, génie civil. L'onglet Plans demande d'abord quel dossier sortir. Chaque poste reçoit un bordereau d'envoi, puis ses planches avec leur numéro dans le dossier complet. Le perçage reçoit en plus son lot DSTV et la tôlerie ses DXF de découpe, annoncés sur le bordereau.
+- **11 postes** : bureau d'études, approvisionnement, débit, perçage, tôlerie, assemblage et soudage, traitement de surface, contrôle, expédition, montage, génie civil. L’étape Plans demande d’abord quel dossier sortir. Chaque poste reçoit un bordereau d'envoi, puis ses planches avec leur numéro dans le dossier complet. Le perçage reçoit en plus son lot DSTV et la tôlerie ses DXF de découpe, annoncés sur le bordereau.
 - **Mise en page normalisée** : cadre ISO 5457, cartouche avec tableau des indices de révision, échelles ISO 5455, traits ISO 128, symboles de soudure NF EN ISO 2553.
 - **Retouches manuelles** du dessinateur conservées à chaque régénération. Une retouche dont l'entité d'origine a changé est signalée « à revoir » ; elle n'est ni appliquée ni perdue en silence.
 
@@ -115,9 +115,9 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 
 ### Interface
 
-- **Sept onglets** dans l'ordre du travail : Projet, Vue 3D, Vérifications, Plans, Nomenclatures, puis deux outils, Édition 3D / 2D et Catalogue de profils. Touches 1 à 7, pastilles d'état sur les onglets.
+- **Quatre étapes** dans l'ordre du travail : Concevoir, Vérifier, Plans, Fabriquer, avec leur état. Concevoir regroupe trois vues : Paramètres, Modèle 3D et Édition 3D / 2D. Le catalogue de profils s'ouvre depuis le menu ☰. Touches 1 à 4 pour les étapes, 5 et 6 pour le modèle 3D et l'édition, 7 pour le catalogue.
 - **Création d'un projet** : assistant en cinq étapes (bâtiment, dimensions, ossature, charges, récapitulatif), avec dimensionnement automatique des profils en option. On peut aussi partir d'un gabarit.
-- **Onglet Projet** : affichage Essentiel (par défaut : trame, toiture, portique, pannes et lisses, ouvertures, site, contrôle, cartouche) ou Complet, qui ajoute contreventements, assemblages, charges et flèches, traitement de surface, atelier, chiffrage, barres libres et fichier projet. Une rubrique en anomalie reste toujours visible. Sommaire des rubriques avec compteurs d'erreurs, recherche de paramètre (touche `/`), aide intégrée sur les termes techniques, aperçu 3D à côté de la saisie.
+- **Paramètres** (étape Concevoir) : affichage Essentiel (par défaut : trame, toiture, portique, pannes et lisses, ouvertures, site, contrôle, cartouche) ou Complet, qui ajoute contreventements, assemblages, charges et flèches, traitement de surface, atelier, chiffrage, barres libres et fichier projet. Une rubrique en anomalie reste toujours visible. Sommaire des rubriques avec compteurs d'erreurs, recherche de paramètre (touche `/`), aide intégrée sur les termes techniques, aperçu 3D à côté de la saisie.
 - **Vue 3D** (Three.js) :
   - vues normalisées ;
   - cinq modes de couleurs : réaliste, par type, par profil, par taux de travail, uniforme ;
@@ -130,7 +130,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
   - retouche des planches avec une ligne de commande de type DAO (ligne, polyligne, cercle, cote, décaler, ajuster, prolonger…, alias français et anglais), avec accrochage, ortho et calques ;
   - depuis une pièce en 3D, « Voir en 2D » ouvre les planches où elle figure.
 - **Historique** : annuler / rétablir sans limite.
-- **Raccourcis** : Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Maj+S ; Ctrl+Z / Ctrl+Maj+Z ; 1 à 7 pour les onglets ; `/` pour la recherche ; I, F, C, D et R pour les vues 3D ; F3 et F8 (accrochage, ortho) dans l'éditeur 2D. ⌘ remplace Ctrl sur Mac. Maj+? affiche la liste.
+- **Raccourcis** : Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Maj+S ; Ctrl+Z / Ctrl+Maj+Z ; 1 à 4 pour les étapes, 5 à 7 pour le modèle 3D, l'édition et le catalogue ; `/` pour la recherche ; I, F, C, D et R pour les vues 3D ; F3 et F8 (accrochage, ortho) dans l'éditeur 2D. ⌘ remplace Ctrl sur Mac. Maj+? affiche la liste.
 - **Thème** clair, sombre ou celui du système.
 - **Sauvegarde** dans un fichier `.steelplan`, plus une sauvegarde automatique dans le navigateur ; la restauration est proposée au démarrage.
 
@@ -138,8 +138,8 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 
 <table>
 <tr>
-<td width="50%"><img src="docs/captures/projet.jpg" alt="Onglet Projet"><br><sub><b>Projet</b> : parcours, saisie par rubriques et aperçu 3D</sub></td>
-<td width="50%"><img src="docs/captures/vue-3d.jpg" alt="Vue 3D"><br><sub><b>Vue 3D</b> : rendu réaliste et fiche de la pièce sélectionnée</sub></td>
+<td width="50%"><img src="docs/captures/projet.jpg" alt="Étape Concevoir"><br><sub><b>Concevoir</b> : saisie par rubriques et aperçu 3D</sub></td>
+<td width="50%"><img src="docs/captures/vue-3d.jpg" alt="Modèle 3D"><br><sub><b>Modèle 3D</b> : rendu réaliste et fiche de la pièce sélectionnée</sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/captures/verifications.jpg" alt="Vérifications"><br><sub><b>Vérifications</b> : verdict et taux de travail</sub></td>
@@ -198,7 +198,7 @@ ProjectParams ──buildProject──▶ StructuralModel ──▶ vérificatio
 
 ```
 src/
-├── main.tsx, App.tsx    point d'entrée React : onglets, raccourcis, thème
+├── main.tsx, App.tsx    point d'entrée React : étapes, raccourcis, thème
 ├── core/                cœur métier, TypeScript pur
 │   ├── model/           ProjectParams : trame, toiture, portique, ferme, secondaire, contreventements,
 │   │                    ouvertures, assemblages, site, charges, finition, atelier, prix ; gabarits ; validation
@@ -218,7 +218,7 @@ src/
 ├── render2d/            traduction d'une planche en SVG pour l'écran
 ├── render3d/            scène Three.js : maillages, cordons de soudure, couleurs, cadrage, pointage
 ├── state/               store zustand avec historique par patches immer, état dérivé, navigation, affichage
-└── ui/                  panneaux des onglets, assistant, saisie, vue 3D, édition, éditeur 2D, thème CSS
+└── ui/                  panneaux des étapes, assistant, saisie, vue 3D, édition, éditeur 2D, thème CSS
 ```
 
 `src/core` n'importe ni React, ni Three.js, ni zustand, ni jsPDF, ni aucun module de `ui/`, `state/`, `render2d/`, `render3d/` ou `export/`. Seuls des tests y font exception. Le calcul, la génération du modèle, les plans et les nomenclatures ne dépendent donc d'aucune bibliothèque d'interface. Ce sont des fonctions déterministes, hors temps de calcul mesurés et date du jour, testées sous Node sans navigateur. Trois modules touchent au navigateur :

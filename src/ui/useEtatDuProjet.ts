@@ -51,7 +51,7 @@ export function resumerVerifications(
 
 const DELAI = 350;
 
-/** Dernier état calculé, par projet : les onglets et le parcours le partagent. */
+/** Dernier état calculé, par projet : les étapes de l’en-tête le partagent. */
 let cache: { cle: unknown; etat: EtatDuProjet } | null = null;
 
 export function useEtatDuProjet(): EtatDuProjet | null {

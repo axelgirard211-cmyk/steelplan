@@ -203,12 +203,8 @@ export function BarreDeFichier({
 
   return (
     <>
-      <button type="button" className="plat" onClick={() => setGabarits(true)} title="Ctrl+N">
-        {tr('fichier.nouveau')}
-      </button>
-      <button type="button" className="plat" onClick={() => void faireOuvrir()} title="Ctrl+O">
-        {tr('fichier.ouvrir')}
-      </button>
+      {/* Nouveau et Ouvrir sont dans le menu ☰ (et sous Ctrl+N, Ctrl+O) : seul
+          Enregistrer, qui sert sans cesse, reste dans l'en-tête. */}
       <button
         type="button"
         className="primaire"

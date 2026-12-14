@@ -27,7 +27,6 @@ import { useProjectStore } from '../../state/store';
 import { useNavigation } from '../../state/navigation';
 import { useAffichage } from '../../state/affichage';
 import { eclairer, Sommaire, type CompteRubrique } from '../projet/Sommaire';
-import { Parcours } from '../projet/Parcours';
 import { rubriqueParTitre } from '../projet/rubriques';
 import '../theme/projet.css';
 import { ChampLongueur, ChampNombre, marquerLesAides } from '../champs';
@@ -117,7 +116,6 @@ export function ProjetPanel(): JSX.Element {
     <>
       <Sommaire comptes={comptes} apercu={apercu} setApercu={basculerApercu} onAller={aller} visible={visible} />
       <section className="principal projet-fiches">
-        <Parcours />
         <div className="grille-fiches">
           {ancre('Trame — paramètres', <TrameFiche />)}
           {ancre('Trame — grandeurs déduites', <TrameDeduite />)}

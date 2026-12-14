@@ -1,6 +1,6 @@
 /*
  * FINITIONS DES ONGLETS — la suite de finitions.css, onglet par onglet :
- * sommaire, parcours, vérifications, plans, vue 3D, édition. Mêmes jetons,
+ * sommaire, vérifications, plans, vue 3D, édition. Mêmes jetons,
  * même place dans la cascade (importé juste après).
  */
 
@@ -116,88 +116,6 @@
   flex: 1;
   overflow: auto;
   padding: 16px 18px 28px;
-}
-
-/* ---- Parcours du projet ---- */
-
-.parcours {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 10px;
-  margin: 0 0 16px;
-  padding: 0;
-  list-style: none;
-  counter-reset: etape;
-}
-
-.parcours button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--bord);
-  border-radius: var(--rayon);
-  background: var(--fond-panneau);
-  color: var(--texte);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  box-shadow: var(--ombre);
-  transition:
-    border-color 0.12s,
-    box-shadow 0.12s;
-}
-
-.parcours button:hover {
-  border-color: var(--accent);
-  box-shadow: var(--ombre-haute);
-}
-
-.parcours .numero {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 26px;
-  height: 26px;
-  border-radius: 999px;
-  background: var(--fond-alt);
-  color: var(--texte-doux);
-  font-weight: 700;
-  font-size: 13px;
-}
-
-.parcours .ok .numero {
-  background: var(--ok-fond);
-  color: var(--ok);
-}
-
-.parcours .ko .numero {
-  background: var(--erreur-fond);
-  color: var(--erreur);
-}
-
-.parcours .texte {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.parcours .titre {
-  font-weight: 600;
-  font-size: 13px;
-}
-
-.parcours .detail {
-  color: var(--texte-doux);
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.parcours .ko .detail {
-  color: var(--erreur);
 }
 
 /* ---- Réglages fins repliés dans une fiche ---- */
