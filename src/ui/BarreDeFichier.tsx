@@ -8,6 +8,7 @@ import { useProjectStore } from '../state/store';
 import { GabaritsDialog } from './GabaritsDialog';
 import { Assistant } from './assistant/Assistant';
 import { enregistrer, fichierCourant, oublierFichierCourant, ouvrir } from './fichier';
+import { t, useT } from '../i18n';
 
 /**
  * ACTIONS FICHIER ET SAUVEGARDE AUTOMATIQUE.
@@ -30,6 +31,7 @@ export function BarreDeFichier({
   const project = useProjectStore((s) => s.project);
   const loadProject = useProjectStore((s) => s.loadProject);
   const nbEditions = useProjectStore((s) => s.past.length);
+  const tr = useT();
 
   const [gabarits, setGabarits] = useState(false);
   const [assistant, setAssistant] = useState(false);
@@ -142,11 +144,11 @@ export function BarreDeFichier({
         setHorsFichier(false);
         signaler(
           r === 'telecharge'
-            ? 'Projet téléchargé. Ce navigateur ne sait pas réenregistrer dans le même fichier.'
-            : `Enregistré dans ${fichierCourant() ?? 'le fichier choisi'}.`,
+            ? t('fichier.telecharge')
+            : t('fichier.enregistreDans', { fichier: fichierCourant() ?? t('fichier.fichierChoisi') }),
         );
       } catch (e) {
-        signaler(`Enregistrement impossible : ${(e as Error).message}`, true);
+        signaler(t('fichier.enregistrementImpossible', { erreur: (e as Error).message }), true);
       }
     },
     [signaler],
@@ -157,29 +159,29 @@ export function BarreDeFichier({
     const modifieMaintenant = reference ? s.project !== reference : s.past.length > 0 || horsFichier;
     if (
       modifieMaintenant &&
-      !confirm('Le projet en cours a des modifications non enregistrées. Les abandonner pour ouvrir un autre fichier ?')
+      !confirm(t('fichier.abandonnerModifications'))
     )
       return;
     try {
       const p = await ouvrir();
       if (!p) return;
       charger(p, p);
-      signaler(`Projet « ${p.meta.nom} » ouvert.`);
+      signaler(t('fichier.projetOuvert', { nom: p.meta.nom }));
     } catch (e) {
       signaler(
-        e instanceof FormatError ? e.message : `Ouverture impossible : ${(e as Error).message}`,
+        e instanceof FormatError ? e.message : t('fichier.ouvertureImpossible', { erreur: (e as Error).message }),
         true,
       );
     }
   }, [charger, reference, horsFichier, signaler]);
 
   const appliquerGabarit = useCallback(
-    (t: Template): void => {
+    (g: Template): void => {
       // Un nouveau projet part avec les prix de l'entreprise, s'ils sont mémorisés.
-      charger(avecGrilleEntreprise(t.build()), null);
+      charger(avecGrilleEntreprise(g.build()), null);
       oublierFichierCourant();
       setGabarits(false);
-      signaler(`Gabarit « ${t.nom} » chargé.`);
+      signaler(t('fichier.gabaritCharge', { nom: g.nom }));
     },
     [charger, signaler],
   );
@@ -202,18 +204,18 @@ export function BarreDeFichier({
   return (
     <>
       <button type="button" className="plat" onClick={() => setGabarits(true)} title="Ctrl+N">
-        Nouveau
+        {tr('fichier.nouveau')}
       </button>
       <button type="button" className="plat" onClick={() => void faireOuvrir()} title="Ctrl+O">
-        Ouvrir
+        {tr('fichier.ouvrir')}
       </button>
       <button
         type="button"
         className="primaire"
         onClick={() => void faireEnregistrer(false)}
-        title={modifie ? 'Modifications non enregistrées — Ctrl+S' : 'Ctrl+S'}
+        title={modifie ? tr('fichier.nonEnregistre.titre') : 'Ctrl+S'}
       >
-        Enregistrer{modifie ? ' •' : ''}
+        {tr('fichier.enregistrer')}{modifie ? ' •' : ''}
       </button>
 
       <GabaritsDialog
@@ -233,7 +235,7 @@ export function BarreDeFichier({
             charger(avecGrilleEntreprise(p), null);
             oublierFichierCourant();
             setAssistant(false);
-            signaler(`Projet « ${p.meta.nom || 'sans nom'} » créé.${remarque ? ` ${remarque}` : ''}`, Boolean(remarque));
+            signaler(`${t('fichier.projetCree', { nom: p.meta.nom || t('fichier.sansNom') })}${remarque ? ` ${remarque}` : ''}`, Boolean(remarque));
           }}
           onFermer={() => setAssistant(false)}
         />
@@ -244,7 +246,7 @@ export function BarreDeFichier({
       <span role="alert" className={message?.erreur ? 'notice erreur' : 'visually-hidden'}>
         {message?.erreur ? message.texte : ''}
         {message?.erreur && (
-          <button type="button" className="plat fermer-notice" aria-label="Fermer le message" onClick={() => setMessage(null)}>
+          <button type="button" className="plat fermer-notice" aria-label={tr('fichier.fermerMessage')} onClick={() => setMessage(null)}>
             ✕
           </button>
         )}
@@ -256,16 +258,19 @@ export function BarreDeFichier({
             ? ''
             : autosave.current.disponible
               ? actif
-                ? 'Sauvegarde automatique active'
-                : 'Sauvegarde automatique en attente de votre réponse'
-              : 'Sauvegarde automatique indisponible sur ce navigateur'}
+                ? tr('fichier.autosave.active')
+                : tr('fichier.autosave.enAttente')
+              : tr('fichier.autosave.indisponible')}
       </span>
 
       {aRestaurer ? (
-        <div className="banniere" role="region" aria-label="Travail retrouvé">
+        <div className="banniere" role="region" aria-label={tr('fichier.retrouve.region')}>
           <span>
-            Travail non enregistré retrouvé ({depuis(aRestaurer.at)}, {aRestaurer.edits}{' '}
-            modification(s)) : « {aRestaurer.project.meta.nom} ».
+            {tr('fichier.retrouve.texte', {
+              depuis: depuis(aRestaurer.at),
+              n: aRestaurer.edits,
+              nom: aRestaurer.project.meta.nom,
+            })}
           </span>
           <button
             type="button"
@@ -273,22 +278,22 @@ export function BarreDeFichier({
             onClick={() => {
               charger(aRestaurer.project, null);
               setHorsFichier(true);
-              signaler('Session restaurée. Pensez à l’enregistrer dans un fichier.');
+              signaler(t('fichier.restauree'));
             }}
           >
-            Restaurer
+            {tr('fichier.restaurer')}
           </button>
           <button
             type="button"
             className="plat"
-            title="La session retrouvée est supprimée définitivement"
+            title={tr('fichier.abandonner.titre')}
             onClick={() => {
               oublierAuto();
               setARestaurer(null);
               setPret(true);
             }}
           >
-            Abandonner ce travail
+            {tr('fichier.abandonner')}
           </button>
         </div>
       ) : null}
@@ -299,11 +304,11 @@ export function BarreDeFichier({
 /** « il y a 12 min », sans dépendance de formatage de dates. */
 function depuis(at: number): string {
   const s = Math.max(0, Math.round((Date.now() - at) / 1000));
-  if (s < 60) return 'il y a moins d’une minute';
+  if (s < 60) return t('fichier.depuis.moinsUneMinute');
   const min = Math.round(s / 60);
-  if (min < 60) return `il y a ${min} min`;
+  if (min < 60) return t('fichier.depuis.minutes', { n: min });
   const h = Math.round(min / 60);
-  return h < 24 ? `il y a ${h} h` : `il y a ${Math.round(h / 24)} j`;
+  return h < 24 ? t('fichier.depuis.heures', { n: h }) : t('fichier.depuis.jours', { n: Math.round(h / 24) });
 }
 
 const CLE_ACCUEIL = 'steelplan.accueil';

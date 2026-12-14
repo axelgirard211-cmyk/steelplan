@@ -9,6 +9,7 @@ import { dansUnChamp, trouverRaccourci } from './ui/raccourcis';
 import { useNavigation, type Onglet } from './state/navigation';
 import { useEtatDuProjet, type EtatDuProjet } from './ui/useEtatDuProjet';
 import { num } from './ui/format';
+import { LANGUES, useLangue, useT, type Cle, type Langue } from './i18n';
 import {
   IconeAnnuler,
   IconeCube,
@@ -52,22 +53,23 @@ const VerificationsPanel = lazy(() =>
  * fabriquer — puis les outils, à part. Une barre qui suit le travail se lit
  * comme un mode d'emploi.
  */
-const ONGLETS: readonly { readonly id: Onglet; readonly libelle: string; readonly icone: () => JSX.Element; readonly outil?: boolean }[] = [
-  { id: 'projet', libelle: 'Projet', icone: IconeProjet },
-  { id: 'vue3d', libelle: 'Vue 3D', icone: IconeCube },
-  { id: 'verifications', libelle: 'Vérifications', icone: IconeVerification },
-  { id: 'plans', libelle: 'Plans', icone: IconePlans },
-  { id: 'nomenclatures', libelle: 'Nomenclatures', icone: IconeListe },
-  { id: 'edition', libelle: 'Édition 3D / 2D', icone: IconeEdition, outil: true },
-  { id: 'catalogue', libelle: 'Catalogue de profils', icone: IconeProfil, outil: true },
+const ONGLETS: readonly { readonly id: Onglet; readonly libelle: Cle; readonly icone: () => JSX.Element; readonly outil?: boolean }[] = [
+  { id: 'projet', libelle: 'onglet.projet', icone: IconeProjet },
+  { id: 'vue3d', libelle: 'onglet.vue3d', icone: IconeCube },
+  { id: 'verifications', libelle: 'onglet.verifications', icone: IconeVerification },
+  { id: 'plans', libelle: 'onglet.plans', icone: IconePlans },
+  { id: 'nomenclatures', libelle: 'onglet.nomenclatures', icone: IconeListe },
+  { id: 'edition', libelle: 'onglet.edition', icone: IconeEdition, outil: true },
+  { id: 'catalogue', libelle: 'onglet.catalogue', icone: IconeProfil, outil: true },
 ];
 
 /** L'état du projet, porté par l'onglet où il se lit en détail. */
 function Pastille({ onglet, etat }: { onglet: Onglet; etat: EtatDuProjet | null }): JSX.Element | null {
+  const t = useT();
   if (!etat) return null;
   if (onglet === 'projet' && etat.erreurs > 0) {
     return (
-      <span className="pastille-onglet erreur" title={`${etat.erreurs} erreur(s) de saisie`}>
+      <span className="pastille-onglet erreur" title={t('pastille.erreursSaisie', { n: etat.erreurs })}>
         {etat.erreurs}
       </span>
     );
@@ -78,27 +80,27 @@ function Pastille({ onglet, etat }: { onglet: Onglet; etat: EtatDuProjet | null 
         <span
           className="pastille-onglet erreur"
           title={
-            'Ossature sous αcr = 3 : analyse au second ordre requise, les taux ne valent pas vérification' +
-            (etat.enDefaut > 0 ? ` — et ${etat.enDefaut} repère(s) ou assemblage(s) au-delà de 1,00` : '')
+            t('pastille.horsDomaine.titre') +
+            (etat.enDefaut > 0 ? t('pastille.horsDomaine.etEnDefaut', { n: etat.enDefaut }) : '')
           }
         >
-          hors domaine
+          {t('pastille.horsDomaine')}
         </span>
       );
     }
     return etat.enDefaut > 0 ? (
-      <span className="pastille-onglet erreur" title={`${etat.enDefaut} repère(s) ou assemblage(s) au-delà de 1,00`}>
-        {etat.enDefaut} à reprendre
+      <span className="pastille-onglet erreur" title={t('pastille.enDefaut.titre', { n: etat.enDefaut })}>
+        {t('pastille.enDefaut', { n: etat.enDefaut })}
       </span>
     ) : (
-      <span className="pastille-onglet ok" title="Taux de travail maximal, barres et assemblages">
-        taux {num(etat.tauxMax, 2)}
+      <span className="pastille-onglet ok" title={t('pastille.taux.titre')}>
+        {t('pastille.taux', { taux: num(etat.tauxMax, 2) })}
       </span>
     );
   }
   if (onglet === 'nomenclatures') {
     return (
-      <span className="pastille-onglet neutre" title={`${num(etat.prixHT, 0)} € HT au chiffrage`}>
+      <span className="pastille-onglet neutre" title={t('pastille.prix.titre', { prix: num(etat.prixHT, 0) })}>
         {num(etat.masseKg / 1000, 1)} t
       </span>
     );
@@ -163,6 +165,9 @@ export function App(): JSX.Element {
   const meta = useProjectStore((s) => s.project.meta);
   const allerA = useNavigation((s) => s.allerA);
   const etat = useEtatDuProjet();
+  const t = useT();
+  const langue = useLangue((s) => s.langue);
+  const choisirLangue = useLangue((s) => s.choisir);
 
   useEffect(() => {
     const el = document.documentElement;
@@ -243,9 +248,9 @@ export function App(): JSX.Element {
           <h1>SteelPlan</h1>
         </div>
         {/* Le projet ouvert, toujours en vue : son nom mène au cartouche. */}
-        <button type="button" className="projet-courant" onClick={() => allerA('Cartouche et indices')} title="Nom, client, indice — cartouche des plans">
-          <span className="nom">{meta.nom || 'Projet sans nom'}</span>
-          {meta.indice && <span className="indice">ind. {meta.indice}</span>}
+        <button type="button" className="projet-courant" onClick={() => allerA('Cartouche et indices')} title={t('entete.projetCourant.titre')}>
+          <span className="nom">{meta.nom || t('entete.projetSansNom')}</span>
+          {meta.indice && <span className="indice">{t('entete.indice', { indice: meta.indice })}</span>}
         </button>
         <BarreDeFichier
           demandeGabarits={demandeGabarits}
@@ -258,28 +263,42 @@ export function App(): JSX.Element {
           * sur une seconde ligne, séparés des boutons Annuler et Rétablir.
           */}
         <div className="entete-droite">
-          <button type="button" className="plat avec-icone" onClick={undo} disabled={!canUndo} title={`Annuler — Ctrl+Z (${nbEditions} modification${nbEditions > 1 ? 's' : ''})`}>
-            <IconeAnnuler /> Annuler
+          <button type="button" className="plat avec-icone" onClick={undo} disabled={!canUndo} title={t('entete.annuler.titre', { n: nbEditions })}>
+            <IconeAnnuler /> {t('entete.annuler')}
           </button>
-          <button type="button" className="plat avec-icone" onClick={redo} disabled={!canRedo} title="Rétablir — Ctrl+Maj+Z">
-            <IconeRetablir /> Rétablir
+          <button type="button" className="plat avec-icone" onClick={redo} disabled={!canRedo} title={t('entete.retablir.titre')}>
+            <IconeRetablir /> {t('entete.retablir')}
           </button>
           <select
             value={theme}
             onChange={(e) => setTheme(e.target.value as Theme)}
-            title="Thème"
-            aria-label="Thème"
+            title={t('entete.theme')}
+            aria-label={t('entete.theme')}
           >
-            <option value="auto">Thème système</option>
-            <option value="clair">Clair</option>
-            <option value="sombre">Sombre</option>
+            <option value="auto">{t('entete.theme.auto')}</option>
+            <option value="clair">{t('entete.theme.clair')}</option>
+            <option value="sombre">{t('entete.theme.sombre')}</option>
+          </select>
+          {/* Chaque langue est nommée dans sa propre langue : on la reconnaît
+              même sans lire celle de l'interface. */}
+          <select
+            value={langue}
+            onChange={(e) => choisirLangue(e.target.value as Langue)}
+            title={t('langue.libelle')}
+            aria-label={t('langue.libelle')}
+          >
+            {LANGUES.map((l) => (
+              <option key={l.code} value={l.code} lang={l.code}>
+                {l.nom}
+              </option>
+            ))}
           </select>
           <button
             type="button"
             className="plat rond"
             onClick={() => setAide(true)}
-            title="Maj+? — raccourcis clavier"
-            aria-label="Raccourcis clavier"
+            title={t('entete.aide.titre')}
+            aria-label={t('entete.aide.libelle')}
           >
             ?
           </button>
@@ -295,10 +314,10 @@ export function App(): JSX.Element {
             className={o.outil && !ONGLETS[i - 1]?.outil ? 'debut-outils' : undefined}
             aria-selected={onglet === o.id}
             onClick={() => setOnglet(o.id)}
-            title={`${o.libelle} — touche ${i + 1}`}
+            title={t('onglet.titre', { onglet: t(o.libelle), touche: i + 1 })}
           >
             <o.icone />
-            <span>{o.libelle}</span>
+            <span>{t(o.libelle)}</span>
             <Pastille onglet={o.id} etat={etat} />
           </button>
         ))}
@@ -310,23 +329,23 @@ export function App(): JSX.Element {
         {onglet === 'projet' ? (
           <ProjetPanel />
         ) : onglet === 'vue3d' ? (
-          <Suspense fallback={<p className="chargement">Chargement de la vue 3D…</p>}>
+          <Suspense fallback={<p className="chargement">{t('chargement.vue3d')}</p>}>
             <Vue3dPanel />
           </Suspense>
         ) : onglet === 'plans' ? (
-          <Suspense fallback={<p className="chargement">Chargement des plans…</p>}>
+          <Suspense fallback={<p className="chargement">{t('chargement.plans')}</p>}>
             <PlansPanel />
           </Suspense>
         ) : onglet === 'edition' ? (
-          <Suspense fallback={<p className="chargement">Chargement de l’édition…</p>}>
+          <Suspense fallback={<p className="chargement">{t('chargement.edition')}</p>}>
             <EditionPanel />
           </Suspense>
         ) : onglet === 'nomenclatures' ? (
-          <Suspense fallback={<p className="chargement">Chargement des nomenclatures…</p>}>
+          <Suspense fallback={<p className="chargement">{t('chargement.nomenclatures')}</p>}>
             <NomenclaturesPanel />
           </Suspense>
         ) : onglet === 'verifications' ? (
-          <Suspense fallback={<p className="chargement">Chargement des vérifications…</p>}>
+          <Suspense fallback={<p className="chargement">{t('chargement.verifications')}</p>}>
             <VerificationsPanel />
           </Suspense>
         ) : (
