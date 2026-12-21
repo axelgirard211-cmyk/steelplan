@@ -392,6 +392,32 @@ describe('retouches des planches dans le fichier', () => {
     expect(() => deserializeProject(texte.replace('"RAL 6005"', '"RAL 0000"'))).toThrow(/enveloppe\.couverture\.teinte/);
   });
 
+  it('relit le devis sans perte, et le complète dans un projet qui n’en avait pas', () => {
+    const p: ProjectParams = {
+      ...DEFAULT_PROJECT,
+      devis: { ...DEFAULT_PROJECT.devis, numero: 'D-2026-014', dechets: 'Trois lignes\nde texte\n« accentué »', remise: 2.5, lots: { ...DEFAULT_PROJECT.devis.lots, bardage: 'option' } },
+    };
+    const texte = serializeProject(p);
+    expect(deserializeProject(texte).project.devis).toEqual(p.devis);
+    const { devis: _d, ...sans } = JSON.parse(texte) as Record<string, unknown>;
+    expect(deserializeProject(JSON.stringify(sans)).project.devis).toEqual(DEFAULT_PROJECT.devis);
+  });
+
+  it('refuse un lot ou un régime de TVA inconnu, et signale un taux aberrant sans bloquer', () => {
+    const texte = serializeProject(DEFAULT_PROJECT);
+    expect(() => deserializeProject(texte.replace('"regimeTva": "normal"', '"regimeTva": "toString"'))).toThrow(/devis\.regimeTva/);
+    expect(() => deserializeProject(texte.replace('"chantier": "compris"', '"chantier": "offert"'))).toThrow(/devis\.lots\.chantier/);
+    const { issues } = deserializeProject(texte.replace('"remise": 0', '"remise": 250').replace('"validite": 30', '"validite": 0.5').replace('"date": ""', '"date": "2026-02-31"'));
+    const devis = issues.filter((i) => i.path.startsWith('devis.'));
+    expect(devis.map((i) => i.path).sort()).toEqual(['devis.date', 'devis.remise', 'devis.validite']);
+    expect(devis.every((i) => i.level === 'avertissement')).toBe(true);
+  });
+
+  it('n’écrit rien de l’entreprise dans le fichier du projet', () => {
+    // ⚠ Un projet ouvert chez un confrère ne doit pas porter l'en-tête du premier.
+    expect(serializeProject(DEFAULT_PROJECT)).not.toMatch(/raisonSociale|siret|assureur|logo/i);
+  });
+
   it('relit la grille de prix du projet sans perte', () => {
     const p = { ...DEFAULT_PROJECT, prix: { ...DEFAULT_PROJECT.prix, montage: 450, marge: 8, acier: { ...DEFAULT_PROJECT.prix.acier, S355: 1.4 } } };
     expect(deserializeProject(serializeProject(p)).project.prix).toEqual(p.prix);

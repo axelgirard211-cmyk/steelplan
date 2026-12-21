@@ -13,7 +13,7 @@ Les paramètres du projet sont la seule source de vérité. Tout le reste est re
 | 1. Concevoir | Paramètres, Modèle 3D, Édition 3D / 2D | La maquette 3D complète : barres coupées, jarrets, tôles percées, boulons, cordons de soudure, repères de débit et d'assemblage. Les erreurs de saisie sont listées et renvoient à la rubrique à corriger. |
 | 2. Vérifier | Vérifications | Le verdict, puis le taux de travail de chaque repère et de chaque assemblage avec la combinaison qui le produit, les combinaisons examinées et les hypothèses de calcul. Le dimensionnement automatique se lance depuis cette étape. |
 | 3. Plans | Dossiers par poste | Le dossier d'exécution complet et numéroté, ou le dossier d'un poste d'atelier ou de chantier avec son bordereau d'envoi. Exports PDF et DXF ; le perçage reçoit en plus son lot DSTV et la tôlerie ses DXF de découpe. La descente de charges aux appuis figure sur le plan d'implantation des tiges d'ancrage. |
-| 4. Fabriquer | Nomenclatures et chiffrage | Listes de débit, de tôles, de boulonnerie et de soudures, colisage, couverture et bardage à commander, synthèse (tonnage, m² à peindre, kg/m²) et chiffrage HT par lot. Export CSV de chaque liste, lot DSTV et lot de DXF de découpe des tôles. |
+| 4. Fabriquer | Nomenclatures et chiffrage | Listes de débit, de tôles, de boulonnerie et de soudures, colisage, couverture et bardage à commander, synthèse (tonnage, m² à peindre, kg/m²), chiffrage HT par lot et devis client en PDF. Export CSV de chaque liste, lot DSTV et lot de DXF de découpe des tôles. |
 
 La barre des étapes, en haut de l'écran, résume l'avancement : erreurs de saisie, taux maximal ou nombre d'éléments à reprendre, tonnage. Une étape accomplie porte une coche. L'en-tête ne garde que Enregistrer, Annuler et Rétablir ; Nouveau, Ouvrir, Enregistrer sous, le catalogue de profils, le thème, la langue et l'aide sont dans le menu ☰.
 
@@ -87,7 +87,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 - **Mise en page normalisée** : cadre ISO 5457, cartouche avec tableau des indices de révision, échelles ISO 5455, traits ISO 128, symboles de soudure NF EN ISO 2553.
 - **Retouches manuelles** du dessinateur conservées à chaque régénération. Une retouche dont l'entité d'origine a changé est signalée « à revoir » ; elle n'est ni appliquée ni perdue en silence.
 
-### Nomenclatures et chiffrage
+### Nomenclatures, chiffrage et devis
 
 - **Listes** :
   - débit par repère : longueurs à l'axe et maxi, angles de coupe, perçages, masses, surface à peindre ;
@@ -102,6 +102,12 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 - **Chiffrage par lot** (charpente, traitement de surface, chantier, couverture, bardage, fermetures) avec une grille de prix enregistrée avec le projet. Postes : acier par nuance, main-d'œuvre par pièce, soudure au mètre, peinture ou galvanisation au m², boulonnerie, transport, montage, bacs et panneaux au m² commandé, pose au m² posé, façonnés et gouttières au mètre, portails, portes et châssis, frais généraux, aléas, marge.
   - La grille de l'entreprise est mémorisée sur le poste de travail et reprise par chaque nouveau projet.
   - Transport, montage, gouttières, fermetures, frais généraux, aléas et marge laissés à zéro sont nommés « non chiffrés » ; la fourniture et l'atelier sont toujours chiffrés.
+- **Devis client** en PDF (A4), tiré du chiffrage ; l'écran montre le document tel qu'il s'imprime :
+  - chaque lot est compris, proposé en option ou non compris ; un poste sans prix s'écrit de lui-même dans « Non compris » ;
+  - prix de vente seulement : le déboursé, les frais généraux et la marge n'y figurent jamais ;
+  - descriptif et vue d'ensemble du bâtiment, charges retenues, remise, TVA facturée, autoliquidée ou non applicable, acompte, conditions et cadre de signature ;
+  - l'en-tête de l'entreprise (logo, SIRET, assurance décennale) se saisit une fois : il reste sur le poste et n'entre jamais dans le fichier du projet ;
+  - tant qu'une mention attendue manque, le document s'intitule « Projet de devis » et la liste des manques s'affiche.
 - **Export CSV** de chaque nomenclature au format français : point-virgule, virgule décimale, UTF-8 avec BOM.
 
 ### Échanges et formats
@@ -109,7 +115,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 | Format | Sens | Usage |
 |---|---|---|
 | `.steelplan` (JSON) | lecture / écriture | Fichier projet versionné (format 6) avec migration des anciens fichiers. Il est relu comme une entrée non fiable : types et valeurs contrôlés, 5 Mo au plus, plafonds sur les paramètres |
-| PDF vectoriel | export | Dossier complet, dossier d'un poste ou planche seule, en mm à l'échelle 1 |
+| PDF vectoriel | export | Dossier complet, dossier d'un poste ou planche seule, en mm à l'échelle 1 ; devis client en A4 |
 | DXF R12 | export | Une planche par fichier |
 | DXF de découpe (ZIP) | export | Un fichier par repère de tôle (calques DECOUPE / PERCAGE / MARQUAGE), pour l'oxycoupage ou le plasma |
 | DSTV NC1 (ZIP) | export | Un fichier `.nc1` par repère de débit, pour les perceuses-scies à commande numérique |
@@ -204,8 +210,8 @@ src/
 ├── main.tsx, App.tsx    point d'entrée React : étapes, raccourcis, thème
 ├── core/                cœur métier, TypeScript pur
 │   ├── model/           ProjectParams : trame, toiture, portique, ferme, secondaire, contreventements,
-│   │                    ouvertures, enveloppe, assemblages, site, charges, finition, atelier, prix ;
-│   │                    gabarits ; validation
+│   │                    ouvertures, enveloppe, assemblages, site, charges, finition, atelier, prix,
+│   │                    devis, entreprise ; gabarits ; validation
 │   ├── catalog/         profils européens et nuances d'acier
 │   ├── geometry/        contour de section, barres et plans de coupe, perçages, soudures, grugeages
 │   ├── build/           buildProject : portiques, fermes, secondaire (secondaire/), contreventements,
@@ -216,7 +222,9 @@ src/
 │   │                    dimensionnement automatique et son Web Worker
 │   ├── drawing/         dossier de plans : planches (sheets/), cartouche, échelles, cotation, postes, retouches
 │   ├── bom/             nomenclatures, calepinage, imbrication, colisage, chiffrage, CSV
-│   ├── io/              fichier .steelplan, migrations, sauvegarde automatique, grille de prix de l'entreprise
+│   ├── devis/           devis client : lots au prix de vente, mentions obligatoires, mise en page A4
+│   ├── io/              fichier .steelplan, migrations, sauvegarde automatique, grille de prix et en-tête
+│   │                    de l'entreprise
 │   └── math/            vecteurs 3D, tolérances, convention d'unités
 ├── export/              PDF (jsPDF), DXF des planches, DXF de découpe, DSTV, ZIP, IFC4 (ifc/)
 ├── render2d/            traduction d'une planche en SVG pour l'écran
@@ -225,10 +233,10 @@ src/
 └── ui/                  panneaux des étapes, assistant, saisie, vue 3D, édition, éditeur 2D, thème CSS
 ```
 
-`src/core` n'importe ni React, ni Three.js, ni zustand, ni jsPDF, ni aucun module de `ui/`, `state/`, `render2d/`, `render3d/` ou `export/`. Seuls des tests y font exception. Le calcul, la génération du modèle, les plans et les nomenclatures ne dépendent donc d'aucune bibliothèque d'interface. Ce sont des fonctions déterministes, hors temps de calcul mesurés et date du jour, testées sous Node sans navigateur. Trois modules touchent au navigateur :
+`src/core` n'importe ni React, ni Three.js, ni zustand, ni jsPDF, ni aucun module de `ui/`, `state/`, `render2d/`, `render3d/` ou `export/`. Seuls des tests y font exception. Le calcul, la génération du modèle, les plans et les nomenclatures ne dépendent donc d'aucune bibliothèque d'interface. Ce sont des fonctions déterministes, hors temps de calcul mesurés et date du jour, testées sous Node sans navigateur. Quatre modules touchent au navigateur :
 
 - `core/io/storage.ts` accède au `localStorage`, avec un repli s'il est indisponible ;
-- `core/io/grilleEntreprise.ts` garde la grille de prix de l'entreprise, en passant par `storage.ts` ;
+- `core/io/grilleEntreprise.ts` et `core/io/entreprise.ts` gardent la grille de prix et l'en-tête de l'entreprise, en passant par `storage.ts` ;
 - `core/checks/dimensionner.worker.ts` est le point d'entrée du Web Worker de dimensionnement.
 
 Chaque planche est décrite une seule fois, en mm papier. Trois moteurs la traduisent : SVG pour l'écran, PDF et DXF. Le solveur et la géométrie travaillent en mm, N et N·mm. Les charges surfaciques, saisies ou déduites du site, sont en kN/m² (arrondies à 0,01 kN/m²) ; la descente de charges est en kN et kN·m. Les autres arrondis sont réservés à l'affichage.
@@ -246,6 +254,7 @@ Les tests (Vitest) sont rangés dans des dossiers `__tests__` à côté des modu
 - **les plans** : cartouche, cotation, élévations, façades, plans de fabrication, montage, repérage, diffusion par poste, retouches, géométrie et opérations 2D, translittération des textes ;
 - **les nomenclatures** : listes, calepinage, imbrication, et conservation de la masse entre le modèle, la nomenclature et la livraison ;
 - **la couverture et le bardage** : surface des pans contre un calcul à la main, façades et versants jointifs, éléments qui recouvrent exactement chaque pan, prix par lot dont la somme est le total ;
+- **le devis** : montants recalculés ligne à ligne sur tous les gabarits, sort de chaque lot, régimes de TVA, mentions manquantes, absence du déboursé et de la marge, marges de page et coupures avec des textes démesurés, en-tête relu comme une entrée non fiable ;
 - **les fichiers** : sérialisation et migrations, relecture de fichiers forgés (valeurs hors liste, clés d'`Object.prototype`, plafonds), sauvegarde automatique, grille de prix, et les exports DSTV (dont l'injection de texte dans l'en-tête), DXF de tôles, IFC (structure STEP, identifiants), contenu PDF et ZIP, ainsi que la tenue en charge de l'export d'un dossier complet ;
 - **le rendu et l'état** : cadrage et maillage 3D, cordons de soudure, historique d'annulation, état dérivé ;
 - **la logique de l'interface** : raccourcis, commandes de l'éditeur 2D, rubriques, aide, garde-fou. Le rendu des composants n'est pas testé.
@@ -290,7 +299,8 @@ SteelPlan est un outil de **pré-dimensionnement indicatif**. Chaque planche por
 - DSTV : aucun fichier n'a encore été lu par une machine réelle. Faites percer et mesurer une pièce avant toute série. Sont exportés les profils I, U, L, CHS, caissons et plats (ces derniers sous le code M, à valider) ; les ronds et les Z et C formés à froid sont écartés et nommés.
 - IFC : les barres sont exportées sans leurs perçages par défaut, car certains lecteurs soustraient mal les trous. La maquette n'a qu'un seul niveau.
 - DXF R12 : la cotation n'est pas associative ; les cotes et les hachures sont exportées en traits.
-- La grille de prix par défaut donne des ordres de grandeur, pas des prix de marché : le chiffrage n'est pas un devis.
+- La grille de prix par défaut donne des ordres de grandeur, pas des prix de marché : un devis établi avec elle reste intitulé « Projet de devis ».
+- Devis : les mentions contrôlées sont celles d'un devis de travaux en France, relevées en décembre 2026. Elles ne remplacent pas l'avis de votre comptable, et les conditions générales de vente ne sont pas jointes.
 - Les tolérances de la fiche de contrôle et la consommation du bon de peinture sont des valeurs usuelles, à confirmer par le plan qualité du fabricant et les fiches techniques du fournisseur.
 - La sauvegarde automatique est un filet de sécurité, pas un substitut au fichier projet. L'historique d'annulation n'est pas conservé d'une session à l'autre.
 

@@ -8,6 +8,7 @@ import type { FrameParams } from './frame';
 import type { GridParams } from './grid';
 import type { EnveloppeParams } from './enveloppe';
 import type { FinitionParams } from './finition';
+import type { DevisParams } from './devis';
 import type { GrillePrix } from './prix';
 import type { LoadModel } from './loads';
 import type { OuvertureParams } from './ouvertures';
@@ -99,6 +100,8 @@ export interface ProjectParams {
   readonly atelier: AtelierParams;
   /** Grille de prix du chiffrage, enregistrée avec le projet. */
   readonly prix: GrillePrix;
+  /** Ce que le devis client ajoute au chiffrage : destinataire, lots, conditions. */
+  readonly devis: DevisParams;
   readonly freeMembers: readonly FreeMember[];
   /**
    * Retouches du dessinateur sur les planches générées, planche par planche.

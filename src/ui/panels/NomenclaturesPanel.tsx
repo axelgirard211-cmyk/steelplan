@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import {
   boulonnerieToCsv,
   buildBom,
@@ -29,6 +29,7 @@ type Onglet =
   | 'colisage'
   | 'enveloppe'
   | 'chiffrage'
+  | 'devis'
   | 'synthese';
 
 const TITRES: Record<Onglet, string> = {
@@ -39,8 +40,12 @@ const TITRES: Record<Onglet, string> = {
   colisage: 'Colisage',
   enveloppe: 'Couverture et bardage',
   chiffrage: 'Chiffrage',
+  devis: 'Devis client',
   synthese: 'Synthèse',
 };
+
+/** Le devis a son moteur de mise en page : il ne se charge que si on l'ouvre. */
+const DevisOnglet = lazy(() => import('../devis/DevisOnglet').then((m) => ({ default: m.DevisOnglet })));
 
 /**
  * Consultation et export des nomenclatures.
@@ -70,6 +75,7 @@ export function NomenclaturesPanel(): JSX.Element {
     colisage: col.colis.length,
     enveloppe: bom.enveloppe.elements.length,
     chiffrage: 0,
+    devis: 0,
     synthese: 0,
   };
 
@@ -85,7 +91,8 @@ export function NomenclaturesPanel(): JSX.Element {
   };
 
   const exporter = (): void => {
-    const contenus: Record<Onglet, () => string> = {
+    if (onglet === 'devis') return;
+    const contenus: Record<Exclude<Onglet, 'devis'>, () => string> = {
       debit: () => debitToCsv(bom.debit),
       toles: () => tolesToCsv(bom.toles),
       boulons: () => boulonnerieToCsv(bom.bolts),
@@ -116,20 +123,38 @@ export function NomenclaturesPanel(): JSX.Element {
     enregistrer(a.blob, a.nom);
   };
 
+  const navigation = (
+    <nav className="laterale">
+      <ul className="familles">
+        {(Object.keys(TITRES) as Onglet[]).map((k) => (
+          <li key={k}>
+            <button type="button" aria-current={k === onglet} onClick={() => setOnglet(k)}>
+              <span>{TITRES[k]}</span>
+              {compte[k] > 0 && <span className="compte">{compte[k]}</span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+
+  // Le devis a sa propre barre d'outils : ni CSV ni DSTV n'ont de sens pour lui.
+  if (onglet === 'devis') {
+    return (
+      <>
+        {navigation}
+        <section className="principal">
+          <Suspense fallback={<p className="note">Ouverture du devis…</p>}>
+            <DevisOnglet bom={bom} val={val} model={model} enregistrer={enregistrer} ouvrirChiffrage={() => setOnglet('chiffrage')} />
+          </Suspense>
+        </section>
+      </>
+    );
+  }
+
   return (
     <>
-      <nav className="laterale">
-        <ul className="familles">
-          {(Object.keys(TITRES) as Onglet[]).map((k) => (
-            <li key={k}>
-              <button type="button" aria-current={k === onglet} onClick={() => setOnglet(k)}>
-                <span>{TITRES[k]}</span>
-                {compte[k] > 0 && <span className="compte">{compte[k]}</span>}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </nav>
+      {navigation}
 
       <section className="principal">
         <div className="barre-outils">

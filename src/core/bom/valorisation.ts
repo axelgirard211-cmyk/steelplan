@@ -1,4 +1,5 @@
 import type { Bom } from './index';
+import type { Lot } from '../model/devis';
 import type { FinitionParams } from '../model/finition';
 import { GRILLE_PAR_DEFAUT, type GrillePrix } from '../model/prix';
 
@@ -18,17 +19,17 @@ import { GRILLE_PAR_DEFAUT, type GrillePrix } from '../model/prix';
 
 export { GRILLE_PAR_DEFAUT, type GrillePrix } from '../model/prix';
 
-/** Lots de l'ouvrage, dans l'ordre où un devis les présente. */
-export type Lot = 'charpente' | 'traitement' | 'chantier' | 'couverture' | 'bardage' | 'fermetures';
+export { LOTS, type Lot } from '../model/devis';
 
-export const LOTS: readonly { readonly id: Lot; readonly titre: string }[] = [
-  { id: 'charpente', titre: 'Charpente métallique' },
-  { id: 'traitement', titre: 'Traitement de surface' },
-  { id: 'chantier', titre: 'Transport et montage' },
-  { id: 'couverture', titre: 'Couverture' },
-  { id: 'bardage', titre: 'Bardage' },
-  { id: 'fermetures', titre: 'Portails, portes et châssis' },
-];
+/** Postes que le devis reprend un à un : le même libellé des deux côtés. */
+export const POSTES = {
+  transport: 'Transport',
+  montage: 'Montage et levage',
+  gouttieres: 'Gouttières et descentes',
+  portail: 'Portails',
+  porte: 'Portes',
+  chassis: 'Châssis',
+} as const;
 
 export interface LigneValorisation {
   readonly poste: string;
@@ -131,9 +132,9 @@ export function valoriser(
    * pour le transport, sur l'acier monté pour le montage.
    */
   const tonnes = bom.totals.massTotal / 1000;
-  if (grille.transport > 0) ajouter('chantier', 'Transport', tonnes, 't', grille.transport);
+  if (grille.transport > 0) ajouter('chantier', POSTES.transport, tonnes, 't', grille.transport);
   else nonChiffres.push('transport');
-  if (grille.montage > 0) ajouter('chantier', 'Montage et levage', masseKg / 1000, 't', grille.montage);
+  if (grille.montage > 0) ajouter('chantier', POSTES.montage, masseKg / 1000, 't', grille.montage);
   else nonChiffres.push('montage');
 
   valoriserEnveloppe(bom, grille, ajouter, nonChiffres);
@@ -197,7 +198,7 @@ function valoriserEnveloppe(
     ajouter(nature, `Façonnés de ${nature}`, lot.metresFaconnes, 'm', grille.faconnes);
   }
   if (e.gouttieres > 0) {
-    if (grille.gouttiere > 0) ajouter('couverture', 'Gouttières et descentes', e.gouttieres, 'm', grille.gouttiere);
+    if (grille.gouttiere > 0) ajouter('couverture', POSTES.gouttieres, e.gouttieres, 'm', grille.gouttiere);
     else nonChiffres.push('gouttières et descentes');
   }
   for (const type of ['portail', 'porte', 'chassis'] as const) {
@@ -205,13 +206,12 @@ function valoriserEnveloppe(
     if (l.length === 0) continue;
     const nombre = l.reduce((s, f) => s + f.nombre, 0);
     const surface = l.reduce((s, f) => s + f.surface, 0);
-    const pluriel = { portail: 'portails', porte: 'portes', chassis: 'châssis' }[type];
     if (!(grille[type] > 0)) {
-      nonChiffres.push(pluriel);
+      nonChiffres.push(POSTES[type].toLowerCase());
       continue;
     }
     // Une porte se compte à l'unité ; un portail et un châssis au mètre carré.
-    if (type === 'porte') ajouter('fermetures', 'Portes', nombre, 'u', grille.porte);
-    else ajouter('fermetures', type === 'portail' ? 'Portails' : 'Châssis', surface, 'm²', grille[type]);
+    if (type === 'porte') ajouter('fermetures', POSTES.porte, nombre, 'u', grille.porte);
+    else ajouter('fermetures', POSTES[type], surface, 'm²', grille[type]);
   }
 }

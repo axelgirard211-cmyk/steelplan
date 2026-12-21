@@ -5,6 +5,7 @@ import { CLASSES_EXECUTION } from '../model/atelier';
 import type { BracingShape } from '../model/bracing';
 import { BOLT_DIAMETERS, type BoltClass, type ClasseBeton } from '../model/connections';
 import { DEFAULT_PROJECT } from '../model/defaults';
+import { LOTS, REGIMES_TVA, STATUTS_LOT } from '../model/devis';
 import { systemesPour, TEINTES_ENVELOPPE } from '../model/enveloppe';
 import type { PreparationSurface, TypeFinition } from '../model/finition';
 import type { BaseFixity } from '../model/frame';
@@ -161,6 +162,8 @@ const ENUMERATIONS: Readonly<Record<string, Valeurs>> = {
   'enveloppe.couverture.teinte': TEINTES_ENVELOPPE.map((t) => t.ral),
   'enveloppe.bardage.systeme': systemesPour('bardage').map((s) => s.id),
   'enveloppe.bardage.teinte': TEINTES_ENVELOPPE.map((t) => t.ral),
+  'devis.regimeTva': REGIMES_TVA,
+  ...Object.fromEntries(LOTS.map((l) => [`devis.lots.${l.id}`, STATUTS_LOT])),
   'bracing.roof.shape': FORMES,
   'bracing.wall.shape': FORMES,
   'bracing.gable.shape': FORMES,

@@ -109,6 +109,17 @@ const ENTREES: readonly Entree[] = [
   { cle: 'Frais généraux', fiche: 'Chiffrage', texte: 'Pourcentage du déboursé sec : structure, bureau d’études, assurances.' },
   { cle: 'Aléas', fiche: 'Chiffrage', texte: 'Pourcentage du déboursé sec réservé aux imprévus de fabrication et de chantier.' },
   { cle: 'Marge', fiche: 'Chiffrage', texte: 'Pourcentage du prix de revient — déboursé sec, frais généraux et aléas compris.' },
+  // Devis client
+  { cle: 'Numéro', fiche: 'Devis', texte: 'Numéro unique dans votre suite de devis. Il figure en tête et au pied de chaque page.' },
+  { cle: 'Date', fiche: 'Devis', texte: 'Date d’émission. Tant que vous n’en choisissez pas, le devis porte la date du jour.' },
+  { cle: 'Validité', fiche: 'Devis', texte: 'Durée pendant laquelle le prix vous engage, comptée depuis la date du devis.' },
+  { cle: 'Quantités et prix unitaires', texte: 'Coché : quantité, unité et prix unitaire de chaque ligne. Décoché : un seul montant par lot.' },
+  { cle: 'Remise', fiche: 'Prix', texte: 'Rabais sur les lots compris, écrit au devis. Pour baisser le prix sans l’afficher, réduisez la marge du chiffrage.' },
+  { cle: 'TVA', fiche: 'Prix', texte: 'Facturée au client ; due par lui quand vous êtes sous-traitant d’une entreprise de bâtiment (autoliquidation) ; ou non applicable en franchise en base.' },
+  { cle: 'Acompte à la commande', texte: 'Part du montant à payer demandée à la signature. À zéro, aucun acompte n’est écrit.' },
+  { cle: 'Déchets de chantier', texte: 'Quantité totale estimée, tri, lieu de dépôt et coût : un devis de travaux doit les indiquer (code de l’environnement, article D. 541-45-1).' },
+  { cle: 'Immatriculation', texte: 'Registre et ville : « RCS Lyon », ou registre national des entreprises (RNE).' },
+  { cle: 'Assureur décennal', texte: 'Nom et adresse de l’assureur. Un devis de travaux doit les indiquer, avec la zone couverte (loi du 5 juillet 1996, article 22-2).' },
   // Traitement de surface
   { cle: 'Préparation', texte: 'Degré de propreté de l’acier avant peinture (ISO 8501-1). Sa 2½ : grenaillage très soigné, l’exigence courante.' },
   { cle: 'Corrosivité', texte: 'Catégorie d’ambiance (ISO 12944-2) : C1 intérieur sec, C3 urbain, C4 industriel ou côtier, C5 très agressif. Elle fixe le système de peinture.' },

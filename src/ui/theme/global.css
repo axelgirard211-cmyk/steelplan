@@ -241,6 +241,8 @@ button.plat:disabled {
 input[type='search'],
 input[type='text'],
 input[type='number'],
+input[type='date'],
+textarea,
 select {
   background: var(--fond-panneau);
   color: var(--texte);

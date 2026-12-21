@@ -1,3 +1,4 @@
+import { DEVIS_PAR_DEFAUT } from './devis';
 import { ENVELOPPE_PAR_DEFAUT } from './enveloppe';
 import { FINITION_PAR_DEFAUT } from './finition';
 import { GRILLE_PAR_DEFAUT } from './prix';
@@ -174,6 +175,7 @@ export const DEFAULT_PROJECT: ProjectParams = {
   },
   finition: FINITION_PAR_DEFAUT,
   prix: GRILLE_PAR_DEFAUT,
+  devis: DEVIS_PAR_DEFAUT,
   atelier: ATELIER_PAR_DEFAUT,
   site: SITE_PAR_DEFAUT,
   loads: {

@@ -238,6 +238,49 @@ export function ChampTexte({
 }
 
 /**
+ * Texte de plusieurs lignes, validé à la SORTIE du champ — comme ChampTexte, et
+ * pour la même raison. Entrée va à la ligne ; Échap rend le texte d'origine.
+ */
+export function ChampTexteLong({
+  valeur,
+  onChange,
+  lignes = 3,
+  placeholder,
+}: {
+  valeur: string;
+  onChange: (v: string) => void;
+  lignes?: number;
+  placeholder?: string;
+}): JSX.Element {
+  const [brouillon, setBrouillon] = useState(valeur);
+  const annule = useRef(false);
+  useEffect(() => setBrouillon(valeur), [valeur]);
+  return (
+    <textarea
+      ref={libeller}
+      rows={lignes}
+      value={brouillon}
+      {...(placeholder ? { placeholder } : {})}
+      onChange={(e) => setBrouillon(e.target.value)}
+      onBlur={() => {
+        if (annule.current) {
+          annule.current = false;
+          return;
+        }
+        const v = brouillon.trim();
+        if (v !== valeur) onChange(v);
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return;
+        annule.current = true;
+        setBrouillon(valeur);
+        e.currentTarget.blur();
+      }}
+    />
+  );
+}
+
+/**
  * Sélecteur de profil, groupé par famille comme dans le catalogue.
  *
  * `familles` restreint la liste : on ne propose pas un tube rond en poteau de
