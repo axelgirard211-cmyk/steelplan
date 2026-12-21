@@ -6,8 +6,8 @@ import { roundMm } from '../../math/tolerance';
 import { fenetreDe, type CartoucheData } from '../layout';
 import { pt } from '../scene';
 import type { Sheet } from '../sheet';
-import { Curseur, planchesDe } from './curseur';
-import { dessinerTableau, HAUTEUR_LIGNE, HAUTEUR_TETE, type Colonne } from './nomenclature';
+import { Curseur, planchesDe, tableauAuFil } from './curseur';
+import type { Colonne } from './nomenclature';
 
 /**
  * COMMANDE MATIÈRE — ce que l'approvisionnement achète.
@@ -54,24 +54,8 @@ export function sheetsCommande(
   const fenetre = fenetreDe('A3');
   const k = new Curseur(fenetre);
 
-  const section = (titre: string, colonnes: Colonne[], lignes: string[][]): void => {
-    if (lignes.length === 0) return;
-    k.reserver(8 + HAUTEUR_TETE + HAUTEUR_LIGNE * Math.min(3, lignes.length));
-    k.s.texte(pt(fenetre.min.x, k.y), titre, { hauteur: 3, gras: true });
-    k.y -= 5;
-    // Le tableau se coupe sur plusieurs planches s'il le faut.
-    let reste = lignes;
-    while (reste.length > 0) {
-      const place = Math.max(1, Math.floor((k.y - fenetre.min.y - HAUTEUR_TETE) / HAUTEUR_LIGNE));
-      const tranche = reste.slice(0, place);
-      dessinerTableau(k.s, colonnes, tranche, { min: pt(fenetre.min.x, fenetre.min.y), max: pt(fenetre.max.x, k.y) });
-      k.y -= HAUTEUR_TETE + tranche.length * HAUTEUR_LIGNE + 8;
-      reste = reste.slice(place);
-      if (reste.length > 0) k.ouvrir();
-    }
-  };
-
-  section(
+  tableauAuFil(
+    k,
     'BARRES ET PROFILÉS',
     COL_BARRES,
     barres.map((c) => {
@@ -92,7 +76,8 @@ export function sheetsCommande(
       ];
     }),
   );
-  section(
+  tableauAuFil(
+    k,
     'TÔLES',
     COL_TOLES,
     toles.map((e) => [
@@ -104,7 +89,8 @@ export function sheetsCommande(
       e.horsFormat.length > 0 ? [...new Set(e.horsFormat)].join(', ') : '—',
     ]),
   );
-  section(
+  tableauAuFil(
+    k,
     'BOULONNERIE ET TIGES D’ANCRAGE',
     COL_BOULONS,
     boulons.map((b) => [b.designation, b.usage, String(b.count), String(Math.ceil(b.count * (1 + RESERVE_BOULONS)))]),

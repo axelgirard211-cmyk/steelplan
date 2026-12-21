@@ -5,6 +5,7 @@ import { CLASSES_EXECUTION } from '../model/atelier';
 import type { BracingShape } from '../model/bracing';
 import { BOLT_DIAMETERS, type BoltClass, type ClasseBeton } from '../model/connections';
 import { DEFAULT_PROJECT } from '../model/defaults';
+import { systemesPour, TEINTES_ENVELOPPE } from '../model/enveloppe';
 import type { PreparationSurface, TypeFinition } from '../model/finition';
 import type { BaseFixity } from '../model/frame';
 import type { RoofType, SlopeUnit } from '../model/grid';
@@ -156,6 +157,10 @@ const ENUMERATIONS: Readonly<Record<string, Valeurs>> = {
   'secondary.gablePosts.mode': SPACING,
   'ouvertures.items[].face': FACES_OUVERTURE,
   'ouvertures.items[].type': ['portail', 'porte', 'chassis'] satisfies TypeOuverture[],
+  'enveloppe.couverture.systeme': systemesPour('couverture').map((s) => s.id),
+  'enveloppe.couverture.teinte': TEINTES_ENVELOPPE.map((t) => t.ral),
+  'enveloppe.bardage.systeme': systemesPour('bardage').map((s) => s.id),
+  'enveloppe.bardage.teinte': TEINTES_ENVELOPPE.map((t) => t.ral),
   'bracing.roof.shape': FORMES,
   'bracing.wall.shape': FORMES,
   'bracing.gable.shape': FORMES,

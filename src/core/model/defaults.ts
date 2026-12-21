@@ -1,3 +1,4 @@
+import { ENVELOPPE_PAR_DEFAUT } from './enveloppe';
 import { FINITION_PAR_DEFAUT } from './finition';
 import { GRILLE_PAR_DEFAUT } from './prix';
 import { ATELIER_PAR_DEFAUT } from './atelier';
@@ -10,7 +11,7 @@ import type { ProjectParams } from './project';
  * égout à 6 m, bipente 10 %. Sert de point de départ et de gabarit de test.
  */
 export const DEFAULT_PROJECT: ProjectParams = {
-  version: 5,
+  version: 6,
   meta: {
     nom: 'Nouveau projet',
     client: '',
@@ -106,6 +107,7 @@ export const DEFAULT_PROJECT: ProjectParams = {
     },
   },
   ouvertures: OUVERTURES_PAR_DEFAUT,
+  enveloppe: ENVELOPPE_PAR_DEFAUT,
   bracing: {
     roof: { enabled: true, shape: 'croix', profile: 'CHS 60.3x4', bays: [] },
     wall: { enabled: true, shape: 'croix', profile: 'CHS 60.3x4', bays: [] },

@@ -21,6 +21,7 @@ import { sheetFondations } from './sheets/fondations';
 import { sheetsMontage } from './sheets/montage';
 import { sheetCoupe, sheetPlan, type CoupeRepere } from './sheets/ensemble';
 import { sheetElevations } from './sheets/elevations';
+import { sheetsEnveloppe } from './sheets/enveloppe';
 import { sheetFacade, type Face } from './sheets/facades';
 import { sheetsNomenclature } from './sheets/nomenclature';
 import { sheetsNote } from './sheets/note';
@@ -159,6 +160,9 @@ export function buildSheets(
     const f = sheetFondations(model, checks, sansNumero);
     if (f) sheets.push(f);
   }
+
+  // Couverture et bardage : le dernier lot du chantier, souvent confié à un poseur.
+  if (bom) sheets.push(...sheetsEnveloppe(bom.enveloppe, p.meta));
 
   /*
    * L'atelier commence par l'ACHAT : la commande matière se passe des semaines

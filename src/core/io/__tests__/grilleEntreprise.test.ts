@@ -46,6 +46,17 @@ describe('grille de l’entreprise', () => {
     expect(verifierGrille(ancienne)?.transport).toBe(GRILLE_PAR_DEFAUT.transport);
   });
 
+  it('complète une grille enregistrée avant les prix de l’enveloppe, sans perdre ceux de la maison', () => {
+    const { enveloppe: _e, poseEnveloppe: _p, faconnes: _f, ...ancienne } = maison;
+    const relue = verifierGrille(ancienne);
+    expect(relue?.enveloppe).toEqual(GRILLE_PAR_DEFAUT.enveloppe);
+    expect(relue?.heureAtelier).toBe(62);
+    // Un seul système renseigné : les autres gardent leur valeur par défaut.
+    expect(verifierGrille({ ...maison, enveloppe: { 'bac-63': 11 } })?.enveloppe).toEqual({ ...GRILLE_PAR_DEFAUT.enveloppe, 'bac-63': 11 });
+    expect(verifierGrille({ ...maison, poseEnveloppe: { 'bac-63': 'onze' } })).toBeNull();
+    expect(verifierGrille({ ...maison, enveloppe: { toString: 3 } })).toBeNull();
+  });
+
   it('signale un prix négatif sans suspendre les plans', () => {
     const issues = validateProject({ ...DEFAULT_PROJECT, prix: { ...GRILLE_PAR_DEFAUT, montage: -5 } });
     const i = issues.find((x) => x.path === 'prix.montage');

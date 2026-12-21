@@ -12,6 +12,8 @@ export type SheetKind =
   | 'detail'
   | 'fondations'
   | 'montage'
+  /** Calepinage et commande de la couverture et du bardage. */
+  | 'enveloppe'
   | 'nomenclature'
   /** Documents de poste : calepinage, tôlerie, peinture, contrôle, colisage. */
   | 'atelier'

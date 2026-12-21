@@ -6,6 +6,7 @@ import type { BracingParams } from './bracing';
 import type { ConnectionParams } from './connections';
 import type { FrameParams } from './frame';
 import type { GridParams } from './grid';
+import type { EnveloppeParams } from './enveloppe';
 import type { FinitionParams } from './finition';
 import type { GrillePrix } from './prix';
 import type { LoadModel } from './loads';
@@ -85,6 +86,8 @@ export interface ProjectParams {
   readonly secondary: SecondaryParams;
   /** Portails, portes et châssis percés dans les façades. */
   readonly ouvertures: OuvertureParams;
+  /** Couverture et bardage : le clos-couvert. */
+  readonly enveloppe: EnveloppeParams;
   readonly bracing: BracingParams;
   readonly connections: ConnectionParams;
   /** Le site : région de neige, région de vent, terrain, altitude. */

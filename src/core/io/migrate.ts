@@ -6,7 +6,7 @@
  * une fonction de migration ; on ne modifie JAMAIS une migration déjà publiée.
  */
 
-export const CURRENT_VERSION = 5;
+export const CURRENT_VERSION = 6;
 
 /** Une migration transforme un projet de la version `n` vers `n + 1`. */
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
@@ -41,6 +41,13 @@ const MIGRATIONS: Readonly<Record<number, Migration>> = {
    * tige que le chantier a reçue.
    */
   4: (raw) => raw,
+  /*
+   * ⚠ 5 → 6 : arrivée de la couverture et du bardage. Un projet existant les
+   * reçoit DÉSACTIVÉS : son prix a peut-être déjà été remis à un client, il ne
+   * doit pas prendre vingt mille euros de bac à l'ouverture. Le chiffrage les
+   * nomme parmi les postes non chiffrés, et une case les ajoute.
+   */
+  5: (raw) => ({ enveloppe: { couverture: { enabled: false }, bardage: { enabled: false } }, ...raw }),
 };
 
 export class FormatError extends Error {

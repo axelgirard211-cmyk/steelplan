@@ -7,6 +7,7 @@ import { leftSlopeRad, rafterLength, ridgeHeight, ridgeY, rightSlopeRad } from '
 import { barresEstimees, PLAFONDS } from './plafonds';
 import type { ProjectParams } from './project';
 import { CLASSES_EXECUTION } from './atelier';
+import { verifierEnveloppe } from './validationEnveloppe';
 
 export type IssueLevel = 'erreur' | 'avertissement';
 
@@ -36,6 +37,7 @@ const RUBRIQUES: Partial<Record<keyof ProjectParams, string>> = {
   frame: 'Portique',
   secondary: 'Ossature secondaire',
   ouvertures: 'Ouvertures',
+  enveloppe: 'Couverture et bardage',
   bracing: 'Contreventements',
   connections: 'Assemblages',
   site: 'Site et charges climatiques',
@@ -105,6 +107,13 @@ export function validateProject(p: ProjectParams): Issue[] {
     ['galvanisation', px.galvanisation, 'galvanisation'],
     ['transport', px.transport, 'transport'],
     ['montage', px.montage, 'montage'],
+    ['faconnes', px.faconnes, 'façonnés'],
+    ['gouttiere', px.gouttiere, 'gouttière'],
+    ['portail', px.portail, 'portail'],
+    ['porte', px.porte, 'porte'],
+    ['chassis', px.chassis, 'châssis'],
+    ...Object.entries(px.enveloppe).map(([n, v]): [string, number, string] => [`enveloppe.${n}`, v, `fourniture ${n}`]),
+    ...Object.entries(px.poseEnveloppe).map(([n, v]): [string, number, string] => [`poseEnveloppe.${n}`, v, `pose ${n}`]),
   ];
   for (const [cle, v, libelle] of prixNegatifs) {
     if (!(v >= 0)) warn(`prix.${cle}`, `Prix négatif dans la grille (${libelle}) : le chiffrage est faux.`);
@@ -409,6 +418,8 @@ export function validateProject(p: ProjectParams): Issue[] {
       );
     }
   }
+
+  verifierEnveloppe(p, trameValide, err, warn);
 
   /* --- Charges ------------------------------------------------------ */
   const l = p.loads;

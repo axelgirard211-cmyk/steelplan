@@ -20,6 +20,7 @@ import { ChiffrageFiche } from './ChiffrageFiche';
 import { AtelierFiche } from './AtelierFiche';
 import { PortiqueFiche } from './PortiqueFiche';
 import { OuverturesFiche } from './OuverturesFiche';
+import { EnveloppeFiche } from './EnveloppeFiche';
 import { SecondaireFiche } from './SecondaireFiche';
 import { SiteFiche } from './SiteFiche';
 import { StructureFiche } from './StructureFiche';
@@ -123,6 +124,7 @@ export function ProjetPanel(): JSX.Element {
           {ancre('Portique', <PortiqueFiche />)}
           {ancre('Ossature secondaire', <SecondaireFiche />)}
           {ancre('Ouvertures', <OuverturesFiche />)}
+          {ancre('Couverture et bardage', <EnveloppeFiche />)}
           {ancre('Contreventements', <ContreventementFiche />)}
           {ancre('Assemblages', <AssemblagesFiche />)}
           {ancre('Site et charges climatiques', <SiteFiche />)}

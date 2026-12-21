@@ -5,6 +5,7 @@ import { dimensionnerEnFond, type Avancement } from '../dimensionnerEnFond';
 import { runChecks } from '../../core/checks/index';
 import { horsDomaineSecondOrdre } from '../../core/checks/types';
 import { DEFAULT_PROJECT } from '../../core/model/defaults';
+import { systemeEnveloppe } from '../../core/model/enveloppe';
 import { buildingLength } from '../../core/model/grid';
 import type { ProjectParams } from '../../core/model/project';
 import { TEMPLATES } from '../../core/model/templates';
@@ -35,7 +36,7 @@ interface Etape {
 const ETAPES: readonly Etape[] = [
   { titre: 'Bâtiment', racines: ['meta'] },
   { titre: 'Dimensions', racines: ['grid', 'frame', 'truss'] },
-  { titre: 'Ossature', racines: ['secondary', 'bracing'] },
+  { titre: 'Ossature', racines: ['secondary', 'bracing', 'enveloppe'] },
   { titre: 'Charges', racines: ['loads', 'site'] },
   { titre: 'Récapitulatif', racines: [] },
 ];
@@ -189,6 +190,15 @@ export function Assistant({
   );
 }
 
+function habillage(p: ProjectParams): string {
+  const { couverture, bardage } = p.enveloppe;
+  const lots = [
+    couverture.enabled ? `couverture ${systemeEnveloppe(couverture.systeme).court}` : null,
+    bardage.enabled ? `bardage ${systemeEnveloppe(bardage.systeme).court}` : null,
+  ].filter((x) => x !== null);
+  return lots.length > 0 ? lots.join(', ') : 'aucun, ossature seule';
+}
+
 /** Ce qui va être créé, avec la masse et le taux de travail du projet tel quel. */
 function Recapitulatif({ p, dimensionnerAuto, setDimensionnerAuto }: { p: ProjectParams; dimensionnerAuto: boolean; setDimensionnerAuto: (v: boolean) => void }): JSX.Element {
   const bilan = useMemo(() => {
@@ -219,6 +229,8 @@ function Recapitulatif({ p, dimensionnerAuto, setDimensionnerAuto }: { p: Projec
         <dd>
           {g.roofType === 'monopente' ? 'un versant' : 'deux versants'}, {p.truss.enabled ? 'ferme treillis' : 'traverse à âme pleine'}
         </dd>
+        <dt>Habillage</dt>
+        <dd>{habillage(p)}</dd>
         <dt>Charges</dt>
         <dd>{p.site.mode === 'eurocode' ? 'calculées depuis le site' : 'saisies à la main'}</dd>
         {bilan && (
@@ -248,7 +260,7 @@ function Recapitulatif({ p, dimensionnerAuto, setDimensionnerAuto }: { p: Projec
       <p className="note" style={{ marginBottom: 0 }}>
         {bilan && bilan.taux > 1
           ? 'Les profils du gabarit ne tiennent pas pour ces dimensions et ces charges : le dimensionnement automatique les renforcera.'
-          : 'Tout se règle ensuite dans l’onglet Projet ; la vue 3D, les plans et les nomenclatures sont prêts dès la création.'}
+          : 'Tout se règle ensuite dans Concevoir → Paramètres ; la vue 3D, les plans et les nomenclatures sont prêts dès la création.'}
       </p>
     </div>
   );

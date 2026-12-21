@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { buildBom } from '../../bom/index';
+import { valoriser } from '../../bom/valorisation';
+import { buildProject } from '../../build/buildProject';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { isValid, rubriqueDe, validateProject } from '../../model/validate';
 import {
@@ -44,7 +47,7 @@ describe('sérialisation du projet', () => {
 
   it('produit un JSON lisible et versionné', () => {
     const texte = serializeProject(DEFAULT_PROJECT);
-    expect(texte).toContain('\n  "version": 5');
+    expect(texte).toContain('\n  "version": 6');
     expect(JSON.parse(texte).grid.span).toBe(20000);
   });
 
@@ -353,6 +356,40 @@ describe('retouches des planches dans le fichier', () => {
     delete ancien.connections.columnBase['anchorClass'];
     ancien.version = 4;
     expect(deserializeProject(JSON.stringify(ancien)).project.connections.columnBase.anchorClass).toBe('4.6');
+  });
+
+  it('ouvre un fichier du format 5 SANS lui ajouter de couverture ni de bardage', () => {
+    /*
+     * ⚠ Le prix d'un projet enregistré a peut-être été remis au client. L'ouvrir
+     * dans une version qui chiffre l'enveloppe ne doit pas le changer d'un euro.
+     */
+    const ancien = JSON.parse(serializeProject(DEFAULT_PROJECT)) as Record<string, unknown>;
+    delete ancien['enveloppe'];
+    for (const cle of ['enveloppe', 'poseEnveloppe', 'faconnes', 'gouttiere', 'portail', 'porte', 'chassis']) delete (ancien['prix'] as Record<string, unknown>)[cle];
+    ancien['version'] = 5;
+    const { project, issues } = deserializeProject(JSON.stringify(ancien));
+    expect(project.enveloppe.couverture.enabled).toBe(false);
+    expect(project.enveloppe.bardage.enabled).toBe(false);
+    expect(project.prix).toEqual(DEFAULT_PROJECT.prix);
+    expect(issues.filter((i) => i.path.startsWith('enveloppe'))).toEqual([]);
+    const v = valoriser(buildBom(project, buildProject(project)), project.finition, project.prix);
+    expect(Object.keys(v.parLot).sort()).toEqual(['charpente', 'traitement']);
+    expect(v.nonChiffres).toEqual(expect.arrayContaining(['couverture', 'bardage']));
+  });
+
+  it('relit la couverture et le bardage sans perte, et refuse un système inconnu', () => {
+    const p: ProjectParams = {
+      ...DEFAULT_PROJECT,
+      enveloppe: {
+        couverture: { ...DEFAULT_PROJECT.enveloppe.couverture, systeme: 'sandwich-80', teinte: 'RAL 6005' },
+        bardage: { ...DEFAULT_PROJECT.enveloppe.bardage, systeme: 'double-peau', pignonEst: false },
+      },
+    };
+    const texte = serializeProject(p);
+    expect(deserializeProject(texte).project.enveloppe).toEqual(p.enveloppe);
+    // Une double peau est un bardage : la donner en couverture n'a pas de sens.
+    expect(() => deserializeProject(texte.replace('"sandwich-80"', '"double-peau"'))).toThrow(/enveloppe\.couverture\.systeme/);
+    expect(() => deserializeProject(texte.replace('"RAL 6005"', '"RAL 0000"'))).toThrow(/enveloppe\.couverture\.teinte/);
   });
 
   it('relit la grille de prix du projet sans perte', () => {

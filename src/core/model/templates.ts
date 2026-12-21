@@ -41,6 +41,10 @@ function derive(patch: {
     gable?: Partial<ProjectParams['bracing']['gable']>;
   };
   loads?: { loads?: Partial<ProjectParams['loads']['loads']> };
+  enveloppe?: {
+    couverture?: Partial<ProjectParams['enveloppe']['couverture']>;
+    bardage?: Partial<ProjectParams['enveloppe']['bardage']>;
+  };
   columnBase?: Partial<ProjectParams['connections']['columnBase']>;
   rafterToColumn?: Partial<ProjectParams['connections']['rafterToColumn']>;
 }): ProjectParams {
@@ -65,6 +69,10 @@ function derive(patch: {
       gable: { ...d.bracing.gable, ...patch.bracing?.gable },
     },
     loads: { ...d.loads, loads: { ...d.loads.loads, ...patch.loads?.loads } },
+    enveloppe: {
+      couverture: { ...d.enveloppe.couverture, ...patch.enveloppe?.couverture },
+      bardage: { ...d.enveloppe.bardage, ...patch.enveloppe?.bardage },
+    },
     connections: {
       ...d.connections,
       columnBase: { ...d.connections.columnBase, ...patch.columnBase },
@@ -102,9 +110,10 @@ export const TEMPLATES: readonly Template[] = [
         },
         secondary: {
           purlins: { profile: 'IPE 140', spacing: 1700 },
-          // Long pans ouverts : pas de lisses, mais le pignon reste bardé.
+          // Hangar ouvert : ni lisses, ni bardage.
           rails: { enabled: false },
         },
+        enveloppe: { bardage: { enabled: false } },
         loads: { loads: { permanent: 0.15, neige: 0.45, ventPression: 0.5, ventDepression: 0.8 } },
       }),
   },
@@ -136,6 +145,8 @@ export const TEMPLATES: readonly Template[] = [
           wall: { profile: 'CHS 88.9x4' },
           gable: { profile: 'CHS 88.9x4' },
         },
+        // Bâtiment chauffé : panneaux isolants en toiture et en façade.
+        enveloppe: { couverture: { systeme: 'sandwich-100' }, bardage: { systeme: 'sandwich-80' } },
         // Équipements suspendus : ponts, gaines, éclairage.
         loads: { loads: { permanent: 0.4, exploitation: 0.4, neige: 0.55 } },
         // Sous un HEA 500, la platine de 550 mm mettait les tiges sous la semelle.
@@ -214,6 +225,7 @@ export const TEMPLATES: readonly Template[] = [
           rails: { profile: 'UPE 160', spacing: 1300, onGables: false },
           gablePosts: { enabled: false, profile: 'IPE 200', mode: 'nombre', spacing: 4000, count: 1 },
         },
+        enveloppe: { bardage: { longPanGauche: false, pignonOuest: false, pignonEst: false } },
         // Toiture légère très sensible au soulèvement.
         loads: { loads: { permanent: 0.12, neige: 0.45, ventPression: 0.7, ventDepression: 1.1 } },
         // Sans jarret, la platine n'a que la hauteur d'un IPE 240 : six rangées de

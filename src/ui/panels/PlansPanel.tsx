@@ -34,6 +34,7 @@ export const LIBELLES: Record<SheetKind, string> = {
   fondations: 'Fondations et ancrages',
   fabrication: 'Plans d’assemblage',
   detail: 'Détails d’assemblage',
+  enveloppe: 'Couverture et bardage',
   nomenclature: 'Nomenclatures',
   atelier: 'Documents de poste',
 };

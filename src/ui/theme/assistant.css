@@ -78,6 +78,7 @@
 
 .assistant-pied .separateur {
   flex: 1;
+  background: none;
 }
 
 .assistant-lancer {

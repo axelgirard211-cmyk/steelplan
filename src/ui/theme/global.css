@@ -311,6 +311,12 @@ select {
   background: var(--fond-panneau);
 }
 
+/* Deux tableaux à la suite, ou un tableau et ce qui le suit, ne se touchent pas. */
+.tableau-enveloppe + .tableau-enveloppe,
+.note + .fiche {
+  margin-top: 14px;
+}
+
 table.profils {
   border-collapse: collapse;
   width: 100%;
@@ -359,6 +365,17 @@ table.profils th.designation {
 table.profils thead th.designation {
   background: var(--fond-alt);
   z-index: 1;
+}
+
+/* Une première colonne en toutes lettres se lit dans la police du texte. */
+table.profils td.lettres,
+table.profils th.lettres {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+table.profils thead th.lettres {
+  font-size: 11px;
 }
 
 table.profils tbody tr:hover td {
@@ -706,6 +723,24 @@ table.legende tr.total td.nom {
 table.profils tr.total td {
   border-top: 1px solid var(--bord-fort);
   background: var(--fond-alt);
+}
+
+/* Titre d'un groupe de lignes — un lot du chiffrage — avec son sous-total. */
+table.profils tr.groupe td {
+  border-top: 1px solid var(--bord-fort);
+  font-weight: 600;
+  color: var(--texte);
+}
+
+/* Aperçu d'une teinte RAL à côté de sa liste. */
+.pastille-teinte {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  border: 1px solid var(--bord-fort);
+  border-radius: 3px;
+  vertical-align: -2px;
 }
 
 /* ------------------------------------------------------------------ */
