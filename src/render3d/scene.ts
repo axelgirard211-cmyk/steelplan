@@ -1,17 +1,30 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { StructuralModel } from '../core/build/types';
 import { changeDEchelle, distanceDeCadrage } from './cadrage';
-import { Jauge } from './jauge';
-import { cadrerOmbres, creerGrille, installerEclairage, type Eclairage } from './eclairage';
-import { creerBoulons, creerCordons, creerPiece, piecesDuModele, type Aspect } from './pieces';
-import { filtrerBoulonnerie, libererAssemblages, remplacerCordons } from './pieces';
+import { Calque, projection } from './calque';
 import type { ColorMode } from './colorMaps';
-import { Materiaux, type Teinte } from './materiaux';
-import { libererDecor, RenduADemande } from './rendu';
+import { Cueillette, type Touche } from './cueillette';
+import { fixationsDe } from './geometrie/boulon';
+import type { Plan } from './geometrie/tranche';
+import { emprise, Moteur, type Theme } from './gpu/moteur';
+import { ETAT, type Etat } from './gpu/table';
+import { accrocher, Metre, type Mesure } from './metre';
+import { GLISSE, Navigation } from './navigation';
+import { piecesDuModele, type PieceVue } from './pieces';
+import { CHAMP, Regard } from './regard';
+import { Rythme } from './rythme';
 
 /** Vues normalisées du dessinateur. */
 export type StandardView = 'iso' | 'face' | 'cote' | 'dessus' | 'arriere';
+
+/** Direction de l'œil, vue du bâtiment. */
+const DIRECTIONS: Record<StandardView, readonly [number, number, number]> = {
+  iso: [0.8, -0.8, 0.6],
+  face: [0, -1, 0],
+  arriere: [0, 1, 0],
+  cote: [-1, 0, 0],
+  dessus: [0, 0, 1],
+};
 
 /** Coupe dynamique : un plan qui rabote la scène pour voir l'intérieur. */
 export interface ClipConfig {
@@ -23,66 +36,47 @@ export interface ClipConfig {
 
 export interface SceneOptions {
   onSelect(id: string | null): void;
-  onMeasure(distance: number | null): void;
-  onHover(id: string | null): void;
+  /** Dernière mesure faite, ou `null` quand elles sont effacées. */
+  onMeasure(mesure: Mesure | null): void;
+  /** Pièce survolée, et position du pointeur dans la vue (px). */
+  onHover(id: string | null, x: number, y: number): void;
 }
 
-interface Piece {
-  readonly id: string;
-  readonly mesh: THREE.Mesh;
-  readonly edges: THREE.LineSegments;
-  readonly aspect: Aspect;
-  /** Aspect dans le mode de lecture en cours. */
-  teinte: Teinte;
-}
+/** Rayon de rattrapage du pointeur (px) : une tige de douze se saisit de loin. */
+const RATTRAPAGE = 5;
 
 /**
  * Scène 3D impérative.
  *
- * Volontairement hors de React : la scène est REGÉNÉRÉE depuis le modèle à
- * chaque changement de paramètre, et faire passer 2 000 maillages par la
- * réconciliation de React coûterait plus cher que de les reconstruire.
- * React ne fait qu'instancier cette classe et lui pousser des ordres.
+ * Volontairement hors de React, qui ne fait qu'instancier cette classe et lui
+ * pousser des ordres. Elle tient ensemble le moteur qui dessine, la navigation qui
+ * déplace l'œil et la cueillette qui désigne les pièces ; chacun ignore les autres.
  */
 export class SteelScene {
-  readonly renderer: THREE.WebGLRenderer;
-  readonly scene = new THREE.Scene();
-  readonly camera: THREE.PerspectiveCamera;
-  private readonly controls: OrbitControls;
-  private readonly racine = new THREE.Group();
-  private grille: THREE.GridHelper;
-  private readonly raycaster = new THREE.Raycaster();
+  private readonly moteur = new Moteur();
+  private readonly nav: Navigation;
+  private readonly cueillette = new Cueillette();
+  private readonly calque = new Calque();
+  private readonly metre = new Metre();
+  private readonly rythme: Rythme;
   private readonly observateur: ResizeObserver;
-  private readonly clipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
-  // Le rappel est différé : `options` n'est lu qu'au moment d'une mesure.
-  private readonly jauge = new Jauge((d) => this.options.onMeasure(d));
-  private readonly eclairage: Eclairage;
-  /** Matériaux partagés : un par aspect, et non un par pièce. */
-  private readonly materiaux = new Materiaux();
-  /** Boulonnerie, instanciée : trois appels de dessin pour tout le bâtiment. */
-  private boulons: THREE.InstancedMesh[] = [];
-  /** Cordons de soudure : un seul maillage pour tout le bâtiment. */
-  private cordons: THREE.Mesh | null = null;
-  /** Modèle affiché, et cordons restreints ou non aux pièces visibles. */
-  private modele: StructuralModel | null = null;
-  private cordonsFiltres = false;
+  private readonly cameras = {
+    perspective: new THREE.PerspectiveCamera(CHAMP, 1, 100, 500_000),
+    parallele: new THREE.OrthographicCamera(),
+  };
+  private readonly taille = { l: 1, h: 1 };
 
-  private pieces: Piece[] = [];
+  private pieces: readonly PieceVue[] = [];
+  /** Rang d'une pièce du modèle dans la liste, par son identifiant. */
+  private rangs = new Map<string, number>();
   private colorMode: ColorMode = 'realiste';
   /** Taux de travail par repère, pour le mode de coloration « taux ». */
   private taux: ReadonlyMap<string, number> | null = null;
   private selection: string | null = null;
   private survol: string | null = null;
-  private masques = new Set<string>();
+  private masques: ReadonlySet<string> = new Set();
   private isole: ReadonlySet<string> | null = null;
   private modeMesure = false;
-  private boite = new THREE.Box3();
-  // `update` émet « change » tant que l'amortissement fait encore glisser la
-  // vue : c'est ce qui redemande l'image suivante, jusqu'à l'arrêt complet.
-  private readonly rendu = new RenduADemande(() => {
-    this.controls.update();
-    this.renderer.render(this.scene, this.camera);
-  });
   /** Le cadrage initial appartient à la scène, pas au composant qui l'affiche :
    *  React peut la monter, la démonter et la remonter sans qu'on perde la vue. */
   private cadre = false;
@@ -97,129 +91,121 @@ export class SteelScene {
     private readonly conteneur: HTMLElement,
     private readonly options: SceneOptions,
   ) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
-    this.renderer.localClippingEnabled = true;
-    /*
-     * ⚠ Trois réglages, sans lesquels aucun matériau métallique ne peut être
-     * crédible :
-     *  - l'espace colorimétrique de sortie, faute de quoi tout est délavé ;
-     *  - une courbe de rendu, ici ACES, qui empêche les reflets de saturer en
-     *    aplats blancs — c'est ce qui distingue de l'acier d'un plastique clair ;
-     *  - des ombres douces : sans elles, rien ne dit où une pièce en touche une
-     *    autre, et l'assemblage devient illisible.
-     */
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.25;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    conteneur.appendChild(this.renderer.domElement);
+    const dom = this.moteur.renderer.domElement;
+    // La vue se pilote aussi au clavier, une fois qu'elle l'a reçu.
+    dom.tabIndex = 0;
+    dom.setAttribute('role', 'img');
+    dom.setAttribute('aria-label', 'Modèle 3D de la charpente. Flèches pour tourner, plus et moins pour zoomer.');
+    conteneur.append(dom, this.calque.toile);
+    conteneur.classList.add('hote-3d');
 
-    // Repère du bâtiment : Z vers le haut, comme sur les plans.
-    this.camera = new THREE.PerspectiveCamera(45, 1, 100, 500_000);
-    this.camera.up.set(0, 0, 1);
-
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.12;
-    this.controls.screenSpacePanning = true;
-    // Dès que l'utilisateur oriente la vue lui-même, on cesse de la recadrer.
-    this.controls.addEventListener('start', () => {
-      this.vueCourante = null;
+    this.nav = new Navigation(dom, {
+      viser: (x, y) => this.viser(x, y)?.point ?? null,
+      centre: () => (this.moteur.boite.isEmpty() ? this.nav.regard.cible.clone() : this.moteur.boite.getCenter(new THREE.Vector3())),
+      surChangement: () => this.rythme.demander(),
+      surGeste: () => {
+        this.vueCourante = null;
+        this.survoler(null, 0, 0);
+      },
     });
-    // Toute retouche de la caméra — glissé, molette, amortissement — redessine.
-    this.controls.addEventListener('change', () => this.demanderRendu());
-
-    this.eclairage = installerEclairage(this.scene, this.renderer);
-
-    // Teinte provisoire : le panneau la remplace aussitôt par celle du thème.
-    this.grille = creerGrille(0x6b737d, 0x3c424a);
-    this.scene.add(this.grille);
-    this.scene.add(this.racine);
-    this.scene.add(this.jauge.groupe);
+    this.rythme = new Rythme({
+      avancer: (t) => this.nav.avancer(t),
+      dessiner: () => {
+        this.regler();
+        this.moteur.dessiner(this.camera, this.nav.regard.cible);
+        this.finir();
+      },
+      commencer: () => this.moteur.commencerAffinage(),
+      affiner: () => {
+        const fini = this.moteur.affiner(this.camera);
+        this.moteur.presenter();
+        this.finir();
+        return fini;
+      },
+      presenter: () => {
+        this.moteur.presenter();
+        this.finir();
+      },
+    });
 
     this.observateur = new ResizeObserver(() => this.redimensionner());
     this.observateur.observe(conteneur);
     this.redimensionner();
 
-    this.renderer.domElement.addEventListener('pointerdown', this.surClic);
-    this.renderer.domElement.addEventListener('dblclick', this.surDoubleClic);
-    this.renderer.domElement.addEventListener('pointermove', this.surDeplacement);
+    dom.addEventListener('pointerdown', this.surAppui);
+    dom.addEventListener('pointerup', this.surClic);
+    dom.addEventListener('dblclick', this.surDoubleClic);
+    dom.addEventListener('pointermove', this.surDeplacement);
+    dom.addEventListener('pointerleave', this.surSortie);
   }
 
-  /** Redessine à la prochaine trame — la scène ne tourne pas en boucle. */
+  get renderer(): THREE.WebGLRenderer {
+    return this.moteur.renderer;
+  }
+
+  /** Repères posés par-dessus l'image par les outils d'édition. */
+  get scene(): THREE.Scene {
+    return this.moteur.surcouche;
+  }
+
+  get camera(): THREE.PerspectiveCamera | THREE.OrthographicCamera {
+    return this.nav.regard.parallele ? this.cameras.parallele : this.cameras.perspective;
+  }
+
+  /** Redessine ce qui est posé par-dessus l'image. */
   demanderRendu(): void {
-    this.rendu.demander();
+    this.rythme.demanderCalque();
+  }
+
+  /** Règle la caméra sur le regard, juste avant de dessiner. */
+  private regler(): void {
+    this.nav.regard.regler(this.camera, this.taille.l / this.taille.h, this.moteur.boite, this.moteur.portee);
+  }
+
+  private finir(): void {
+    this.moteur.surcoucher(this.camera);
+    const { l, h } = this.taille;
+    this.calque.peindre(this.metre.utile, (ctx) => this.metre.peindre(ctx, projection(this.camera, l, h)));
   }
 
   /* ---------------- Modèle ---------------- */
 
   setModel(model: StructuralModel): void {
-    this.viderPieces();
-    for (const p of piecesDuModele(model)) this.ajouter(p.id, p.geometrie, p.aspect);
-
-    this.boulons = creerBoulons(model);
-    for (const b of this.boulons) this.racine.add(b);
-    this.cordons = creerCordons(model);
-    if (this.cordons) this.racine.add(this.cordons);
-    this.modele = model;
-    this.cordonsFiltres = false;
-
-    const avant = this.boite.clone();
-    this.boite = new THREE.Box3().setFromObject(this.racine);
-    cadrerOmbres(this.eclairage, this.boite);
+    this.pieces = piecesDuModele(model);
+    this.rangs = new Map(this.pieces.flatMap((p, k) => (p.famille === 'cordon' ? [] : [[p.id, k] as const])));
+    const avant = this.moteur.boite.clone();
+    this.moteur.poser(this.pieces, fixationsDe(model));
+    this.cueillette.poser(this.pieces);
+    this.survol = null;
+    this.reteindre();
     this.appliquerVisibilite();
-    if (!this.cadre && !this.boite.isEmpty()) {
-      this.recadrer();
+
+    const { boite } = this.moteur;
+    if (!this.cadre && !boite.isEmpty()) {
+      this.setView('iso', true);
       this.cadre = true;
-    } else if (changeDEchelle(avant, this.boite)) {
+    } else if (changeDEchelle(avant, boite)) {
       // Recadré sur le nouvel ouvrage, sous le même angle de vue.
-      const dir = this.camera.position.clone().sub(this.controls.target).normalize();
-      this.cadrerSurPoint(this.boite.getCenter(new THREE.Vector3()), distanceDeCadrage(this.boite, dir, this.camera.up, this.camera.fov, this.camera.aspect));
+      if (this.vueCourante) this.setView(this.vueCourante);
+      else this.nav.allerVers(this.regardSurTout(this.nav.regard.axes().vers));
     }
-  }
-
-  /** Fabrique la pièce, l'ajoute à la scène et la retient pour son cycle de vie. */
-  private ajouter(id: string, g: THREE.BufferGeometry, aspect: Aspect): void {
-    const teinte = aspect(this.colorMode, this.taux);
-    const surface = this.materiaux.surface(teinte, false, false);
-    const { mesh, edges } = creerPiece(id, g, surface, this.materiaux.arete(teinte.matiere !== null));
-    this.racine.add(mesh, edges);
-    this.pieces.push({ id, mesh, edges, aspect, teinte });
-  }
-
-  private viderPieces(): void {
-    for (const p of this.pieces) {
-      this.racine.remove(p.mesh, p.edges);
-      // Les matériaux sont partagés : seules les géométries appartiennent à la pièce.
-      p.mesh.geometry.dispose();
-      p.edges.geometry.dispose();
-    }
-    this.pieces = [];
-
-    libererAssemblages(this.racine, this.boulons, this.cordons);
-    this.boulons = [];
-    this.cordons = null;
   }
 
   /* ---------------- Affichage ---------------- */
 
   /**
-   * Change le mode de lecture des couleurs.
-   *
-   * ⚠ On REteint, on ne rebâtit pas : les géométries ne dépendent pas de la
-   * couleur, et les refaire doublait le coût de chaque modification du projet
-   * — le nouveau rapport de vérification relançait toute la construction.
+   * Change le mode de lecture des couleurs. On REteint, on ne rebâtit pas : les
+   * géométries ne dépendent pas de la couleur.
    */
   setColorMode(mode: ColorMode, taux: ReadonlyMap<string, number> | null = null): void {
     this.colorMode = mode;
     this.taux = taux;
-    for (const p of this.pieces) {
-      p.teinte = p.aspect(mode, taux);
-      p.edges.material = this.materiaux.arete(p.teinte.matiere !== null);
-    }
-    this.appliquerCouleurs();
+    this.reteindre();
+  }
+
+  private reteindre(): void {
+    this.pieces.forEach((p, k) => this.moteur.teinter(k, p.aspect(this.colorMode, this.taux)));
+    this.rythme.demander();
   }
 
   setHidden(ids: ReadonlySet<string>): void {
@@ -227,6 +213,7 @@ export class SteelScene {
     this.appliquerVisibilite();
   }
 
+  /** N'isole pas en effaçant le reste, mais en l'estompant : on garde ses repères. */
   setIsolated(ids: ReadonlySet<string> | null): void {
     this.isole = ids;
     this.appliquerVisibilite();
@@ -234,121 +221,92 @@ export class SteelScene {
 
   setSelected(id: string | null): void {
     this.selection = id;
-    this.appliquerCouleurs();
+    this.pieces.forEach((p, k) => this.moteur.allumer(k, id !== null && p.id === id && p.famille !== 'cordon' ? 1 : 0));
+    this.entourer();
+    this.rythme.demander();
   }
 
   setGridVisible(visible: boolean): void {
-    this.grille.visible = visible;
-    this.demanderRendu();
+    this.moteur.montrerGrille(visible);
+    this.rythme.demander();
   }
 
-  /**
-   * Reteint la grille du sol selon le thème. Les couleurs viennent des jetons
-   * CSS, et non d'une seconde table ici : le thème ne se définit qu'à un endroit.
-   */
-  teinterGrille(majeure: string, mineure: string): void {
-    const visible = this.grille.visible;
-    this.scene.remove(this.grille);
-    this.grille.geometry.dispose();
-    (this.grille.material as THREE.Material).dispose();
-    this.grille = creerGrille(majeure, mineure);
-    this.grille.visible = visible;
-    this.scene.add(this.grille);
-    this.demanderRendu();
+  /** Teintes du décor, lues dans les jetons CSS : le thème ne se définit qu'à un endroit. */
+  habiller(theme: Theme): void {
+    this.moteur.habiller(theme);
+    this.rythme.demander();
   }
 
   setEdgesVisible(visible: boolean): void {
-    for (const p of this.pieces) p.edges.userData['cache'] = !visible;
-    this.appliquerVisibilite();
+    this.moteur.montrerAretes(visible);
+    this.rythme.demander();
+  }
+
+  /** Projection parallèle, sans fuite : les longueurs se comparent à l'œil. */
+  setParallel(oui: boolean): void {
+    if (this.nav.regard.parallele === oui) return;
+    this.nav.regard.parallele = oui;
+    this.rythme.demander();
+  }
+
+  private etatDe(id: string): Etat {
+    if (this.masques.has(id)) return ETAT.cache;
+    return this.isole === null || this.isole.has(id) ? ETAT.opaque : ETAT.fantome;
   }
 
   private appliquerVisibilite(): void {
-    const visibles = new Set<string>();
-    for (const p of this.pieces) {
-      const visible = !this.masques.has(p.id) && (this.isole === null || this.isole.has(p.id));
-      p.mesh.visible = visible;
-      p.edges.visible = visible && p.edges.userData['cache'] !== true;
-      if (visible) visibles.add(p.id);
-    }
-    // Boulons et cordons suivent les pièces qu'ils assemblent.
-    const filtre = visibles.size === this.pieces.length ? null : visibles;
-    filtrerBoulonnerie(this.boulons, filtre);
-    if (this.modele && (filtre !== null || this.cordonsFiltres)) {
-      this.cordons = remplacerCordons(this.racine, this.cordons, this.modele, filtre);
-      this.cordonsFiltres = filtre !== null;
-    }
-    this.appliquerCouleurs();
+    const suivre = (ids: readonly string[]): Etat =>
+      ids.some((id) => this.etatDe(id) === ETAT.opaque) ? ETAT.opaque : ETAT.cache;
+    const etats = this.pieces.map((p) => (p.suit.length > 0 ? suivre(p.suit) : this.etatDe(p.id)));
+    etats.forEach((e, k) => this.moteur.montrer(k, e));
+    this.moteur.montrerFixations((f) => suivre(f.pieces));
+    this.moteur.estomper(etats.includes(ETAT.fantome));
+    this.cueillette.filtrer((k) => etats[k] === ETAT.opaque && this.pieces[k]?.famille !== 'cordon');
+    this.setSelected(this.selection);
   }
 
-  private appliquerCouleurs(): void {
-    // Sélection et survol changent le MATÉRIAU de la pièce, pas sa couleur :
-    // le matériau est partagé, le reteindre teindrait toutes ses voisines.
-    for (const p of this.pieces) {
-      p.mesh.material = this.materiaux.surface(p.teinte, p.id === this.selection, p.id === this.survol);
-    }
-    this.demanderRendu();
+  private entourer(): void {
+    const rang = (id: string | null): number | null => (id === null ? null : (this.rangs.get(id) ?? null));
+    this.moteur.marquer(rang(this.selection), rang(this.survol));
   }
 
   /* ---------------- Coupe dynamique ---------------- */
 
   setClip(config: ClipConfig | null): void {
-    const plans: THREE.Plane[] = [];
+    let plan: Plan | null = null;
     if (config) {
-      const n = new THREE.Vector3(
-        config.axis === 'x' ? 1 : 0,
-        config.axis === 'y' ? 1 : 0,
-        config.axis === 'z' ? 1 : 0,
-      );
-      if (!config.flipped) n.negate();
-      this.clipPlane.normal.copy(n);
-      this.clipPlane.constant = config.flipped ? -config.position : config.position;
-      plans.push(this.clipPlane);
+      const s = config.flipped ? -1 : 1;
+      const sur = (axe: 'x' | 'y' | 'z'): number => (config.axis === axe ? s : 0);
+      plan = { n: { x: sur('x'), y: sur('y'), z: sur('z') }, d: s * config.position };
     }
-    this.materiaux.couper(plans);
-    // La boulonnerie se coupe avec le reste : un boulon qui flotterait devant
-    // une coupe donnerait une section fausse.
-    for (const b of this.boulons) {
-      (b.material as THREE.MeshStandardMaterial).clippingPlanes = plans;
-    }
-    if (this.cordons) {
-      (this.cordons.material as THREE.MeshStandardMaterial).clippingPlanes = plans;
-    }
-    this.demanderRendu();
+    this.moteur.couper(plan);
+    this.cueillette.couper(plan);
+    this.rythme.demander();
   }
 
   /** Étendue du modèle selon un axe, pour borner le curseur de coupe. */
   extent(axis: 'x' | 'y' | 'z'): { min: number; max: number } {
-    if (this.boite.isEmpty()) return { min: 0, max: 1 };
-    return { min: this.boite.min[axis], max: this.boite.max[axis] };
+    const { boite } = this.moteur;
+    if (boite.isEmpty()) return { min: 0, max: 1 };
+    return { min: boite.min[axis], max: boite.max[axis] };
   }
 
   /* ---------------- Vues et cadrage ---------------- */
 
-  setView(vue: StandardView): void {
-    const c = this.boite.isEmpty() ? new THREE.Vector3() : this.boite.getCenter(new THREE.Vector3());
-    const directions: Record<StandardView, [number, number, number]> = {
-      iso: [0.8, -0.8, 0.6],
-      face: [0, -1, 0],
-      arriere: [0, 1, 0],
-      cote: [-1, 0, 0],
-      /*
-       * Une ombre d'inclinaison vers le sud : regarder EXACTEMENT à la verticale
-       * laisse l'orientation de l'écran au hasard du moteur. Ainsi la vue de
-       * dessus se lit comme la vue en plan du dossier — X à droite, Y en haut.
-       */
-      dessus: [0, -1e-3, 1],
-    };
-    const dir = new THREE.Vector3(...directions[vue]).normalize();
-    // Recul calculé pour que la boîte tienne en largeur ET en hauteur.
-    const d = this.boite.isEmpty()
-      ? 24_000
-      : distanceDeCadrage(this.boite, dir, this.camera.up, this.camera.fov, this.camera.aspect);
-    this.camera.position.copy(c).addScaledVector(dir, d);
-    this.controls.target.copy(c);
-    this.camera.updateProjectionMatrix();
-    this.controls.update();
+  /** Regard qui prend tout le bâtiment, depuis une direction. */
+  private regardSurTout(vers: THREE.Vector3): Regard {
+    const { boite } = this.moteur;
+    const r = new Regard().copier(this.nav.regard);
+    r.orienter(vers);
+    if (boite.isEmpty()) return r;
+    boite.getCenter(r.cible);
+    r.distance = distanceDeCadrage(boite, vers, r.axes().haut, CHAMP, this.taille.l / this.taille.h, 1.08, r.parallele);
+    return r;
+  }
+
+  setView(vue: StandardView, saut = false): void {
+    this.nav.allerVers(this.regardSurTout(new THREE.Vector3(...DIRECTIONS[vue]).normalize()), saut);
     this.vueCourante = vue;
-    this.demanderRendu();
   }
 
   recadrer(): void {
@@ -360,137 +318,194 @@ export class SteelScene {
    *
    * ⚠ Sans cela, un nœud de portique est inatteignable : il faut viser à la
    * molette une jonction large de trente centimètres dans un bâtiment de trente
-   * mètres, et on passe à côté vingt fois de suite. C'est précisément à ces
-   * endroits — genou, faîtage, pied de poteau — qu'on a besoin de voir comment
-   * les pièces tiennent ensemble.
+   * mètres, et on passe à côté vingt fois de suite.
    */
   cadrerSur(id: string): boolean {
-    const piece = this.pieces.find((x) => x.id === id);
+    const piece = this.pieces[this.rangs.get(id) ?? -1];
     if (!piece) return false;
-
-    const boite = new THREE.Box3().setFromObject(piece.mesh);
-    if (boite.isEmpty()) return false;
-    const centre = boite.getCenter(new THREE.Vector3());
-
+    const boite = emprise(piece);
     // Une barre de dix mètres cadrée sur toute sa longueur ne montre rien de son
     // assemblage : on borne la distance pour rester à l'échelle d'un nœud.
     const taille = boite.getSize(new THREE.Vector3()).length();
-    const distance = Math.min(Math.max(taille * 1.4, 900), 6000);
-
-    this.cadrerSurPoint(centre, distance);
+    this.cadrerSurPoint(boite.getCenter(new THREE.Vector3()), THREE.MathUtils.clamp(taille * 1.4, 900, 6000));
     return true;
   }
 
   /** Amène la vue à `distance` d'un point, sans changer l'angle de vue. */
   cadrerSurPoint(point: THREE.Vector3, distance: number): void {
-    const direction = this.camera.position.clone().sub(this.controls.target).normalize();
-    this.controls.target.copy(point);
-    this.camera.position.copy(point).addScaledVector(direction, distance);
-    this.controls.update();
-    this.demanderRendu();
-  }
-
-  private rayon(): number {
-    if (this.boite.isEmpty()) return 10_000;
-    return Math.max(1000, this.boite.getSize(new THREE.Vector3()).length() / 2);
+    const r = new Regard().copier(this.nav.regard);
+    r.cible.copy(point);
+    r.distance = distance;
+    this.vueCourante = null;
+    this.nav.allerVers(r);
   }
 
   /* ---------------- Mesure ---------------- */
 
   setMeasureMode(actif: boolean): void {
     this.modeMesure = actif;
-    if (!actif) this.jauge.effacer();
-    this.demanderRendu();
+    this.moteur.renderer.domElement.style.cursor = actif ? 'crosshair' : '';
+    if (actif) this.survoler(null, 0, 0);
+    else this.effacerMesures();
+  }
+
+  effacerMesures(): void {
+    this.metre.effacer();
+    this.options.onMeasure(null);
+    this.rythme.demanderCalque();
+  }
+
+  /** Point de mesure sous le pointeur, accroché à ce qui l'entoure. */
+  private accroche(x: number, y: number): ReturnType<typeof accrocher> | null {
+    const t = this.viser(x, y);
+    const piece = t && this.pieces[t.rang];
+    if (!piece) return null;
+    const { l, h } = this.taille;
+    const vers = projection(this.camera, l, h);
+    const voit = (p: THREE.Vector3): boolean => {
+      const e = vers(p);
+      if (!e) return false;
+      const r = this.rayon(e.x, e.y);
+      const d = p.clone().sub(r.origin).dot(r.direction);
+      return this.cueillette.toucher(r, d - 2) === null;
+    };
+    return accrocher(piece, t, { x, y }, vers, voit);
+  }
+
+  /* ---------------- Image à emporter ---------------- */
+
+  /**
+   * La vue telle qu'elle est, affinée jusqu'au bout et cotes comprises, à la
+   * largeur voulue. Elle ne dépend pas de l'écran : on l'imprime ou on la joint à
+   * un devis.
+   */
+  async image(largeur: number, passes?: number): Promise<HTMLCanvasElement> {
+    const { l, h } = this.taille;
+    const hauteur = Math.round((largeur * h) / l);
+    const camera = this.camera.clone();
+    this.nav.regard.regler(camera, l / h, this.moteur.boite, this.moteur.portee);
+    const pixels = await this.moteur.photographier(camera, largeur, hauteur, () => new Promise((r) => setTimeout(r)), passes);
+    const toile = document.createElement('canvas');
+    toile.width = largeur;
+    toile.height = hauteur;
+    const ctx = toile.getContext('2d');
+    if (!ctx) throw new Error('Image 3D : ce navigateur ne donne pas de toile de dessin.');
+    ctx.putImageData(pixels, 0, 0);
+    ctx.scale(largeur / l, largeur / l);
+    this.metre.peindre(ctx, projection(camera, l, h));
+    return toile;
   }
 
   /* ---------------- Interaction ---------------- */
 
-  private pointeur(e: MouseEvent): THREE.Vector2 {
-    const r = this.renderer.domElement.getBoundingClientRect();
-    return new THREE.Vector2(
-      ((e.clientX - r.left) / r.width) * 2 - 1,
-      -((e.clientY - r.top) / r.height) * 2 + 1,
-    );
+  private rayon(x: number, y: number): THREE.Ray {
+    const { l, h } = this.taille;
+    return this.nav.regard.rayon((2 * x) / l - 1, 1 - (2 * y) / h, l / h);
   }
 
-  private toucher(e: MouseEvent): THREE.Intersection | null {
-    this.raycaster.setFromCamera(this.pointeur(e), this.camera);
-    const cibles = this.pieces.filter((p) => p.mesh.visible).map((p) => p.mesh);
-    return this.raycaster.intersectObjects(cibles, false)[0] ?? null;
+  private viser(x: number, y: number): Touche | null {
+    return this.cueillette.viser((dx, dy) => this.rayon(x + dx, y + dy), RATTRAPAGE);
   }
 
-  private depart = { x: 0, y: 0 };
+  private position(e: MouseEvent): { x: number; y: number } {
+    const r = this.moteur.renderer.domElement.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  private depart: { x: number; y: number } | null = null;
+
+  private readonly surAppui = (e: PointerEvent): void => {
+    this.depart = e.button === 0 && e.isPrimary ? { x: e.clientX, y: e.clientY } : null;
+  };
 
   private readonly surClic = (e: PointerEvent): void => {
-    this.depart = { x: e.clientX, y: e.clientY };
-    const fin = (up: PointerEvent): void => {
-      this.renderer.domElement.removeEventListener('pointerup', fin);
-      // Un glissé fait tourner la scène : ce n'est pas une sélection.
-      if (Math.hypot(up.clientX - this.depart.x, up.clientY - this.depart.y) > 4) return;
-      const t = this.toucher(up);
-      if (this.modeMesure) {
-        if (t) this.jauge.ajouter(t.point, this.rayon() / 120);
-        this.demanderRendu();
-        return;
-      }
-      this.options.onSelect(t ? (t.object.userData['id'] as string) : null);
-    };
-    this.renderer.domElement.addEventListener('pointerup', fin);
+    const d = this.depart;
+    this.depart = null;
+    // Un glissé fait tourner la scène : ce n'est pas une sélection.
+    if (!d || e.button !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > GLISSE) return;
+    const { x, y } = this.position(e);
+    if (this.modeMesure) {
+      const p = this.accroche(x, y);
+      const m = p && this.metre.poser(p);
+      if (m) this.options.onMeasure(m);
+      this.rythme.demanderCalque();
+      return;
+    }
+    const t = this.viser(x, y);
+    this.options.onSelect(t ? (this.pieces[t.rang]?.id ?? null) : null);
   };
 
   /**
    * Double-clic : on cadre sur le POINT visé, pas sur la pièce.
    *
    * ⚠ La différence est décisive. Cadrer une panne de six mètres place la vue à
-   * six mètres, et une tête de boulon y fait deux pixels — on a donc « cadré sur
-   * la pièce » sans rien pouvoir en lire. Ce qu'on veut voir, c'est le NŒUD : il
-   * est sous le curseur, et à un mètre on distingue les boulons, les pinces et
-   * l'ordre d'empilage des tôles.
+   * six mètres, et une tête de boulon y fait deux pixels. Ce qu'on veut voir, c'est
+   * le NŒUD : il est sous le curseur, et à un mètre on distingue les boulons, les
+   * pinces et l'ordre d'empilage des tôles.
    */
   private readonly surDoubleClic = (e: MouseEvent): void => {
-    const t = this.toucher(e);
+    if (this.modeMesure) return;
+    const { x, y } = this.position(e);
+    const t = this.viser(x, y);
     if (!t) return;
-    const id = t.object.userData['id'] as string | undefined;
-    if (id) this.options.onSelect(id);
+    this.options.onSelect(this.pieces[t.rang]?.id ?? null);
     this.cadrerSurPoint(t.point, 1200);
   };
 
   private readonly surDeplacement = (e: PointerEvent): void => {
-    const t = this.toucher(e);
-    const id = t ? (t.object.userData['id'] as string) : null;
-    if (id === this.survol) return;
-    this.survol = id;
-    this.renderer.domElement.style.cursor = id ? 'pointer' : 'default';
-    this.appliquerCouleurs();
-    this.options.onHover(id);
+    if (this.nav.occupee || e.pointerType === 'touch') return;
+    const { x, y } = this.position(e);
+    if (this.modeMesure) {
+      this.metre.viser(this.accroche(x, y));
+      this.rythme.demanderCalque();
+      return;
+    }
+    const t = this.viser(x, y);
+    this.survoler(t ? (this.pieces[t.rang]?.id ?? null) : null, x, y);
   };
 
+  private readonly surSortie = (): void => {
+    this.metre.viser(null);
+    this.survoler(null, 0, 0);
+    this.rythme.demanderCalque();
+  };
+
+  private survoler(id: string | null, x: number, y: number): void {
+    if (id === null && this.survol === null) return;
+    this.options.onHover(id, x, y);
+    if (id === this.survol) return;
+    this.survol = id;
+    this.moteur.renderer.domElement.style.cursor = id ? 'pointer' : '';
+    this.entourer();
+    this.rythme.demanderCalque();
+  }
+
   private redimensionner(): void {
-    const { clientWidth: w, clientHeight: h } = this.conteneur;
-    if (w === 0 || h === 0) return;
-    this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
-    if (this.vueCourante) this.setView(this.vueCourante);
+    const { clientWidth: l, clientHeight: h } = this.conteneur;
+    if (l === 0 || h === 0) return;
+    this.taille.l = l;
+    this.taille.h = h;
+    const densite = Math.min(2, window.devicePixelRatio);
+    this.moteur.dimensionner(l, h, densite);
+    this.calque.dimensionner(l, h, densite);
+    if (this.vueCourante) this.setView(this.vueCourante, true);
     // Redimensionner le canevas l'efface : il faut redessiner aussitôt.
-    this.demanderRendu();
+    this.rythme.demander();
   }
 
   dispose(): void {
-    this.rendu.arreter();
+    this.rythme.arreter();
     this.observateur.disconnect();
-    this.renderer.domElement.removeEventListener('pointerdown', this.surClic);
-    this.renderer.domElement.removeEventListener('dblclick', this.surDoubleClic);
-    this.renderer.domElement.removeEventListener('pointermove', this.surDeplacement);
-    this.jauge.effacer();
-    this.viderPieces();
-    this.materiaux.dispose();
-    libererDecor(this.scene, this.eclairage, this.grille);
-    this.controls.dispose();
-    this.renderer.dispose();
-    // Rend le contexte WebGL sur-le-champ : le navigateur n'en tolère qu'une
-    // poignée, et aperçu, vue 3D et édition en ouvrent chacun un.
-    this.renderer.forceContextLoss();
-    this.renderer.domElement.remove();
+    this.nav.dispose();
+    const dom = this.moteur.renderer.domElement;
+    dom.removeEventListener('pointerdown', this.surAppui);
+    dom.removeEventListener('pointerup', this.surClic);
+    dom.removeEventListener('dblclick', this.surDoubleClic);
+    dom.removeEventListener('pointermove', this.surDeplacement);
+    dom.removeEventListener('pointerleave', this.surSortie);
+    this.moteur.dispose();
+    dom.remove();
+    this.calque.toile.remove();
+    this.conteneur.classList.remove('hote-3d');
   }
 }

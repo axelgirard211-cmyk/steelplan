@@ -3,9 +3,10 @@ import { listerBoulons, percagesDesBarres } from '../../core/build/bolts';
 import { buildProject } from '../../core/build/buildProject';
 import { boltList } from '../../core/bom/boulonnerie';
 import { DEFAULT_PROJECT } from '../../core/model/defaults';
+import { add, scale, type Vec3 } from '../../core/math/vec3';
 import type { ProjectParams } from '../../core/model/project';
 import { TEMPLATES } from '../../core/model/templates';
-import { memberGeometry } from '../../render3d/meshFactory';
+import { formeDeBarre } from '../../render3d/geometrie/barre';
 import { Geometrie, versLocal } from '../ifc/geometrie';
 import { guidIfc, guidValide } from '../ifc/guid';
 import { maquetteIfc } from '../ifc/index';
@@ -287,13 +288,15 @@ describe('géométrie', () => {
       const s = relireSolide(lireStep(f.ecrire(ENTETE)), c.solides[0] as Ref);
       expect(s.depth).toBeGreaterThan(0);
       const rb = repereDeBarre(m);
-      const pos = memberGeometry(m, 6).getAttribute('position');
+      const { pose, tailler } = formeDeBarre(m);
+      const { positions } = tailler();
       let zMin = Infinity;
       let zMax = -Infinity;
       const xy = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
       const ecarts = s.plans.map(() => -Infinity);
-      for (let i = 0; i < pos.count; i++) {
-        const l = versLocal(rb, { x: pos.getX(i), y: pos.getY(i), z: pos.getZ(i) });
+      for (let i = 0; i < positions.length; i += 3) {
+        const [x, y, z] = [0, 1, 2].map((c) => scale([pose.x, pose.y, pose.z][c] as Vec3, positions[i + c] as number)) as [Vec3, Vec3, Vec3];
+        const l = versLocal(rb, add(pose.o, add(x, add(y, z))));
         zMin = Math.min(zMin, l.z);
         zMax = Math.max(zMax, l.z);
         xy.x0 = Math.min(xy.x0, l.x);
@@ -319,7 +322,8 @@ describe('géométrie', () => {
         [xy.y0, s.y[0]],
         [xy.y1, s.y[1]],
       ] as const) {
-        expect(Math.abs(a - b), m.id).toBeLessThan(0.05);
+        // Trois dixièmes : la pastille noire d'un trou qui mord sur un congé.
+        expect(Math.abs(a - b), m.id).toBeLessThan(0.31);
       }
     }
   });

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useGrilleDuTheme } from '../useGrilleDuTheme';
+import { useThemeDeScene } from '../useThemeDeScene';
 import { SteelScene, type StandardView } from '../../render3d/scene';
 import { useEtatModele, useStructuralModel } from '../../state/derived';
 
@@ -35,7 +35,7 @@ export function Apercu3d(): JSX.Element {
     };
   }, []);
 
-  useGrilleDuTheme(scene);
+  useThemeDeScene(scene);
   useEffect(() => scene.current?.setModel(model), [model]);
 
   return (

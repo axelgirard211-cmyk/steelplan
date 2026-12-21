@@ -1,0 +1,223 @@
+import * as THREE from 'three';
+import type { Projeter } from './calque';
+import type { Touche } from './cueillette';
+import type { PieceVue } from './pieces';
+import { NATURE } from './geometrie/solide';
+
+/**
+ * MÈTRE — mesurer d'un point remarquable à un autre.
+ *
+ * ⚠ La mesure prenait le point exact sous le pointeur : entre deux poteaux, elle
+ * donnait 5 998,3 ou 6 003,1 selon la main, jamais 6 000. Le mètre s'accroche donc
+ * aux sommets, aux centres des trous, aux milieux et aux arêtes, et montre à quoi
+ * il est accroché.
+ */
+
+export type Accroche = 'sommet' | 'centre' | 'milieu' | 'arete' | 'face';
+
+export interface PointMesure {
+  readonly p: THREE.Vector3;
+  readonly accroche: Accroche;
+}
+
+export interface Mesure {
+  readonly a: PointMesure;
+  readonly b: PointMesure;
+  readonly distance: number;
+}
+
+/** Portée de l'accrochage (px) : un point l'emporte sur une arête. */
+const PX_POINT = 12;
+const PX_ARETE = 8;
+
+/**
+ * Point où s'accrocher, sur la pièce touchée.
+ *
+ * `voit` dit si un point est à découvert : sans lui, on s'accrocherait à l'angle
+ * caché derrière la semelle qu'on vise.
+ */
+export function accrocher(
+  piece: Pick<PieceVue, 'solide' | 'pose'>,
+  touche: Touche,
+  souris: { readonly x: number; readonly y: number },
+  projeter: Projeter,
+  voit: (p: THREE.Vector3) => boolean,
+): PointMesure {
+  const { x, y, z, o } = piece.pose;
+  const poser = (a: ArrayLike<number>, k: number): THREE.Vector3 =>
+    new THREE.Vector3(o.x, o.y, o.z)
+      .addScaledVector(x as THREE.Vector3, a[k] as number)
+      .addScaledVector(y as THREE.Vector3, a[k + 1] as number)
+      .addScaledVector(z as THREE.Vector3, a[k + 2] as number);
+  const loin = (p: THREE.Vector3): number => {
+    const e = projeter(p);
+    return e ? Math.hypot(e.x - souris.x, e.y - souris.y) : Infinity;
+  };
+  const candidats: { point: PointMesure; ecart: number }[] = [];
+  const { accroches, aretes } = piece.solide;
+  for (let k = 0; k < accroches.length; k += 4) {
+    const p = poser(accroches, k);
+    const ecart = loin(p);
+    if (ecart > PX_POINT) continue;
+    candidats.push({ point: { p, accroche: accroches[k + 3] === NATURE.centre ? 'centre' : 'sommet' }, ecart });
+  }
+  for (let k = 0; k < aretes.length; k += 6) {
+    const [a, b] = [poser(aretes, k), poser(aretes, k + 3)];
+    const [ea, eb] = [projeter(a), projeter(b)];
+    if (!ea || !eb) continue;
+    const [ux, uy] = [eb.x - ea.x, eb.y - ea.y];
+    const l2 = ux * ux + uy * uy;
+    if (l2 < 1) continue;
+    const s = THREE.MathUtils.clamp(((souris.x - ea.x) * ux + (souris.y - ea.y) * uy) / l2, 0, 1);
+    if (Math.hypot(ea.x + s * ux - souris.x, ea.y + s * uy - souris.y) > PX_ARETE) continue;
+    const milieu = a.clone().lerp(b, 0.5);
+    // Une facette de congé a aussi un milieu : seul celui d'un vrai côté compte.
+    if (l2 > 900 && loin(milieu) <= PX_POINT) candidats.push({ point: { p: milieu, accroche: 'milieu' }, ecart: loin(milieu) + 1 });
+    const p = new THREE.Line3(a, b).closestPointToPoint(touche.point, true, new THREE.Vector3());
+    // Les arêtes passent après tous les points, quel que soit leur écart.
+    candidats.push({ point: { p, accroche: 'arete' }, ecart: PX_POINT * 2 + loin(p) });
+  }
+  candidats.sort((u, v) => u.ecart - v.ecart);
+  const pris = candidats.slice(0, 8).find((c) => voit(c.point.p));
+  return pris?.point ?? { p: touche.point, accroche: 'face' };
+}
+
+export class Metre {
+  private faites: Mesure[] = [];
+  private premier: PointMesure | null = null;
+  private vise: PointMesure | null = null;
+
+  get mesures(): readonly Mesure[] {
+    return this.faites;
+  }
+
+  get utile(): boolean {
+    return this.faites.length > 0 || this.premier !== null || this.vise !== null;
+  }
+
+  /** Point sous le pointeur, avant le clic. */
+  viser(p: PointMesure | null): void {
+    this.vise = p;
+  }
+
+  /** Pose un point ; rend la mesure qu'il achève. */
+  poser(p: PointMesure): Mesure | null {
+    if (!this.premier) {
+      this.premier = p;
+      return null;
+    }
+    const m = mesurer(this.premier, p);
+    this.premier = null;
+    if (m.distance < 0.05) return null;
+    this.faites.push(m);
+    return m;
+  }
+
+  /** Lâche le point en attente, ou rien. */
+  lacher(): boolean {
+    const avait = this.premier !== null;
+    this.premier = null;
+    return avait;
+  }
+
+  effacer(): void {
+    this.faites = [];
+    this.premier = null;
+    this.vise = null;
+  }
+
+  peindre(ctx: CanvasRenderingContext2D, projeter: Projeter): void {
+    for (const m of this.faites) tracerMesure(ctx, projeter, m, 1);
+    if (this.premier && this.vise) tracerMesure(ctx, projeter, mesurer(this.premier, this.vise), 0.75);
+    if (this.premier) marquer(ctx, projeter, this.premier);
+    if (this.vise) marquer(ctx, projeter, this.vise);
+  }
+}
+
+const mesurer = (a: PointMesure, b: PointMesure): Mesure => ({ a, b, distance: a.p.distanceTo(b.p) });
+
+const nombre = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
+
+/** Millimètres, au dixième seulement quand il dit quelque chose. */
+export const enMm = (v: number): string => nombre.format(Math.abs(v - Math.round(v)) < 0.05 ? Math.round(v) : v);
+
+const TRAIT = '#e0452f';
+
+function tracerMesure(ctx: CanvasRenderingContext2D, projeter: Projeter, m: Mesure, force: number): void {
+  const [a, b] = [projeter(m.a.p), projeter(m.b.p)];
+  if (!a || !b) return;
+  ctx.save();
+  ctx.globalAlpha = force;
+  // Liseré clair sous le trait : la cote se lit sur l'acier comme sur le fond.
+  for (const [largeur, couleur] of [
+    [4.5, 'rgba(255,255,255,0.85)'],
+    [2, TRAIT],
+  ] as const) {
+    ctx.lineWidth = largeur;
+    ctx.strokeStyle = couleur;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+  for (const p of [a, b]) {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 3.5, 0, 2 * Math.PI);
+    ctx.fillStyle = TRAIT;
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#fff';
+    ctx.stroke();
+  }
+  const texte = `${enMm(m.distance)} mm`;
+  ctx.font = '600 13px system-ui, sans-serif';
+  const l = ctx.measureText(texte).width + 14;
+  const [x, y] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+  ctx.beginPath();
+  ctx.roundRect(x - l / 2, y - 11, l, 22, 5);
+  ctx.fillStyle = TRAIT;
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(texte, x, y + 0.5);
+  ctx.restore();
+}
+
+/** Marque d'accrochage : une forme par nature, comme en dessin assisté. */
+function marquer(ctx: CanvasRenderingContext2D, projeter: Projeter, { p, accroche }: PointMesure): void {
+  const e = projeter(p);
+  if (!e) return;
+  const r = 6;
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  ctx.beginPath();
+  if (accroche === 'sommet') ctx.rect(-r, -r, 2 * r, 2 * r);
+  else if (accroche === 'centre') {
+    ctx.arc(0, 0, r + 1, 0, 2 * Math.PI);
+    ctx.moveTo(-r - 4, 0);
+    ctx.lineTo(r + 4, 0);
+    ctx.moveTo(0, -r - 4);
+    ctx.lineTo(0, r + 4);
+  } else if (accroche === 'milieu') {
+    ctx.moveTo(0, -r - 1);
+    ctx.lineTo(r + 1, r - 1);
+    ctx.lineTo(-r - 1, r - 1);
+    ctx.closePath();
+  } else if (accroche === 'arete') {
+    ctx.moveTo(-r, -r);
+    ctx.lineTo(r, r);
+    ctx.moveTo(r, -r);
+    ctx.lineTo(-r, r);
+  } else ctx.arc(0, 0, 3, 0, 2 * Math.PI);
+  ctx.lineWidth = 4.5;
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.stroke();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#12855a';
+  ctx.stroke();
+  ctx.restore();
+}

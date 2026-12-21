@@ -1,0 +1,28 @@
+/* Vue 3D : l'hôte d'une scène, et ce qui se pose par-dessus son image. */
+
+.hote-3d {
+  position: relative;
+}
+
+/*
+ * ⚠ La taille CSS du canvas doit être IMPOSÉE. Le moteur règle sa taille en
+ * pixels physiques (largeur × densité d'écran) sans toucher au style.
+ */
+.hote-3d > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+}
+
+.hote-3d > canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+
+/* Cotes mesurées et marque d'accrochage : le pointeur passe au travers. */
+.hote-3d > .calque-3d {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}

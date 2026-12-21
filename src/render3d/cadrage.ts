@@ -26,6 +26,8 @@ export function distanceDeCadrage(
   /** Largeur sur hauteur de la vue. */
   aspect: number,
   marge = 1.08,
+  /** Projection parallèle : un coin plus proche n'y paraît pas plus grand. */
+  parallele = false,
 ): number {
   const centre = boite.getCenter(new THREE.Vector3());
   const versCamera = direction.clone().normalize();
@@ -51,7 +53,7 @@ export function distanceDeCadrage(
     for (const y of [boite.min.y, boite.max.y]) {
       for (const z of [boite.min.z, boite.max.z]) {
         const v = new THREE.Vector3(x, y, z).sub(centre);
-        const profondeur = v.dot(versCamera); // > 0 : coin du côté de la caméra
+        const profondeur = parallele ? 0 : v.dot(versCamera); // > 0 : coin du côté de la caméra
         if (indetermine) {
           const rho = Math.hypot(v.dot(droite), v.dot(hautEcran));
           d = Math.max(d, profondeur + rho / Math.min(th, tv));

@@ -6,7 +6,8 @@ import type { ColorMode } from '../../render3d/colorMaps';
 import { Legende, LegendeTaux } from './Vue3dLegendes';
 import { FicheBarre, FicheJarret, FicheTole } from './Vue3dFiches';
 import { trouverRaccourci } from '../raccourcis';
-import { useGrilleDuTheme } from '../useGrilleDuTheme';
+import { useThemeDeScene } from '../useThemeDeScene';
+import type { Mesure } from '../../render3d/metre';
 import { SteelScene, type ClipConfig, type StandardView } from '../../render3d/scene';
 import { metres, mm, num } from '../format';
 
@@ -32,7 +33,7 @@ export function Vue3dPanel(): JSX.Element {
   const [masques, setMasques] = useState<ReadonlySet<string>>(new Set());
   const [isole, setIsole] = useState<ReadonlySet<string> | null>(null);
   const [clip, setClip] = useState<ClipConfig | null>(null);
-  const [mesure, setMesure] = useState<number | null>(null);
+  const [mesure, setMesure] = useState<Mesure | null>(null);
   const [modeMesure, setModeMesure] = useState(false);
   const [grille, setGrille] = useState(true);
   const [aretes, setAretes] = useState(true);
@@ -71,7 +72,7 @@ export function Vue3dPanel(): JSX.Element {
   // rien reconstruire — chaque modification du projet change aussi le rapport.
   useEffect(() => scene.current?.setColorMode(colorMode, rapport.byMark), [colorMode, rapport]);
 
-  useGrilleDuTheme(scene);
+  useThemeDeScene(scene);
 
   useEffect(() => scene.current?.setHidden(masques), [masques]);
   useEffect(() => scene.current?.setIsolated(isole), [isole]);
@@ -176,7 +177,7 @@ export function Vue3dPanel(): JSX.Element {
           </label>
           <CoupeDynamique scene={scene} clip={clip} setClip={setClip} />
         </div>
-        {mesure !== null && <span className="mesure">{mm(mesure)} mm ({metres(mesure)} m)</span>}
+        {mesure !== null && <span className="mesure">{mm(mesure.distance)} mm ({metres(mesure.distance)} m)</span>}
         {(masques.size > 0 || isole !== null) && (
           <button
             type="button"
