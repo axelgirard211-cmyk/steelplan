@@ -4,7 +4,7 @@ import { buildProject } from '../../core/build/buildProject';
 import { DEFAULT_PROJECT } from '../../core/model/defaults';
 import { projection } from '../calque';
 import { emprise } from '../gpu/moteur';
-import { accrocher, enMm, Metre, type PointMesure } from '../metre';
+import { accrocher, enMm, Metre, placeDeLaCote, type PointMesure } from '../metre';
 import { piecesDuModele, type PieceVue } from '../pieces';
 
 const model = buildProject(DEFAULT_PROJECT);
@@ -92,5 +92,27 @@ describe('mètre', () => {
   it('n’écrit le dixième de millimètre que lorsqu’il dit quelque chose', () => {
     expect(enMm(5999.98)).toBe(enMm(6000));
     expect(enMm(12.46)).toBe('12,5');
+  });
+
+  it('écarte l’étiquette d’un trait trop court pour la porter', () => {
+    const l = 40;
+    const milieu = { x: 100, y: 100 };
+    const autour = (dx: number, dy: number): [{ x: number; y: number }, { x: number; y: number }] => [
+      { x: 100 - dx, y: 100 - dy },
+      { x: 100 + dx, y: 100 + dy },
+    ];
+    // Assez long : au milieu, le trait dépasse de part et d'autre.
+    expect(placeDeLaCote(...autour(60, 0), l)).toEqual(milieu);
+    expect(placeDeLaCote(...autour(0, 30), l)).toEqual(milieu);
+    for (const [dx, dy] of [[30, 0], [-30, 5], [20, 15], [0, 10], [0, 0]] as const) {
+      const [a, b] = autour(dx, dy);
+      const c = placeDeLaCote(a, b, l);
+      expect(c.y).toBeLessThanOrEqual(100);
+      // Ni ses bouts, ni aucun point du trait, ne passent dessous.
+      for (let k = 0; k <= 10; k++) {
+        const [x, y] = [a.x + ((b.x - a.x) * k) / 10, a.y + ((b.y - a.y) * k) / 10];
+        expect(Math.abs(x - c.x) >= l || Math.abs(y - c.y) >= 11, `${dx},${dy} point ${k}`).toBe(true);
+      }
+    }
   });
 });

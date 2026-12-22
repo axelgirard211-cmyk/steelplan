@@ -163,6 +163,28 @@ export const enMm = (v: number): string => nombre.format(Math.abs(v - Math.round
 
 const TRAIT = '#e0452f';
 
+type Px = NonNullable<ReturnType<Projeter>>;
+
+/** Demi-hauteur d'une étiquette ; trait à laisser voir de chaque côté ; écart quand elle s'écarte (px). */
+const ETIQUETTE = { demi: 11, depasse: 12, ecart: 12 } as const;
+
+/**
+ * Centre de l'étiquette d'une cote, de demi-largeur `l` : au milieu du trait, ou à
+ * côté, au-dessus de préférence, quand elle le cacherait.
+ */
+export function placeDeLaCote(a: Px, b: Px, l: number): Px {
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  const long = Math.hypot(dx, dy);
+  const milieu = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  // Normale au trait, tournée vers le haut. Vu en bout, il n'en a pas : la verticale.
+  const s = long < 1 ? 0 : (dx < 0 ? -1 : 1) / long;
+  const n = s === 0 ? { x: 0, y: -1 } : { x: dy * s, y: -dx * s };
+  const cache = Math.min(l / Math.abs(n.y), ETIQUETTE.demi / Math.abs(n.x));
+  if (long / 2 - cache >= ETIQUETTE.depasse) return milieu;
+  const recul = l * Math.abs(n.x) + ETIQUETTE.demi * Math.abs(n.y) + ETIQUETTE.ecart;
+  return { x: milieu.x + n.x * recul, y: milieu.y + n.y * recul };
+}
+
 function tracerMesure(ctx: CanvasRenderingContext2D, projeter: Projeter, m: Mesure, force: number): void {
   const [a, b] = [projeter(m.a.p), projeter(m.b.p)];
   if (!a || !b) return;
@@ -193,9 +215,9 @@ function tracerMesure(ctx: CanvasRenderingContext2D, projeter: Projeter, m: Mesu
   const texte = `${enMm(m.distance)} mm`;
   ctx.font = '600 13px system-ui, sans-serif';
   const l = ctx.measureText(texte).width + 14;
-  const [x, y] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+  const { x, y } = placeDeLaCote(a, b, l / 2);
   ctx.beginPath();
-  ctx.roundRect(x - l / 2, y - 11, l, 22, 5);
+  ctx.roundRect(x - l / 2, y - ETIQUETTE.demi, l, 2 * ETIQUETTE.demi, 5);
   ctx.fillStyle = TRAIT;
   ctx.fill();
   ctx.lineWidth = 1.5;
