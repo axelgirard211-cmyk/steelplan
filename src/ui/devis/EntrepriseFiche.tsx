@@ -20,20 +20,30 @@ const CHAMPS: readonly { readonly cle: Texte; readonly libelle: string; readonly
 ];
 
 /** L'en-tête de l'entreprise : saisi une fois, repris par tous les devis du poste. */
-export function EntrepriseFiche({ e, memorisee, onChange }: { e: Entreprise; memorisee: boolean; onChange: (e: Entreprise) => void }): JSX.Element {
+export function EntrepriseFiche({
+  e,
+  memorisee,
+  onChange,
+}: {
+  e: Entreprise;
+  memorisee: boolean;
+  /** Une modification à appliquer à la dernière saisie, et non à celle qu'affichait la fiche. */
+  onChange: (maj: (avant: Entreprise) => Entreprise) => void;
+}): JSX.Element {
   const fichier = useRef<HTMLInputElement>(null);
   const [erreur, setErreur] = useState<string | null>(null);
 
-  const changer = (cle: Texte | 'adresse', v: string): void => {
-    const suite = { ...e, [cle]: v };
-    // Le numéro de TVA français se calcule du SIRET : inutile de le demander deux fois.
-    onChange(cle === 'siret' && e.tvaIntracom.trim() === '' ? { ...suite, tvaIntracom: tvaDuSiret(v) } : suite);
-  };
+  const changer = (cle: Texte | 'adresse', v: string): void =>
+    onChange((avant) => {
+      const suite = { ...avant, [cle]: v };
+      // Le numéro de TVA français se calcule du SIRET : inutile de le demander deux fois.
+      return cle === 'siret' && avant.tvaIntracom.trim() === '' ? { ...suite, tvaIntracom: tvaDuSiret(v) } : suite;
+    });
   const choisirLogo = (f: File | undefined): void => {
     if (!f) return;
     setErreur(null);
     lireLogo(f)
-      .then((logo) => onChange({ ...e, logo }))
+      .then((logo) => onChange((avant) => ({ ...avant, logo })))
       .catch(() => setErreur('Image illisible : choisissez un fichier PNG ou JPEG.'));
   };
 
@@ -48,7 +58,7 @@ export function EntrepriseFiche({ e, memorisee, onChange }: { e: Entreprise; mem
             {e.logo ? 'Remplacer' : 'Choisir une image'}
           </button>
           {e.logo && (
-            <button type="button" className="plat" onClick={() => onChange({ ...e, logo: null })}>
+            <button type="button" className="plat" onClick={() => onChange((avant) => ({ ...avant, logo: null }))}>
               Retirer
             </button>
           )}
