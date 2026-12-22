@@ -167,7 +167,7 @@ function Resultat({
               <th>Actuel</th>
               <th>Proposé</th>
               <th className="nombre">Taux</th>
-              <th className="nombre">kg/m</th>
+              <th className="nombre grandeur">kg/m</th>
               <th>Motif</th>
             </tr>
           </thead>
@@ -175,8 +175,8 @@ function Resultat({
             {prop.changements.map((c) => (
               <tr key={c.poste}>
                 <td>{c.poste}</td>
-                <td>{c.avant}</td>
-                <td>
+                <td className="profil">{c.avant}</td>
+                <td className="profil">
                   <strong>{c.apres}</strong>
                 </td>
                 <td className="nombre">

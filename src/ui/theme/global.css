@@ -799,6 +799,58 @@ p.avertissement.fort {
   max-width: 100%;
   min-width: 0;
   margin-bottom: 16px;
+  border: 1px solid var(--bord);
+  border-radius: 8px;
+  background: var(--fond-panneau);
+}
+
+/* Les tableaux qui se déplient ou se saisissent. Mêmes traits que `table.profils`,
+   mais ils portent surtout des mots : seules les colonnes `.nombre` vont à droite. */
+table.nomenclature {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+table.nomenclature th,
+table.nomenclature td {
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--bord);
+  text-align: left;
+}
+
+table.nomenclature > thead th {
+  background: var(--fond-alt);
+  color: var(--texte-doux);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  border-bottom-color: var(--bord-fort);
+}
+
+table.nomenclature .nombre {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Une grandeur et son unité gardent leur casse : « My (kN·m) », pas « MY (KN·M) ». */
+table.nomenclature > thead th.grandeur {
+  text-transform: none;
+}
+
+table.nomenclature > tbody > tr:last-child > td {
+  border-bottom: none;
+}
+
+table.nomenclature > tbody > tr.depliable {
+  cursor: pointer;
+}
+
+table.nomenclature > tbody > tr.depliable:hover > td {
+  background: var(--accent-doux);
 }
 
 .nomenclature tr.depasse {
@@ -806,12 +858,54 @@ p.avertissement.fort {
 }
 
 .nomenclature td.sansobjet {
-  color: var(--texte-doux);
-  opacity: 0.6;
+  color: color-mix(in srgb, var(--texte-doux) 60%, transparent);
+}
+
+/* Un nom de profil ne se coupe pas : « CHS » d'un côté, « 60.3×4 » de l'autre. */
+.nomenclature td.profil {
+  white-space: nowrap;
+}
+
+.nomenclature td.au-dela {
+  color: var(--erreur);
+  font-weight: 600;
+}
+
+/* La couleur à gauche du nombre, sur la même ligne. */
+.nomenclature .pastille {
+  display: inline-block;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+
+/* Une fiche qui porte des phrases ou un tableau prend deux colonnes, s'il y en a deux. */
+@media (min-width: 680px) {
+  .grille-fiches > .sur-deux {
+    grid-column: span 2;
+  }
+}
+
+.note.sous-titre {
+  margin: -6px 0 10px;
+}
+
+.fiche .liste-hypotheses {
+  margin-bottom: 0;
 }
 
 .nomenclature tr.detail > td {
   background: var(--fond-alt);
+}
+
+/* Le tableau déplié : resserré, et ses nombres près de leur libellé. */
+.nomenclature tr.detail table.nomenclature {
+  width: auto;
+  min-width: min(100%, 640px);
+  margin-bottom: 8px;
+}
+
+.nomenclature tr.detail table.nomenclature td {
+  padding: 4px 24px 4px 4px;
 }
 
 .detail-verif {
