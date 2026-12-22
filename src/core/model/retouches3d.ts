@@ -215,7 +215,17 @@ export const aLaMain = (p: { readonly freeMembers: readonly unknown[]; readonly 
 /** Préfixes d'identifiant des pièces ajoutées : le générateur n'en produit aucun. */
 export const PREFIXE = { barre: 'LIBRE-', tole: 'TOLE-', jarret: 'JARRET-', soudure: 'CORDON-' } as const;
 
-export const estAjoutee = (id: string): boolean => Object.values(PREFIXE).some((p) => id.startsWith(p));
+/**
+ * Cette pièce, la main l'a-t-elle ajoutée ?
+ *
+ * ⚠ « LIBRE-L3-PLA » ne l'est pas : c'est la platine que le GÉNÉRATEUR pose sur la
+ * barre ajoutée L3. Elle suit cette barre, s'efface et se retouche comme les siennes.
+ */
+export const estAjoutee = (id: string): boolean => AJOUTEE.test(id);
+const AJOUTEE = new RegExp(`^(?:${Object.values(PREFIXE).join('|')})[^-]*$`);
+
+/** Ajoutée, ou posée par le générateur sur une pièce ajoutée. */
+export const tientAUneAjoutee = (id: string): boolean => Object.values(PREFIXE).some((p) => id.startsWith(p));
 
 /** Provenance d'un trou percé à la main : il ne reçoit de boulon que s'il a un vis-à-vis. */
 export const A_LA_MAIN = 'à la main';

@@ -113,7 +113,9 @@ describe('copier', () => {
     expect(copie.holes.length).toBe(original.holes.length);
     expect(piece(n.plates, `${copie.id}-PLP`).thickness).toBe(40);
     expect(piece(n.welds, `${copie.id}-PLP-SO`).throat).toBe(9);
-    expect(n.constats).toEqual([]);
+    // Le trou rebouché laisse seul celui de la platine d'en face ; la copie n'ajoute aucune remarque.
+    expect(m.constats.map((c) => c.piece)).toEqual(['2-PG-PLA']);
+    expect(n.constats).toEqual(m.constats);
   });
 
   it('retourne une demi-ferme en miroir', () => {

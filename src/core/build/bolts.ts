@@ -3,7 +3,6 @@ import { EN_ATTENTE, type Hole } from '../geometry/holes';
 import { memberFrame, sectionPointAt, type Member } from '../geometry/member';
 import { sectionOutline, type Pt2 } from '../geometry/section';
 import { add, cross, dot, normalize, scale, sub, type Vec3 } from '../math/vec3';
-import { A_LA_MAIN } from '../model/retouches3d';
 import type { Plate } from './types';
 
 /**
@@ -48,13 +47,15 @@ interface Occurrence {
   readonly d: number;
   /** Nature de la tôle, ou rôle de la barre. */
   readonly nature: string;
-  /**
-   * Seul, ce trou reçoit-il quand même une tige ? Oui sous une platine de pied,
-   * où c'est le béton qui le prolonge. Non dans une autre tôle, ni pour un trou
-   * percé à la main : il n'a rien à serrer tant qu'aucune pièce ne lui fait face.
-   */
-  readonly tigeSeule: boolean;
+  /** Pièce pour laquelle ce trou de barre a été percé ; `null` dans une tôle. */
+  readonly pour: string | null;
 }
+
+/**
+ * Seul, un trou ne reçoit de tige que sous une platine de pied, où c'est le béton
+ * qui le prolonge. Ailleurs, il n'a rien à serrer.
+ */
+const tigeSeule = (o: Occurrence): boolean => o.nature === 'platine-pied';
 
 type Emploi = Pick<BoltPlacement, 'usage' | 'reglage'>;
 
@@ -107,16 +108,41 @@ export function listerBoulons(
   plates: readonly Plate[],
 ): readonly BoltPlacement[] {
   // La même liste sert au métré, à la 3D, à l'IFC et à chaque planche de détail.
-  const connue = LISTES.get(members);
-  if (connue?.plates === plates) return connue.boulons;
-  const boulons = chercherLesBoulons(members, plates);
-  LISTES.set(members, { plates, boulons });
-  return boulons;
+  return apparier(members, plates).boulons;
 }
 
-const LISTES = new WeakMap<readonly Member[], { readonly plates: readonly Plate[]; readonly boulons: readonly BoltPlacement[] }>();
+/** Un trou auquel rien ne fait face : il ne reçoit pas de boulon. */
+export interface TrouSeul {
+  readonly piece: string;
+  readonly centre: Vec3;
+  /** Pièce pour laquelle il a été percé dans une barre ; `null` dans une tôle. */
+  readonly pour: string | null;
+}
 
-function chercherLesBoulons(members: readonly Member[], plates: readonly Plate[]): BoltPlacement[] {
+export const trousSeuls = (members: readonly Member[], plates: readonly Plate[]): readonly TrouSeul[] => apparier(members, plates).seuls;
+
+interface Appariement {
+  readonly plates: readonly Plate[];
+  readonly boulons: readonly BoltPlacement[];
+  readonly seuls: readonly TrouSeul[];
+}
+
+const LISTES = new WeakMap<readonly Member[], Appariement>();
+
+function apparier(members: readonly Member[], plates: readonly Plate[]): Appariement {
+  const connue = LISTES.get(members);
+  if (connue?.plates === plates) return connue;
+  const groupes = regrouperCoaxiaux(occurrencesDe(members, plates));
+  const neuve: Appariement = {
+    plates,
+    boulons: groupes.filter((g) => g.length > 1 || tigeSeule(g[0] as Occurrence)).map(placer),
+    seuls: groupes.flatMap((g) => (g.length === 1 && !tigeSeule(g[0] as Occurrence) ? g : [])),
+  };
+  LISTES.set(members, neuve);
+  return neuve;
+}
+
+function occurrencesDe(members: readonly Member[], plates: readonly Plate[]): Occurrence[] {
   const occurrences: Occurrence[] = [];
   const liernes = new Set(members.filter((m) => m.role === 'lierne').map((m) => m.id));
   for (const m of members) {
@@ -134,7 +160,7 @@ function chercherLesBoulons(members: readonly Member[], plates: readonly Plate[]
         piece: m.id,
         d: h.d,
         nature: m.role,
-        tigeSeule: h.from !== A_LA_MAIN,
+        pour: h.from,
       });
     }
   }
@@ -148,13 +174,11 @@ function chercherLesBoulons(members: readonly Member[], plates: readonly Plate[]
         piece: pl.id,
         d: h.d,
         nature: pl.kind,
-        tigeSeule: pl.kind === 'platine-pied',
+        pour: null,
       });
     }
   }
-
-  const groupes = regrouperCoaxiaux(occurrences);
-  return groupes.filter((g) => g.length > 1 || g[0]?.tigeSeule).map((g) => placer(g));
+  return occurrences;
 }
 
 /**
@@ -211,6 +235,17 @@ export function compterBoulons(
 
 /** Tolérance d'alignement de deux trous sur une même tige (mm). */
 const TOL_LATERALE = 1.5;
+/** Vide qu'une cale comble entre deux pièces percées l'une pour l'autre (mm). */
+const CALAGE_MAXI = 120;
+
+/** `b` est-il sur la droite de perçage de `a` ? Sa distance le long de cette droite, ou `null`. */
+function surLaMemeTige(a: Occurrence, b: Occurrence): number | null {
+  if (b.piece === a.piece || b.d !== a.d || Math.abs(dot(a.axe, b.axe)) < 0.999) return null;
+  const ab = sub(b.centre, a.centre);
+  const axial = dot(ab, a.axe);
+  const lat = sub(ab, scale(a.axe, axial));
+  return Math.hypot(lat.x, lat.y, lat.z) > TOL_LATERALE ? null : Math.abs(axial);
+}
 
 /**
  * Union des trous coaxiaux et contigus. Deux trous appartiennent à la même tige
@@ -260,20 +295,37 @@ function regrouperCoaxiaux(occ: readonly Occurrence[]): Occurrence[][] {
           for (const j of grille.get(cle(cx + dx, cy + dy, cz + dz)) ?? []) {
             if (j <= i) continue;
             const b = occ[j] as Occurrence;
-            if (b.piece === a.piece || b.d !== a.d) continue;
-            // Axes parallèles, puis b sur la droite de a, puis contiguïté.
-            if (Math.abs(dot(a.axe, b.axe)) < 0.999) continue;
-            const ab = sub(b.centre, a.centre);
-            const axial = dot(ab, a.axe);
-            const lat = sub(ab, scale(a.axe, axial));
-            if (Math.hypot(lat.x, lat.y, lat.z) > TOL_LATERALE) continue;
-            if (Math.abs(axial) > a.epaisseur + b.epaisseur + 1) continue;
+            const ecart = surLaMemeTige(a, b);
+            if (ecart === null || ecart > a.epaisseur + b.epaisseur + 1) continue;
             parent[racine(j)] = racine(i);
           }
         }
       }
     }
   });
+
+  /*
+   * ⚠ Percées l'une POUR l'autre, deux barres peuvent ne pas se toucher : au
+   * pignon, la lisse file sur le poteau d'angle et passe à trente millimètres du
+   * potelet, moins large. Une cale comble le vide, et UN boulon les serre. Chaque
+   * trou recevait le sien : soixante-douze boulons commandés pour trente-six.
+   */
+  const taille = new Map<number, number>();
+  occ.forEach((_, i) => taille.set(racine(i), (taille.get(racine(i)) ?? 0) + 1));
+  const seuls = occ.flatMap((o, i) => (o.pour !== null && taille.get(racine(i)) === 1 ? [i] : []));
+  const parPiece = new Map<string, number[]>();
+  for (const i of seuls) {
+    const { piece } = occ[i] as Occurrence;
+    parPiece.set(piece, [...(parPiece.get(piece) ?? []), i]);
+  }
+  for (const i of seuls) {
+    const a = occ[i] as Occurrence;
+    for (const j of parPiece.get(a.pour as string) ?? []) {
+      const b = occ[j] as Occurrence;
+      const ecart = b.pour === a.piece ? surLaMemeTige(a, b) : null;
+      if (ecart !== null && ecart <= a.epaisseur + b.epaisseur + CALAGE_MAXI) parent[racine(j)] = racine(i);
+    }
+  }
 
   const groupes = new Map<number, Occurrence[]>();
   occ.forEach((o, i) => {
@@ -300,7 +352,11 @@ function placer(g: readonly Occurrence[]): BoltPlacement {
   const ref = scale(a0, versHaut);
   const tries = [...g].sort((x, y) => dot(y.centre, ref) - dot(x.centre, ref));
   const tete = tries[0] as Occurrence;
-  const grip = g.reduce((s, o) => s + o.epaisseur, 0);
+  const metal = g.reduce((s, o) => s + o.epaisseur, 0);
+  // De la première face à la dernière, cale comprise ; au contact, c'est l'épaisseur de métal.
+  const [haut, bas] = [tete, tries.at(-1) as Occurrence];
+  const portee = dot(sub(haut.centre, bas.centre), ref) + (haut.epaisseur + bas.epaisseur) / 2;
+  const grip = portee > metal + 1.5 ? portee : metal;
   const seule = g.length === 1 ? (g[0] as Occurrence) : null;
   return {
     at: add(tete.centre, scale(ref, tete.epaisseur / 2)),

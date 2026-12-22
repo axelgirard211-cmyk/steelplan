@@ -27,6 +27,8 @@ export const PLAFONDS = {
   jarretsLibres: 1_000,
   souduresLibres: 5_000,
   trousAjoutes: 20_000,
+  /** Au-delà, une pièce posée à la main est une faute de frappe : le bâtiment n'est plus dans la vue. */
+  eloignement: 1_000_000,
   /** Toutes familles confondues : portiques, pannes, liernes, lisses, potelets, fermes. */
   barres: 50_000,
 } as const;

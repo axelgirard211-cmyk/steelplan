@@ -204,9 +204,9 @@ describe('trous percés et rebouchés à la main', () => {
     if (!h) throw new Error('poteau sans trou');
     const m = retoucher(D, { trousDeBarre: { '2-PG': { rebouches: [placeDuTrou(h, longueurAxe(po))], ajoutes: [] } } });
     expect(piece(m.members, '2-PG').holes).toHaveLength(po.holes.length - 1);
-    // Le trou d'en face, resté seul, ne reçoit plus de boulon.
+    // Le trou d'en face, resté seul, ne reçoit plus de boulon, et le modèle le dit.
     expect(boulons(m)).toBe(boulons(M) - 1);
-    expect(m.constats).toEqual([]);
+    expect(m.constats.map((c) => [c.piece, c.nature])).toEqual([['2-PG-PLA', 'sans-vis-a-vis']]);
   });
 
   it('se percent depuis le bout le plus proche, qui peut être l’autre', () => {

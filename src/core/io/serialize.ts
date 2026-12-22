@@ -215,7 +215,9 @@ function parseFreeMember(raw: unknown, path: string): FreeMember {
     rotation: 0,
     label: '',
   };
-  return { ...(mergeWithDefaults(gabarit, raw, path) as FreeMember), ...lireFacultatifsDeBarre(raw, path) };
+  const lue = mergeWithDefaults(gabarit, raw, path) as FreeMember;
+  // Un tiret y séparerait la barre de ce que le générateur pose dessus (« LIBRE-L3-PLA »).
+  return { ...lue, id: lue.id.replace(/-/g, '_'), ...lireFacultatifsDeBarre(raw, path) };
 }
 
 /** Une ouverture de façade, relue sur un gabarit explicite. */

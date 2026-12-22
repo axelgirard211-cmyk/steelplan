@@ -23,7 +23,7 @@ import { fenteDuPlat, longueurSoudeeDuGousset } from './contreventement';
  */
 
 /** Épaisseur de la paroi la plus mince d'un profil : c'est elle qui borne la gorge. */
-function paroiMini(profil: ReturnType<typeof getProfile>): number {
+export function paroiMini(profil: ReturnType<typeof getProfile>): number {
   return Math.min(epaisseurParoi(profil, { through: 'y' }), epaisseurParoi(profil, { through: 'z' }));
 }
 
@@ -118,10 +118,10 @@ const milieu = (a: Vec3, b: Vec3): Vec3 => scale(add(a, b), 0.5);
 
 /**
  * Cordon d'une tôle posée à la main sur une barre. À PLAT sur une de ses faces,
- * elle est soudée sur son pourtour ; debout, par un angle double le long du bord
- * qui touche la barre.
+ * elle est soudée sur son pourtour ; en BOUT, sur celui du profil qu'elle coiffe ;
+ * debout, par un angle double le long du bord qui touche la barre.
  */
-function soudureDUneToleLibre(pl: Plate, piece: Member): Weld {
+export function soudureDUneToleLibre(pl: Plate, piece: Member): Weld {
   const profil = getProfile(piece.profileId);
   const f = memberFrame(piece);
   const n = cross(pl.u, pl.v);
@@ -131,6 +131,9 @@ function soudureDUneToleLibre(pl: Plate, piece: Member): Weld {
   const ame = profil.shape === 'I' ? [profil.tw / 2, profil.b / 2] : [profil.b / 2];
   const aPlat = contre(f.az, [profil.h / 2]) || contre(f.ay, ame);
   const gorge = gorgeUsuelle(paroiMini(profil), pl.thickness);
+  if (contreUnAbout(piece, pl)) {
+    return weld(`${pl.id}-SO`, 'angle', gorge, profil.perimeter, [piece.id, pl.id], surLAbout(piece, pl, profil.h / 2), `tôle soudée en bout de ${profil.id}`, { pourtour: true });
+  }
   const cotes = pl.outline.map((a, i) => [a, pl.outline[(i + 1) % pl.outline.length] as Pt2] as const);
   const long = ([a, b]: readonly [Pt2, Pt2]): number => Math.hypot(b.y - a.y, b.z - a.z);
   if (aPlat) {
@@ -148,6 +151,17 @@ function soudureDUneToleLibre(pl: Plate, piece: Member): Weld {
     .filter((c) => c.l > 1)
     .sort((a, b) => a.ecart - b.ecart || b.l - a.l)[0];
   return weld(`${pl.id}-SO`, 'angle-double', gorge, bord?.l ?? 0, [piece.id, pl.id], bord?.at ?? pl.origin, `tôle soudée sur ${profil.id}`);
+}
+
+/** La tôle coiffe-t-elle un bout de cette barre, à plat contre sa coupe ? */
+function contreUnAbout(m: Member, pl: Plate): boolean {
+  const f = memberFrame(m);
+  const n = cross(pl.u, pl.v);
+  const cz = dot(sub(pl.origin, m.start), f.az);
+  const cy = dot(sub(pl.origin, m.start), f.ay);
+  const profil = getProfile(m.profileId);
+  if (Math.abs(cy) > profil.b / 2 || Math.abs(cz) > profil.h / 2) return false;
+  return [m.cutStart, m.cutEnd].some((c) => Math.abs(dot(n, c.normal)) > 0.9998 && Math.abs(Math.abs(dot(sub(pl.origin, c.point), c.normal)) - pl.thickness / 2) < 3);
 }
 
 /** Point d'une tôle donné dans son repère local. */

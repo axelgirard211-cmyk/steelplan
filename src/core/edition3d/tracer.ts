@@ -56,7 +56,6 @@ export type RefusDeContour = 'sommets' | 'aplati' | 'croise';
 /** Un contour qui se découpe : trois sommets, une aire, et des bords qui ne se croisent pas. */
 export function contourImpossible(pts: readonly Pt2[]): RefusDeContour | null {
   if (pts.length < 3 || pts.length > 500) return 'sommets';
-  if (Math.abs(polygonArea(pts)) < 1) return 'aplati';
   const cote = (a: Pt2, b: Pt2, q: Pt2): number => Math.sign((b.y - a.y) * (q.z - a.z) - (b.z - a.z) * (q.y - a.y));
   for (let i = 0; i < pts.length; i++) {
     const [a, b] = [pts[i] as Pt2, pts[(i + 1) % pts.length] as Pt2];
@@ -66,7 +65,8 @@ export function contourImpossible(pts: readonly Pt2[]): RefusDeContour | null {
       if (cote(a, b, e) * cote(a, b, f) < 0 && cote(e, f, a) * cote(e, f, b) < 0) return 'croise';
     }
   }
-  return null;
+  // En dernier : deux boucles croisées et égales ont, elles aussi, une aire nulle.
+  return Math.abs(polygonArea(pts)) < 1 ? 'aplati' : null;
 }
 
 export interface ToleTracee {
@@ -112,10 +112,10 @@ export function tracerTole(p: ProjectParams, m: StructuralModel, t: ToleTracee):
   return creation(c, id);
 }
 
-/** Sommets d'une tôle, dans l'espace, à mi-épaisseur. */
-export function sommetsDe(pl: Plate): Vec3[] {
+/** Sommets d'une tôle, dans l'espace, à mi-épaisseur ; ou ceux d'un autre contour dans son plan. */
+export function sommetsDe(pl: Plate, contour: readonly Pt2[] = pl.outline): Vec3[] {
   const { u, v } = plateFrame(pl);
-  return pl.outline.map((q) => add(pl.origin, add(scale(u, q.y), scale(v, q.z))));
+  return contour.map((q) => add(pl.origin, add(scale(u, q.y), scale(v, q.z))));
 }
 
 /** Donne à une tôle un autre contour ; les trous qui n'y sont plus s'en vont avec la chute. */
@@ -148,15 +148,21 @@ export function redessiner(p: ProjectParams, m: StructuralModel, id: string, con
 export function rogner(p: ProjectParams, m: StructuralModel, id: string, face: Face, garder: Vec3): Retouche | RefusDeContour {
   const pl = m.plates.find((x) => x.id === id);
   if (!pl) return 'sommets';
+  const contour = contourRogne(pl, face, garder);
+  return contour ? redessiner(p, m, id, contour) : 'aplati';
+}
+
+/** Ce qui resterait d'une tôle coupée suivant une face ; `null` si la face est dans son plan. */
+export function contourRogne(pl: Plate, face: Face, garder: Vec3): Pt2[] | null {
   const { u, v } = plateFrame(pl);
   const n = { y: dot(face.normale, u), z: dot(face.normale, v) };
   const l = Math.hypot(n.y, n.z);
-  if (l < 0.02) return 'aplati'; // la face est dans le plan de la tôle
+  if (l < 0.02) return null;
   const c = dot(sub(face.point, pl.origin), face.normale) / l;
   const [ny, nz] = [n.y / l, n.z / l];
   const g = sub(garder, pl.origin);
   const cote = dot(g, u) * ny + dot(g, v) * nz <= c ? 1 : -1;
-  return redessiner(p, m, id, couperDemiPlan(pl.outline, { y: ny * cote, z: nz * cote }, c * cote));
+  return couperDemiPlan(pl.outline, { y: ny * cote, z: nz * cote }, c * cote);
 }
 
 export function dansLeContour(q: Pt2, poly: readonly Pt2[]): boolean {

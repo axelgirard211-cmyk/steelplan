@@ -8,6 +8,7 @@ import type { MemberRole } from '../geometry/member';
 import { polygonArea, type Pt2 } from '../geometry/section';
 import type { WeldType } from '../geometry/weld';
 import { dot, normalize, scale, sub, v3, type Vec3 } from '../math/vec3';
+import { PLAFONDS } from '../model/plafonds';
 import { SANS_RETOUCHE_3D } from '../model/retouches3d';
 import type {
   Entaille,
@@ -36,7 +37,7 @@ import { borne, booleen, echec, facultatif, liste, objet, parmi, texte } from '.
  */
 
 /** Un kilomètre : au-delà, aucune pièce de charpente. */
-const LOIN = 1e6;
+const LOIN = PLAFONDS.eloignement;
 
 const ROLES: Readonly<Record<MemberRole, true>> = {
   poteau: true,

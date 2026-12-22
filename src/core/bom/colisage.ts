@@ -177,11 +177,12 @@ export function colisage(
     for (const e of aCharger) {
       const n = e.quantite;
       const longueur = e.longueur;
-      if (longueur > transport.longueurUtile) {
-        horsGabarit.push({ mark: e.mark, longueur, masse: e.unitaire * n });
+      const unitaire = e.unitaire;
+      // ⚠ Trop longue, ou à elle seule plus lourde que la charge : aucun colis ne la prendra jamais.
+      if (longueur > transport.longueurUtile || unitaire > transport.chargeUtile) {
+        horsGabarit.push({ mark: e.mark, longueur, masse: unitaire * n });
         continue;
       }
-      const unitaire = e.unitaire;
 
       /*
        * ⚠ Un repère peut être SCINDÉ entre plusieurs colis : cinquante pannes

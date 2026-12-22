@@ -4,7 +4,7 @@ import type { Assemblees } from '../analysis/retouches';
 import type { Member } from '../geometry/member';
 import type { StructuralModel } from '../build/types';
 import type { ProjectParams } from '../model/project';
-import { estAjoutee } from '../model/retouches3d';
+import { estAjoutee, tientAUneAjoutee } from '../model/retouches3d';
 import { comptesDePalees, type Famille } from './palees';
 import { fusionner, type CheckLine, type NonVerifie, type TauxDePiece } from './types';
 
@@ -151,7 +151,8 @@ export function retouchesAuRapport(p: ProjectParams, model: StructuralModel, sui
     ...Object.keys(r.toles),
     ...Object.keys(r.trousDeTole),
     ...[...Object.keys(r.soudures)].flatMap((id) => model.welds.find((w) => w.id === id)?.between[1] ?? []),
-    ...model.plates.filter((pl) => estAjoutee(pl.id)).map((pl) => pl.id),
+    // Sur une barre ajoutée, celles du générateur aussi : rien ne dit que le détail courant lui convienne.
+    ...model.plates.filter((pl) => tientAUneAjoutee(pl.id)).map((pl) => pl.id),
   ].filter((id) => parId.has(id));
   if (toles.length > 0) {
     h.push(`⚠ Assemblages retouchés à la main : ${nommer(toles)}. La vérification des assemblages porte sur le détail courant du projet, non sur ces tôles : elles restent à justifier.`);

@@ -27,7 +27,8 @@ import { haunchMassKg, haunchPaintM2 } from './jarret';
 import { assignAssemblyMarks, assignHaunchMarks, assignMarks, assignPlateMarks } from './marks';
 import { sansObjet } from './retouches/assemblages';
 import { retoucherOssature } from './retouches/ossature';
-import type { Haunch, ModelStats, Plate, RoleStat, StructuralModel } from './types';
+import { sansVisAVis } from './retouches/visAVis';
+import type { Constat, Haunch, ModelStats, Plate, RoleStat, StructuralModel } from './types';
 
 /**
  * ⚠ POINT D'ENTRÉE UNIQUE DU GÉNÉRATEUR.
@@ -100,6 +101,8 @@ export function buildProject(p: ProjectParams): StructuralModel {
    * dimensionnement automatique, qui génère le modèle des dizaines de fois.
    */
   let stats: ReturnType<typeof computeStats> | null = null;
+  // De même des remarques : chercher les trous que la main a laissés sans vis-à-vis apparie aussi les boulons.
+  let constats: readonly Constat[] | null = r ? null : [];
   return {
     members,
     haunches,
@@ -113,15 +116,17 @@ export function buildProject(p: ProjectParams): StructuralModel {
       purlins: secondaire.purlinSpacing,
       rails: secondaire.railSpacing,
     },
-    constats: r
-      ? [
-          ...sansObjet(p, p.retouches3d.barres, new Set([...generee.ossature, ...brutes].map((m) => m.id).concat(...contreventements.noms)), 'La barre'),
-          ...sansObjet(p, p.retouches3d.jarrets, new Set(jarretsBruts.map((h) => h.id)), 'Le jarret'),
-          ...r.constats,
-          ...contreventements.constats,
-          ...assemblages.constats,
-        ]
-      : [],
+    get constats() {
+      constats ??= [
+        ...sansObjet(p, p.retouches3d.barres, new Set([...generee.ossature, ...brutes].map((m) => m.id).concat(...contreventements.noms)), 'La barre'),
+        ...sansObjet(p, p.retouches3d.jarrets, new Set(jarretsBruts.map((h) => h.id)), 'Le jarret'),
+        ...(r?.constats ?? []),
+        ...contreventements.constats,
+        ...assemblages.constats,
+        ...sansVisAVis(p, members, plates),
+      ];
+      return constats;
+    },
     origines: r?.origines ?? SANS_ORIGINE,
     clos: r?.clos ?? SANS_NOEUD,
     buildMs: performance.now() - t0,

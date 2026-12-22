@@ -50,7 +50,7 @@ describe('ajuster', () => {
     expect(Math.min(...ecarts)).toBeCloseTo(10, 1);
   });
 
-  it('raccourcit une traverse au genou sans la détacher de son poteau', () => {
+  it('raccourcit une traverse au genou : sa platine la suit, et le vide laissé est signalé', () => {
     const tr = piece(M.members, '2-TG');
     const f = memberFrame(tr);
     const q = add(boutVisible(tr, 'start'), scale(f.ax, 120));
@@ -59,9 +59,14 @@ describe('ajuster', () => {
     const b = piece(n.members, '2-TG');
     expect(distance(boutVisible(b, 'start'), q)).toBeLessThan(0.1);
     expect(cutLengths(tr).axis - cutLengths(b).axis).toBeCloseTo(120, 0);
-    // Sa platine l'a suivie, et le genou est toujours boulonné.
-    expect(n.plates.some((pl) => pl.id === '2-PG-PLA')).toBe(true);
-    expect(n.stats.boltCount).toBe(M.stats.boltCount);
+    // Sa platine l'a suivie. Aucun boulon ne franchit douze centimètres de vide, et le modèle le dit.
+    const [avant, apres] = [piece(M.plates, '2-PG-PLA'), piece(n.plates, '2-PG-PLA')];
+    expect(distance(avant.origin, apres.origin)).toBeGreaterThan(100);
+    expect(n.stats.boltCount).toBe(M.stats.boltCount - avant.holes.length);
+    expect(n.constats.map((c) => [c.piece, c.nature]).sort()).toEqual([
+      ['2-PG', 'sans-vis-a-vis'],
+      ['2-PG-PLA', 'sans-vis-a-vis'],
+    ]);
   });
 
   it('prolonge une panne', () => {

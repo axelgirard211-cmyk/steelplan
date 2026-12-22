@@ -167,6 +167,21 @@ describe('colisage', () => {
     for (const h of C.horsGabarit) expect(h.masse).toBeGreaterThan(0);
   });
 
+  it('écarte une pièce plus lourde que tout un camion, au lieu de chercher sans fin où la mettre', () => {
+    // Une tôle de 9 m × 9 m × 60 : trente-huit tonnes d'un seul tenant, tracée d'un clic.
+    const carre = [
+      { y: -4500, z: -4500 },
+      { y: 4500, z: -4500 },
+      { y: 4500, z: 4500 },
+      { y: -4500, z: 4500 },
+    ];
+    const tole = { id: 'T1', nature: 'libre', nuance: 'S275', epaisseur: 60, contour: carre, trous: [], origine: { x: 0, y: -9000, z: 5000 }, u: { x: 1, y: 0, z: 0 }, v: { x: 0, y: 0, z: 1 }, porteur: null, libelle: '' } as const;
+    const m = buildProject({ ...P, retouches3d: { ...P.retouches3d, tolesLibres: [tole] } });
+    const c = colisage(m);
+    expect(c.horsGabarit.some((h) => h.masse > PLATEAU_STANDARD.chargeUtile)).toBe(true);
+    for (const x of c.colis) expect(x.masse).toBeLessThanOrEqual(PLATEAU_STANDARD.chargeUtile);
+  });
+
   it('charge chaque repère en entier, quitte à le scinder', () => {
     const parMark = new Map<string, number>();
     for (const c of C.colis) {
