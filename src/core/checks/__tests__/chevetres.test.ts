@@ -54,14 +54,23 @@ describe('chevêtres d’ouverture', () => {
     }
   });
 
-  it('montant : du sol à la lisse de tête, la moitié de l’ouverture et de ce qui le sépare du poteau', () => {
-    // Axes à 6 977,3 et 11 022,7 : (977,3 + 4 045,4) / 2 = 2 511 mm de bande, sur 4 750 mm.
-    const [bande, L] = [2.51135, 4.75];
+  it('montant : du sol à la lisse de tête, les lisses coupées, le linteau et la moitié du vantail', () => {
+    /*
+     * Axes à 6 977,3 et 11 022,7. Côté poteau, 977,3 / 2 = 489 mm de lisse, prise de mi-hauteur
+     * à mi-hauteur : 0,330 kN à 1 000 (sur 1 125), 0,366 à 2 250 et à 3 500 (sur 1 250). Côté
+     * vide, 2 023 mm : le vantail, 1,214 kN/m sur 4 500, et le linteau, 0,152 kN à 4 523 (sur 125).
+     * Moments autour du pied : 15,411 / 4,75 = 3,244 kN en tête, 3,431 au sol. L'effort tranchant
+     * s'annule à 2 254 : M = 4,236 kN·m.
+     */
     const l = cas.ligne('P1-MG');
-    expect(l.myEd).toBeCloseTo((VENT * bande * L * L) / 8, 2);
-    expect(l.vEd).toBeCloseTo((VENT * bande * L) / 2, 2);
-    // Au pignon : (1 477,3 + 2 045,4) / 2 = 1 761 mm, jusqu'à la lisse à 3 500.
-    expect(cas.ligne('F1-MG').myEd).toBeCloseTo((VENT * 1.76135 * 3.5 * 3.5) / 8, 2);
+    expect(l.myEd).toBeCloseTo(1.5 * 4.236, 2);
+    expect(l.vEd).toBeCloseTo(1.5 * 3.431, 2);
+    /*
+     * Au pignon, sous la lisse à 3 500 : 0,499 kN à 1 000 et 0,554 à 2 250 côté potelet ; côté
+     * vide, 0,460 à 1 000 et 0,153 à 1 477 (traverse basse) sous l'allège, le châssis de 1 500 à
+     * 2 700 à 0,614 kN/m, 0,245 à 2 723 (linteau). M = 1,533 kN·m à 1 839 mm.
+     */
+    expect(cas.ligne('F1-MG').myEd).toBeCloseTo(1.5 * 1.533, 2);
   });
 
   it('linteau : la moitié de la hauteur entre le sol, ou la traverse basse, et la lisse de tête', () => {
@@ -84,13 +93,13 @@ describe('chevêtres d’ouverture', () => {
   it('la lisse qui tient les montants reçoit leur réaction en plus de sa bande', () => {
     const lisse = cas.model.members.find((m) => m.role === 'lisse' && m.holes.some((h) => h.from === 'P1-MG-ALT'))!;
     const l = cas.r.lines.find((x) => x.mark === lisse.mark)!;
-    // Bande de 1 250 sous le vent des lisses, et 5,37 kN à 965 mm de chaque poteau.
-    const reaction = (VENT * 2.51135 * 4.75) / 2;
+    // Bande de 1 250 sous le vent des lisses, et la tête des montants à 965 mm de chaque poteau.
+    const reaction = 1.5 * 3.244;
     const q = 1.5 * Math.max(ventPression, ventDepression) * 1.25;
     expect(l.myEd).toBeCloseTo((q * 36) / 8 + reaction * 0.965, 1);
     expect(l.vEd).toBeCloseTo((q * 6) / 2 + reaction, 1);
-    // Service : 9,9 mm sous la charge répartie et 7,8 mm sous les deux montants, pour L/200.
-    expect(l.fleche?.valeur).toBeCloseTo(9.92 + 7.84, 1);
+    // Service : 9,9 mm sous la charge répartie et 7,1 mm sous les deux montants, pour L/200.
+    expect(l.fleche?.valeur).toBeCloseTo(9.92 + 7.11, 1);
     expect(l.fleche?.limite).toBeCloseTo(30, 6);
     // Les autres lisses de la travée n'ont rien de plus.
     const courante = cas.r.lines.find((x) => x.mark === cas.model.members.find((m) => m.id === 'LI-03-2')!.mark)!;
@@ -111,15 +120,25 @@ describe('chevêtres d’ouverture', () => {
     expect(deux.ligne('P0-MG').myEd).toBeCloseTo(cas.ligne('P1-MG').myEd, 6);
   });
 
-  it('une ouverture voisine dans la travée ne décharge pas le montant', () => {
-    // Deux portes dans la travée : ce qui les sépare va à leurs montants, ce qui les surmonte aux poteaux.
-    const [a, b] = [
-      { ...PORTAIL, largeur: 1500, hauteur: 2200 },
-      { ...PORTAIL, id: 'P2', position: 9300, largeur: 1500 },
-    ];
-    const deux = verifier(avec([a, b]));
-    const seule = verifier(avec([b]));
-    expect(deux.ligne('P2-MG').myEd).toBeCloseTo(seule.ligne('P2-MG').myEd, 6);
+  it('une porte voisine envoie sa part au montant du portail, par la lisse qui la coiffe', () => {
+    /*
+     * Porte de 1 500 × 2 200 à gauche d'une autre de 1 500 × 4 500. La lisse de tête de la première,
+     * à 3 500, va du poteau au montant de la seconde : elle lui apporte la moitié de son bardage
+     * (1,229 kN) et, des montants qu'elle tient (0,842 et 0,767 kN), 0,856 kN.
+     * Ce montant reçoit 0,255 kN à 1 000, 0,283 à 2 250, 2,085 à 3 500, son vantail à 0,464 kN/m
+     * et 0,058 kN de linteau : M = 3,196 kN·m à 3 153 mm. Seul, il en aurait 4,069.
+     */
+    const basse: Ouverture = { ...PORTAIL, largeur: 1500, hauteur: 2200 };
+    const haute: Ouverture = { ...PORTAIL, id: 'P2', position: 9300, largeur: 1500 };
+    expect(verifier(avec([haute, basse])).ligne('P2-MG').myEd).toBeCloseTo(1.5 * 3.196, 2);
+    expect(verifier(avec([haute])).ligne('P2-MG').myEd).toBeCloseTo(1.5 * 4.069, 2);
+  });
+
+  it('une porte de service près d’un angle ne condamne pas la lisse au-dessus d’elle', () => {
+    // ⚠ Compter tout le vent du sol à la lisse sur les montants donnait 1,02 : la moitié en va au sol.
+    const c = verifier(avec([{ id: 'P1', face: 'long-pan-droit', type: 'porte', position: 2000, largeur: 1000, hauteur: 2100, allege: 0 }]));
+    const lisse = c.model.members.find((m) => m.holes.some((h) => h.from === 'P1-MG-ALT'))!;
+    expect(c.r.byMark.get(lisse.mark)).toBeLessThan(0.9);
   });
 
   it('en C, un linteau déverse : aucun bac ne le tient, contrairement à une lisse', () => {
@@ -160,11 +179,15 @@ describe('pieds des montants d’ouverture', () => {
   const montant = model.members.find((m) => m.id === 'P1-MG')!;
   const pied = r.piedsDeFacade.find((x) => x.mark === montant.mark)!;
 
-  it('rendent la moitié du vent qu’ils reçoivent', () => {
+  it('rendent au sol ce que la lisse de tête ne prend pas', () => {
     expect(pied.role).toBe('chevetre');
-    expect(pied.v).toBeCloseTo((VENT * 2.51135 * 4.75) / 2, 2);
-    expect(pied.ventSeul).toBeCloseTo((ventPression * 2.51135 * 4.75) / 2, 2);
+    expect(pied.v).toBeCloseTo(1.5 * 3.431, 2);
+    expect(pied.ventSeul).toBeCloseTo(3.431, 2);
     expect(pied.combinaison).toContain('1,50 W');
+    // Sous un châssis en hauteur, c'est la tête qui reçoit le plus : le pied, lui, garde sa part.
+    const haut = verifier(avec([{ ...CHASSIS, allege: 2000, hauteur: 1000 }]));
+    const [l, a] = [haut.ligne('F1-MG'), haut.r.piedsDeFacade.find((x) => x.mark === haut.barre('F1-MG').mark)!];
+    expect(a.v).toBeLessThan(l.vEd);
   });
 
   it('portent leur poids, leurs tôles et la moitié du linteau', () => {
@@ -189,7 +212,7 @@ describe('dimensionnement automatique des chevêtres', () => {
   it('les renforce seuls, à la hauteur des lisses, quand le portail est exposé', () => {
     // 5 m de haut, vent fort : la lisse de tête cède avant les lisses courantes.
     const p = avec([{ ...PORTAIL, position: 6800, largeur: 4400, hauteur: 5000 }]);
-    const fort: ProjectParams = { ...p, loads: { ...p.loads, loads: { ...p.loads.loads, ventPression: 0.9, ventDepression: 0.9 } } };
+    const fort: ProjectParams = { ...p, loads: { ...p.loads, loads: { ...p.loads.loads, ventPression: 1, ventDepression: 1 } } };
     const avant = verifier(fort);
     const lisse = avant.model.members.find((m) => m.holes.some((h) => h.from === 'P1-MG-ALT'))!;
     expect(avant.r.byMark.get(lisse.mark)).toBeGreaterThan(1);
@@ -219,6 +242,10 @@ describe('dimensionnement automatique des chevêtres', () => {
     expect(ouverturesValides({ ...fort, ouvertures: { ...fort.ouvertures, profile: 'HEB 160' } })).toHaveLength(0);
     const { projet, insuffisants } = dimensionner(fort);
     expect(ouverturesValides(projet)).toHaveLength(1);
-    expect(insuffisants).toContain('Chevêtres d’ouverture');
+    // Le U plus haut a la place : ce sont les lisses qui montent, et le poste est bien lu.
+    expect(insuffisants).toEqual([]);
+    const { ratio } = verifier(projet).ligne('P1-MG');
+    expect(ratio).toBeGreaterThan(0.1);
+    expect(ratio).toBeLessThanOrEqual(1);
   });
 });

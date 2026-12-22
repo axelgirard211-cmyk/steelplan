@@ -4,7 +4,7 @@ import { tetesDePalee } from '../build/buildBracing';
 import { entraxePotelets } from '../build/secondaire/facades';
 import type { StructuralModel } from '../build/types';
 import type { SteelGradeId } from '../catalog/types';
-import { surDeuxAppuis, type ChargePonctuelle } from '../analysis/poutre';
+import { ponderer, surDeuxAppuis, uniforme } from '../analysis/poutre';
 import { cutLengths, type Member, type MemberRole } from '../geometry/member';
 import { bracedBays } from '../model/bracing';
 import { leftSlopeRad, ridgeHeight, rightSlopeRad } from '../model/grid';
@@ -83,10 +83,11 @@ export function checkSecondary(
         if (l) ligne = ligne ? fusionner(ligne, l) : l;
       }
       if (ligne) meilleure = meilleure ? fusionner(meilleure, ligne) : ligne;
-      // Le pied d'un potelet ou d'un montant sur deux appuis rend la moitié du vent : V = qL/2.
-      if (ligne && (m.role === 'potelet' || charge?.debout) && comb.kind === 'ELU' && (!pied || Math.abs(ligne.vEd) > pied.v)) {
+      // Le pied d'un potelet rend la moitié du vent, V = qL/2 ; celui d'un montant, ce que sa
+      // tête ne prend pas.
+      const v = charge?.pied ? ((comb.factors.W ?? 0) * charge.pied.vent) / 1000 : Math.abs(ligne?.vEd ?? 0);
+      if (ligne && (m.role === 'potelet' || charge?.pied) && comb.kind === 'ELU' && (!pied || v > pied.v)) {
         const n = Math.abs(ligne.nEd);
-        const v = Math.abs(ligne.vEd);
         const sans = (effort: number, gamma: number | undefined): number => (gamma ? effort / gamma : 0);
         pied = {
           mark: m.mark,
@@ -189,7 +190,6 @@ function verifier(
   let qFaible = 0; // charge linéique d'axe faible (N/mm)
   let lFaible = L; // portée de flexion d'axe faible
   let maintien = 0; // distance entre maintiens latéraux ; 0 : la portée d'axe faible
-  let ponctuelles: readonly ChargePonctuelle[] = [];
   let nEd = 0;
   let limiteFleche = 0;
 
@@ -197,10 +197,8 @@ function verifier(
   switch (charge ? 'chevetre' : m.role) {
     case 'chevetre': {
       if (!charge) return null;
-      qFort = (g('W') * charge.vent * charge.bande) / 1000;
-      ponctuelles = charge.montants.map(({ s, v }) => ({ s, v: g('W') * v }));
       qFaible = g('G') * charge.poidsEnTravers;
-      nEd = -g('G') * charge.poidsEnBout;
+      nEd = -g('G') * (charge.pied?.poids ?? 0);
       maintien = charge.maintien;
       limiteFleche = els && lim.rail > 0 ? L / lim.rail : 0;
       break;
@@ -269,7 +267,7 @@ function verifier(
       return null;
   }
 
-  const efforts = surDeuxAppuis(L, qFort, ponctuelles, E * profil.Iy);
+  const efforts = surDeuxAppuis(L, charge ? ponderer(charge.vent, g('W')) : uniforme(L, qFort), E * profil.Iy);
   const myEd = efforts.moment;
   const mzEd = (qFaible * lFaible * lFaible) / 8;
   const vEd = Math.sign(myEd) * efforts.tranchant;
@@ -301,7 +299,7 @@ function verifier(
    * barre ne fait pas pour eux (voir `semelleLibre.ts`).
    */
   // Des montants accrochés à une lisse y comptent pour la charge répartie de même moment.
-  const libre = semelleLibreComprimee(p, m, ponctuelles.length > 0 ? (8 * myEd) / (L * L) : qFort, myEd, L);
+  const libre = semelleLibreComprimee(p, m, charge ? (8 * myEd) / (L * L) : qFort, myEd, L);
   const ratios = libre
     ? { ...check.ratios, stabilite: Math.max(check.ratios.stabilite, libre.ratio) }
     : check.ratios;

@@ -69,7 +69,7 @@ export function lignesDuPoste(poste: Poste, model: StructuralModel, rapport: Che
  * chevêtre trop large la faisait disparaître du modèle, et son poste, sans plus aucune
  * pièce, était déclaré tenu à 0,00.
  */
-const constructible = (projet: ProjectParams, essai: ProjectParams): boolean =>
+export const constructible = (projet: ProjectParams, essai: ProjectParams): boolean =>
   isValid(validateProject(essai)) && ouverturesValides(essai).length >= ouverturesValides(projet).length;
 
 /** Écart admis sur l'effort normal d'une barre quand sa section change. */

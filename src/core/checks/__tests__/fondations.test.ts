@@ -207,6 +207,12 @@ describe('potelets', () => {
       expect(a.n / a.poids).toBeCloseTo(1.35, 6);
     }
   });
+
+  it('gardent leur poids quand aucun vent n’est saisi', () => {
+    const calme = verifier({ ...P, loads: { ...P.loads, loads: { ...P.loads.loads, ventPression: 0, ventDepression: 0 } } });
+    expect(calme.piedsDeFacade.map((a) => a.mark)).toEqual(R.piedsDeFacade.map((a) => a.mark));
+    for (const a of calme.piedsDeFacade) expect(a.poids).toBeGreaterThan(1);
+  });
 });
 
 describe('liste de repères', () => {
