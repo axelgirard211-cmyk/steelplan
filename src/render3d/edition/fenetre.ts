@@ -5,7 +5,9 @@ import type { Member } from '../../core/geometry/member';
 import type { Champ } from '../champ';
 import type { PieceVue } from '../pieces';
 import { enVecteur } from './accrochage';
-import { aretesDe, coteDeBoite, traceur, type Tracer } from './traits';
+import { aretesDe, coteDeBoite, rogner, traceur, type Cadre, type Tracer } from './traits';
+
+export type { Cadre } from './traits';
 
 /**
  * FENÊTRE — désigner tout ce que l'on entoure.
@@ -14,13 +16,6 @@ import { aretesDe, coteDeBoite, traceur, type Tracer } from './traits';
  * qu'elle touche. ⚠ Elle traverse le bâtiment, comme en DAO : de face, un poteau
  * entouré emmène ceux qui sont derrière lui. Pour n'en prendre qu'un, on isole.
  */
-export interface Cadre {
-  readonly x0: number;
-  readonly y0: number;
-  readonly x1: number;
-  readonly y1: number;
-}
-
 export interface Fenetre extends Cadre {
   /** Tirée vers la gauche : elle prend tout ce qu'elle touche. */
   readonly capture: boolean;
@@ -36,26 +31,8 @@ export const fenetreEntre = (a: { readonly x: number; readonly y: number }, b: {
 
 const dedans = (f: Cadre, x: number, y: number): boolean => x >= f.x0 && x <= f.x1 && y >= f.y0 && y <= f.y1;
 
-/** Le segment entre-t-il dans le cadre ? Rogné côté par côté, il en reste quelque chose. */
-export function traverse(f: Cadre, ax: number, ay: number, bx: number, by: number): boolean {
-  let [t0, t1] = [0, 1];
-  for (const [p, q] of [
-    [ax - bx, ax - f.x0],
-    [bx - ax, f.x1 - ax],
-    [ay - by, ay - f.y0],
-    [by - ay, f.y1 - ay],
-  ] as const) {
-    if (p === 0) {
-      if (q < 0) return false;
-      continue;
-    }
-    const t = q / p;
-    if (p < 0) t0 = Math.max(t0, t);
-    else t1 = Math.min(t1, t);
-    if (t0 > t1) return false;
-  }
-  return true;
-}
+/** Le segment entre-t-il dans le cadre ? */
+export const traverse = (f: Cadre, ax: number, ay: number, bx: number, by: number): boolean => rogner(f, { ax, ay, bx, by }) !== null;
 
 function prise(p: PieceVue, f: Fenetre, tracer: Tracer): boolean {
   // Sa boîte d'abord : elle règle presque tous les cas en douze traits.

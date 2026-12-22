@@ -1,5 +1,5 @@
+import type { Apercu } from '../../../core/edition3d/apercu';
 import type { Retouche } from '../../../core/edition3d/carnet';
-import type { Mouvement } from '../../../core/edition3d/mouvement';
 import type { Designation } from '../../../core/edition3d/mouvoir';
 import type { PlanDeTravail } from '../../../core/edition3d/plan';
 import type { Suivi, Visee } from '../../../core/edition3d/visee';
@@ -17,6 +17,8 @@ import type { ProjectParams } from '../../../core/model/project';
  * Elle ne connaît ni la souris, ni React, ni la 3D : elle rend des demandes et
  * reçoit des réponses, ce qui permet de la vérifier sans écran.
  */
+
+export type { Apercu, BarreDApercu } from '../../../core/edition3d/apercu';
 
 /** Ce qu'une commande demande, et ce que l'écran montre en attendant. */
 export interface Demande {
@@ -44,34 +46,6 @@ export interface Option {
   /** Ce qui se tape. */
   readonly mot: string;
   readonly libelle: string;
-}
-
-/** Ce qui se dessine par-dessus la vue. */
-export interface Apercu {
-  /** Les pièces choisies, menées par chacun de ces mouvements. */
-  readonly mouvements?: readonly Mouvement[];
-  /** Pièces que mènent ces mouvements ; la sélection, à défaut. */
-  readonly pieces?: readonly string[];
-  readonly barres?: readonly BarreDApercu[];
-  /** Contours fermés : une tôle, un plan de symétrie. */
-  readonly contours?: readonly (readonly Vec3[])[];
-  readonly traits?: readonly (readonly [Vec3, Vec3])[];
-  readonly cercles?: readonly { readonly centre: Vec3; readonly axe: Vec3; readonly rayon: number }[];
-  /** Pièces à montrer du doigt : la limite choisie, la barre qui sera coupée. */
-  readonly surligne?: readonly string[];
-  /** Points retenus : les abouts à étirer, les sommets déjà posés. */
-  readonly points?: readonly Vec3[];
-  /** Ce qui se lit près du pointeur, à la place de la distance. */
-  readonly texte?: string;
-}
-
-export interface BarreDApercu {
-  readonly profil: string;
-  readonly start: Vec3;
-  readonly end: Vec3;
-  /** Direction de la hauteur de section ; celle par défaut si elle manque. */
-  readonly up?: Vec3;
-  readonly miroir?: boolean;
 }
 
 export type Reponse =
