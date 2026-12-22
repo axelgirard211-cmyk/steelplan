@@ -213,6 +213,17 @@ export function gablePostStations(p: ProjectParams): number[] {
   return Array.from({ length: intervals - 1 }, (_, k) => ((k + 1) * g.span) / intervals);
 }
 
+/**
+ * Largeur de pignon que porte un potelet (mm) ; un poteau d'angle en porte la moitié.
+ *
+ * ⚠ Lue sur les potelets POSÉS, pas sur le seul champ « nombre » : en mode
+ * entraxe, ce champ ne sert pas, et le calcul chargeait des potelets fictifs —
+ * 3 par défaut — quand le pignon en portait 4 ou 5.
+ */
+export function entraxePotelets(p: ProjectParams): number {
+  return p.grid.span / ((p.secondary.gablePosts.enabled ? gablePostStations(p).length : 0) + 1);
+}
+
 export function buildGablePosts(p: ProjectParams, out: Member[]): void {
   const g = p.grid;
   // Sous la traverse du PIGNON, qui peut être d'un autre profil que les courantes.

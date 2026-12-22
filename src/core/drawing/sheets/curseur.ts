@@ -1,4 +1,5 @@
 import { dessinerCadre, type CartoucheData } from '../layout';
+import { SANS_ECHELLE } from '../scale';
 import { couperEnLignes } from '../metriques';
 import { DrawScene, pt, type Bbox } from '../scene';
 import type { Sheet, SheetKind } from '../sheet';
@@ -87,7 +88,7 @@ export function planchesDe(k: Curseur, id: string, titre: string, meta: Cartouch
   const format = 'A3' as const;
   return k.pages.map((scene, i, toutes) => {
     const t = toutes.length > 1 ? `${titre} (${i + 1}/${toutes.length})` : titre;
-    dessinerCadre(scene, format, { meta, titre: t, echelle: 1, page: 0, total: 0 });
-    return { id: toutes.length > 1 ? `${id}-${i + 1}` : id, kind, titre: t, format, echelle: 1, scene };
+    dessinerCadre(scene, format, { meta, titre: t, ...SANS_ECHELLE, page: 0, total: 0 });
+    return { id: toutes.length > 1 ? `${id}-${i + 1}` : id, kind, titre: t, format, ...SANS_ECHELLE, scene };
   });
 }

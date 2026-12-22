@@ -1,8 +1,9 @@
+import { telsQueGeneres } from '../build/retouches/origines';
 import type { StructuralModel } from '../build/types';
 import type { Member } from '../geometry/member';
 import { buildingLength, ridgeY, roofSide, roofSlopeAt, roofZ } from '../model/grid';
 import type { ProjectParams } from '../model/project';
-import { estAjoutee } from '../model/retouches3d';
+import { partsDesDiagonales } from './palees';
 
 /**
  * CE QUE REPREND CHAQUE PIÈCE SECONDAIRE, une fois passée la main.
@@ -49,13 +50,6 @@ export function reprises(p: ProjectParams, model: StructuralModel): Reprises {
 
   for (const [id, part] of partsDesDiagonales(p, model)) noter(id, { part });
   return out;
-}
-
-/** Les pièces d'un rôle, là où le générateur les posait. */
-function telsQueGeneres(model: StructuralModel, role: Member['role']): Member[] {
-  const generees = model.members.filter((m) => m.role === role && !estAjoutee(m.id)).map((m) => model.origines.get(m.id) ?? m);
-  const la = new Set(generees.map((m) => m.id));
-  return [...generees, ...[...model.origines.values()].filter((m) => m.role === role && !la.has(m.id))];
 }
 
 const touches = (avant: readonly Member[], apres: readonly Member[]): boolean =>
@@ -124,86 +118,6 @@ function bandes(p: ProjectParams, nappe: Nappe, pieces: readonly Member[]): Map<
       return [a.id, Math.max(0, bas) + Math.max(0, haut)] as const;
     }),
   );
-}
-
-/* ------------------------------------------------------------------ */
-/* Contreventements                                                    */
-/* ------------------------------------------------------------------ */
-
-export type Famille = 'toiture' | 'long-pan' | 'pignon';
-
-/** Où est cette diagonale, et de quelle palée : lu sur sa place, que la main ou le générateur l'ait posée. */
-export function palee(p: ProjectParams, m: Pick<Member, 'start' | 'end'>): { readonly famille: Famille; readonly cote: string; readonly palee: string } {
-  const y = (m.start.y + m.end.y) / 2;
-  const x = (m.start.x + m.end.x) / 2;
-  const cote = String(Number(y > (p.grid.roofType === 'monopente' ? p.grid.span / 2 : ridgeY(p.grid))));
-  const travee = String(Math.floor(x / p.grid.baySpacing + 1e-6));
-  if (Math.abs(m.end.x - m.start.x) < 0.05 * Math.hypot(m.end.x - m.start.x, m.end.y - m.start.y, m.end.z - m.start.z)) {
-    return { famille: 'pignon', cote: String(Math.round(x / 1000)), palee: `${Math.round(y / 1000)}` };
-  }
-  const sousLeToit = [m.start, m.end].every((q) => Math.abs(q.z - roofZ(p.grid, q.y)) < 0.15 * p.grid.eaveHeight);
-  return { famille: sousLeToit ? 'toiture' : 'long-pan', cote, palee: travee };
-}
-
-const PREFIXES: Record<string, Famille> = { CVT: 'toiture', CVP: 'long-pan', CVG: 'pignon' };
-
-/** Les palées du générateur, « CVP-4-1 » : la travée, puis le côté. */
-function paleeGeneree(id: string): { famille: Famille; cote: string; palee: string } | null {
-  const [prefixe, a, b] = id.split('-');
-  const famille = PREFIXES[prefixe ?? ''];
-  if (!famille || a === undefined || b === undefined) return null;
-  return famille === 'pignon' ? { famille, cote: a, palee: b } : { famille, cote: b, palee: a };
-}
-
-export interface Palees {
-  readonly famille: Famille;
-  readonly avant: number;
-  readonly apres: number;
-}
-
-/** Combien de palées, de chaque côté du bâtiment, avant et après la main. */
-export function comptesDePalees(p: ProjectParams, model: StructuralModel): Map<string, Palees> {
-  const effacees = Object.entries(p.retouches3d.barres).flatMap(([id, r]) => (r.efface ? [id] : []));
-  const diagonales = model.members.filter((m) => m.role === 'contreventement');
-  const generees = diagonales.filter((m) => !estAjoutee(m.id));
-  const avant = new Map<string, Set<string>>();
-  const apres = new Map<string, Set<string>>();
-  const noter = (dans: Map<string, Set<string>>, cle: string, x: string): void => void dans.set(cle, (dans.get(cle) ?? new Set()).add(x));
-
-  // Le générateur et la main ne nomment pas les côtés pareil : on les lit tous deux sur la place.
-  const parPalee = new Map(generees.map((m) => [m.id.replace(/-[^-]+$/, ''), palee(p, m)]));
-  for (const id of [...generees.map((m) => m.id), ...effacees]) {
-    const g = paleeGeneree(id);
-    if (!g) continue;
-    const q = parPalee.get(id.replace(/-[^-]+$/, ''));
-    noter(avant, `${g.famille}|${q?.cote ?? coteGenere(p, g)}`, g.palee);
-  }
-  for (const m of diagonales) {
-    const q = palee(p, m);
-    noter(apres, `${q.famille}|${q.cote}`, paleeGeneree(m.id)?.palee ?? q.palee);
-  }
-  return new Map(
-    [...new Set([...avant.keys(), ...apres.keys()])].map((k) => [
-      k,
-      { famille: k.split('|')[0] as Famille, avant: avant.get(k)?.size ?? 0, apres: apres.get(k)?.size ?? 0 },
-    ]),
-  );
-}
-
-/** Côté d'une palée entièrement effacée, dont il ne reste que le nom. */
-const coteGenere = (p: ProjectParams, g: { famille: Famille; cote: string }): string =>
-  g.famille === 'pignon' ? String(g.cote === '0' ? 0 : Math.round(buildingLength(p.grid) / 1000)) : g.cote;
-
-/** ⚠ Moins de palées pour le même vent : chacune en prend davantage. */
-function partsDesDiagonales(p: ProjectParams, model: StructuralModel): [string, number][] {
-  const comptes = comptesDePalees(p, model);
-  return model.members.flatMap((m): [string, number][] => {
-    if (m.role !== 'contreventement') return [];
-    const q = palee(p, m);
-    const c = comptes.get(`${q.famille}|${q.cote}`);
-    const part = c && c.apres > 0 ? Math.max(1, c.avant) / c.apres : 1;
-    return part === 1 ? [] : [[m.id, part]];
-  });
 }
 
 /* ------------------------------------------------------------------ */

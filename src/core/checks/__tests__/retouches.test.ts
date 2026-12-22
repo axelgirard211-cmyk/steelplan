@@ -1,4 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { chargerModele, modeleDuPlan } from '../../analysis/frameModel';
+import { combinations, intensities } from '../../analysis/loadCases';
+import { plansDePortique, type PlanDePortique } from '../../analysis/plans';
+import { poidsMort } from '../../analysis/poidsMort';
+import { barresAssemblees } from '../../analysis/retouches';
+import { piedsDuBatiment } from '../../bom/scellements';
 import { buildProject } from '../../build/buildProject';
 import { avecRetouches, projetsDEpreuve } from '../../build/retouches/__tests__/outils';
 import type { StructuralModel } from '../../build/types';
@@ -10,6 +16,7 @@ import { effacer } from '../../edition3d/effacer';
 import { changer } from '../../edition3d/proprietes';
 import { tracerBarre } from '../../edition3d/tracer';
 import type { Retouche } from '../../edition3d/carnet';
+import type { Member } from '../../geometry/member';
 import { v3 } from '../../math/vec3';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
@@ -53,15 +60,15 @@ describe('portique retouché', () => {
     const x = lire(avec(D, changer(D, M, ['1-PG'], { profil: 'IPE 300' })));
     sansTrou(x);
     expect(x.de('1-PG')?.ratio).toBeGreaterThan((N.de('1-PG')?.ratio ?? 0) * 1.2);
-    // Le portique du milieu, lui, n'a pas bougé d'un cheveu.
-    for (const id of ['3-PG', '3-TG', '0-PG', '0-TG']) expect(x.de(id)?.ratio).toBeCloseTo(N.de(id)?.ratio ?? 0, 9);
+    // Le portique du milieu, lui, n'a pas bougé. Au poids des tôles près : il se répartit sur tout le bâtiment.
+    for (const id of ['3-PG', '3-TG', '0-PG', '0-TG']) expect(x.de(id)?.ratio).toBeCloseTo(N.de(id)?.ratio ?? 0, 4);
     // Et la traverse qu'il porte prend plus.
     expect(x.de('1-TG')?.mark).not.toBe(x.de('3-TG')?.mark);
   });
 
   it('retoucher celui du milieu ne fait pas passer sa pièce pour celle des autres', () => {
     const x = lire(avec(D, changer(D, M, ['2-PG', '3-PG'], { profil: 'HEB 300' })));
-    for (const id of ['1-PG', '4-PG']) expect(x.de(id)?.ratio).toBeCloseTo(N.de(id)?.ratio ?? 0, 9);
+    for (const id of ['1-PG', '4-PG']) expect(x.de(id)?.ratio).toBeCloseTo(N.de(id)?.ratio ?? 0, 4);
     expect(x.de('2-PG')?.profileId).toBe('HEB 300');
   });
 
@@ -92,7 +99,8 @@ describe('portique retouché', () => {
     const x = lire(avec(D, r));
     sansTrou(x);
     expect(x.r.reactions.map((a) => a.repere).filter((a) => a.includes('′'))).toEqual(['A3′', 'B3′']);
-    expect(x.r.reactions.filter((a) => !a.repere.includes('′')).map((a) => a.compression.fz)).toEqual(R.reactions.map((a) => a.compression.fz));
+    // Ses voisins ne sont pas déchargés pour autant ; ses jarrets et ses platines pèsent un peu sur la moyenne.
+    for (const a of R.reactions) expect((x.r.reactions.find((b) => b.repere === a.repere)?.compression.fz ?? 0) / a.compression.fz, a.repere).toBeCloseTo(1, 2);
     // Il prend la moitié de la travée.
     const [neuf, voisin] = ['A3′', 'A3'].map((q) => x.r.reactions.find((a) => a.repere === q)?.compression.fz ?? 0);
     expect(neuf).toBeGreaterThan(0.4 * (voisin ?? 0));
@@ -122,9 +130,36 @@ describe('portique retouché', () => {
     const r = tracerBarre(D, { profil: 'HEA 200', nuance: 'S235', start: v3(12000, 6000, 0), end: v3(12000, 6000, 5000), role: 'poteau' });
     const x = lire(avec(D, r));
     sansTrou(x);
-    expect(x.de('2-PG')?.ratio).toBeCloseTo(N.de('2-PG')?.ratio ?? 0, 9);
+    expect(x.de('2-PG')?.ratio).toBeCloseTo(N.de('2-PG')?.ratio ?? 0, 3);
     // Les deux façades gardent leur lettre.
     expect(x.r.reactions.filter((a) => a.repere.startsWith('A3')).map((a) => a.y)).toEqual(R.reactions.filter((a) => a.repere.startsWith('A3')).map((a) => a.y));
+  });
+
+  it('un poteau ajouté sous la traverse ne reçoit ni le vent ni le bardage des façades', () => {
+    const t = M.members.find((m) => m.id === '2-TG') as Member;
+    const z = t.start.z + ((t.end.z - t.start.z) * (6000 - t.start.y)) / (t.end.y - t.start.y);
+    const p = avec(D, tracerBarre(D, { profil: 'HEA 200', nuance: 'S235', start: v3(12000, 6000, 0), end: v3(12000, 6000, z), role: 'poteau' }));
+    const m = buildProject(p);
+    const plan = plansDePortique(p, m).plans.find((x) => x.nom === '3') as PlanDePortique;
+    const fm = modeleDuPlan(p, plan, barresAssemblees(m));
+    const q = intensities(p.loads, poidsMort(p, m));
+    const poids = (42.3 * 9.81) / 1000;
+    for (const comb of combinations(p.loads)) {
+      const { elements } = chargerModele(fm, p, q, comb);
+      const sien = elements.filter((_, i) => fm.segments[i]?.memberId.startsWith('LIBRE-'));
+      expect(sien.length).toBeGreaterThan(0);
+      for (const e of sien) {
+        expect(e.qPerp, comb.label).toBeCloseTo(0, 6);
+        expect(Math.abs(e.qAxial), comb.label).toBeCloseTo(poids * (comb.factors.G ?? 0), 2);
+      }
+    }
+    const x = lire(p);
+    sansTrou(x);
+    expect(x.r.reactions.filter((a) => a.repere.endsWith('3')).map((a) => a.repere)).toEqual(['A3', 'C3', 'B3']);
+    expect(x.r.hypotheses.some((t) => t.startsWith('Poteaux placés entre les deux façades'))).toBe(true);
+    // Il soulage la traverse, et le pied qu'il prend se voit sur la descente de charges.
+    expect(x.de('2-TG')?.ratio).toBeLessThan(N.de('2-TG')?.ratio ?? 0);
+    expect(x.r.reactions.find((a) => a.repere === 'C3')?.compression.fz).toBeGreaterThan(20);
   });
 
   it('un poteau penché garde son défaut d’aplomb et son second ordre', () => {
@@ -132,6 +167,51 @@ describe('portique retouché', () => {
     sansTrou(x);
     expect(x.de('2-PG')?.ratio).toBeGreaterThan(0);
     expect(x.r.reactions.some((a) => a.repere === 'A3' && Math.abs(a.y + 400) < 1)).toBe(true);
+  });
+});
+
+describe('pieds et poids du bâtiment', () => {
+  const nommes = (p: ProjectParams): void => {
+    const m = buildProject(p);
+    const poteaux = new Set(m.members.filter((b) => b.role === 'poteau').map((b) => b.id));
+    const reactions = new Set(runChecks(p, m).reactions.map((a) => a.repere));
+    const scelles = piedsDuBatiment(m, p).filter((x) => poteaux.has(x.porteur.id));
+    expect(scelles.length).toBeGreaterThan(0);
+    expect(scelles.map((x) => x.repere).filter((x) => !reactions.has(x))).toEqual([]);
+    expect(new Set(scelles.map((x) => x.repere)).size).toBe(scelles.length);
+  };
+
+  it('chaque pied porte le même nom sur la descente de charges et sur le plan de scellement', () => {
+    nommes(D);
+    nommes(avec(D, deplacer(D, M, ['2-PG', '2-CG'], translation(v3(0, -150, 0)))));
+    nommes(avec(D, copier(D, M, ['2-PG', '2-PD', '2-TG', '2-TD', '2-CG', '2-CD'], [translation(v3(3000, 0, 0))])));
+  });
+
+  it('un poteau coupé en deux ne double pas le poids des façades', () => {
+    const [avant, coupe] = [poidsMort(D, M), avec(D, couper(D, M, '2-PG', 2500) as Retouche)];
+    const apres = poidsMort(coupe, buildProject(coupe));
+    expect(apres.longPans[0] / avant.longPans[0]).toBeCloseTo(1, 2);
+    expect(apres.longPans[1]).toBeCloseTo(avant.longPans[1], 6);
+    expect(apres.toiture).toBeCloseTo(avant.toiture, 6);
+    expect(apres.pignons).toBeCloseTo(avant.pignons, 6);
+  });
+
+  it('un potelet effacé n’allège pas le pignon', () => {
+    const p = avec(D, effacer(D, M, ['PT-01']));
+    expect(poidsMort(p, buildProject(p)).pignons / poidsMort(D, M).pignons).toBeCloseTo(1, 1);
+  });
+
+  it('une palée effacée ne rend plus rien à ses pieds, les autres davantage', () => {
+    const diagonales = M.members.filter((m) => m.role === 'contreventement' && m.id.startsWith('CVP-0-0')).map((m) => m.id);
+    expect(diagonales.length).toBeGreaterThan(0);
+    const x = lire(avec(D, effacer(D, M, diagonales)));
+    const file = (r: ChecksReport, f: string): readonly { readonly h: number }[] => r.palees.filter((a) => a.pieds[0].startsWith(f));
+    expect(R.palees.some((a) => a.pieds[0] === 'A1')).toBe(true);
+    expect(x.r.palees.some((a) => a.pieds[0] === 'A1')).toBe(false);
+    // Le vent, lui, n'a pas changé.
+    const total = (l: readonly { readonly h: number }[]): number => l.reduce((t, a) => t + a.h, 0);
+    expect(total(file(x.r, 'A'))).toBeCloseTo(total(file(R, 'A')), 6);
+    expect(file(x.r, 'B')).toEqual(file(R, 'B'));
   });
 });
 

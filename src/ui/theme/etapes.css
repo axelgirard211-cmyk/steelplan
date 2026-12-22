@@ -354,6 +354,11 @@ button.icone-seule {
   width: auto;
 }
 
+/* … et se rangent côte à côte : étirées, elles éloignaient chaque champ de son libellé. */
+.projet-fiches:last-child .grille-fiches {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+}
+
 /* ---- Fenêtres étroites ---- */
 
 /* L'état de la sauvegarde cède le premier, puis le nom du projet (il reste

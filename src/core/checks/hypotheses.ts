@@ -2,6 +2,7 @@ import { decimal } from '../math/nombre';
 import { hypothesesClimat } from '../climat/index';
 import type { StructuralModel } from '../build/types';
 import type { ProjectParams } from '../model/project';
+import type { PoidsMort } from '../analysis/poidsMort';
 import type { SensibiliteSecondOrdre } from '../analysis/secondOrdre';
 import { kFlambementPlan } from './buckling';
 import { hypothesesFroid } from './froid';
@@ -17,12 +18,14 @@ import { hypothesesFroid } from './froid';
 export function hypotheses(
   p: ProjectParams,
   model: StructuralModel,
+  poids: PoidsMort,
   sens: SensibiliteSecondOrdre | null = null,
 ): string[] {
   const pied = p.frame.baseFixity === 'encastre' ? 'encastrés' : 'articulés';
   const kPoteau = kFlambementPlan(p.frame.baseFixity, 'poteau', sens?.classe ?? 'instable');
   const h: string[] = [
     ...hypothesesClimat(p),
+    chargePermanente(p, poids),
     ...hypothesesFroid(model.members.map((m) => m.profileId)),
     `Modèle : portique plan, pieds de poteaux ${pied}, assemblages traverse-poteau supposés rigides.`,
     `Coefficients partiels γM0 = γM1 = 1,00 pour les barres et les tôles, γM2 = 1,25 pour les ` +
@@ -133,4 +136,22 @@ export function hypotheses(
     );
   }
   return h;
+}
+
+/**
+ * Ce que contient G. ⚠ Le relecteur doit pouvoir dire si le bardage y est : une
+ * charge permanente dont on ignore le contenu se compte deux fois, ou pas du tout.
+ */
+function chargePermanente(p: ProjectParams, w: PoidsMort): string {
+  const saisie = `Charge permanente G : ${decimal(p.loads.loads.permanent, 2)} kN/m² saisis sur la toiture`;
+  if (!p.loads.loads.includeSelfWeight) {
+    return `${saisie}, et cette valeur seule : le poids propre est décoché, elle doit donc comprendre l’ossature. Le poids des façades n’arrive pas aux poteaux.`;
+  }
+  const [a, b] = w.longPans;
+  const facades = Math.abs(a - b) < 0.005 ? decimal(a, 2) : `${decimal(a, 2)} et ${decimal(b, 2)}`;
+  return (
+    `${saisie}, plus le poids de tout le modèle : barres du portique, ossature de toiture ` +
+    `(${decimal(w.toiture, 2)} kN/m²), lisses, bardage et palées des long pans (${facades} kN/m² de façade) ` +
+    `et des pignons (${decimal(w.pignons, 2)} kN/m²). Les façades pendent aux poteaux et aux potelets, sans excentrement.`
+  );
 }

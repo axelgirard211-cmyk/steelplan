@@ -1,13 +1,14 @@
 import { getProfile } from '../catalog/index';
+import { entraxePotelets } from '../build/secondaire/facades';
 import type { StructuralModel } from '../build/types';
-import { cutLengths, type Member, type MemberRole } from '../geometry/member';
-import { frameStations, roofArea, roofNormal, roofSide } from '../model/grid';
-import { ventSurPortique, type VentSurPortique } from '../climat/zonesVent';
+import type { Member, MemberRole } from '../geometry/member';
+import { frameStations, roofNormal, roofSide } from '../model/grid';
+import { ventSurPortique } from '../climat/zonesVent';
 import type { ProjectParams } from '../model/project';
 import type { Element2, Frame2dInput, Node2, Support } from './frame2d';
 import { APPUI_ENCASTRE, APPUI_ROTULE } from './frame2d';
 import type { ActionId, ActionIntensities, Combination } from './loadCases';
-import { dansLePlan, ROLES_PORTIQUE, ROLES_TOITURE, type PlanDePortique } from './plans';
+import { dansLePlan, poteauxDeFacade, ROLES_PORTIQUE, ROLES_TOITURE, type Facade, type PlanDePortique } from './plans';
 import { ramenerAuxNoeuds, sommetsDesPoteaux, type Assemblees } from './retouches';
 import { forcesImperfection } from './secondOrdre';
 
@@ -91,8 +92,10 @@ export interface FrameAnalysisModel {
   readonly memberPanelLength: ReadonlyMap<string, number>;
   /** Bande du bâtiment reprise, depuis le pignon le plus proche (mm) ; celle d'un portique type sinon. */
   readonly bande?: readonly [number, number];
-  /** Emprise du portique entier, quand on n'en calcule qu'un morceau (mm). */
-  readonly emprise?: readonly [number, number];
+  /** Portique de rive ; absent, il se lit sur la largeur reprise. */
+  readonly rive?: boolean;
+  /** Ses poteaux de façade, quand la main a pu en poser d'autres entre eux. */
+  readonly facades?: ReadonlyMap<string, Facade>;
   /** Appui → tête de son poteau, quand la main a pu le pencher ou le couper. */
   readonly sommets?: ReadonlyMap<number, number>;
 }
@@ -104,26 +107,6 @@ export function currentFrameX(p: ProjectParams): number {
   const files = frameStations(p.grid);
   if (files.length <= 2) return files[0] ?? 0;
   return files[Math.floor(files.length / 2)] as number;
-}
-
-/**
- * Poids de l'ossature secondaire ramené au m² de toiture (kN/m²).
- *
- * Cette valeur n'est pas saisie : les pannes existent dans le modèle, leur masse
- * est connue. La demander à l'utilisateur serait lui faire ressaisir une donnée
- * que le logiciel possède — et donc autoriser un écart entre les deux.
- */
-export function secondaryLoadKnM2(p: ProjectParams, model: StructuralModel): number {
-  const aire = roofArea(p.grid);
-  if (aire <= 0) return 0;
-
-  let kg = 0;
-  for (const m of model.members) {
-    if (m.role === 'panne' || m.role === 'lierne') {
-      kg += (getProfile(m.profileId).G * cutLengths(m).axis) / 1000;
-    }
-  }
-  return (kg * 9.81) / 1000 / aire;
 }
 
 /* ------------------------------------------------------------------ */
@@ -148,7 +131,7 @@ export function buildFrameModel(p: ProjectParams, model: StructuralModel, x = cu
  */
 export function modeleDuPlan(
   p: ProjectParams,
-  plan: Pick<PlanDePortique, 'x' | 'barres'> & Partial<Pick<PlanDePortique, 'largeur' | 'bande'>>,
+  plan: Pick<PlanDePortique, 'x' | 'barres'> & Partial<Pick<PlanDePortique, 'largeur' | 'bande' | 'rive'>>,
   assemblees: Assemblees | null = null,
 ): FrameAnalysisModel {
   const tol = 5; // mm : deux abouts plus proches que cela sont le même nœud
@@ -289,7 +272,8 @@ export function modeleDuPlan(
     memberEnds: abouts,
     memberPanelLength: mailles,
     ...(plan.bande ? { bande: plan.bande } : {}),
-    ...(assemblees ? { sommets: sommetsDesPoteaux(nodes, partages, supports.keys()) } : {}),
+    ...(plan.rive !== undefined ? { rive: plan.rive } : {}),
+    ...(assemblees ? { sommets: sommetsDesPoteaux(nodes, partages, supports.keys()), facades: poteauxDeFacade(barres) } : {}),
   };
 }
 
@@ -326,6 +310,8 @@ export function chargerModele(
   p: ProjectParams,
   q: ActionIntensities,
   comb: Combination,
+  /** `parfait` : une action seule, sans l'imperfection qui accompagne une combinaison. */
+  aplomb: 'defaut' | 'parfait' = 'defaut',
 ): Frame2dInput {
   const g = (a: ActionId): number => comb.factors[a] ?? 0;
   const b = fm.tributary; // largeur reprise (mm)
@@ -369,15 +355,23 @@ export function chargerModele(
       }
     }
 
-    if (seg.role === 'poteau' && zones) {
+    const facade = facadeDuPoteau(fm, seg);
+    if (facade) {
+      // La façade pend au poteau : elle le comprime sans le fléchir. Celui de
+      // l'angle porte en plus un demi-entraxe de pignon.
+      const demiPignon = deRive(fm, p) ? (entraxePotelets(p) / 2) * seg.partDeCharge : 0;
+      vz -= (g('G') * (q.gMurs[facade === 'gauche' ? 0 : 1] * bande + q.gPignon * demiPignon)) / 1000;
+    }
+
+    if (facade && zones) {
       // Les DEUX long-pans : pression au vent, succion sous le vent — toutes
-      // deux poussent le portique dans le sens du vent.
-      vy += (g('W') * q.qp * murDuPoteau(fm, seg, zones) * bande) / 1000;
-    } else if (seg.role === 'poteau' && g('W') !== 0 && q.wMur > 0) {
+      // deux poussent le portique dans le sens du vent. Une pression (coefficient
+      // positif) presse vers l'intérieur : vers +y à gauche, vers −y à droite.
+      vy += (g('W') * q.qp * (facade === 'gauche' ? zones.murGauche : -zones.murDroit) * bande) / 1000;
+    } else if (facade && g('W') !== 0 && q.wMur > 0) {
       // Pression sur la façade au vent seulement : le poteau sous le vent est
       // vérifié par l'autre sens de vent, qui le met à son tour au vent.
-      const auVent = sens > 0 ? estPoteauGauche(fm, seg) : !estPoteauGauche(fm, seg);
-      if (auVent) vy += sens * ((g('W') * q.wMur * bande) / 1000);
+      if (facade === (sens > 0 ? 'gauche' : 'droite')) vy += sens * ((g('W') * q.wMur * bande) / 1000);
     }
 
     // Projection dans le repère local : x le long de la barre, z tel que
@@ -406,6 +400,8 @@ export function chargerModele(
     nodalLoads: new Map(),
   };
 
+  if (aplomb === 'parfait') return brut;
+
   /*
    * ⚠ IMPERFECTION D'APLOMB, EN 1993-1-1 § 5.3.2. Elle manquait entièrement.
    * Un portique n'est jamais construit droit : le défaut initial φ crée, sous la
@@ -425,15 +421,10 @@ export function chargerModele(
 function bandeReprise(fm: FrameAnalysisModel, p: ProjectParams): readonly [number, number] {
   if (fm.bande) return fm.bande;
   const t = p.grid.baySpacing;
-  return fm.tributary < t - 1 ? [0, fm.tributary] : [t / 2, (3 * t) / 2];
+  return deRive(fm, p) ? [0, fm.tributary] : [t / 2, (3 * t) / 2];
 }
 
-/** Coefficient net du long-pan d'un poteau, compté positif vers les y croissants. */
-function murDuPoteau(fm: FrameAnalysisModel, seg: Segment, zones: VentSurPortique): number {
-  // Une pression (coefficient positif) presse vers l'intérieur : vers +y à
-  // gauche, vers −y à droite.
-  return estPoteauGauche(fm, seg) ? zones.murGauche : -zones.murDroit;
-}
+const deRive = (fm: FrameAnalysisModel, p: ProjectParams): boolean => fm.rive ?? fm.tributary < p.grid.baySpacing - 1;
 
 /** Part de la neige que reçoit un versant : la moitié sur le versant réduit. */
 function facteurDeNeige(comb: Combination, versant: 'gauche' | 'droite'): number {
@@ -448,8 +439,10 @@ function milieuY(fm: FrameAnalysisModel, seg: Segment): number {
   return (A.y + B.y) / 2;
 }
 
-/** Le poteau est-il du côté des y faibles ? */
-function estPoteauGauche(fm: FrameAnalysisModel, seg: Segment): boolean {
-  const [yMin, yMax] = fm.emprise ?? [Math.min(...fm.nodes.map((n) => n.y)), Math.max(...fm.nodes.map((n) => n.y))];
-  return milieuY(fm, seg) < (yMin + yMax) / 2;
+/** La façade que tient un poteau ; `null` pour une autre barre, et pour un poteau intérieur. */
+function facadeDuPoteau(fm: FrameAnalysisModel, seg: Segment): Facade | null {
+  if (seg.role !== 'poteau') return null;
+  if (fm.facades) return fm.facades.get(seg.memberId) ?? null;
+  const ys = fm.nodes.map((n) => n.y);
+  return milieuY(fm, seg) < (Math.min(...ys) + Math.max(...ys)) / 2 ? 'gauche' : 'droite';
 }

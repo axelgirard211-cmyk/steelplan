@@ -1,18 +1,22 @@
-import { chargerModele, currentFrameX, modeleDuPlan, secondaryLoadKnM2 } from '../analysis/frameModel';
+import { chargerModele, currentFrameX, modeleDuPlan } from '../analysis/frameModel';
 import { solveFrame2d, type Frame2dResult } from '../analysis/frame2d';
-import { combinaisonsSecondaires, combinations, intensities, type CasNeige } from '../analysis/loadCases';
+import { actionsElementaires, combinaisonsSecondaires, combinations, intensities, type CasNeige, type Combination } from '../analysis/loadCases';
+import { poidsMort } from '../analysis/poidsMort';
 import { chargesClimatiques, modeleDeCharges } from '../climat/index';
 import { casDeVent } from '../climat/zonesVent';
+import { lettresDesPieds } from '../analysis/pieds';
 import { plansDePortique, rassembler } from '../analysis/plans';
 import { barresAssemblees, enMorceaux, supposeesSolidaires } from '../analysis/retouches';
 import type { StructuralModel } from '../build/types';
 import type { ProjectParams } from '../model/project';
+import { aLaMain } from '../model/retouches3d';
 import { maintiensDesBarres, reprises } from './reprises';
-import { aLaMain, homologues, retouchesAuRapport, SANS_ASSEMBLAGE, SuiviDesPieces, type Semblable } from './retouches';
+import { homologues, retouchesAuRapport, SANS_ASSEMBLAGE, SuiviDesPieces, type Semblable } from './retouches';
 import { lignesDuPortique, releverReactions } from './portique';
 import { effortsAuxNoeuds, verifierAssemblages, type EffortsDuPortique } from './assemblages/index';
 import { sensibilite, type SensibiliteSecondOrdre } from '../analysis/secondOrdre';
 import { EnveloppeReactions } from './reactions';
+import { reactionsDePalees } from './palees';
 import { checkSecondary } from './secondary';
 import { verifierAttachesDeContreventement } from './assemblages/contreventement';
 import { releverCourses, verifierTetesDePotelets, type CoursePotelet } from './assemblages/potelets';
@@ -64,7 +68,8 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
   const qp = p.site.mode === 'eurocode' ? chargesClimatiques(p).vent.qp : 0;
   const neiges: CasNeige[] = p.grid.roofType === 'bipente' ? ['uniforme', 'reduitGauche', 'reduitDroite'] : ['uniforme'];
   const combs = combinations(charges, { neiges, ...(qp > 0 ? { vents: casDeVent() } : {}) });
-  const q = intensities(charges, secondaryLoadKnM2(p, model), qp);
+  const poids = poidsMort(p, model);
+  const q = intensities(charges, poids, qp);
 
   /*
    * Portiques à vérifier, et la bande de toiture que chacun reprend.
@@ -118,11 +123,14 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
     const portique = assemblees && represente.length < 2 ? `portique ${calcule.nom}` : nom;
     const semblables: Semblable[] = represente.map((plan) => ({ plan, homologue: homologues(calcule, plan) }));
 
-    for (const fm of assemblees ? enMorceaux(modeleDuPlan(p, calcule, assemblees)) : [modeleDuPlan(p, calcule)]) {
+    const entier = modeleDuPlan(p, calcule, assemblees);
+    const lettres = lettresDesPieds(p, entier);
+
+    for (const fm of assemblees ? enMorceaux(entier) : [entier]) {
       const solidaires = assemblees ? supposeesSolidaires(fm, assemblees) : null;
       if (solidaires) suivi?.solidaires(solidaires);
       let tient = false;
-      for (const comb of combs) {
+      for (const comb of combs.flatMap(sensDAplomb)) {
         const input = chargerModele(fm, p, q, comb);
         let res: Frame2dResult;
         try {
@@ -150,7 +158,7 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
           if (suivi) for (const m of pieces) suivi.noter(m, ligne);
         }
         if (!complet) continue;
-        releverReactions(enveloppe, p, fm, res, comb, semblables);
+        releverReactions(enveloppe, fm, res, `${comb.id} — ${comb.label}`, lettres, semblables);
         // Flèche de la traverse de RIVE au droit des potelets : la course de leurs oblongs.
         if (comb.kind === 'ELS' && calcule.rive) for (const plan of represente) releverCourses(model, { ...fm, x: plan.x }, res, comb, courses);
         /*
@@ -163,6 +171,15 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
         if (comb.kind === 'ELU') effortsAssemblages.push(effortsAuxNoeuds(fm, res, comb, { amplification: sens.amplification, portique }));
       }
       if (!tient) suivi?.instable(fm, semblables);
+      if (!tient || !complet) continue;
+      // Les actions une à une, pour l'étude béton : le solveur est linéaire, un pas de plus par action suffit.
+      for (const action of actionsElementaires(combs)) {
+        try {
+          releverReactions(enveloppe, fm, solveFrame2d(chargerModele(fm, p, q, action, 'parfait')), action.label, lettres, semblables, 'action');
+        } catch {
+          // Structure non tenue sous cette action : les combinaisons l'ont déjà laissée sans résultat.
+        }
+      }
     }
   }
 
@@ -177,6 +194,7 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
     lines,
     reactions,
     piedsPotelets: secondaire.piedsPotelets,
+    palees: complet ? reactionsDePalees(p, q, assemblees ? model : null) : [],
     assemblages: complet
       ? [
           ...verifierAssemblages(p, effortsAssemblages, reactions),
@@ -188,7 +206,7 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
     byMark,
     parPiece: suivi?.parPiece() ?? SANS_PIECE,
     combinations: combs,
-    hypotheses: complet ? [...(suivi ? retouchesAuRapport(p, model, suivi) : []), ...hypotheses(p, model, pireSensibilite)] : [],
+    hypotheses: complet ? [...(suivi ? retouchesAuRapport(p, model, suivi) : []), ...hypotheses(p, model, poids, pireSensibilite)] : [],
     secondOrdre: pireSensibilite,
     chargesSaisies: p.site.mode === 'manuel',
     maxRatio: lines.reduce((m, l) => Math.max(m, l.ratio), 0),
@@ -198,6 +216,18 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
 }
 
 /* ------------------------------------------------------------------ */
+
+/**
+ * Sens du défaut d'aplomb à examiner. Avec du vent, il le suit ; sans vent, rien
+ * n'en désigne un et l'on examine les DEUX (EN 1993-1-1 § 5.3.2 (8)).
+ *
+ * ⚠ Il ne penchait que vers B : le massif B1 d'un bâtiment symétrique recevait
+ * 47,3 kN et A1 47,1, et un portique dissymétrique ne se vérifiait que du côté
+ * qui n'était pas forcément le pire.
+ */
+function sensDAplomb(comb: Combination): readonly Combination[] {
+  return comb.factors.W ? [comb] : [comb, { ...comb, windDirection: comb.windDirection > 0 ? -1 : 1 }];
+}
 
 export { hypotheses } from './hypotheses';
 export * from './types';

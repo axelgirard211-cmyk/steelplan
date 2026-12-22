@@ -1,8 +1,8 @@
-import { epaisseurParoi, listerBoulons, type BoltPlacement } from '../build/bolts';
+import { diametreNominal, epaisseurParoi, listerBoulons, type BoltPlacement } from '../build/bolts';
 import type { StructuralModel } from '../build/types';
 import { getProfile } from '../catalog/index';
 import { RHO_ACIER } from '../math/tolerance';
-import type { BoltClass } from '../model/connections';
+import type { BasePlateParams, BoltClass, ClasseTige } from '../model/connections';
 import type { ProjectParams } from '../model/project';
 
 /**
@@ -22,7 +22,8 @@ export interface BoltLine {
   /** Boulon complet, tige d'ancrage, ou écrou seul (liernes filetées). */
   readonly piece: 'boulon' | 'ancrage' | 'ecrou';
   readonly diameter: number;
-  readonly cls: BoltClass;
+  /** Classe du boulon ou de la tige ; « 8 » pour un écrou seul (EN ISO 898-2). */
+  readonly cls: BoltClass | ClasseTige | '8';
   /** Longueur de tige commandée (mm). */
   readonly length: number;
   /** Épaisseur totale des pièces assemblées (mm). */
@@ -102,10 +103,10 @@ export function boltList(p: ProjectParams, model: StructuralModel): BoltLine[] {
     const ame = epaisseurParoi(getProfile(p.secondary.purlins.profile), { through: 'y' });
     for (let i = 0; i < 4 * liernes.length; i++) {
       ajouter(`ecrou|${d}`, {
-        designation: `Écrou HM${d} + rondelle`,
+        designation: `Écrou HM${d} classe 8 + rondelle`,
         piece: 'ecrou',
         diameter: d,
-        cls: '8.8',
+        cls: '8',
         length: 0,
         grip: ame,
         usage: 'liernes — 2 écrous par about',
@@ -128,20 +129,20 @@ export function boulonCommande(b: BoltPlacement, p: ProjectParams): Omit<BoltLin
   if (b.kind === 'ancrage') {
     const cb = p.connections.columnBase;
     const d = cb.anchorDiameter;
-    const length = cb.anchorEmbedment + b.grip + cb.groutThickness + 2 * d;
+    const length = longueurDAncrage(cb, b.grip);
     return {
-      designation: `Tige d’ancrage M${d}×${length}`,
+      designation: `Tige d’ancrage M${d}×${length} ${classeDuBoulon(b, p)}`,
       piece: 'ancrage',
       diameter: d,
-      cls: '8.8',
+      cls: classeDuBoulon(b, p),
       length,
       grip: b.grip + cb.groutThickness,
       usage: 'pieds de poteaux',
       massUnit: boltMass(length, d),
     };
   }
-  const diameter = diametreNominal(b.d, p);
-  const cls = classeDe(b.d, p);
+  const diameter = diametreNominal(b);
+  const cls = classeDuBoulon(b, p);
   const length = boltLength(b.grip, diameter);
   return {
     designation: `M${diameter}×${length} ${cls}`,
@@ -155,38 +156,14 @@ export function boulonCommande(b: BoltPlacement, p: ProjectParams): Omit<BoltLin
   };
 }
 
-/* ------------------------------------------------------------------ */
-
-/**
- * Diamètre nominal du boulon dont vient ce perçage. Le trou porte son diamètre
- * de perçage, jeu compris : on remonte au diamètre nominal en retirant le jeu
- * normalisé.
- */
-function diametreNominal(dPercage: number, p: ProjectParams): number {
-  const candidats = [
-    p.connections.rafterToColumn.bolt,
-    p.connections.ridge.bolt,
-    p.connections.gusset.bolt,
-    p.connections.splice.bolt,
-    p.connections.secondaryBolt,
-  ];
-  for (const b of candidats) {
-    const jeu = b.d <= 14 ? 1 : b.d <= 24 ? 2 : 3;
-    if (b.d + jeu === dPercage) return b.d;
-  }
-  // Repli : le jeu courant est de 2 mm sur la plage la plus utilisée.
-  return dPercage - 2;
+/** Tige d'ancrage : son scellement, le calage, la platine, et deux diamètres pour l'écrou et ses filets. */
+export function longueurDAncrage(cb: BasePlateParams, platine: number): number {
+  return cb.anchorEmbedment + cb.groutThickness + platine + 2 * cb.anchorDiameter;
 }
 
-/** Classe de qualité du boulon dont vient ce perçage. */
-export function classeDe(dPercage: number, p: ProjectParams): BoltClass {
-  const candidats = [
-    p.connections.rafterToColumn.bolt,
-    p.connections.ridge.bolt,
-    p.connections.gusset.bolt,
-    p.connections.splice.bolt,
-    p.connections.secondaryBolt,
-  ];
-  const d = diametreNominal(dPercage, p);
-  return candidats.find((b) => b.d === d)?.cls ?? '8.8';
+/** Classe du boulon, lue sur l'assemblage qui l'a percé. */
+export function classeDuBoulon(b: Pick<BoltPlacement, 'reglage'>, p: ProjectParams): BoltClass | ClasseTige {
+  const c = p.connections;
+  if (b.reglage === 'columnBase') return c.columnBase.anchorClass;
+  return b.reglage === 'secondaryBolt' ? c.secondaryBolt.cls : c[b.reglage].bolt.cls;
 }

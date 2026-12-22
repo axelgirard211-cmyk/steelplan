@@ -19,6 +19,9 @@ import type { Plate } from './types';
 
 export type BoltKind = 'boulon' | 'ancrage';
 
+/** Le réglage d'assemblage (`connections`) où se lisent le diamètre et la classe. */
+export type ReglageDeBoulon = 'rafterToColumn' | 'ridge' | 'gusset' | 'splice' | 'secondaryBolt' | 'columnBase';
+
 export interface BoltPlacement {
   /** Point d'appui de la TÊTE, sur la face extérieure de la première pièce. */
   readonly at: Vec3;
@@ -31,6 +34,7 @@ export interface BoltPlacement {
   readonly kind: BoltKind;
   /** Assemblage desservi, pour la liste de boulonnerie. */
   readonly usage: string;
+  readonly reglage: ReglageDeBoulon;
   /** Identifiants des pièces serrées, de la tête à l'écrou. */
   readonly pieces: readonly string[];
 }
@@ -52,16 +56,35 @@ interface Occurrence {
   readonly tigeSeule: boolean;
 }
 
-const USAGES: Readonly<Record<string, string>> = {
-  'platine-about': 'platines d’about',
-  'platine-pied': 'platines de pied',
-  gousset: 'goussets de treillis',
-  eclisse: 'éclisses de continuité',
-  'gousset-cv': 'contreventements',
-  'plat-tube': 'contreventements',
-  'gousset-tete': 'têtes de potelets',
-  'attache-lisse': 'chevêtres d’ouverture',
+type Emploi = Pick<BoltPlacement, 'usage' | 'reglage'>;
+
+const EMPLOIS: Readonly<Record<string, Emploi>> = {
+  'platine-about': { usage: 'platines d’about au faîtage', reglage: 'ridge' },
+  'platine-pied': { usage: 'platines de pied', reglage: 'columnBase' },
+  gousset: { usage: 'goussets de treillis', reglage: 'gusset' },
+  eclisse: { usage: 'éclisses de continuité', reglage: 'splice' },
+  'gousset-cv': { usage: 'contreventements', reglage: 'gusset' },
+  'plat-tube': { usage: 'contreventements', reglage: 'gusset' },
+  'gousset-tete': { usage: 'têtes de potelets', reglage: 'gusset' },
+  'attache-lisse': { usage: 'chevêtres d’ouverture', reglage: 'secondaryBolt' },
 };
+
+/**
+ * Ce qu'assemble cette tige, et le réglage qui l'a percée.
+ *
+ * ⚠ Se lit sur les pièces traversées, jamais sur le diamètre : la classe s'y
+ * devinait, et un faîtage calculé en M20 10.9 se commandait en 8.8 dès que le
+ * genou, au même diamètre, l'était.
+ */
+function emploiDe(g: readonly Occurrence[]): Emploi {
+  const tole = g.find((o) => o.nature in EMPLOIS && o.nature !== 'platine-pied') ?? g.find((o) => o.nature in EMPLOIS);
+  if (!tole) return emploiEntreBarres(g);
+  if (tole.nature === 'platine-about') {
+    if (g.some((o) => o.nature === 'poteau')) return { usage: 'platines d’about sur poteaux', reglage: 'rafterToColumn' };
+    if (g.some((o) => o.nature === 'membrure-inf')) return { usage: 'appuis de fermes', reglage: 'gusset' };
+  }
+  return EMPLOIS[tole.nature] as Emploi;
+}
 
 /**
  * Tous les boulons du modèle, chacun une seule fois.
@@ -279,7 +302,6 @@ function placer(g: readonly Occurrence[]): BoltPlacement {
   const tete = tries[0] as Occurrence;
   const grip = g.reduce((s, o) => s + o.epaisseur, 0);
   const seule = g.length === 1 ? (g[0] as Occurrence) : null;
-  const tole = g.find((o) => o.nature in USAGES && o.nature !== 'platine-pied') ?? g.find((o) => o.nature in USAGES);
   return {
     at: add(tete.centre, scale(ref, tete.epaisseur / 2)),
     axis: scale(ref, -1),
@@ -288,18 +310,18 @@ function placer(g: readonly Occurrence[]): BoltPlacement {
     // Un trou de platine de pied que rien ne prolonge : c'est le béton qui le
     // prolonge, et c'est une tige d'ancrage.
     kind: seule?.nature === 'platine-pied' ? 'ancrage' : 'boulon',
-    usage: tole ? (USAGES[tole.nature] as string) : usageBarres(g),
+    ...emploiDe(g),
     pieces: tries.map((o) => o.piece),
   };
 }
 
-function usageBarres(g: readonly Occurrence[]): string {
+function emploiEntreBarres(g: readonly Occurrence[]): Emploi {
   const roles = new Set(g.map((o) => o.nature));
-  if (roles.has('panne')) return 'attaches de pannes';
-  if (roles.has('lisse')) return 'attaches de lisses';
-  if (roles.has('lierne')) return 'liernes';
-  if (roles.has('contreventement')) return 'contreventements';
-  return 'assemblages barre à barre';
+  const reglage = 'secondaryBolt';
+  if (roles.has('panne')) return { usage: 'attaches de pannes', reglage };
+  if (roles.has('lisse')) return { usage: 'attaches de lisses', reglage };
+  if (roles.has('contreventement')) return { usage: 'contreventements', reglage: 'gusset' };
+  return { usage: 'assemblages barre à barre', reglage };
 }
 
 function repereTole(pl: Plate): { u: Vec3; w: Vec3; n: Vec3 } {

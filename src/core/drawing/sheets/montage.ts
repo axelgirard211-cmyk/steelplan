@@ -6,7 +6,7 @@ import { buildingLength, frameStations } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { coteLineaire } from '../dimension';
 import { dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '../layout';
-import { choisirEchelle } from '../scale';
+import { choisirEchelle, SANS_ECHELLE } from '../scale';
 import { DrawScene, pt, unionBbox, type Bbox, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
 import { elementsAFabriquer } from './element';
@@ -248,8 +248,8 @@ function ordre(model: StructuralModel, opts: MontageOptions): Sheet {
   const fenetre = fenetreDe(format);
   const s = new DrawScene();
   dessinerTableau(s, model, fenetre);
-  dessinerCadre(s, format, { meta: opts.meta, titre: 'Ordre de montage', echelle: 1, page: opts.page, total: opts.total });
-  return { id: 'montage-ordre', kind: 'montage', titre: 'Ordre de montage', format, echelle: 1, scene: s };
+  dessinerCadre(s, format, { meta: opts.meta, titre: 'Ordre de montage', ...SANS_ECHELLE, page: opts.page, total: opts.total });
+  return { id: 'montage-ordre', kind: 'montage', titre: 'Ordre de montage', format, ...SANS_ECHELLE, scene: s };
 }
 
 /** Emprise projetée des barres, section comprise. */

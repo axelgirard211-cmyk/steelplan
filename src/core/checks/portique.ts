@@ -2,16 +2,16 @@ import { barresContinues } from '../analysis/continuite';
 import { internalForces, type Frame2dInput, type Frame2dResult, type Node2 } from '../analysis/frame2d';
 import type { FrameAnalysisModel, Segment } from '../analysis/frameModel';
 import type { Combination } from '../analysis/loadCases';
-import type { PlanDePortique } from '../analysis/plans';
 import type { SensibiliteSecondOrdre } from '../analysis/secondOrdre';
 import type { StructuralModel } from '../build/types';
 import type { SteelGradeId } from '../catalog/types';
-import type { Member, MemberRole } from '../geometry/member';
+import type { MemberRole } from '../geometry/member';
 import type { ProjectParams } from '../model/project';
 import { kFlambementPlan } from './buckling';
 import { longueurMaille, longueurMaintien, verifierElement } from './element';
 import { cmDepuisDiagramme, type TronconMoment } from './interaction';
 import type { EnveloppeReactions } from './reactions';
+import type { Semblable } from './retouches';
 import { pire, type CheckLine } from './types';
 
 /**
@@ -227,50 +227,24 @@ function flecheDe(
 /* Pieds                                                               */
 /* ------------------------------------------------------------------ */
 
-/**
- * Relève les réactions d'un portique analysé sur tous ceux qu'il représente.
- *
- * Le repère d'appui suit la convention des plans : une LETTRE pour la position
- * dans le portique — A le pied de gauche, B celui de droite — et un NUMÉRO pour
- * la file. « B3 » se lit sans légende sur un plan d'implantation.
- */
+/** Relève les réactions d'un portique analysé sur tous ceux qu'il représente. */
 export function releverReactions(
   env: EnveloppeReactions,
-  p: ProjectParams,
   fm: FrameAnalysisModel,
   res: Frame2dResult,
-  comb: Combination,
-  represente: readonly { readonly plan: PlanDePortique; readonly homologue: (memberId: string) => Member | undefined }[],
+  libelle: string,
+  /** Lettre de chaque poteau dans le portique ENTIER, dont `fm` peut n'être qu'un morceau. */
+  lettres: ReadonlyMap<string, string>,
+  represente: readonly Semblable[],
+  nature: 'combinaison' | 'action' = 'combinaison',
 ): void {
-  // Les appuis triés de gauche à droite : c'est cet ordre qui donne les lettres.
-  const appuis = [...fm.supports.keys()]
-    .map((i) => ({ i, n: fm.nodes[i] }))
-    .filter((a): a is { i: number; n: Node2 } => a.n !== undefined)
-    .sort((a, b) => a.n.y - b.n.y);
-  const lettres = nommerLesPieds(p, appuis.map((a) => a.n.y));
-
-  for (const { plan, homologue } of represente) {
-    for (const [k, a] of appuis.entries()) {
-      const r = res.reactions.get(a.i);
-      if (!r) continue;
-      const s = fm.segments.find((x) => x.role === 'poteau' && (x.a === a.i || x.b === a.i));
-      const poteau = s && homologue(s.memberId);
-      env.ajouter(`${lettres[k]}${plan.nom}`, a.n, poteau?.start.x ?? plan.x, r, `${comb.id} — ${comb.label}`, poteau);
+  for (const i of [...fm.supports.keys()]) {
+    const r = res.reactions.get(i);
+    const s = fm.segments.find((x) => x.role === 'poteau' && (x.a === i || x.b === i));
+    if (!r || !s) continue;
+    for (const { plan, homologue } of represente) {
+      const poteau = homologue(s.memberId);
+      env.ajouter(`${lettres.get(s.memberId) ?? ''}${plan.nom}`, fm.nodes[i] as Node2, poteau?.start.x ?? plan.x, r, libelle, nature, poteau);
     }
   }
-}
-
-/**
- * A et B sont les deux files de façade, où que la main ait mené leurs poteaux ; un
- * poteau ajouté entre les deux prend la lettre suivante, sans décaler les autres.
- */
-export function nommerLesPieds(p: ProjectParams, ys: readonly number[]): string[] {
-  const proche = (de: number): number => {
-    const l = ys.map((y, k) => ({ k, d: Math.abs(y - de) })).sort((a, b) => a.d - b.d)[0];
-    return l && l.d < p.grid.span / 4 ? l.k : -1;
-  };
-  const [a, b] = [proche(0), proche(p.grid.span)];
-  if (ys.length === 0 || a === b) return ys.map((_, k) => String.fromCharCode(65 + k));
-  let suivante = 67;
-  return ys.map((_, k) => (k === a ? 'A' : k === b ? 'B' : String.fromCharCode(suivante++)));
 }

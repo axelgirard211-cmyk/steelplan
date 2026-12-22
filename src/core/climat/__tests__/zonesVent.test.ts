@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildProject } from '../../build/buildProject';
-import { buildFrameModel, chargerModele, currentFrameX, secondaryLoadKnM2 } from '../../analysis/frameModel';
+import { buildFrameModel, chargerModele, currentFrameX } from '../../analysis/frameModel';
 import { combinaisonsSecondaires, combinations, intensities, type Combination } from '../../analysis/loadCases';
+import { poidsMort } from '../../analysis/poidsMort';
 import { runChecks } from '../../checks/index';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { ridgeHeight, ridgeY, type GridParams } from '../../model/grid';
@@ -196,7 +197,7 @@ describe('transfert au portique', () => {
   const model = buildProject(p);
   const fm = { ...buildFrameModel(p, model, currentFrameX(p)), tributary: p.grid.baySpacing };
   const qp = chargesClimatiques(p).vent.qp;
-  const q = intensities(modeleDeCharges(p), secondaryLoadKnM2(p, model), qp);
+  const q = intensities(modeleDeCharges(p), poidsMort(p, model), qp);
   const b = p.grid.baySpacing;
   const yr = ridgeY(p.grid);
 

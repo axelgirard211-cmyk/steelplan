@@ -45,8 +45,9 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 ### Calcul et vérifications
 
 - **Charges climatiques** : neige et vent sont déduits du site (région, altitude, catégorie de terrain) selon la NF EN 1991-1-3/NA et la NF EN 1991-1-4/NA. Le calcul donne sk, la neige accidentelle, qp(z), les cpe par zones de parois et de toiture, et applique cpi = +0,2 / −0,3. Les charges peuvent aussi être saisies à la main.
+- **Poids mort** : la charge permanente saisie, plus tout ce que le modèle sait peser (portiques, pannes, lisses, bardage, palées, tôles). La toiture descend par les traverses, chaque façade par ses poteaux et ses potelets : la somme des réactions rend le poids du bâtiment, ce que les tests vérifient sur tous les gabarits.
 - **Combinaisons EN 1990** générées automatiquement :
-  - ELU fondamentales (6.10) ;
+  - ELU fondamentales (6.10), chaque action dominante seule, puis accompagnée : un vent qui aspire la toiture ne vient pas soulager la neige ;
   - soulèvement avec poids propre favorable ;
   - ELU accidentel ;
   - ELS caractéristiques ;

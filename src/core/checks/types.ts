@@ -114,6 +114,23 @@ export interface AppuiPotelet {
   readonly n: number;
   readonly v: number;
   readonly combinaison: string;
+  /** Poids du potelet et du pignon qu'il porte, sans coefficient. */
+  readonly poids: number;
+  /** Réaction du vent de pignon, sans coefficient. */
+  readonly ventSeul: number;
+}
+
+/**
+ * Ce qu'une palée de long-pan rend à ses deux pieds sous le vent de pignon,
+ * sans coefficient et dans les deux sens (kN).
+ */
+export interface ReactionPalee {
+  /** Repères des deux pieds de la travée contreventée. */
+  readonly pieds: readonly [string, string];
+  /** Effort horizontal le long du long-pan, au pied de la diagonale tendue. */
+  readonly h: number;
+  /** Soulèvement de ce pied, et compression de l'autre. */
+  readonly n: number;
 }
 
 export interface ChecksReport {
@@ -135,6 +152,8 @@ export interface ChecksReport {
    * d'aucune — et annonçait alors au maçon un pied sans effort de vent.
    */
   readonly piedsPotelets: readonly AppuiPotelet[];
+  /** Pieds des travées contreventées en long-pan, sous le vent de pignon. */
+  readonly palees: readonly ReactionPalee[];
   /**
    * Vérification des ASSEMBLAGES, distincte de celle des barres.
    *

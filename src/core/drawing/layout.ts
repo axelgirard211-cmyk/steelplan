@@ -1,7 +1,7 @@
 import { AVERTISSEMENT } from '../checks/types';
 import type { ProjectMeta } from '../model/project';
 import { couperEnLignes, largeurTexte } from './metriques';
-import { libelleEchelle } from './scale';
+import { echelleAnnoncee } from './scale';
 import { pt, type Bbox, type DrawScene } from './scene';
 
 /**
@@ -38,6 +38,7 @@ export interface CartoucheData {
   readonly meta: ProjectMeta;
   readonly titre: string;
   readonly echelle: number;
+  readonly sansEchelle?: true;
   readonly page: number;
   /** 0 : la planche sera numérotée quand le dossier entier sera connu. */
   readonly total: number;
@@ -100,7 +101,7 @@ export function dessinerCadre(
 
   // Bandeau du bas : les informations de gestion du document.
   const cases: [string, string][] = [
-    ['ÉCHELLE', libelleEchelle(c.echelle)],
+    ['ÉCHELLE', echelleAnnoncee(c)],
     ['DATE', formatDate(c.meta.date)],
     ['INDICE', c.meta.indice || 'A'],
     ['DESSINÉ PAR', c.meta.dessinateur || '—'],

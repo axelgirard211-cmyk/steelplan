@@ -61,13 +61,15 @@ export interface EnveloppeAppui {
   readonly cas?: readonly Reaction[];
   /** Le poteau posé là : un portique de pignon, ou une retouche, n'a pas le profil courant. */
   readonly poteau?: Pick<Member, 'profileId' | 'grade'>;
+  /** Réaction sous chaque action seule, sans coefficient ; `combinaison` nomme l'action. */
+  readonly elementaires?: readonly Reaction[];
 }
 
 /** Accumulateur : on lui donne les réactions cas par cas, il garde les extrêmes. */
 export class EnveloppeReactions {
   private readonly parAppui = new Map<
     string,
-    { y: number; x: number; cas: Reaction[]; poteau: EnveloppeAppui['poteau'] }
+    { y: number; x: number; cas: Reaction[]; elementaires: Reaction[]; poteau: EnveloppeAppui['poteau'] }
   >();
 
   ajouter(
@@ -76,11 +78,12 @@ export class EnveloppeReactions {
     x: number,
     r: readonly [number, number, number],
     combinaison: string,
+    nature: 'combinaison' | 'action' = 'combinaison',
     poteau?: EnveloppeAppui['poteau'],
   ): void {
-    const entree = this.parAppui.get(repere) ?? { y: noeud.y, x, cas: [], poteau };
+    const entree = this.parAppui.get(repere) ?? { y: noeud.y, x, cas: [], elementaires: [], poteau };
     // Le solveur rend des newtons et des N·mm ; le rapport se lit en kN et kN·m.
-    entree.cas.push({
+    (nature === 'action' ? entree.elementaires : entree.cas).push({
       fy: (r[0] as number) / 1000,
       fz: (r[1] as number) / 1000,
       m: (r[2] as number) / 1e6,
@@ -106,6 +109,7 @@ export class EnveloppeReactions {
         horizontal: extreme(e.cas, poussee, leger),
         moment: extreme(e.cas, (r) => Math.abs(r.m), leger),
         cas: e.cas,
+        elementaires: e.elementaires,
         ...(e.poteau ? { poteau: { profileId: e.poteau.profileId, grade: e.poteau.grade } } : {}),
       });
     }

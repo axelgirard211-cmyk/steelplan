@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { Bom } from '../../core/bom/index';
 import type { Valorisation } from '../../core/bom/valorisation';
 import type { StructuralModel } from '../../core/build/types';
@@ -55,7 +55,15 @@ export function DevisOnglet({ bom, val, model, enregistrer, ouvrirChiffrage }: P
     [devis, projet.grid, model, bom],
   );
 
-  const changerEntreprise = (e: Entreprise): void => {
+  /*
+   * ⚠ Chaque modification s'applique à la DERNIÈRE saisie. Un logo se lit en une
+   * fraction de seconde pendant laquelle on remplit le champ suivant : appliqué
+   * à la fiche d'avant, l'un effaçait l'autre.
+   */
+  const derniere = useRef(entreprise);
+  const changerEntreprise = (maj: (avant: Entreprise) => Entreprise): void => {
+    const e = maj(derniere.current);
+    derniere.current = e;
     setEntreprise(e);
     setMemorisee(memoriserEntreprise(e));
   };

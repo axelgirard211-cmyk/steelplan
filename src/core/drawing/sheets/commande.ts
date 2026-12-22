@@ -1,4 +1,4 @@
-import { decimal } from '../../math/nombre';
+import { decimal, enMetres } from '../../math/nombre';
 import { getProfile } from '../../catalog/index';
 import { tauxDeChute, type CalepinageProfil } from '../../bom/calepinage';
 import type { ImbricationEpaisseur } from '../../bom/imbrication';
@@ -26,7 +26,7 @@ const COL_BARRES: Colonne[] = [
   { titre: 'Profil', poids: 2.2 },
   { titre: 'Nuance', poids: 1 },
   { titre: 'Barres', poids: 2.6 },
-  { titre: 'À longueur', poids: 2.4 },
+  { titre: 'À longueur (mm)', poids: 2.4 },
   { titre: 'Masse (kg)', poids: 1.3, aDroite: true },
   { titre: 'Chute', poids: 1, aDroite: true },
 ];
@@ -45,6 +45,30 @@ const COL_BOULONS: Colonne[] = [
   { titre: 'À commander', poids: 1.4, aDroite: true },
 ];
 
+/** Combien de chaque longueur, la plus grande d'abord. */
+function compter(longueurs: readonly number[]): [longueur: number, nombre: number][] {
+  const parLongueur = new Map<number, number>();
+  for (const l of longueurs) parLongueur.set(l, (parLongueur.get(l) ?? 0) + 1);
+  return [...parLongueur].sort((a, b) => b[0] - a[0]);
+}
+
+/** Une ligne par désignation : le fournisseur livre des boulons, pas des emplois. */
+function parDesignation(boulons: readonly BoltLine[]): string[][] {
+  const lignes = new Map<string, { usages: Set<string>; net: number }>();
+  for (const b of boulons) {
+    const l = lignes.get(b.designation) ?? { usages: new Set<string>(), net: 0 };
+    l.usages.add(b.usage);
+    l.net += b.count;
+    lignes.set(b.designation, l);
+  }
+  return [...lignes].map(([designation, { usages, net }]) => [
+    designation,
+    [...usages].join(', '),
+    String(net),
+    String(Math.ceil(net * (1 + RESERVE_BOULONS) - 1e-9)),
+  ]);
+}
+
 export function sheetsCommande(
   barres: readonly CalepinageProfil[],
   toles: readonly ImbricationEpaisseur[],
@@ -60,18 +84,17 @@ export function sheetsCommande(
     'BARRES ET PROFILÉS',
     COL_BARRES,
     barres.map((c) => {
-      const parLongueur = new Map<number, number>();
-      for (const s of c.schemas) parLongueur.set(s.barre, (parLongueur.get(s.barre) ?? 0) + s.nombre);
-      const enBarres = [...parLongueur.entries()].map(([l, n]) => `${n} × ${l / 1000} m`).join(' + ') || '—';
-      const aLongueur =
-        c.aLongueur.length > 0
-          ? `${c.aLongueur.length} × (${[...new Set(c.aLongueur.map((x) => roundMm(x.longueur)))].join(', ')})`
-          : '—';
+      const barresDe = (surMesure: boolean): [number, number][] =>
+        compter(c.schemas.filter((s) => s.surMesure === surMesure).flatMap((s) => Array<number>(s.nombre).fill(s.barre)));
+      const aLongueur = [
+        ...compter(c.aLongueur.map((x) => roundMm(x.longueur))).map(([l, n]) => `${n} × ${l}`),
+        ...barresDe(true).map(([l, n]) => `${n} × ${l} à recouper`),
+      ];
       return [
         getProfile(c.profil).id,
         c.grade,
-        enBarres,
-        aLongueur,
+        barresDe(false).map(([l, n]) => `${n} × ${enMetres(l)}`).join(' + ') || '—',
+        aLongueur.join(' + ') || '—',
         String(roundMm(c.masseCommandee)),
         `${decimal(tauxDeChute(c) * 100, 1)} %`,
       ];
@@ -94,7 +117,7 @@ export function sheetsCommande(
     k,
     'BOULONNERIE ET TIGES D’ANCRAGE',
     COL_BOULONS,
-    boulons.map((b) => [b.designation, b.usage, String(b.count), String(Math.ceil(b.count * (1 + RESERVE_BOULONS)))]),
+    parDesignation(boulons),
   );
 
   // Bilan : ce qu'on achète, ce qu'on livre, et la différence.

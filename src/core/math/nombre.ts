@@ -22,3 +22,6 @@ export function auMillimetre(v: number): number {
   const a = Math.round(Math.abs(v) + 0.01);
   return v < 0 ? -a + 0 : a;
 }
+
+/** Longueur en mètres, sans zéro inutile : « 12 m », « 2,8 m ». */
+export const enMetres = (mm: number): string => `${String(mm / 1000).replace('.', ',')} m`;

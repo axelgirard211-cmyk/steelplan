@@ -1,5 +1,6 @@
 import type { CasVent } from '../climat/zonesVent';
 import type { LoadModel } from '../model/loads';
+import type { PoidsMort } from './poidsMort';
 
 /**
  * ACTIONS ET COMBINAISONS (EN 1990).
@@ -62,8 +63,14 @@ const fmt = (v: number): string => v.toFixed(2).replace('.', ',');
  *
  * Avec des cas de vent par zones, chacun est une action distincte : il entre
  * dominant avec 1,35 G (et la neige d'accompagnement), puis avec 1,0 G s'il
- * aspire la toiture. Une neige dominante est accompagnée des vents qui
- * POUSSENT la toiture — ceux qui l'aspirent la soulageraient.
+ * aspire la toiture.
+ *
+ * ⚠ Une neige dominante s'examine d'abord SEULE. En vent saisi, elle ne l'était
+ * qu'accompagnée du vent, dont la succion la soulage : une action variable
+ * favorable ne s'ajoute pas (EN 1990 § 6.4.3), et la poussée en pied du bâtiment
+ * industriel s'en trouvait minorée de 10 %. Viennent ensuite les vents
+ * d'accompagnement : par zones, ceux qui POUSSENT la toiture ; saisi, les deux
+ * sens, qui peuvent aggraver un poteau.
  *
  * ELS : combinaisons caractéristiques, sans coefficient partiel — les flèches se
  * vérifient sous charges de service.
@@ -85,10 +92,8 @@ export function combinations(m: LoadModel, options: OptionsCombinaisons = {}): C
   const vents: readonly Vent[] = parZones
     ? (options.vents ?? []).map((cas) => ({ sens: cas.incidence === 'travers' ? cas.sens : 1, cas }))
     : [{ sens: 1 }, { sens: -1 }];
-  // Vents qui accompagnent une neige dominante. Saisi : le vent tel quel, dans
-  // un sens — c'était la règle avant les zones et elle ne doit pas changer sous
-  // un projet en saisie manuelle.
-  const accompagnants: readonly Vent[] = parZones ? vents.filter((v) => v.cas?.versant === 'pression') : [{ sens: 1 }];
+  const accompagnants: readonly Vent[] =
+    avecW && psi0Vent > 0 ? (parZones ? vents.filter((v) => v.cas?.versant === 'pression') : vents) : [];
 
   const out: Combination[] = [];
   const pousser = (
@@ -120,10 +125,8 @@ export function combinations(m: LoadModel, options: OptionsCombinaisons = {}): C
   /* --- ELU --- */
   if (avecQ) pousser('ELU', { G: gammaG, Q: gammaQ });
   if (avecS) {
-    if (parZones) pousser('ELU', { G: gammaG, S: gammaQ, ...psiQ });
-    const ventsS = avecW && psi0Vent > 0 ? accompagnants : [];
-    for (const v of ventsS) pousser('ELU', { G: gammaG, S: gammaQ, ...psiQ, W: gammaQ * psi0Vent }, v);
-    if (ventsS.length === 0 && !parZones) pousser('ELU', { G: gammaG, S: gammaQ, ...psiQ });
+    pousser('ELU', { G: gammaG, S: gammaQ, ...psiQ });
+    for (const v of accompagnants) pousser('ELU', { G: gammaG, S: gammaQ, ...psiQ, W: gammaQ * psi0Vent }, v);
     for (const n of dissymetriques) pousser('ELU', { G: gammaG, S: gammaQ, ...psiQ }, undefined, n);
   }
   if (avecW) {
@@ -142,7 +145,8 @@ export function combinations(m: LoadModel, options: OptionsCombinaisons = {}): C
   /* --- ELS caractéristiques --- */
   if (avecQ) pousser('ELS', { G: 1, Q: 1 });
   if (avecS) {
-    pousser('ELS', { G: 1, S: 1, ...(!parZones && avecW && psi0Vent > 0 ? { W: psi0Vent } : {}) });
+    pousser('ELS', { G: 1, S: 1 });
+    for (const v of accompagnants) pousser('ELS', { G: 1, S: 1, W: psi0Vent }, v);
     for (const n of dissymetriques) pousser('ELS', { G: 1, S: 1 }, undefined, n);
   }
   if (avecW) {
@@ -151,6 +155,52 @@ export function combinations(m: LoadModel, options: OptionsCombinaisons = {}): C
   if (!avecQ && !avecS && !avecW) pousser('ELS', { G: 1 });
 
   return out;
+}
+
+const ACTIONS: Readonly<Record<Exclude<ActionId, 'W'>, string>> = {
+  G: 'G — permanentes',
+  Q: 'Q — exploitation',
+  S: 'S — neige uniforme',
+  Sacc: 'Sacc — neige exceptionnelle',
+};
+
+/**
+ * ACTIONS ÉLÉMENTAIRES : chaque action des combinaisons, seule et NON PONDÉRÉE.
+ *
+ * ⚠ Une semelle ne se dimensionne pas sur des efforts déjà pondérés : l'étude
+ * béton a ses propres coefficients et ses propres combinaisons (EN 1997-1).
+ * Lues dans les combinaisons elles-mêmes, ces actions n'en oublient aucune — ni
+ * un sens de vent, ni une demi-neige.
+ */
+export function actionsElementaires(combs: readonly Combination[]): Combination[] {
+  const vues = new Map<string, Combination>();
+  const ordre: readonly ActionId[] = ['G', 'Q', 'S', 'Sacc', 'W'];
+  for (const action of ordre) {
+    for (const c of combs) {
+      if (!c.factors[action]) continue;
+      const cas: Combination = {
+        id: action,
+        label: libelleDAction(action, c),
+        kind: 'ELS',
+        factors: { [action]: 1 },
+        windDirection: action === 'W' ? c.windDirection : 1,
+        ...(action === 'W' && c.vent ? { vent: c.vent } : {}),
+        ...(action === 'S' && c.neige ? { neige: c.neige } : {}),
+      };
+      if (!vues.has(cas.label)) vues.set(cas.label, cas);
+    }
+  }
+  return [...vues.values()];
+}
+
+/** Les mêmes symboles que dans les libellés de combinaison : « W⁻ », « ½ à gauche ». */
+function libelleDAction(action: ActionId, c: Combination): string {
+  if (action === 'W') {
+    if (c.vent) return `W (${c.vent.court})`;
+    return c.windDirection > 0 ? 'W — vent de A vers B' : 'W⁻ — vent de B vers A';
+  }
+  if (action === 'S' && c.neige && c.neige !== 'uniforme') return `S — neige, ½ ${c.neige === 'reduitGauche' ? 'à gauche' : 'à droite'}`;
+  return ACTIONS[action];
 }
 
 /**
@@ -182,8 +232,16 @@ export function combinaisonsSecondaires(combs: readonly Combination[]): Combinat
  * neige par m² de PROJECTION HORIZONTALE, le vent perpendiculairement à la paroi.
  */
 export interface ActionIntensities {
-  /** Poids propre de couverture, par m² de rampant. */
+  /** Couverture saisie et ossature de toiture, par m² de rampant : ce que porte un portique. */
   readonly gToit: number;
+  /** Couverture saisie seule : une panne la porte, et son propre poids s'y ajoute UNE fois. */
+  readonly gCouverture: number;
+  /** Bardage, par m² de façade : il pend aux lisses. */
+  readonly gBardage: number;
+  /** Lisses, bardage et palées des long pans A et B, par m² de façade. */
+  readonly gMurs: readonly [fileA: number, fileB: number];
+  /** Lisses, bardage et contreventements de pignon, par m² de pignon. */
+  readonly gPignon: number;
   /** Exploitation, par m² de projection horizontale. */
   readonly qToit: number;
   /** Neige, par m² de projection horizontale. */
@@ -201,12 +259,17 @@ export interface ActionIntensities {
   readonly qp: number;
 }
 
-export function intensities(m: LoadModel, gSecondaire: number, qp = 0): ActionIntensities {
+export function intensities(m: LoadModel, poids: PoidsMort, qp = 0): ActionIntensities {
   const l = m.loads;
+  const pese = l.includeSelfWeight;
   return {
-    // La couverture saisie, plus l'ossature secondaire que le modèle connaît :
-    // l'utilisateur n'a pas à ressaisir un poids que le logiciel a déjà calculé.
-    gToit: l.permanent + (m.loads.includeSelfWeight ? gSecondaire : 0),
+    // La couverture saisie, plus tout ce que le modèle sait peser : l'utilisateur
+    // n'a pas à ressaisir un poids que le logiciel a déjà calculé.
+    gToit: l.permanent + (pese ? poids.toiture : 0),
+    gCouverture: l.permanent,
+    gBardage: pese ? poids.bardage : 0,
+    gMurs: pese ? poids.longPans : [0, 0],
+    gPignon: pese ? poids.pignons : 0,
     qToit: l.exploitation,
     sToit: l.neige,
     sAccToit: l.neigeAccidentelle,

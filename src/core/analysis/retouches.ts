@@ -162,8 +162,6 @@ export function enMorceaux(fm: FrameAnalysisModel): FrameAnalysisModel[] {
   const racines = [...new Set(fm.segments.map((s) => racine(s.a)))];
   if (racines.length <= 1) return [fm];
 
-  const ys = fm.nodes.map((n) => n.y);
-  const emprise: readonly [number, number] = [Math.min(...ys), Math.max(...ys)];
   return racines.map((r) => {
     const rang = new Map<number, number>();
     const nodes: Node2[] = [];
@@ -175,7 +173,6 @@ export function enMorceaux(fm: FrameAnalysisModel): FrameAnalysisModel[] {
       ...fm,
       nodes,
       segments,
-      emprise,
       supports: new Map([...fm.supports].filter(([i]) => rang.has(i)).map(([i, x]) => [la(i), x])),
       memberEnds: new Map([...fm.memberEnds].filter(([id]) => ids.has(id)).map(([id, [a, b]]) => [id, [la(a), la(b)] as const])),
       ...(fm.sommets ? { sommets: new Map([...fm.sommets].filter(([i]) => rang.has(i)).map(([i, j]) => [la(i), la(j)])) } : {}),

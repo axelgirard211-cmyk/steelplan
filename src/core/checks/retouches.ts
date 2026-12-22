@@ -1,11 +1,11 @@
 import type { FrameAnalysisModel } from '../analysis/frameModel';
-import { enOrdre, type PlanDePortique } from '../analysis/plans';
+import { enOrdre, plansDePortique, poteauxDeFacade, type PlanDePortique } from '../analysis/plans';
 import type { Assemblees } from '../analysis/retouches';
 import type { Member } from '../geometry/member';
 import type { StructuralModel } from '../build/types';
 import type { ProjectParams } from '../model/project';
-import { estAjoutee, rienDeRetouche } from '../model/retouches3d';
-import { comptesDePalees, type Famille } from './reprises';
+import { estAjoutee } from '../model/retouches3d';
+import { comptesDePalees, type Famille } from './palees';
 import { fusionner, type CheckLine, type NonVerifie, type TauxDePiece } from './types';
 
 /**
@@ -16,9 +16,6 @@ import { fusionner, type CheckLine, type NonVerifie, type TauxDePiece } from './
  * sont NOMMÉES avec la raison : une pièce absente du rapport se lirait comme
  * vérifiée.
  */
-
-/** Le modèle a-t-il été retouché ou complété à la main ? */
-export const aLaMain = (p: ProjectParams): boolean => p.freeMembers.length > 0 || !rienDeRetouche(p.retouches3d);
 
 export const SANS_ASSEMBLAGE =
   'Cette barre en touche une autre sans que rien ne les assemble dans le modèle — ni tôle, ni ' +
@@ -142,6 +139,12 @@ export function retouchesAuRapport(p: ProjectParams, model: StructuralModel, sui
   if (suivi.enSuspens.size > 0) {
     h.push(`⚠ Barres qui se touchent sans être assemblées : ${nommer(suivi.enSuspens)}. Le calcul les suppose solidaires ; leur assemblage reste à dessiner et à justifier.`);
   }
+
+  const interieurs = plansDePortique(p, model).plans.flatMap(({ barres }) => {
+    const facades = poteauxDeFacade(barres);
+    return barres.filter((m) => m.role === 'poteau' && !facades.has(m.id)).map((m) => m.id);
+  });
+  if (interieurs.length > 0) h.push(`Poteaux placés entre les deux façades : ${nommer(interieurs)}. Ils portent leur part de toiture, sans vent ni bardage.`);
 
   // ⚠ Le calcul des assemblages lit le détail du projet, pas celui que la main a changé sur une pièce.
   const toles = [

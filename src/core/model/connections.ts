@@ -151,7 +151,10 @@ export interface BasePlateParams {
 export type ClasseTige = '4.6' | '5.6' | '8.8';
 export const CLASSES_TIGE: readonly ClasseTige[] = ['4.6', '5.6', '8.8'];
 
-/** Tige d'ancrage d'un pied de poteau, et son trou volontairement généreux. */
+/**
+ * Tige d'ancrage d'un pied de poteau, et son trou volontairement généreux. Seul
+ * le diamètre compte ici ; la classe commandée est `anchorClass`.
+ */
 export function tigeDAncrage(cb: BasePlateParams): { bolt: BoltSpec; dTrou: number } {
   const bolt: BoltSpec = { d: Math.min(30, Math.max(12, cb.anchorDiameter)) as BoltSpec['d'], cls: '8.8' };
   return { bolt, dTrou: holeDiameter(bolt) + 4 };

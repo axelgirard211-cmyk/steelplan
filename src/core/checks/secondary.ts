@@ -1,11 +1,10 @@
 import { decimal } from '../math/nombre';
 import { getProfile } from '../catalog/index';
-import { gablePostStations } from '../build/buildSecondary';
+import { entraxePotelets } from '../build/secondaire/facades';
 import type { StructuralModel } from '../build/types';
 import type { SteelGradeId } from '../catalog/types';
 import { cutLengths, type Member, type MemberRole } from '../geometry/member';
-import { bracedBays } from '../model/bracing';
-import { leftSlopeRad, ridgeHeight, rightSlopeRad } from '../model/grid';
+import { leftSlopeRad, rightSlopeRad } from '../model/grid';
 import { coefficientsToiture, CPI_NEGATIF } from '../climat/vent';
 import { rad2deg } from '../math/tolerance';
 import { systemeEnveloppe } from '../model/enveloppe';
@@ -14,6 +13,7 @@ import type { ActionId, ActionIntensities, Combination } from '../analysis/loadC
 import { fyDe, verifierElement } from './element';
 import { maintienDeLaPeau, verifierSemelleLibre, type Aile } from './semelleLibre';
 import type { TractionDiagonale } from './assemblages/contreventement';
+import { ventParPalee } from './palees';
 import type { Reprise, Reprises } from './reprises';
 import type { SuiviDesPieces } from './retouches';
 import { fusionner, pire, type AppuiPotelet, type CheckLine, type NonVerifie } from './types';
@@ -97,7 +97,10 @@ export function checkSecondary(
       if (ligne) meilleure = meilleure ? fusionner(meilleure, ligne) : ligne;
       // Le pied d'un potelet sur deux appuis rend la moitié du vent : V = qL/2.
       if (ligne && m.role === 'potelet' && comb.kind === 'ELU' && (!pied || Math.abs(ligne.vEd) > pied.v)) {
-        pied = { mark: m.mark, n: Math.abs(ligne.nEd), v: Math.abs(ligne.vEd), combinaison: ligne.combinaison };
+        const n = Math.abs(ligne.nEd);
+        const v = Math.abs(ligne.vEd);
+        const sans = (effort: number, gamma: number | undefined): number => (gamma ? effort / gamma : 0);
+        pied = { mark: m.mark, n, v, combinaison: ligne.combinaison, poids: sans(n, comb.factors.G), ventSeul: sans(v, comb.factors.W) };
       }
       // L'attache d'une diagonale se vérifie sous sa traction MAXIMALE, pas sous
       // la combinaison qui gouverne le taux de la barre.
@@ -197,8 +200,10 @@ function verifier(
       const e = part.entraxe ?? model.spacings.purlins;
       if (e <= 0) return null;
       const alpha = (leftSlopeRad(p.grid) + rightSlopeRad(p.grid)) / 2;
-      // Charges par m² de RAMPANT : la bande reprise vaut l'entraxe.
-      const gv = (g('G') * q.gToit * e) / 1000 + g('G') * poidsPropre;
+      // Charges par m² de RAMPANT : la bande reprise vaut l'entraxe. ⚠ La couverture seule :
+      // `gToit` compte déjà les pannes, dont le poids était pris deux fois — et retenait trop
+      // une panne soulevée.
+      const gv = (g('G') * q.gCouverture * e) / 1000 + g('G') * poidsPropre;
       // Charges par m² de PROJECTION : la bande horizontale vaut e·cos α.
       const sv =
         ((g('Q') * q.qToit + g('S') * q.sToit + g('Sacc') * q.sAccToit) * e * Math.cos(alpha)) /
@@ -224,10 +229,10 @@ function verifier(
     case 'lisse': {
       const e = part.entraxe ?? model.spacings.rails;
       if (e <= 0) return null;
-      // Le vent est la charge dimensionnante d'une lisse ; son poids propre la
-      // fléchit dans l'autre plan.
+      // Le vent est la charge dimensionnante d'une lisse ; son poids et celui du
+      // bardage qu'elle tient la fléchissent dans l'autre plan.
       qFort = (g('W') * Math.max(q.wMur, q.wToit) * e) / 1000;
-      qFaible = g('G') * poidsPropre;
+      qFaible = g('G') * (poidsPropre + (q.gBardage * e) / 1000);
       limiteFleche = els && lim.rail > 0 ? L / lim.rail : 0;
       break;
     }
@@ -236,7 +241,8 @@ function verifier(
       const e = part.entraxe ?? entraxePotelets(p);
       qFort = (g('W') * q.wMur * e) / 1000;
       qFaible = 0;
-      nEd = -g('G') * poidsPropre * L; // compression sous son propre poids
+      // Comprimé par son poids et par le pignon qui s'y accroche.
+      nEd = -g('G') * (poidsPropre + (q.gPignon * e) / 1000) * L;
       limiteFleche = els && lim.rail > 0 ? L / lim.rail : 0;
       break;
     }
@@ -402,17 +408,6 @@ function semelleLibreComprimee(
 }
 
 /**
- * Entraxe réel des potelets de pignon (mm).
- *
- * ⚠ Lu sur les potelets POSÉS, pas sur le seul champ « nombre » : en mode
- * entraxe, ce champ ne sert pas, et le calcul chargeait des potelets fictifs —
- * 3 par défaut — quand le pignon en portait 4 ou 5.
- */
-function entraxePotelets(p: ProjectParams): number {
-  return p.grid.span / (gablePostStations(p).length + 1);
-}
-
-/**
  * Réaction d'une lierne, en fraction de q·L (q parallèle au rampant, L la
  * travée de la panne).
  *
@@ -454,7 +449,8 @@ function effortDeTraction(
     // suspend. Cas le plus chargé : celle qui est proche du faîtage.
     const e = model.spacings.purlins;
     const alpha = (leftSlopeRad(p.grid) + rightSlopeRad(p.grid)) / 2;
-    const gv = ((comb.factors.G ?? 0) * q.gToit * e) / 1000;
+    const panne = p.loads.loads.includeSelfWeight ? (getProfile(p.secondary.purlins.profile).G * 9.81) / 1000 : 0;
+    const gv = (comb.factors.G ?? 0) * ((q.gCouverture * e) / 1000 + panne);
     const sv = (((comb.factors.S ?? 0) * q.sToit) * e * Math.cos(alpha)) / 1000;
     const parallele = (gv + sv) * Math.sin(alpha);
     const nPannes = Math.max(1, Math.round(p.grid.span / 2 / Math.max(e, 1)));
@@ -462,16 +458,7 @@ function effortDeTraction(
   }
 
   if (g === 0) return 0;
-
-  // Aire du pignon : rectangle sous l'égout + triangle jusqu'au faîtage.
-  const airePignon =
-    (p.grid.span * p.grid.eaveHeight +
-      (p.grid.span * (ridgeHeight(p.grid) - p.grid.eaveHeight)) / 2) /
-    1e6; // m²
-  const force = g * q.wMur * airePignon * 1000; // N
-
-  const nPalees = Math.max(1, bracedBays(p.bracing.wall, p.grid.nBays).length);
-  const parPalee = force / 2 / (2 * nPalees);
+  const parPalee = g * ventParPalee(p, q);
 
   // La diagonale ne reprend que la composante suivant son axe : plus elle est
   // couchée, plus l'effort augmente.

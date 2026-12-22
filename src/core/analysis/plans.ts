@@ -42,6 +42,8 @@ export interface PlanDePortique {
   /** Bande du bâtiment qu'il reprend, comptée depuis le pignon le plus proche (mm). */
   readonly bande: readonly [number, number];
   readonly rive: boolean;
+  /** Ajouté entre deux files en place : il prend sa part de toiture sans en décharger ses voisines. */
+  readonly enPlus: boolean;
   readonly barres: readonly Member[];
 }
 
@@ -133,9 +135,33 @@ function nommer(p: ProjectParams, l: readonly Ebauche[]): PlanDePortique[] {
       largeur,
       bande: [depart, depart + largeur],
       rive: avant === undefined || apres === undefined,
+      enPlus: enPlus(e),
       barres: e.barres,
     };
   });
+}
+
+export type Facade = 'gauche' | 'droite';
+
+/** Poteaux d'une même façade, à l'écart de pose près (mm). */
+const MEME_FACADE = 500;
+
+/**
+ * Les poteaux de façade d'un portique : les plus au-dehors de part et d'autre.
+ *
+ * ⚠ Eux seuls reçoivent le vent et le bardage. Un poteau ajouté au milieu de la
+ * travée prenait le vent de toute une façade, comme s'il était dehors.
+ */
+export function poteauxDeFacade(barres: readonly Member[]): Map<string, Facade> {
+  const ys = barres.flatMap((m) => [m.start.y, m.end.y]);
+  const axe = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const poteaux = barres.filter((m) => m.role === 'poteau').map((m) => ({ id: m.id, y: (m.start.y + m.end.y) / 2 }));
+  const [gauche, droite] = [poteaux.filter((q) => q.y < axe), poteaux.filter((q) => q.y >= axe)];
+  const [a, b] = [Math.min(...gauche.map((q) => q.y)), Math.max(...droite.map((q) => q.y))];
+  return new Map<string, Facade>([
+    ...gauche.filter((q) => q.y - a < MEME_FACADE).map((q) => [q.id, 'gauche'] as const),
+    ...droite.filter((q) => b - q.y < MEME_FACADE).map((q) => [q.id, 'droite'] as const),
+  ]);
 }
 
 /* ------------------------------------------------------------------ */

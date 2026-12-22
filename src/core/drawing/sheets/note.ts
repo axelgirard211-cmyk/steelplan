@@ -1,6 +1,7 @@
 import { decimal } from '../../math/nombre';
 import { AVERTISSEMENT, RATIO_LABELS, horsDomaineSecondOrdre, type ChecksReport } from '../../checks/types';
 import { dessinerCadre, fenetreDe, type CartoucheData } from '../layout';
+import { SANS_ECHELLE } from '../scale';
 import { DrawScene, pt } from '../scene';
 import type { Sheet } from '../sheet';
 import {
@@ -52,8 +53,6 @@ const COLONNES: Colonne[] = [
   { titre: 'Combinaison', poids: 20 },
 ];
 
-const n = (v: number, d = 0): string =>
-  v.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
 const taux = (v: number): string => (v <= 0 ? '—' : decimal(v, 2));
 
 /**
@@ -81,10 +80,10 @@ export function sheetsNote(rapport: ChecksReport, opts: NoteOptions): Sheet[] {
     l.profileId,
     l.grade,
     String(l.cls),
-    n(l.nEd),
-    n(l.myEd, 1),
-    n(l.mzEd, 2),
-    n(l.vEd),
+    decimal(l.nEd, 0),
+    decimal(l.myEd, 1),
+    decimal(l.mzEd, 2),
+    decimal(l.vEd, 0),
     taux(l.ratios.section),
     taux(l.ratios.cisaillement),
     taux(l.ratios.flambement),
@@ -109,7 +108,7 @@ export function sheetsNote(rapport: ChecksReport, opts: NoteOptions): Sheet[] {
     dessinerCadre(s, format, {
       meta: opts.meta,
       titre,
-      echelle: 1,
+      ...SANS_ECHELLE,
       page: page++,
       total: opts.total,
     });
@@ -119,7 +118,7 @@ export function sheetsNote(rapport: ChecksReport, opts: NoteOptions): Sheet[] {
       kind: 'nomenclature',
       titre,
       format,
-      echelle: 1,
+      ...SANS_ECHELLE,
       scene: s,
     });
   }
@@ -172,7 +171,7 @@ function planchesAssemblages(rapport: ChecksReport, opts: NoteOptions): Sheet[] 
             s.texte(pt(x0 + 4, y), v.nom, { hauteur: TEXTE });
             // Sans unité, c'est un taux ou un élancement : une décimale ne le dirait pas.
             const d = v.unite === '—' ? 2 : 1;
-            s.texte(pt(x0 + largeur * 0.88, y), `${n(v.ed, d)} / ${n(v.rd, d)}${v.unite === '—' ? '' : ` ${v.unite}`}`, {
+            s.texte(pt(x0 + largeur * 0.88, y), `${decimal(v.ed, d)} / ${decimal(v.rd, d)}${v.unite === '—' ? '' : ` ${v.unite}`}`, {
               hauteur: TEXTE,
               ancrage: 'droite',
             });
@@ -343,7 +342,7 @@ function enPlanches(id: string, titre: string, blocs: readonly Bloc[], colonnes:
   return Array.from({ length: pages }, (_, i) => {
     const t = pages > 1 ? `${titre} (${i + 1}/${pages})` : titre;
     const s = new DrawScene();
-    dessinerCadre(s, format, { meta: opts.meta, titre: t, echelle: 1, page: opts.page + i, total: opts.total });
+    dessinerCadre(s, format, { meta: opts.meta, titre: t, ...SANS_ECHELLE, page: opts.page + i, total: opts.total });
     for (const [c, lignes] of cols.slice(i * colonnes, (i + 1) * colonnes).entries()) {
       let y = fenetre.max.y - HAUTEUR_TETE;
       for (const l of lignes) {
@@ -351,6 +350,6 @@ function enPlanches(id: string, titre: string, blocs: readonly Bloc[], colonnes:
         l.tracer?.(s, fenetre.min.x + c * (largeur + GOUTTIERE), y);
       }
     }
-    return { id: pages > 1 ? `${id}-${i + 1}` : id, kind: 'nomenclature', titre: t, format, echelle: 1, scene: s };
+    return { id: pages > 1 ? `${id}-${i + 1}` : id, kind: 'nomenclature', titre: t, format, ...SANS_ECHELLE, scene: s };
   });
 }

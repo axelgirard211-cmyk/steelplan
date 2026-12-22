@@ -53,6 +53,31 @@ describe('calepinage — ce que la scie peut vraiment sortir d’une barre', () 
     expect(bonne.aLongueur).toHaveLength(0);
   });
 
+  it('ne commande pas des bouts de 120 mm à la pièce : une longueur les contient tous', () => {
+    // 16 × 120 + 15 traits de 3 + deux tombées de 10 = 1 985 : une longueur de 2 m.
+    const c = calepinerProfil('L 80x80x8', 'S235', n(16, 120), A);
+    expect(c.aLongueur).toEqual([]);
+    expect(c.schemas).toMatchObject([{ numero: 1, barre: 2000, nombre: 1, chute: 15 }]);
+    expect(c.longueurCommandee).toBe(2000);
+    expect(c.barres).toBe(1);
+  });
+
+  it('laisse les grandes pièces à longueur et regroupe les petites à côté', () => {
+    // 18 × 150 + 17 traits de 3 + 20 = 2 771, commandés en 2,8 m.
+    const consoles = Array.from({ length: 18 }, () => coupe(150, 'CO1'));
+    const c = calepinerProfil('IPE 500', 'S235', [...n(18, 12254), ...consoles], A);
+    expect(c.aLongueur.map((x) => x.longueur)).toEqual(Array(18).fill(12254));
+    expect(c.schemas).toHaveLength(1);
+    expect(c.schemas[0]).toMatchObject({ barre: 2800, nombre: 1 });
+    expect(c.schemas[0]?.coupes).toHaveLength(18);
+  });
+
+  it('garde une seule grande pièce à longueur, même quand une petite partageait sa barre', () => {
+    const c = calepinerProfil('IPE 360', 'S235', [...n(1, 7000), coupe(300, 'CO1')], A);
+    expect(c.aLongueur.map((x) => x.longueur)).toEqual([7000]);
+    expect(c.schemas).toMatchObject([{ barre: 400, nombre: 1 }]);
+  });
+
   it('ne propose jamais une barre plus longue que ce que l’atelier accepte', () => {
     const c = calepinerProfil('IPE 400', 'S235', n(12, 6201), SANS_SEUIL);
     expect(Math.max(...c.schemas.map((s) => s.barre))).toBeLessThanOrEqual(A.barreLaminee);

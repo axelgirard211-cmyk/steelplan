@@ -30,7 +30,7 @@ export function sheetsExpedition(c: Colisage, meta: CartoucheData['meta']): Shee
 
   k.s.texte(
     pt(fenetre.min.x, k.y),
-    `${c.colis.length} colis — ${roundMm(c.masseTotale)} kg — ${c.transport.libelle} (${c.transport.longueurUtile / 1000} m, ${c.transport.chargeUtile / 1000} t)`,
+    `${c.colis.length} colis — ${roundMm(c.masseTotale)} kg — ${c.transport.libelle}, ${c.transport.chargeUtile / 1000} t`,
     { hauteur: 3, gras: true },
   );
   k.y -= 8;

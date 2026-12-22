@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { buildFrameModel, chargerModele, secondaryLoadKnM2 } from '../../analysis/frameModel';
+import { buildFrameModel, chargerModele } from '../../analysis/frameModel';
 import { solveFrame2d } from '../../analysis/frame2d';
 import { intensities } from '../../analysis/loadCases';
+import { poidsMort } from '../../analysis/poidsMort';
 import { buildBom } from '../../bom/index';
 import { buildProject } from '../../build/buildProject';
 import { runChecks } from '../../checks/index';
@@ -116,7 +117,7 @@ describe('charge appliquée au portique', () => {
       const base = t.build();
       const model = buildProject(base);
       const fm = buildFrameModel(base, model);
-      const q = intensities(base.loads, secondaryLoadKnM2(base, model));
+      const q = intensities(base.loads, poidsMort(base, model));
 
       // Une seule action, et sans poids propre : on isole la charge de surface.
       const p = {
@@ -139,7 +140,14 @@ describe('charge appliquée au portique', () => {
       // tolérance vers le haut.
       const developpe =
         (rafterLength(base.grid, 'gauche') + rafterLength(base.grid, 'droite')) / 1000;
-      const attendu = q.gToit * developpe * (base.grid.baySpacing / 1000);
+      // Les façades pendent aux deux poteaux, sur leur hauteur (sous une ferme, ils s'arrêtent à l'entrait).
+      const facades = fm.segments
+        .filter((s) => s.role === 'poteau')
+        .reduce((t, s) => {
+          const [a, b] = [fm.nodes[s.a]!, fm.nodes[s.b]!];
+          return t + (q.gMurs[a.y < base.grid.span / 2 ? 0 : 1] * Math.hypot(b.y - a.y, b.z - a.z)) / 1000;
+        }, 0);
+      const attendu = (q.gToit * developpe + facades) * (base.grid.baySpacing / 1000);
 
       expect(reaction / attendu, `${t.id} : ${reaction.toFixed(1)} kN pour ${attendu.toFixed(1)} kN`)
         .toBeGreaterThan(0.99);

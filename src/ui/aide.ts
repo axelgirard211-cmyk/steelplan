@@ -71,6 +71,7 @@ const ENTREES: readonly Entree[] = [
   { cle: 'entraxe de files', texte: 'Distance entre les deux files de boulons, de part et d’autre de l’âme. Au moins 2,4 d0 (EN 1993-1-8), et au genou assez pour que la rondelle ne monte pas sur le congé du poteau. Serrées contre l’âme, les files plient moins la platine et la semelle.' },
   { cle: 'débord', fiche: 'Assemblages', texte: 'Dépassement de la platine au-delà de la semelle de la traverse.' },
   { cle: 'tiges d’ancrage', texte: 'Tiges scellées dans la fondation qui tiennent la platine de pied : nombre et diamètre. 2 pour un pied articulé, 4 ou plus si encastré.' },
+  { cle: 'classe des tiges', texte: 'Résistance des tiges d’ancrage. 4.6 et 5.6 : acier doux, qui se cintre et se soude. 8.8 : haute résistance, ni cintrage ni soudure.' },
   { cle: 'scellement', texte: 'Longueur de la tige noyée dans le béton.' },
   { cle: 'mortier de calage', texte: 'Épaisseur du mortier sans retrait coulé sous la platine après réglage : elle laisse la place de caler le poteau d’aplomb et à niveau.' },
   { cle: 'bêche de cisaillement', texte: 'Plat ou profilé soudé sous la platine et noyé dans le béton : il reprend l’effort horizontal en pied, que les tiges reprennent mal.' },

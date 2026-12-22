@@ -1,12 +1,8 @@
 import { useId, useState } from 'react';
 import type { AssemblageCheck } from '../../core/checks/assemblages/index';
-import { ratioColor } from '../../render3d/colorMaps';
 import { useChecksReport } from '../../state/derived';
 import { num } from '../format';
-
-/** La couleur du code 3D, en notation CSS : un seul barème pour les deux vues. */
-const teinte = (ratio: number): string =>
-  `#${ratioColor(ratio).toString(16).padStart(6, '0')}`;
+import { Taux } from './Taux';
 
 /**
  * VÉRIFICATION DES ASSEMBLAGES, à l'écran.
@@ -25,9 +21,9 @@ export function AssemblagesVerif(): JSX.Element | null {
   return (
     <>
       <h3>Vérification des assemblages</h3>
-      <p style={{ margin: '0 0 10px', opacity: 0.8 }}>
-        Boulons, tôles, tronçons en T et cordons — EN 1993-1-8. Les efforts sont lus AUX NŒUDS
-        d’assemblage, et non au point le plus sollicité des barres qu’ils tiennent.
+      <p className="note sous-titre">
+        Boulons, tôles, tronçons en T et cordons, selon l’EN 1993-1-8. Les efforts sont lus aux nœuds d’assemblage, et
+        non au point le plus sollicité des barres qu’ils tiennent.
       </p>
 
       <div className="tableau-defilant">
@@ -68,10 +64,12 @@ function Ligne({
   onToggle: () => void;
 }): JSX.Element {
   const idDetail = useId();
+  // « ELU-5 — 1,35 G + 1,50 W… » : le numéro suffit dans la ligne, le détail donne le reste.
+  const [numero] = a.combinaison.split(' — ');
   return (
     <>
       {/* Même schéma que les barres : clic de ligne pour la souris, bouton pour le clavier. */}
-      <tr onClick={onToggle} style={{ cursor: 'pointer' }}>
+      <tr onClick={onToggle} className={a.ratio > 1 ? 'depliable depasse' : 'depliable'}>
         <td>
           <button
             type="button"
@@ -88,27 +86,20 @@ function Ligne({
         </td>
         <td>{a.boulon}</td>
         <td>{a.sollicitations}</td>
-        <td>{a.combinaison}</td>
-        <td className="nombre" style={{ color: teinte(a.ratio), fontWeight: 600 }}>
-          {num(a.ratio, 2)}
+        <td title={a.combinaison}>{numero}</td>
+        <td className="nombre">
+          <Taux v={a.ratio} />
         </td>
         <td>{a.gouverne}</td>
       </tr>
       {ouvert && (
-        <tr id={idDetail}>
-          <td colSpan={6} style={{ background: 'rgba(127,127,127,0.08)' }}>
-            <table className="nomenclature" style={{ margin: '6px 0' }}>
+        <tr id={idDetail} className="detail">
+          <td colSpan={6}>
+            <div className="detail-verif">Combinaison : {a.combinaison}</div>
+            <table className="nomenclature">
               <tbody>
                 {a.verifs.map((v) => (
-                  <tr key={v.nom}>
-                    <td style={{ width: '40%' }}>{v.nom}</td>
-                    <td className="nombre">
-                      {num(v.ed, 1)} / {num(v.rd, 1)} {v.unite}
-                    </td>
-                    <td className="nombre" style={{ color: teinte(v.ratio), width: 70 }}>
-                      {num(v.ratio, 2)}
-                    </td>
-                  </tr>
+                  <Controle key={v.nom} v={v} />
                 ))}
               </tbody>
             </table>
@@ -118,7 +109,7 @@ function Ligne({
               regardé est plus dangereux qu'un assemblage non vérifié : dans le
               second cas, on sait qu'il reste à faire.
             */}
-            <ul className="anomalies" style={{ marginTop: 4 }}>
+            <ul className="anomalies">
               {a.nonCouvert.map((n) => (
                 <li key={n} className="avertissement">
                   Non couvert : {n}
@@ -129,5 +120,24 @@ function Ligne({
         </tr>
       )}
     </>
+  );
+}
+
+/** Une vérification de l'assemblage déplié : ce qui sollicite, ce qui résiste, le taux. */
+function Controle({ v }: { v: AssemblageCheck['verifs'][number] }): JSX.Element {
+  // Sans unité, ce sont des rapports : « 0,43 / 1,00 », comme sur la note de calcul.
+  const sansUnite = v.unite === '—';
+  const d = sansUnite ? 2 : 1;
+  return (
+    <tr>
+      <td>{v.nom}</td>
+      <td className="nombre">
+        {num(v.ed, d)} / {num(v.rd, d)}
+        {sansUnite ? '' : ` ${v.unite}`}
+      </td>
+      <td className="nombre">
+        <Taux v={v.ratio} />
+      </td>
+    </tr>
   );
 }

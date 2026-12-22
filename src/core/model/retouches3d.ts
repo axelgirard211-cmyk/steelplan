@@ -208,6 +208,10 @@ const GRUGE_A_LA_MAIN = 'grugeage à la main';
 export const rienDeRetouche = (r: Retouches3d): boolean =>
   FAMILLES_DE_FICHES.every((k) => Object.keys(r[k]).length === 0) && FAMILLES_AJOUTEES.every((k) => r[k].length === 0);
 
+/** Le modèle a-t-il été retouché ou complété à la main ? */
+export const aLaMain = (p: { readonly freeMembers: readonly unknown[]; readonly retouches3d: Retouches3d }): boolean =>
+  p.freeMembers.length > 0 || !rienDeRetouche(p.retouches3d);
+
 /** Préfixes d'identifiant des pièces ajoutées : le générateur n'en produit aucun. */
 export const PREFIXE = { barre: 'LIBRE-', tole: 'TOLE-', jarret: 'JARRET-', soudure: 'CORDON-' } as const;
 
