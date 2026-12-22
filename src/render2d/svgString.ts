@@ -1,4 +1,5 @@
 import { PAGE_DEVIS, type PageDevis } from '../core/devis/miseEnPage';
+import { aPeindre } from '../core/drawing/degagement';
 import { FORMATS, type SheetFormat } from '../core/drawing/layout';
 import { hatchLines } from '../core/drawing/hatch';
 import { CORPS_PAR_HAUTEUR } from '../core/drawing/metriques';
@@ -52,7 +53,7 @@ function feuilleToSvg(
   const encre = opts.encre ?? '#111318';
   const papier = opts.papier === undefined ? '#ffffff' : opts.papier;
 
-  const corps = scene.entities.map((e) => entiteToSvg(e, f.hauteur, encre, papier)).join('\n');
+  const corps = aPeindre(scene.entities).map((e) => entiteToSvg(e, f.hauteur, encre, papier)).join('\n');
   const fond =
     papier === null
       ? ''

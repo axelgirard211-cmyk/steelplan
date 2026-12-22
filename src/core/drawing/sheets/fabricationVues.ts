@@ -18,7 +18,7 @@ import {
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import { coterAngle, etendue, interetsDeLaBarre } from './debit';
 import { ordonnees, type Coupe, type PlanDeVues } from './coupes';
-import { bulleRepere } from '../dimension';
+import { bulleRepere, rayonDeBulle } from '../dimension';
 import { contourDansBarre, implantations, type ElementFabrication } from './element';
 import { fenteDuPlat } from '../../build/connections/contreventement';
 
@@ -166,10 +166,11 @@ export function dessinerVuesAssemblage(
         traitDeCoupe(s, t.x, yHaut, yBas, t.c, rang * 3.2);
         xPrec = t.x;
       }
-      bullesDeRepere(s, accessoires, (q) => v.P(q.s, q.z), yHaut + 17, zone.max.x - 4);
-      coteDeLongueur(s, v.P(sOrigine, 0), v.P(sFin, 0), yHaut + 25, l.axis, ax, xOrigine, '', 2.8);
+      bullesDeRepere(s, accessoires, (q) => v.P(q.s, q.z), yHaut + 18, zone.max.x - 4);
+      coteDeLongueur(s, v.P(sOrigine, 0), v.P(sFin, 0), yHaut + 26, l.axis, ax, xOrigine, '', 2.8);
       if (Math.abs(l.max - l.min) > 1) {
-        s.texte(pt(xOrigine + ax.longueur, yHaut + 21.5), `maxi ${roundMm(l.max)} — mini ${roundMm(l.min)}`, {
+        // Contre l'attache de la cote de longueur, sans la toucher.
+        s.texte(pt(v.P(sFin, 0).x - 1.2, yHaut + 22.7), `maxi ${roundMm(l.max)} — mini ${roundMm(l.min)}`, {
           hauteur: 1.9,
           ancrage: 'droite',
         });
@@ -242,7 +243,7 @@ const LIBELLE_ASSEMBLAGE: Readonly<Record<Face, string>> = {
 };
 
 /** Au-dessus de la vue de face : traits de coupe, bulles de repère, cote de longueur. */
-const BANDE_DESSUS = 31;
+const BANDE_DESSUS = 32;
 
 /**
  * Flèche de vue (ISO 128-30) : à l'about, pointée vers lui depuis l'extérieur,
@@ -294,16 +295,19 @@ function bullesDeRepere(
   const parRepere = new Map<string, Pt>();
   for (const a of accessoires) if (!parRepere.has(a.repere)) parRepere.set(a.repere, versPapier(centre(a)));
   const tries = [...parRepere.entries()].sort((p, q) => p[1].x - q[1].x);
-  const RAYON = 3.2;
+  const pas = 2 * Math.max(0, ...tries.map(([repere]) => rayonDeBulle(repere))) + 1;
   let xLibre = -Infinity;
   const places = tries.map(([repere, cible]) => {
-    const x = Math.max(cible.x, xLibre + 2 * RAYON + 1.5);
-    xLibre = x;
-    return { repere, cible, x };
+    xLibre = Math.max(cible.x, xLibre + pas);
+    return { repere, cible, x: xLibre };
   });
-  // Rangée trop longue : on la recale vers la gauche, depuis la droite.
-  const debord = (places[places.length - 1]?.x ?? 0) - xMax;
-  for (const p of places) bulleRepere(s, pt(p.x - Math.max(0, debord), yLigne), p.cible, p.repere, RAYON);
+  // Rangée trop longue : on repousse depuis la droite, et seulement celles qui gênent.
+  let borne = xMax;
+  for (const p of places.reverse()) {
+    const x = Math.min(p.x, borne);
+    borne = x - pas;
+    bulleRepere(s, pt(x, yLigne), p.cible, p.repere);
+  }
 }
 
 function accessoiresT(acc: readonly Accessoire[], face: Face): number[] {

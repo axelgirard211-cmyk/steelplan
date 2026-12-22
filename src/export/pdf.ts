@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import { versCp1252 } from './glyphes';
 import { flattenArc, flattenCircle, hatchLines } from '../core/drawing/hatch';
 import { PAGE_DEVIS, type PageDevis } from '../core/devis/miseEnPage';
+import { aPeindre } from '../core/drawing/degagement';
 import { FORMATS, type SheetFormat } from '../core/drawing/layout';
 import { CORPS_PAR_HAUTEUR } from '../core/drawing/metriques';
 import { LAYER_STYLES, type DrawEntity, type DrawScene, type Pt } from '../core/drawing/scene';
@@ -98,7 +99,7 @@ function dessinerScene(doc: jsPDF, scene: DrawScene, h: number): void {
   doc.setLineCap('round');
   doc.setLineJoin('round');
 
-  for (const e of scene.entities) {
+  for (const e of aPeindre(scene.entities)) {
     appliquerStyle(doc, e);
     switch (e.kind) {
       case 'ligne':

@@ -43,6 +43,10 @@ export const VUE_LONG_PAN: ViewDir = { origin: ORIGINE, right: EX, up: EZ };
 /** Coupe transversale (vue de pignon) : Y à droite, Z vers le haut. */
 export const VUE_TRANSVERSALE: ViewDir = { origin: ORIGINE, right: EY, up: EZ };
 
+/** Long pan arrière et pignon ouest vus de l'extérieur : le repère se retourne, sans quoi la face serait en miroir. */
+export const VUE_LONG_PAN_ARRIERE: ViewDir = { origin: ORIGINE, right: { x: -1, y: 0, z: 0 }, up: EZ };
+export const VUE_PIGNON_OUEST: ViewDir = { origin: ORIGINE, right: { x: 0, y: -1, z: 0 }, up: EZ };
+
 /**
  * Vue propre à une pièce, pour son plan de débit : l'axe de la pièce est
  * horizontal et sa hauteur de section verticale. C'est ainsi qu'un débiteur

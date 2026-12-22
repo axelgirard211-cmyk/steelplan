@@ -1,5 +1,5 @@
 import type { Weld } from '../../geometry/weld';
-import { chevauche, segmentCoupeBoite, textesDeLaScene, type Boite } from '../reperage';
+import { chevauche, seCroisent, segmentCoupeBoite, textesDeLaScene, traitsDe, type Boite, type Segment } from '../encombrement';
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import { empriseDuSymbole, symboleSoudure } from '../weldSymbol';
 
@@ -14,8 +14,6 @@ import { empriseDuSymbole, symboleSoudure } from '../weldSymbol';
  * sur un autre symbole, le moins possible sur un trait, sans croiser les flèches
  * déjà posées.
  */
-
-type Segment = readonly [Pt, Pt];
 
 interface Pose {
   readonly at: Pt;
@@ -38,7 +36,7 @@ export function poserSoudures(s: DrawScene, zone: Bbox, cordons: readonly { w: W
     x1: Math.max(zone.max.x, ...cordons.map((c) => c.at.x)),
     y1: Math.max(zone.max.y, ...cordons.map((c) => c.at.y)),
   };
-  const traits = traitsDe(s).filter(([a, b]) => segmentCoupeBoite(a, b, portee));
+  const traits = traitsDe(s.entities).filter(([a, b]) => segmentCoupeBoite(a, b, portee));
   const textes = textesDeLaScene(s).filter((t) => chevauche(t, portee, 0.8));
   const poses: (Pose | undefined)[] = cordons.map(() => undefined);
   // Le premier posé ne sait rien des suivants : un second tour lui rend sa chance.
@@ -92,29 +90,4 @@ function meilleurCoude(at: Pt, zone: Bbox, traits: readonly Segment[], textes: r
     }
   }
   return meilleur;
-}
-
-/** Tout ce que la planche a déjà tracé, ramené à des segments. */
-function traitsDe(s: DrawScene): Segment[] {
-  const out: Segment[] = [];
-  const chaine = (pts: readonly Pt[], fermee: boolean): void => {
-    for (let i = 1; i < pts.length; i++) out.push([pts[i - 1] as Pt, pts[i] as Pt]);
-    if (fermee && pts.length > 2) out.push([pts[pts.length - 1] as Pt, pts[0] as Pt]);
-  };
-  for (const e of s.entities) {
-    if (e.kind === 'ligne') out.push([e.a, e.b]);
-    else if (e.kind === 'polyligne') chaine(e.points, e.fermee);
-    else if (e.kind === 'hachure' || e.kind === 'remplissage') chaine(e.contour, true);
-    else if (e.kind === 'cercle' || e.kind === 'arc') {
-      const { c, r } = e;
-      chaine([pt(c.x - r, c.y - r), pt(c.x + r, c.y - r), pt(c.x + r, c.y + r), pt(c.x - r, c.y + r)], true);
-    }
-  }
-  return out;
-}
-
-/** Deux segments se coupent-ils franchement ? Un bout commun ne compte pas. */
-function seCroisent(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
-  const cote = (p: Pt, q: Pt, r: Pt): number => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
-  return cote(a, b, c) * cote(a, b, d) < -1e-9 && cote(c, d, a) * cote(c, d, b) < -1e-9;
 }

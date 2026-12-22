@@ -3,25 +3,29 @@ import type { StructuralModel } from '../../build/types';
 import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { v3 } from '../../math/vec3';
-import { buildingLength, ridgeHeight } from '../../model/grid';
+import { buildingLength, frameStations, ridgeHeight } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import type { FaceOuverture } from '../../model/ouvertures';
+import { cadrerSurFeuille, type Marges } from '../cadrage';
+import { renvoiDeDetail } from '../coupeRepere';
+import { dessinerCadre } from '../layout';
 import { dessinerOuvertures } from '../ouvertures';
-import { chaineDeCotes, coteLineaire, coteNiveau } from '../dimension';
 import { etiqueterPieces } from '../reperage';
-import { pt, type DrawScene, type Pt } from '../scene';
+import { DrawScene, pt, unionBbox, type Bbox, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
+import { emprise, silhouette, tracer } from '../silhouette';
 import {
   appliquer,
   project,
   VUE_LONG_PAN,
+  VUE_LONG_PAN_ARRIERE,
+  VUE_PIGNON_OUEST,
   VUE_TRANSVERSALE,
   type Transform2D,
   type ViewDir,
 } from '../view';
-import { frameStations } from '../../model/grid';
-import { preparer, silhouette, tracer, type EnsembleOptions, type RenvoiDetail } from './ensemble';
-import { renvoiDeDetail } from '../coupeRepere';
+import type { EnsembleOptions, RenvoiDetail } from './ensemble';
+import { HAUTEUR_TRAME, LARGEUR_NIVEAUX, niveauxACote, solSous, trameSousLaVue, type Repere } from './habillage';
 
 /**
  * LES QUATRE FAÇADES.
@@ -39,20 +43,6 @@ import { renvoiDeDetail } from '../coupeRepere';
  * en donnerait deux en miroir : les files se liraient de droite à gauche, et le
  * bardeur poserait son calepinage à l'envers.
  */
-
-/** Pignon OUEST vu de l'extérieur : on regarde vers les x croissants. */
-const VUE_PIGNON_OUEST: ViewDir = {
-  origin: v3(0, 0, 0),
-  right: v3(0, -1, 0),
-  up: v3(0, 0, 1),
-};
-
-/** Long pan ARRIÈRE vu de l'extérieur : on regarde vers les y décroissants. */
-const VUE_LONG_PAN_ARRIERE: ViewDir = {
-  origin: v3(0, 0, 0),
-  right: v3(-1, 0, 0),
-  up: v3(0, 0, 1),
-};
 
 export type Face = 'avant' | 'arriere' | 'ouest' | 'est';
 
@@ -79,6 +69,16 @@ const LIBELLES: Readonly<Record<Face, string>> = {
   est: 'Façade pignon est',
 };
 
+const VUES: Readonly<Record<Face, ViewDir>> = {
+  avant: VUE_LONG_PAN,
+  arriere: VUE_LONG_PAN_ARRIERE,
+  ouest: VUE_PIGNON_OUEST,
+  est: VUE_TRANSVERSALE,
+};
+
+/** Niveaux à gauche, repères des pièces tout autour, files et cotes dessous (mm papier). */
+const MARGES: Marges = { gauche: LARGEUR_NIVEAUX + 3, droite: 28, haut: 20, bas: HAUTEUR_TRAME };
+
 export function sheetFacade(
   model: StructuralModel,
   p: ProjectParams,
@@ -87,8 +87,9 @@ export function sheetFacade(
   renvois: readonly RenvoiDetail[] = [],
 ): Sheet {
   const g = p.grid;
+  const L = buildingLength(g);
   const longPan = face === 'avant' || face === 'arriere';
-  const v = vueDe(face);
+  const v = VUES[face];
   const titre = LIBELLES[face];
 
   /*
@@ -97,8 +98,14 @@ export function sheetFacade(
    * ne garder que le plan de la façade ferait disparaître la toiture, qui fait
    * pourtant partie de ce qu'on voit.
    */
-  const visibles = model.members.filter((m) => duCote(m, face, g.span, buildingLength(g)));
-  const { s, t, echelle, fenetre } = preparer(visibles, v, titre, opts, longPan ? 700 : 600);
+  const visibles = model.members.filter((m) => duCote(m, face, g.span, L));
+  const bati = emprise(visibles, v);
+  const cercles = renvois.map((r) => ({ c: project(r.point, v), r: r.rayon }));
+  const objet = cercles.reduce((e, { c, r }) => unionBbox(e, { min: pt(c.x - r, c.y - r), max: pt(c.x + r, c.y + r) }), bati);
+  const { format, echelle, t, fenetre } = cadrerSurFeuille(objet, renvois.length > 0 ? { ...MARGES, bas: HAUTEUR_TRAME + 6 } : MARGES, opts.format);
+  const s = new DrawScene();
+  dessinerCadre(s, format, { meta: opts.meta, titre, echelle, page: opts.page, total: opts.total });
+  const dessin: Bbox = { min: appliquer(t, bati.min), max: appliquer(t, bati.max) };
 
   for (const m of visibles) {
     // Le poteau et le potelet portent la façade : ils ressortent. Le reste est
@@ -112,11 +119,13 @@ export function sheetFacade(
    * un pignon — se voient par leur section, mais SANS hachures : on ne les coupe
    * pas, on les regarde. Hachurer ferait de cette façade une coupe.
    */
-  for (const m of model.members.filter((x) => aboutissantSur(x, face, buildingLength(g)))) {
+  for (const m of model.members.filter((x) => aboutissantSur(x, face, L))) {
     sectionVue(s, t, m, v);
   }
 
-  s.ligne(...solDe(t, v, longPan ? buildingLength(g) : g.span), 'contour');
+  const P = (x: number, y: number, z: number): Pt => appliquer(t, project(v3(x, y, z), v));
+  const ySol = P(0, 0, 0).y;
+  solSous(s, dessin, ySol);
 
   /*
    * ⚠ Les ouvertures se tracent APRÈS l'ossature, pour que leur rectangle reste
@@ -126,20 +135,29 @@ export function sheetFacade(
    */
   dessinerOuvertures(s, t, v, p, FACE_OUVERTURE[face]);
 
+  // Renvois de détail avant les cotes et le repérage : les unes passent dessous,
+  // les étiquettes les contournent.
+  const centreVue = P(L / 2, g.span / 2, g.eaveHeight / 2);
+  const bulles = renvois.map((r) => {
+    const c = appliquer(t, project(r.point, v));
+    return renvoiDeDetail(s, c, r.rayon * t.facteur, r.lettre, { x: c.x - centreVue.x, y: c.y - centreVue.y });
+  });
+
   /*
-   * ⚠ La chaîne de cotes se place SOUS LE DESSIN, pas au bas de la feuille.
-   * L'ancrer sur la fenêtre de la planche la reléguait à huit centimètres du
-   * bâtiment quand celui-ci n'occupait pas toute la hauteur : une cotation
-   * qu'il faut relier à l'œil à travers une bande vide n'est plus une cotation.
+   * La trame dans le sens de la façade, les niveaux à côté. Sur un long pan c'est
+   * la chaîne des travées, sur un pignon celle des potelets : les repères que le
+   * bardeur emploie pour caler son calepinage.
    */
-  const bas = Math.min(
-    ...visibles.flatMap((m) => [
-      appliquer(t, project(m.start, v)).y,
-      appliquer(t, project(m.end, v)).y,
-    ]),
-  );
-  const yCotes = Math.max(fenetre.min.y + 14, bas - 22);
-  coterFacade(s, t, p, face, yCotes);
+  const files: Repere[] = longPan
+    ? frameStations(g).map((x, i) => ({ x: P(x, 0, 0).x, v: x, file: `${i + 1}` }))
+    : [
+        { x: P(0, 0, 0).x, v: 0, file: 'A' },
+        ...visibles.filter((m) => m.role === 'potelet').map((m) => ({ x: P(0, m.start.y, 0).x, v: m.start.y })),
+        { x: P(0, g.span, 0).x, v: g.span, file: 'B' },
+      ];
+  trameSousLaVue(s, files, Math.min(ySol, ...bulles.map((b) => b.y0 + 5), ...cercles.map(({ c, r }) => appliquer(t, pt(c.x, c.y - r)).y + 6)));
+  const niveaux = [0, g.eaveHeight, ridgeHeight(g)].filter((z, i, l) => i === 0 || z - (l[i - 1] as number) > 1);
+  niveauxACote(s, niveaux.map((z) => ({ y: P(0, 0, z).y, altitude: z })), dessin.min.x, -1);
 
   /*
    * ⚠ REPÉRAGE EN DERNIER, et ce n'est pas un détail d'ordonnancement : les
@@ -147,40 +165,15 @@ export function sheetFacade(
    * Les poser avant reviendrait à les placer en aveugle, puis à écrire les cotes
    * par-dessus — c'est-à-dire à rendre les deux illisibles.
    */
-  // Renvois de détail avant le repérage : les étiquettes contournent les bulles.
-  const centreVue = appliquer(t, project(v3(buildingLength(g) / 2, g.span / 2, g.eaveHeight / 2), v));
-  const bulles = renvois.map((r) => {
-    const c = appliquer(t, project(r.point, v));
-    return renvoiDeDetail(s, c, r.rayon * t.facteur, r.lettre, { x: c.x - centreVue.x, y: c.y - centreVue.y });
-  });
   etiqueterPieces(s, t, v, visibles, {
-    occupe: [{ x0: fenetre.min.x - 40, y0: yCotes - 12, x1: fenetre.max.x + 40, y1: yCotes + 8 }, ...bulles],
+    fenetre,
+    occupe: [{ x0: fenetre.min.x - 40, y0: fenetre.min.y - 40, x1: fenetre.max.x + 40, y1: ySol }, ...bulles],
   });
 
-  return {
-    id: `facade-${face}`,
-    kind: 'elevation',
-    titre,
-    format: opts.format ?? 'A3',
-    echelle,
-    scene: s,
-  };
+  return { id: `facade-${face}`, kind: 'elevation', titre, format, echelle, scene: s };
 }
 
 /* ------------------------------------------------------------------ */
-
-function vueDe(face: Face): ViewDir {
-  switch (face) {
-    case 'avant':
-      return VUE_LONG_PAN;
-    case 'arriere':
-      return VUE_LONG_PAN_ARRIERE;
-    case 'ouest':
-      return VUE_PIGNON_OUEST;
-    default:
-      return VUE_TRANSVERSALE;
-  }
-}
 
 /** La pièce est-elle du côté de cette façade ? */
 function duCote(m: Member, face: Face, span: number, longueur: number): boolean {
@@ -227,60 +220,4 @@ function sectionVue(s: DrawScene, t: Transform2D, m: Member, v: ViewDir): void {
     return appliquer(t, project(global, v));
   };
   s.polyligne(contour.outer.map(versVue), true, 'contour-fin');
-}
-
-/** Ligne de sol, sur toute la largeur de la façade. */
-function solDe(t: Transform2D, v: ViewDir, largeur: number): [Pt, Pt] {
-  const a = appliquer(t, project(v === VUE_LONG_PAN ? v3(-900, 0, 0) : v3(0, -900, 0), v));
-  const b = appliquer(
-    t,
-    project(v === VUE_LONG_PAN ? v3(largeur + 900, 0, 0) : v3(0, largeur + 900, 0), v),
-  );
-  return [pt(a.x, a.y), pt(b.x, b.y)];
-}
-
-/**
- * Cotation de façade : la trame dans le sens de la façade, les niveaux à côté.
- *
- * Sur un long pan c'est la chaîne des travées ; sur un pignon, la portée. Ce sont
- * les deux repères que le bardeur emploie pour caler son calepinage.
- */
-function coterFacade(
-  s: DrawScene,
-  t: Transform2D,
-  p: ProjectParams,
-  face: Face,
-  yBas: number,
-): void {
-  const g = p.grid;
-  const v = vueDe(face);
-  const enPlan = (x: number, y: number): Pt => appliquer(t, project(v3(x, y, 0), v));
-
-  if (face === 'avant' || face === 'arriere') {
-    const yFacade = face === 'avant' ? 0 : g.span;
-    const stations = frameStations(g);
-    chaineDeCotes(
-      s,
-      stations.map((x) => pt(enPlan(x, yFacade).x, yBas)),
-      0,
-      stations.slice(1).map(() => g.baySpacing),
-      { decalageTotal: -10 },
-    );
-  } else {
-    const xFacade = face === 'ouest' ? 0 : buildingLength(g);
-    coteLineaire(
-      s,
-      pt(enPlan(xFacade, 0).x, yBas),
-      pt(enPlan(xFacade, g.span).x, yBas),
-      0,
-      g.span,
-    );
-  }
-
-  // Niveaux : sol, égout, faîtage. Ils situent la façade en hauteur.
-  const gauche = face === 'avant' || face === 'arriere' ? enPlan(0, face === 'avant' ? 0 : g.span) : enPlan(face === 'ouest' ? 0 : buildingLength(g), 0);
-  const parNiveau = (z: number): Pt => pt(gauche.x, appliquer(t, project(v3(0, 0, z), v)).y);
-  coteNiveau(s, parNiveau(0), 0);
-  coteNiveau(s, parNiveau(g.eaveHeight), g.eaveHeight);
-  if (g.roofType === 'bipente') coteNiveau(s, parNiveau(ridgeHeight(g)), ridgeHeight(g));
 }

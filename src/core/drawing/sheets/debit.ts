@@ -112,7 +112,7 @@ export function sheetDebit(m: Member, opts: DebitOptions): Sheet {
       // Longueur de coupe à l'axe, et fibres extrêmes si une coupe est biaise.
       coteDeLongueur(s, v.P(sOrigine, 0), v.P(sFin, 0), yAxe + tMax * k + 9, l.axis, ax, xOrigine, '', 3);
       if (Math.abs(l.max - l.min) > 1) {
-        s.texte(pt(xOrigine + ax.longueur, yAxe + tMax * k + 4), `maxi ${roundMm(l.max)} — mini ${roundMm(l.min)}`, {
+        s.texte(pt(v.P(sFin, 0).x - 1.2, yAxe + tMax * k + 4), `maxi ${roundMm(l.max)} — mini ${roundMm(l.min)}`, {
           hauteur: 2,
           ancrage: 'droite',
         });

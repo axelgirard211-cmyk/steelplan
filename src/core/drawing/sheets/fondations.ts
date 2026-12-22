@@ -8,11 +8,11 @@ import { chaineDeCotes } from '../dimension';
 import { dessinerCadre, fenetreDe, meilleurFormat, type CartoucheData, type SheetFormat } from '../layout';
 import { largeurTexte } from '../metriques';
 import { ECHELLES } from '../scale';
+import { bulleDeFile } from '../reperage';
 import { DrawScene, pt, type Bbox, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
 import { sheetsDescenteDeCharges } from './fondationsCharges';
 import { designationDesPieds, sheetsScellement } from './fondationsScellement';
-import { bulleDAxe } from './reperageVues';
 
 /**
  * DOSSIER DE FONDATIONS : implantation des tiges, scellement, descente de charges.
@@ -98,11 +98,11 @@ function sheetImplantation(model: StructuralModel, p: ProjectParams, types: read
   const xBulle = bord.ouest - LIGNE.bulles;
   for (const [i, x] of files.entries()) {
     s.ligne(pt(P(x, 0).x, yBulle + RAYON_BULLE), pt(P(x, 0).x, bord.nord + 3), 'axe');
-    bulleDAxe(s, pt(P(x, 0).x, yBulle), `${i + 1}`);
+    bulleDeFile(s, pt(P(x, 0).x, yBulle), `${i + 1}`);
   }
   for (const [lettre, y] of [['A', 0], ['B', l]] as const) {
     s.ligne(pt(xBulle + RAYON_BULLE, P(0, y).y), pt(bord.est + 3, P(0, y).y), 'axe');
-    bulleDAxe(s, pt(xBulle, P(0, y).y), lettre);
+    bulleDeFile(s, pt(xBulle, P(0, y).y), lettre);
   }
 
   /* --- Platines et tiges --- */

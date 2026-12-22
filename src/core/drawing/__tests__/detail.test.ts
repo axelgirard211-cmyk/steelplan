@@ -7,7 +7,7 @@ import type { ProjectParams } from '../../model/project';
 import { TEMPLATES } from '../../model/templates';
 import { buildSheets } from '../buildSheets';
 import { fenetreDe } from '../layout';
-import { chevauche, segmentCoupeBoite, textesDeLaScene } from '../reperage';
+import { chevauche, segmentCoupeBoite, textesDeLaScene } from '../encombrement';
 import type { DrawEntity } from '../scene';
 import type { Sheet } from '../sheet';
 

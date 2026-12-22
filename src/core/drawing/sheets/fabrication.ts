@@ -77,7 +77,7 @@ export function sheetFabrication(e: ElementFabrication, opts: FabricationOptions
     // Une vue de bout seule se place sous SON extrémité, pas au milieu.
     const x0De = (i: number): number =>
       cases[i]?.c === plan.droite ? droite - largeur : fenetre.min.x + i * largeur;
-    s.texte(pt(fenetre.min.x, fenetre.min.y + hBas - 1), 'VUES DE BOUT ET COUPES — cotes depuis l’axe du profil', {
+    s.texte(pt(fenetre.min.x, fenetre.min.y + hBas - 2.4), 'VUES DE BOUT ET COUPES — cotes depuis l’axe du profil', {
       hauteur: 2.4,
       gras: true,
     });

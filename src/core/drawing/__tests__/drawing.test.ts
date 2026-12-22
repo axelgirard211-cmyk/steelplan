@@ -121,7 +121,9 @@ describe('cotation — la valeur inscrite vient du modèle', () => {
 
   it('écrit les niveaux en mètres, signés, à trois décimales', () => {
     expect(formatNiveau(7000)).toBe('+7,000');
-    expect(formatNiveau(0)).toBe('+0,000');
+    expect(formatNiveau(0)).toBe('±0,000');
+    // Un écart d'arrondi ne donne pas de signe au niveau de référence.
+    expect(formatNiveau(-0.2)).toBe('±0,000');
     expect(formatNiveau(-1250)).toBe('−1,250');
   });
 
@@ -375,7 +377,7 @@ describe('plans d’ensemble', () => {
   it('cote hauteur d’égout et niveaux en élévation', () => {
     const t = textes(elevation);
     expect(t).toContain(`${P.grid.eaveHeight}`);
-    expect(t).toContain('+0,000');
+    expect(t).toContain('±0,000');
     expect(t).toContain('+6,000');
   });
 
@@ -384,8 +386,7 @@ describe('plans d’ensemble', () => {
     expect(t).toContain(`${P.grid.span}`);
     expect(t).toContain(`${P.grid.eaveHeight}`);
     expect(t).toContain('+7,000'); // faîtage
-    expect(t).toContain('pente 10 %');
-    expect(t.some((x) => x === '5,7°')).toBe(true);
+    expect(t).toContain('pente 10 % (5,7°)');
   });
 
   it('hachure les pannes coupées par le plan de coupe', () => {

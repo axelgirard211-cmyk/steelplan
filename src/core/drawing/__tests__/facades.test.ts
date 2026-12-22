@@ -6,6 +6,7 @@ import { buildingLength, ridgeHeight, ridgeY } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import type { DrawEntity } from '../scene';
 import type { Sheet } from '../sheet';
+import { FORMATS } from '../layout';
 import { sheetFacade, type Face } from '../sheets/facades';
 
 /**
@@ -74,7 +75,7 @@ describe('les quatre faces existent', () => {
   it('porte les niveaux sol, égout et faîtage', () => {
     for (const face of ['avant', 'arriere', 'ouest', 'est'] as Face[]) {
       const t = textes(planche(P, face)).join(' ');
-      expect(t, face).toContain('+0,000');
+      expect(t, face).toContain('±0,000');
       expect(t, face).toContain('+6,000');
       expect(t, face).toContain('+7,000');
     }
@@ -149,6 +150,7 @@ describe('robustesse', () => {
         expect(JSON.stringify(s.scene.entities), `${t.id} / ${face}`).not.toMatch(
           /null|NaN|Infinity/,
         );
+        const { largeur, hauteur } = FORMATS[s.format];
         for (const e of s.scene.entities) {
           const pts =
             e.kind === 'ligne'
@@ -161,10 +163,10 @@ describe('robustesse', () => {
                     ? [e.at]
                     : [];
           for (const q of pts) {
-            expect(q.x, `${t.id} / ${face} : x = ${q.x.toFixed(1)}`).toBeGreaterThan(-40);
-            expect(q.x).toBeLessThan(460);
-            expect(q.y, `${t.id} / ${face} : y = ${q.y.toFixed(1)}`).toBeGreaterThan(-40);
-            expect(q.y).toBeLessThan(340);
+            expect(q.x, `${t.id} / ${face} : x = ${q.x.toFixed(1)}`).toBeGreaterThanOrEqual(0);
+            expect(q.x).toBeLessThanOrEqual(largeur);
+            expect(q.y, `${t.id} / ${face} : y = ${q.y.toFixed(1)}`).toBeGreaterThanOrEqual(0);
+            expect(q.y).toBeLessThanOrEqual(hauteur);
           }
         }
       }

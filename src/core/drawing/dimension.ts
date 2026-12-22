@@ -1,5 +1,6 @@
 import { decimal } from '../math/nombre';
 import { rad2deg, roundMm } from '../math/tolerance';
+import { largeurTexte } from './metriques';
 import { pt, type DrawScene, type Pt } from './scene';
 
 /**
@@ -157,10 +158,10 @@ export function coteRepetee(
   decalage: number,
   nombre: number,
   entraxe: number,
+  opts: CoteOptions = {},
 ): void {
-  coteLineaire(s, a, b, decalage, nombre * entraxe, {
-    texte: `${nombre} × ${roundMm(entraxe)} = ${roundMm(nombre * entraxe)}`,
-  });
+  const total = nombre * entraxe;
+  coteLineaire(s, a, b, decalage, total, nombre > 1 ? { ...opts, texte: `${nombre} × ${roundMm(entraxe)} = ${roundMm(total)}` } : opts);
 }
 
 /** Cote angulaire : arc entre deux directions partant d'un sommet. */
@@ -189,33 +190,42 @@ export function coteAngulaire(
 
 /**
  * Cote de niveau : le triangle normalisé posé sur la ligne, avec l'altitude en
- * mètres. C'est la notation utilisée pour les hauteurs d'un bâtiment.
+ * mètres. C'est la notation utilisée pour les hauteurs d'un bâtiment. `sens` dit
+ * de quel côté du triangle elle s'écrit : +1 à droite, −1 à gauche.
  */
-export function coteNiveau(s: DrawScene, at: Pt, altitudeMm: number, longueurTrait = 18): void {
+export function coteNiveau(s: DrawScene, at: Pt, altitudeMm: number, longueurTrait = 18, sens: 1 | -1 = 1): void {
   const t = 2.4;
   s.polyligne([pt(at.x, at.y), pt(at.x - t, at.y + t * 1.6), pt(at.x + t, at.y + t * 1.6)], true, 'cotation');
-  s.ligne(at, pt(at.x + longueurTrait, at.y), 'cotation');
-  s.texte(pt(at.x + longueurTrait - 1, at.y + 1.2), formatNiveau(altitudeMm), {
+  s.ligne(at, pt(at.x + sens * longueurTrait, at.y), 'cotation');
+  s.texte(pt(at.x + sens * (longueurTrait - 1), at.y + 1.2), formatNiveau(altitudeMm), {
     hauteur: 2.2,
-    ancrage: 'droite',
+    ancrage: sens > 0 ? 'droite' : 'gauche',
   });
 }
 
-/** Altitude en mètres avec trois décimales et signe explicite : « +7.000 ». */
+/** Altitude en mètres, trois décimales et signe explicite : « +7,000 », et « ±0,000 » pour le niveau de référence. */
 export function formatNiveau(mm: number): string {
-  const m = mm / 1000;
-  const signe = m >= 0 ? '+' : '−';
-  return `${signe}${decimal(Math.abs(m), 3)}`;
+  const arrondi = Math.round(mm);
+  const signe = arrondi === 0 ? '±' : arrondi > 0 ? '+' : '−';
+  return `${signe}${decimal(Math.abs(arrondi) / 1000, 3)}`;
+}
+
+const HAUTEUR_REPERE = 2.5;
+/** Trois signes y tiennent : toutes les bulles d'un dossier courant ont la même taille. */
+const RAYON_BULLE = 4.2;
+
+/**
+ * Rayon d'une bulle : le repère tient dedans, coins compris.
+ * ⚠ Choisi planche par planche (3,2 mm sur les plans d'assemblage), il laissait
+ * « GC3 » dépasser des deux côtés, le cercle passant sur ses lettres.
+ */
+export function rayonDeBulle(repere: string): number {
+  return Math.max(RAYON_BULLE, Math.hypot(largeurTexte(repere, HAUTEUR_REPERE, true), HAUTEUR_REPERE) / 2 + 0.35);
 }
 
 /** Bulle de repère : le cercle contenant le repère de la pièce, et son attache. */
-export function bulleRepere(
-  s: DrawScene,
-  at: Pt,
-  vers: Pt,
-  repere: string,
-  rayon = 4.5,
-): void {
+export function bulleRepere(s: DrawScene, at: Pt, vers: Pt, repere: string): void {
+  const rayon = rayonDeBulle(repere);
   const l = norme(at, vers);
   if (l > 1e-9) {
     const ux = (vers.x - at.x) / l;
@@ -224,7 +234,7 @@ export function bulleRepere(
   }
   s.cercle(at, rayon, 'reperage');
   s.texte(at, repere, {
-    hauteur: 2.5,
+    hauteur: HAUTEUR_REPERE,
     ancrage: 'centre',
     ligneDeBase: 'milieu',
     gras: true,

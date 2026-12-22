@@ -1,0 +1,165 @@
+import { coinsDuTexte } from './geometrie2d';
+import { pt, type DrawEntity, type DrawScene, type Pt } from './scene';
+
+/**
+ * ENCOMBREMENT D'UNE PLANCHE — ce qui s'y trouve déjà, textes et traits, pour
+ * écrire ailleurs. Repères des pièces et symboles de soudure le consultent avant
+ * de se poser.
+ */
+
+export interface Boite {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
+
+export type Segment = readonly [Pt, Pt];
+
+/**
+ * Boîtes des textes déjà présents dans la scène.
+ *
+ * ⚠ Le cartouche et le cadre sont EXCLUS : ils vivent hors de la fenêtre de
+ * dessin, et les compter rognerait inutilement la place disponible sur les bords
+ * de la planche.
+ */
+export function textesDeLaScene(s: DrawScene): Boite[] {
+  return s.entities.flatMap((e): Boite[] => {
+    if (e.kind !== 'texte' || e.layer === 'cartouche' || e.layer === 'cadre') return [];
+    // Tourné comme il s'écrit : une cote verticale occupe une colonne, pas une ligne.
+    const c = coinsDuTexte(e);
+    return [{ x0: Math.min(...c.map((q) => q.x)), y0: Math.min(...c.map((q) => q.y)), x1: Math.max(...c.map((q) => q.x)), y1: Math.max(...c.map((q) => q.y)) }];
+  });
+}
+
+export function chevauche(a: Boite, b: Boite, marge: number): boolean {
+  return (
+    a.x0 - marge < b.x1 && b.x0 - marge < a.x1 && a.y0 - marge < b.y1 && b.y0 - marge < a.y1
+  );
+}
+
+/**
+ * Un segment traverse-t-il la boîte ? (Liang–Barsky sur un rectangle aligné.)
+ *
+ * Sert à écarter les étiquettes des traits du dessin. Tester seulement les deux
+ * extrémités laisserait passer toute barre qui TRAVERSE la boîte de part en
+ * part — c'est-à-dire précisément la longue panne au-dessus de laquelle on
+ * essaie d'écrire.
+ */
+export function segmentCoupeBoite(a: Pt, b: Pt, r: Boite): boolean {
+  // Les deux bouts du même côté de la boîte : presque tous les traits d'une planche.
+  if ((a.x < r.x0 && b.x < r.x0) || (a.x > r.x1 && b.x > r.x1)) return false;
+  if ((a.y < r.y0 && b.y < r.y0) || (a.y > r.y1 && b.y > r.y1)) return false;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  let t0 = 0;
+  let t1 = 1;
+  /** Rogne le segment à une bande ; `false` s'il n'en reste rien. */
+  const rogner = (p: number, q: number): boolean => {
+    if (p === 0) return q >= 0; // parallèle : dans la bande, ou dehors
+    const u = q / p;
+    if (p < 0) {
+      if (u > t1) return false;
+      if (u > t0) t0 = u;
+    } else {
+      if (u < t0) return false;
+      if (u < t1) t1 = u;
+    }
+    return true;
+  };
+  return rogner(-dx, a.x - r.x0) && rogner(dx, r.x1 - a.x) && rogner(-dy, a.y - r.y0) && rogner(dy, r.y1 - a.y);
+}
+
+/** Tout ce que la planche a déjà tracé, ramené à des segments. Le cadre et le cartouche n'en sont pas. */
+export function traitsDe(entites: readonly DrawEntity[]): Segment[] {
+  return entites.flatMap((e): Segment[] => {
+    if (e.layer === 'cadre' || e.layer === 'cartouche') return [];
+    return lignesDe(e, PAS_DES_OBSTACLES).flatMap((l) => l.slice(1).map((q, i): Segment => [l[i] as Pt, q]));
+  });
+}
+
+/** Côté d'un carreau (mm papier) : de l'ordre d'une étiquette. */
+const CARREAU = 12;
+
+/**
+ * Traits rangés par carreau de la feuille : une étiquette ne regarde que ceux de
+ * son voisinage, pas les trois mille d'une façade à treillis.
+ */
+export class Voisinage {
+  private readonly carreaux = new Map<string, number[]>();
+  /** Dernière demande où chaque trait est sorti : il ne sort qu'une fois par demande. */
+  private readonly vus: Int32Array;
+  private demande = 0;
+
+  constructor(private readonly traits: readonly Segment[]) {
+    this.vus = new Int32Array(traits.length);
+    for (const [i, [a, b]] of traits.entries()) {
+      this.chaque({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) }, (cle, c) => {
+        if (!segmentCoupeBoite(a, b, c)) return;
+        const l = this.carreaux.get(cle);
+        if (l) l.push(i);
+        else this.carreaux.set(cle, [i]);
+      });
+    }
+  }
+
+  /** Les traits qui passent dans les carreaux de la zone. */
+  dans(zone: Boite): Segment[] {
+    const demande = ++this.demande;
+    const out: Segment[] = [];
+    this.chaque(zone, (cle) => {
+      for (const i of this.carreaux.get(cle) ?? []) {
+        if (this.vus[i] === demande) continue;
+        this.vus[i] = demande;
+        out.push(this.traits[i] as Segment);
+      }
+    });
+    return out;
+  }
+
+  private chaque(zone: Boite, faire: (cle: string, carreau: Boite) => void): void {
+    for (let i = Math.floor(zone.x0 / CARREAU); i <= Math.floor(zone.x1 / CARREAU); i++) {
+      for (let j = Math.floor(zone.y0 / CARREAU); j <= Math.floor(zone.y1 / CARREAU); j++) {
+        faire(`${i},${j}`, { x0: i * CARREAU, y0: j * CARREAU, x1: (i + 1) * CARREAU, y1: (j + 1) * CARREAU });
+      }
+    }
+  }
+}
+
+/** Les traits d'une entité, chacun comme une suite de points ; `pas` : corde des arcs (rad). */
+export function lignesDe(e: DrawEntity, pas = Math.PI / 24): (readonly Pt[])[] {
+  const fermer = (l: readonly Pt[]): readonly Pt[] => (l.length > 2 ? [...l, l[0] as Pt] : l);
+  switch (e.kind) {
+    case 'ligne':
+      return [[e.a, e.b]];
+    case 'polyligne':
+      return [e.fermee ? fermer(e.points) : e.points];
+    case 'cercle':
+      return [arcEnPoints(e.c, e.r, 0, 2 * Math.PI, pas)];
+    case 'arc':
+      return [arcEnPoints(e.c, e.r, e.a0, e.a1, pas)];
+    case 'hachure':
+    case 'remplissage':
+      return [e.contour, ...e.trous].map(fermer);
+    case 'texte':
+      return [];
+  }
+}
+
+/** Deux segments se coupent-ils franchement ? Un bout commun ne compte pas. */
+export function seCroisent(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
+  const cote = (p: Pt, q: Pt, r: Pt): number => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  return cote(a, b, c) * cote(a, b, d) < -1e-9 && cote(c, d, a) * cote(c, d, b) < -1e-9;
+}
+
+/** Un obstacle se contourne à un dixième de rayon près : seize côtés suffisent, et vont trois fois plus vite. */
+const PAS_DES_OBSTACLES = Math.PI / 8;
+
+/** Une corde de 7,5° s'écarte de l'arc de deux millièmes du rayon. */
+export function arcEnPoints(c: Pt, r: number, a0: number, a1: number, pas = Math.PI / 24): Pt[] {
+  const n = Math.max(2, Math.ceil(Math.abs(a1 - a0) / pas));
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const a = a0 + ((a1 - a0) * i) / n;
+    return pt(c.x + r * Math.cos(a), c.y + r * Math.sin(a));
+  });
+}

@@ -1,7 +1,11 @@
 import { getProfile } from '../catalog/index';
 import type { Member } from '../geometry/member';
-import { pt, type DrawScene, type Pt } from './scene';
-import { appliquer, project, type Transform2D, type ViewDir } from './view';
+import { chevauche, seCroisent, segmentCoupeBoite, textesDeLaScene, traitsDe, Voisinage, type Boite, type Segment } from './encombrement';
+import { distanceAuSegment } from './geometrie2d';
+import { largeurTexte } from './metriques';
+import { pt, type Bbox, type DrawScene, type Pt } from './scene';
+import { appliquer, depth, project, type Transform2D, type ViewDir } from './view';
+import { Visibilite } from './visibilite';
 
 /**
  * REPÉRAGE DES PIÈCES SUR UNE ÉLÉVATION.
@@ -16,299 +20,280 @@ import { appliquer, project, type Transform2D, type ViewDir } from './view';
  * pièce commander. Les deux ensemble suffisent à travailler sans rien d'autre.
  *
  * ⚠⚠ LE PROBLÈME RÉEL EST L'ENCOMBREMENT, pas le tracé. Un hangar courant compte
- * trois cent cinquante barres : les étiqueter toutes sans précaution donne une
- * bouillie illisible où l'on ne distingue plus rien — pire que pas d'étiquettes
- * du tout, parce qu'elle cache le dessin. D'où le placement par essais successifs
- * avec refus des chevauchements, et l'ordre de priorité : un exemplaire de chaque
- * repère d'abord, les répétitions ensuite s'il reste de la place.
+ * trois cent cinquante barres. Chaque repère n'est donc nommé qu'UNE fois : dix
+ * pannes identiques portent le même repère précisément pour cela, et dix « PA1 »
+ * empilés sur la ligne de pannes cachaient le dessin. Et chaque étiquette cherche
+ * la place la moins chère autour de sa pièce, comme les symboles de soudure.
  */
 
 export interface OptionsReperage {
   /** Hauteur du texte du repère (mm papier). */
   readonly hauteur?: number;
-  /** Longueurs de ligne de rappel essayées, dans l'ordre (mm papier). */
-  readonly rappels?: readonly number[];
-  /** Porter le profil sous le repère. */
-  readonly avecProfil?: boolean;
   /** Boîtes déjà occupées sur la planche : cotations, titres, cartouche. */
   readonly occupe?: readonly Boite[];
-  /**
-   * Étiqueter TOUS les exemplaires d'un même repère, et non un seul.
-   *
-   * ⚠ Faux par défaut, et c'est un choix de lisibilité éprouvé : sur un hangar
-   * de cinq travées, étiqueter chaque exemplaire donnait dix « PA1 · IPE 160 »
-   * empilés sur la ligne de pannes, au point qu'on ne lisait plus ni les
-   * étiquettes ni le dessin dessous. Or dix pannes identiques portent le même
-   * repère précisément pour n'être nommées qu'une fois : la répétition
-   * n'apprend rien et coûte la lisibilité de toute la planche.
-   */
-  readonly repetitions?: boolean;
+  /** Les pièces qui en cachent d'autres : toutes, sauf sur une coupe, où seul le plan de coupe est devant. */
+  readonly cachent?: readonly Member[];
+  /** Fenêtre de dessin : aucune étiquette n'en sort. */
+  readonly fenetre?: Bbox;
 }
 
-export interface Boite {
-  readonly x0: number;
-  readonly y0: number;
-  readonly x1: number;
-  readonly y1: number;
-}
-
-export interface ResultatReperage {
-  /** Nombre de pièces effectivement étiquetées. */
-  readonly posees: number;
-  /** Repères distincts qui n'ont reçu aucune étiquette, faute de place. */
-  readonly manquants: readonly string[];
-  /** Boîtes occupées après coup, pour enchaîner un autre repérage. */
-  readonly boites: readonly Boite[];
-}
-
-/**
- * Largeur approchée d'un texte (mm).
- *
- * ⚠ Approchée par construction : la police n'est connue qu'au rendu, et le
- * calque ne sait pas mesurer. Le facteur est pris LARGE — mieux vaut refuser une
- * étiquette qui serait passée que d'en poser une qui déborde sur sa voisine.
- */
-function largeurTexte(texte: string, hauteur: number): number {
-  /*
-   * ⚠ 0,70 et non 0,62 : le premier facteur, calé sur une largeur moyenne de
-   * caractère, sous-estimait les libellés longs. « L 80x80x8 » et
-   * « CHS 60.3x4 » se retrouvaient collés bout à bout, chacun croyant l'autre
-   * hors de sa boîte. Sur une estimation de largeur, l'erreur sûre est celle
-   * qui refuse une étiquette de trop, pas celle qui en accepte une de trop.
-   */
-  return texte.length * hauteur * 0.7;
-}
-
-/**
- * Boîtes des textes déjà présents dans la scène.
- *
- * ⚠ Le cartouche et le cadre sont EXCLUS : ils vivent hors de la fenêtre de
- * dessin, et les compter rognerait inutilement la place disponible sur les bords
- * de la planche.
- */
-export function textesDeLaScene(s: DrawScene): Boite[] {
-  const out: Boite[] = [];
-  for (const e of s.entities) {
-    if (e.kind !== 'texte') continue;
-    if (e.layer === 'cartouche' || e.layer === 'cadre') continue;
-    const l = largeurTexte(e.texte, e.hauteur);
-    const x0 =
-      e.ancrage === 'droite' ? e.at.x - l : e.ancrage === 'centre' ? e.at.x - l / 2 : e.at.x;
-    const y0 =
-      e.ligneDeBase === 'haut'
-        ? e.at.y - e.hauteur
-        : e.ligneDeBase === 'milieu'
-          ? e.at.y - e.hauteur / 2
-          : e.at.y;
-    out.push({ x0, y0, x1: x0 + l, y1: y0 + e.hauteur });
-  }
-  return out;
-}
-
-export function chevauche(a: Boite, b: Boite, marge: number): boolean {
-  return (
-    a.x0 - marge < b.x1 && b.x0 - marge < a.x1 && a.y0 - marge < b.y1 && b.y0 - marge < a.y1
-  );
-}
-
-/** Marge de respiration entre deux étiquettes voisines (mm papier). */
+/** Marge de respiration entre deux étiquettes voisines, et entre un texte et un trait (mm papier). */
 const MARGE = 1.2;
+const MARGE_TRAIT = 0.4;
+
+/** Longueurs de ligne de rappel essayées (mm papier). */
+const RAPPELS = [6, 9, 12.5, 17, 22, 28, 36] as const;
+/** Points essayés sur chacun des exemplaires les plus proches de la place voulue, du milieu vers les abouts. */
+const ACCROCHES = [5, 2, 2] as const;
 
 /**
- * Un segment traverse-t-il la boîte ? (Liang–Barsky sur un rectangle aligné.)
- *
- * Sert à écarter les étiquettes des traits du dessin. Tester seulement les deux
- * extrémités laisserait passer toute barre qui TRAVERSE la boîte de part en
- * part — c'est-à-dire précisément la longue panne au-dessus de laquelle on
- * essaie d'écrire.
+ * Écart à la perpendiculaire de la pièce (degrés), et ce qu'il coûte.
+ * ⚠ Jamais couchée le long de la barre : on ne saurait plus laquelle elle désigne.
  */
-export function segmentCoupeBoite(a: Pt, b: Pt, r: Boite): boolean {
-  // Les deux bouts du même côté de la boîte : presque tous les traits d'une planche.
-  if ((a.x < r.x0 && b.x < r.x0) || (a.x > r.x1 && b.x > r.x1)) return false;
-  if ((a.y < r.y0 && b.y < r.y0) || (a.y > r.y1 && b.y > r.y1)) return false;
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  let t0 = 0;
-  let t1 = 1;
-  /** Rogne le segment à une bande ; `false` s'il n'en reste rien. */
-  const rogner = (p: number, q: number): boolean => {
-    if (p === 0) return q >= 0; // parallèle : dans la bande, ou dehors
-    const u = q / p;
-    if (p < 0) {
-      if (u > t1) return false;
-      if (u > t0) t0 = u;
-    } else {
-      if (u < t0) return false;
-      if (u < t1) t1 = u;
-    }
-    return true;
+const DIRECTIONS = [[0, 0], [30, 1.5], [-30, 1.5], [55, 3], [-55, 3]] as const;
+
+/** Ce que coûte, en millimètres de ligne de rappel, chaque gêne à la lecture. */
+const COUT = {
+  traitSousLeTexte: 14,
+  rappelSurUnTexte: 40,
+  rappelsCroises: 30,
+  rappelSurUnTrait: 1.5,
+  /** ⚠ Une ligne de rappel couchée sur l'arête d'une pièce désigne cette pièce-là. */
+  rappelLongeUnTrait: 25,
+  /** S'accrocher ailleurs qu'au milieu de la barre, ou à un exemplaire plus loin, par essai. */
+  accrocheDecalee: 0.8,
+  /** Écrire vers l'intérieur du dessin quand l'extérieur est libre. */
+  versLInterieur: 1,
+} as const;
+/** La ligne de rappel sort d'abord de sa propre pièce : ces traits-là ne comptent pas (mm papier). */
+const SORTIE = 1.5;
+/** Plus près que cela d'un trait et parallèle à lui, elle se confond avec (mm papier). */
+const LONGE = 0.9;
+
+/** Étiquette les pièces d'une vue ; rend les repères nommés. */
+export function etiqueterPieces(s: DrawScene, t: Transform2D, v: ViewDir, membres: readonly Member[], opts: OptionsReperage = {}): readonly string[] {
+  /*
+   * ⚠ TOUT CE QUI EST DÉJÀ SUR LA PLANCHE est un obstacle, quel que soit son
+   * calque : le lire dans la scène plutôt que de le déclarer à chaque appel fait
+   * qu'aucun ajout ne pourra l'oublier. L'axe des pièces l'est absolument — une
+   * étiquette qui cache la barre qu'elle désigne ne sert à rien —, les autres
+   * traits coûtent.
+   */
+  const place: Place = {
+    hauteur: opts.hauteur ?? 2.0,
+    boites: [...(opts.occupe ?? []), ...textesDeLaScene(s)],
+    axes: new Voisinage(membres.map((m) => [appliquer(t, project(m.start, v)), appliquer(t, project(m.end, v))])),
+    traits: new Voisinage(traitsDe(s.entities)),
+    rappels: [],
+    centre: centreDe(t, v, membres),
+    fenetre: opts.fenetre ?? { min: pt(-Infinity, -Infinity), max: pt(Infinity, Infinity) },
   };
-  return rogner(-dx, a.x - r.x0) && rogner(dx, r.x1 - a.x) && rogner(-dy, a.y - r.y0) && rogner(dy, r.y1 - a.y);
+  const poses = candidats(t, v, membres, new Visibilite(opts.cachent ?? membres, v)).filter((c) => poser(s, c, place));
+  return poses.map((c) => c.lignes[0] as string);
+}
+
+/** Milieu du dessin : on écrit de préférence du côté opposé. */
+function centreDe(t: Transform2D, v: ViewDir, membres: readonly Member[]): number {
+  const xs = membres.flatMap((m) => [appliquer(t, project(m.start, v)).x, appliquer(t, project(m.end, v)).x]);
+  return (Math.min(...xs) + Math.max(...xs)) / 2;
+}
+
+interface Candidat {
+  /** Repère puis profil. */
+  readonly lignes: readonly string[];
+  readonly accroches: readonly Accroche[];
+}
+
+/** D'où peut partir une ligne de rappel : un point de la pièce, visible et sans ambiguïté. */
+interface Accroche {
+  readonly p: Pt;
+  /** Perpendiculaire à la pièce sur la feuille (rad). */
+  readonly perpendiculaire: number;
 }
 
 /**
- * Étiquette les pièces d'une vue.
+ * Chaque repère visible, et où l'accrocher ; les moins libres d'abord.
  *
- * L'ordre de passage décide de ce qui survit à l'encombrement : on pose d'abord
- * UN exemplaire de chaque repère — pour qu'aucune pièce du bâtiment ne reste
- * anonyme — puis les répétitions tant qu'il reste de la place.
+ * ⚠ On RÉPARTIT les étiquettes sur la longueur au lieu de prendre le premier
+ * exemplaire venu : toutes se groupaient à gauche, où tombe le premier de chaque
+ * série, et laissaient nus les quatre cinquièmes de l'élévation. Chaque repère va
+ * chercher l'exemplaire le plus proche de la place qui lui est assignée.
  */
-export function etiqueterPieces(
-  s: DrawScene,
-  t: Transform2D,
-  v: ViewDir,
-  membres: readonly Member[],
-  opts: OptionsReperage = {},
-): ResultatReperage {
-  const hauteur = opts.hauteur ?? 2.0;
-  const rappels = opts.rappels ?? [6, 10, 15, 21, 28];
-  const avecProfil = opts.avecProfil ?? true;
-  /*
-   * ⚠ TOUT TEXTE DÉJÀ POSÉ est un obstacle, quel que soit son calque. La
-   * première version n'évitait que les étiquettes entre elles et les traits du
-   * dessin : elle écrivait donc « TR1 · IPE 360 » par-dessus l'annotation
-   * « pente 10 % » et par-dessus les cotes de niveau. Aller les chercher dans la
-   * scène plutôt que de les déclarer à chaque appel supprime la classe entière
-   * de collisions — et surtout, aucun futur ajout de texte ne pourra l'oublier.
-   */
-  const boites: Boite[] = [...(opts.occupe ?? []), ...textesDeLaScene(s)];
-
-  /*
-   * ⚠ Le DESSIN LUI-MÊME est un obstacle, au même titre qu'une étiquette
-   * voisine. Ne se garder que des collisions entre étiquettes les posait
-   * proprement les unes à côté des autres — et toutes par-dessus les barres,
-   * qu'elles masquaient. Une étiquette qui cache la pièce qu'elle désigne ne
-   * sert à rien.
-   */
-  const traits = membres.map((m) => {
-    const a = appliquer(t, project(m.start, v));
-    const b = appliquer(t, project(m.end, v));
-    return [pt(a.x, a.y), pt(b.x, b.y)] as const;
-  });
-
-  /*
-   * ⚠ On RÉPARTIT les étiquettes sur la longueur au lieu de prendre le premier
-   * exemplaire venu. Sans cela, toutes se groupaient à gauche — là où tombe le
-   * premier exemplaire de chaque repère — laissant les quatre cinquièmes de
-   * l'élévation nus alors que les mêmes pièces s'y répètent. Chaque repère va
-   * donc chercher l'exemplaire le plus proche de la place qui lui est assignée
-   * le long de la façade.
-   */
+function candidats(t: Transform2D, v: ViewDir, membres: readonly Member[], visibilite: Visibilite): Candidat[] {
   /*
    * ⚠ Les pièces sont repérées par leur repère d'ASSEMBLAGE — celui qui est
    * peint dessus et que le monteur cherche sur le plan —, et les pièces soudées
    * sur une autre ne le sont pas : une échantignolle arrive au chantier soudée
    * sur sa traverse, elle n'a pas à être cherchée seule.
    */
-  const parMark = new Map<string, Member[]>();
-  for (const m of membres) {
-    if (m.assemblage === '' || m.porteur !== null) continue;
-    parMark.set(m.assemblage, [...(parMark.get(m.assemblage) ?? []), m]);
+  const parRepere = new Map<string, (readonly Member[])[]>();
+  for (const pieces of superposees(membres.filter((m) => m.assemblage !== '' && m.porteur === null), v)) {
+    const repere = [...new Set(pieces.map((m) => m.assemblage))].sort((a, b) => a.localeCompare(b, 'fr', { numeric: true })).join(' / ');
+    parRepere.set(repere, [...(parRepere.get(repere) ?? []), pieces]);
   }
-  const vus = new Set(parMark.keys());
-
-  const abscisse = (m: Member): number => {
-    const a = appliquer(t, project(m.start, v));
-    const b = appliquer(t, project(m.end, v));
-    return (a.x + b.x) / 2;
-  };
+  const abscisse = (m: Member): number => (project(m.start, v).x + project(m.end, v).x) / 2;
   const toutes = membres.map(abscisse);
-  const xMin = Math.min(...toutes);
-  const xMax = Math.max(...toutes);
-
-  const marks = [...parMark.keys()];
-  const premiers: Member[] = [];
-  const suivants: Member[] = [];
-  for (const [i, mk] of marks.entries()) {
-    const cible = xMin + ((i + 0.5) / marks.length) * (xMax - xMin);
-    const liste = [...(parMark.get(mk) as Member[])].sort(
-      (a, b) => Math.abs(abscisse(a) - cible) - Math.abs(abscisse(b) - cible),
-    );
-    premiers.push(liste[0] as Member);
-    suivants.push(...liste.slice(1));
-  }
-
-  let posees = 0;
-  const etiquetes = new Set<string>();
-  const candidats = opts.repetitions ? [...premiers, ...suivants] : premiers;
-  for (const m of candidats) {
-    if (poser(s, t, v, m, hauteur, rappels, avecProfil, boites, traits)) {
-      posees += 1;
-      etiquetes.add(m.assemblage);
+  const [xMin, xMax] = [Math.min(...toutes), Math.max(...toutes)];
+  const trouves = [...parRepere].flatMap(([repere, exemplaires], i) => {
+    const cible = xMin + ((i + 0.5) / parRepere.size) * (xMax - xMin);
+    const ecart = ([m]: readonly Member[]): number => Math.abs(abscisse(m as Member) - cible);
+    const visibles: Accroche[][] = [];
+    for (const [m] of [...exemplaires].sort((a, b) => ecart(a) - ecart(b))) {
+      const points = visibilite.accroches(m as Member).map((p) => appliquer(t, project(p, v)));
+      if (points.length > 0) visibles.push(accrochesSur(m as Member, points.slice(0, ACCROCHES[visibles.length]), t, v));
+      if (visibles.length === ACCROCHES.length) break;
     }
-  }
-
-  return {
-    posees,
-    manquants: [...vus].filter((mk) => !etiquetes.has(mk)),
-    boites,
-  };
+    // Tous ses exemplaires sont cachés : il n'est pas de cette vue.
+    if (visibles.length === 0) return [];
+    const [m, jumelle] = exemplaires[0] as readonly Member[];
+    const profil = getProfile((m as Member).profileId).id;
+    return [{ lignes: [repere, jumelle ? `2 ${profil}` : profil], accroches: visibles.flat(), liberte: visibles.length }];
+  });
+  return trouves.sort((a, b) => a.liberte - b.liberte);
 }
 
-function poser(
-  s: DrawScene,
-  t: Transform2D,
-  v: ViewDir,
-  m: Member,
-  hauteur: number,
-  rappels: readonly number[],
-  avecProfil: boolean,
-  boites: Boite[],
-  traits: readonly (readonly [Pt, Pt])[],
-): boolean {
-  const a = appliquer(t, project(m.start, v));
-  const b = appliquer(t, project(m.end, v));
-  const milieu = pt((a.x + b.x) / 2, (a.y + b.y) / 2);
+function accrochesSur(m: Member, points: readonly Pt[], t: Transform2D, v: ViewDir): Accroche[] {
+  const [a, b] = [appliquer(t, project(m.start, v)), appliquer(t, project(m.end, v))];
+  // Une pièce vue en bout n'a pas de direction sur le papier : on part en biais, d'un seul point.
+  if (Math.hypot(b.x - a.x, b.y - a.y) < 0.5) return points.slice(0, 1).map((p) => ({ p, perpendiculaire: Math.PI / 4 }));
+  return points.map((p) => ({ p, perpendiculaire: Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2 }));
+}
 
-  /*
-   * ⚠ La ligne de rappel part PERPENDICULAIREMENT à la pièce. Une ligne
-   * parallèle longerait la barre et l'on ne saurait plus laquelle elle désigne —
-   * c'est précisément l'ambiguïté qu'une ligne de rappel doit lever.
-   */
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const l = Math.hypot(dx, dy);
-  // Une pièce vue en bout n'a pas de direction sur le papier : on part en biais.
-  const nx = l > 0.5 ? -dy / l : 0.707;
-  const ny = l > 0.5 ? dx / l : 0.707;
+/**
+ * Les pièces, celles qui se superposent exactement dans la vue réunies — la plus
+ * proche de l'observateur en tête.
+ * ⚠ Les deux cornières d'une paire sont symétriques : deux repères pour un seul
+ * trait sur le plan. N'en nommer qu'une laissait l'autre introuvable.
+ */
+function superposees(membres: readonly Member[], v: ViewDir): (readonly Member[])[] {
+  const milieu = (m: Member): number => (depth(m.start, v) + depth(m.end, v)) / 2;
+  const parTrace = new Map<string, Member[]>();
+  for (const m of membres) {
+    const bouts = [project(m.start, v), project(m.end, v)].map((q) => `${Math.round(q.x)},${Math.round(q.y)}`).sort();
+    const cle = [m.role, m.profileId, ...bouts].join(' ');
+    parTrace.set(cle, [...(parTrace.get(cle) ?? []), m]);
+  }
+  return [...parTrace.values()].flatMap((l) => {
+    const paires: Member[][] = [];
+    for (const m of [...l].sort((a, b) => milieu(b) - milieu(a))) {
+      const devant = paires[paires.length - 1];
+      // Accolées, un gousset au plus entre elles ; plus loin, c'est la file suivante.
+      if (devant && milieu(devant[0] as Member) - milieu(m) < 2 * getProfile(m.profileId).b) devant.push(m);
+      else paires.push([m]);
+    }
+    return paires;
+  });
+}
 
-  const lignes = avecProfil
-    ? [m.assemblage, getProfile(m.profileId).id]
-    : [m.assemblage];
-  const largeur = Math.max(...lignes.map((x) => largeurTexte(x, hauteur)));
-  const haut = lignes.length * hauteur * 1.25;
+interface Place {
+  readonly hauteur: number;
+  readonly boites: Boite[];
+  readonly axes: Voisinage;
+  readonly traits: Voisinage;
+  /** Lignes de rappel déjà tracées. */
+  readonly rappels: Segment[];
+  readonly centre: number;
+  readonly fenetre: Bbox;
+}
 
-  for (const r of rappels) {
-    for (const sens of [1, -1]) {
-      const bout = pt(milieu.x + nx * r * sens, milieu.y + ny * r * sens);
-      // Le texte s'écarte du côté où part la ligne : il ne repasse pas dessus.
-      const gauche = nx * sens < 0;
-      const x0 = gauche ? bout.x - largeur - 1 : bout.x + 1;
-      const boite: Boite = { x0, y0: bout.y - haut / 2, x1: x0 + largeur, y1: bout.y + haut / 2 };
-      if (boites.some((q) => chevauche(boite, q, MARGE))) continue;
-      if (traits.some(([a2, b2]) => segmentCoupeBoite(a2, b2, boite))) continue;
+interface Pose {
+  readonly accroche: Pt;
+  readonly bout: Pt;
+  /** Le texte s'écrit à gauche du bout de la ligne de rappel. */
+  readonly gauche: boolean;
+  readonly boite: Boite;
+}
 
-      s.ligne(milieu, bout, 'reperage');
-      // Point de départ marqué : il désigne la pièce sans ambiguïté.
-      s.cercle(milieu, 0.5, 'reperage');
-      for (const [i, texte] of lignes.entries()) {
-        s.texte(
-          pt(gauche ? bout.x - 1 : bout.x + 1, boite.y1 - (i + 0.8) * hauteur * 1.25),
-          texte,
-          {
-            hauteur,
-            gras: i === 0,
-            ancrage: gauche ? 'droite' : 'gauche',
-            ligneDeBase: 'bas',
-            layer: 'reperage',
-          },
-        );
+function poser(s: DrawScene, { lignes, accroches }: Candidat, place: Place): boolean {
+  const { hauteur } = place;
+  const largeur = Math.max(...lignes.map((x, i) => largeurTexte(x, hauteur, i === 0)));
+  const pose = meilleurePose(accroches, { l: largeur, h: lignes.length * hauteur * 1.25 }, place);
+  if (!pose) return false;
+
+  const { accroche, bout, gauche, boite } = pose;
+  s.ligne(accroche, bout, 'reperage');
+  // Point de départ marqué : il désigne la pièce sans ambiguïté.
+  s.cercle(accroche, 0.5, 'reperage');
+  for (const [i, texte] of lignes.entries()) {
+    s.texte(pt(gauche ? bout.x - 1 : bout.x + 1, boite.y1 - (i + 0.8) * hauteur * 1.25), texte, {
+      hauteur,
+      gras: i === 0,
+      ancrage: gauche ? 'droite' : 'gauche',
+      ligneDeBase: 'bas',
+      layer: 'reperage',
+    });
+  }
+  place.boites.push(boite);
+  place.rappels.push([accroche, bout]);
+  return true;
+}
+
+/** La place la moins chère autour de la pièce, ou `undefined` s'il n'en reste aucune. */
+function meilleurePose(accroches: readonly Accroche[], texte: { readonly l: number; readonly h: number }, place: Place): Pose | undefined {
+  let meilleure: Pose | undefined;
+  let cout = Infinity;
+  for (const [i, { p: accroche, perpendiculaire }] of accroches.entries()) {
+    for (const r of RAPPELS) {
+      const depart = r + i * COUT.accrocheDecalee;
+      if (depart >= cout) break;
+      const [dx, dy] = [r + texte.l + 1 + MARGE, r + texte.h / 2 + MARGE];
+      const zone: Boite = { x0: accroche.x - dx, y0: accroche.y - dy, x1: accroche.x + dx, y1: accroche.y + dy };
+      const proches: Proches = { boites: place.boites.filter((b) => chevauche(b, zone, 0)), axes: place.axes.dans(zone), traits: place.traits.dans(zone), rappels: place.rappels };
+      for (const [ecart, surcout] of DIRECTIONS) {
+        for (const sens of [0, Math.PI]) {
+          const angle = perpendiculaire + sens + (ecart * Math.PI) / 180;
+          const [ux, uy] = [Math.cos(angle), Math.sin(angle)];
+          const bout = pt(accroche.x + r * ux, accroche.y + r * uy);
+          // Le texte s'écarte du côté où part la ligne ; verticale, elle laisse le choix.
+          for (const gauche of Math.abs(ux) < 0.2 ? [false, true] : [ux < 0]) {
+            const x0 = gauche ? bout.x - texte.l - 1 : bout.x + 1;
+            const pose: Pose = { accroche, bout, gauche, boite: { x0, y0: bout.y - texte.h / 2, x1: x0 + texte.l, y1: bout.y + texte.h / 2 } };
+            const sortie = pt(accroche.x + SORTIE * ux, accroche.y + SORTIE * uy);
+            if (!tient(pose.boite, place.fenetre)) continue;
+            const vers = Math.abs(bout.x - place.centre) < Math.abs(sortie.x - place.centre) - 0.5 ? COUT.versLInterieur : 0;
+            const c = gene(pose, sortie, depart + surcout + vers, cout, proches);
+            if (c < cout) {
+              cout = c;
+              meilleure = pose;
+            }
+          }
+        }
       }
-      boites.push(boite);
-      return true;
     }
   }
-  return false;
+  return meilleure;
+}
+
+const tient = (b: Boite, f: Bbox): boolean => b.x0 >= f.min.x && b.x1 <= f.max.x && b.y0 >= f.min.y && b.y1 <= f.max.y;
+
+/** Ce qu'une ligne de rappel de cette longueur peut rencontrer : le reste de la planche ne gêne pas. */
+interface Proches {
+  readonly boites: readonly Boite[];
+  readonly axes: readonly Segment[];
+  readonly traits: readonly Segment[];
+  readonly rappels: readonly Segment[];
+}
+
+/** Ce que coûte une place, à partir de `c` ; au-delà de `plafond`, elle a perdu et on n'achève pas le compte. */
+function gene({ bout, boite }: Pose, sortie: Pt, c: number, plafond: number, { boites, axes, traits, rappels }: Proches): number {
+  if (c >= plafond) return Infinity;
+  if (boites.some((q) => chevauche(boite, q, MARGE)) || axes.some(([p, q]) => segmentCoupeBoite(p, q, boite))) return Infinity;
+  for (const q of boites) if (segmentCoupeBoite(sortie, bout, q)) c += COUT.rappelSurUnTexte;
+  for (const [p, q] of rappels) {
+    if (segmentCoupeBoite(p, q, boite)) c += COUT.rappelSurUnTexte;
+    if (seCroisent(sortie, bout, p, q)) c += COUT.rappelsCroises;
+  }
+  const large: Boite = { x0: boite.x0 - MARGE_TRAIT, y0: boite.y0 - MARGE_TRAIT, x1: boite.x1 + MARGE_TRAIT, y1: boite.y1 + MARGE_TRAIT };
+  const milieu = pt((sortie.x + bout.x) / 2, (sortie.y + bout.y) / 2);
+  const rappel: Boite = { x0: Math.min(sortie.x, bout.x) - LONGE, y0: Math.min(sortie.y, bout.y) - LONGE, x1: Math.max(sortie.x, bout.x) + LONGE, y1: Math.max(sortie.y, bout.y) + LONGE };
+  for (const [p, q] of traits) {
+    if (c >= plafond) break;
+    if (segmentCoupeBoite(p, q, large)) c += COUT.traitSousLeTexte;
+    if (!segmentCoupeBoite(p, q, rappel)) continue;
+    if (distanceAuSegment(bout, p, q) < LONGE && distanceAuSegment(milieu, p, q) < LONGE) c += COUT.rappelLongeUnTrait;
+    else if (seCroisent(sortie, bout, p, q)) c += COUT.rappelSurUnTrait;
+  }
+  return c;
 }
 
 /**
@@ -316,7 +301,9 @@ function poser(
  *
  * ⚠ C'est par elles que le chantier situe une pièce — « le poteau de la file 3 »
  * — et non par une abscisse en millimètres. Une élévation sans bulles oblige à
- * compter les travées depuis le bord pour savoir de quoi on parle.
+ * compter les travées depuis le bord pour savoir de quoi on parle. Les files
+ * transversales portent des chiffres, les longitudinales des lettres : « B3 »
+ * désigne un poteau sans jamais confondre les deux sens.
  */
 export function bulleDeFile(s: DrawScene, at: Pt, libelle: string, rayon = 4): void {
   s.cercle(at, rayon, 'reperage');
@@ -327,26 +314,4 @@ export function bulleDeFile(s: DrawScene, at: Pt, libelle: string, rayon = 4): v
     ligneDeBase: 'milieu',
     layer: 'reperage',
   });
-}
-
-/**
- * Repérage des files d'une élévation, bulles et trait d'axe.
- *
- * Les files transversales portent des CHIFFRES et les longitudinales des
- * LETTRES : c'est la convention qui permet de désigner un poteau par un couple
- * — « B3 » — sans jamais confondre les deux sens.
- */
-export function filesDElevation(
-  s: DrawScene,
-  positions: readonly number[],
-  yBulle: number,
-  yHaut: number,
-  numerotation: 'chiffres' | 'lettres',
-): void {
-  for (const [i, x] of positions.entries()) {
-    const libelle =
-      numerotation === 'chiffres' ? `${i + 1}` : String.fromCharCode(65 + (i % 26));
-    s.ligne(pt(x, yBulle + 4), pt(x, yHaut), 'axe');
-    bulleDeFile(s, pt(x, yBulle), libelle);
-  }
 }

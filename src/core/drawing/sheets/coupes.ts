@@ -335,7 +335,7 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
     .reduce((a, q) => (Math.abs(q.y - (yMinC + yMaxC) / 2) < Math.abs(a.y - (yMinC + yMaxC) / 2) ? q : a));
   const xLibre = Math.max(xDroit, ...ext.map((q) => q.x)) + 8;
   const bulle = pt(Math.min(zone.max.x - 5, xLibre), Math.max(zone.min.y + MARGE_B, Math.min(zone.max.y - MARGE_H - 4, (yMinC + yMaxC) / 2)));
-  bulleRepere(s, bulle, flanc, c.repere, 3.4);
+  bulleRepere(s, bulle, flanc, c.repere);
   if (w) {
     const joint = w.pourtour
       ? P({ x: Math.max(...profilPts.map((q) => q.x)), y: Math.max(...profilPts.map((q) => q.y)) })
