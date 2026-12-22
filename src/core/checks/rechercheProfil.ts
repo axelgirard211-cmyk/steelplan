@@ -1,3 +1,4 @@
+import { ouverturesValides } from '../build/secondaire/ouvertures';
 import type { StructuralModel } from '../build/types';
 import { getProfile } from '../catalog/index';
 import type { Profile, SteelGradeId } from '../catalog/types';
@@ -61,6 +62,16 @@ export function lignesDuPoste(poste: Poste, model: StructuralModel, rapport: Che
   return rapport.lines.filter((l) => concernes.has(l.mark));
 }
 
+/**
+ * Le projet se construit-il avec ce profil, ouvertures comprises ?
+ *
+ * ⚠ Une ouverture qui n'a plus la place de ses montants est REFUSÉE, pas le projet : un
+ * chevêtre trop large la faisait disparaître du modèle, et son poste, sans plus aucune
+ * pièce, était déclaré tenu à 0,00.
+ */
+const constructible = (projet: ProjectParams, essai: ProjectParams): boolean =>
+  isValid(validateProject(essai)) && ouverturesValides(essai).length >= ouverturesValides(projet).length;
+
 /** Écart admis sur l'effort normal d'une barre quand sa section change. */
 const MARGE_EFFORT = 1.1;
 
@@ -119,7 +130,7 @@ export function chercherAutour(
   cible: number,
   taux: (p: ProjectParams) => number,
 ): { profil: string; taux: number } | null {
-  const valides = liste.filter((id) => id === actuel || isValid(validateProject(poste.poser(projet, id))));
+  const valides = liste.filter((id) => id === actuel || constructible(projet, poste.poser(projet, id)));
   const c = valides.indexOf(actuel);
   const t = new Map<number, number>();
   const tauxDe = (k: number): number => {
@@ -200,7 +211,7 @@ export function chercher(
     const candidat = poste.poser(projet, profil);
     // Un projet que le générateur refuse n'est pas un candidat : on passe, sans
     // en conclure quoi que ce soit sur les profils suivants.
-    if (!isValid(validateProject(candidat))) continue;
+    if (!constructible(projet, candidat)) continue;
     const t = taux(candidat);
     if (t <= cible) return { profil, taux: t };
   }

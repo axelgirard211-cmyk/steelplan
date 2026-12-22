@@ -11,10 +11,9 @@ export function verifierFacades(
   err: (path: string, message: string) => void,
   warn: (path: string, message: string) => void,
 ): void {
-  if (!p.secondary.rails.enabled) return;
   const bolt = p.connections.secondaryBolt;
   const ouvertures = p.ouvertures.enabled && p.ouvertures.items.length > 0;
-  const lisse = findProfile(p.secondary.rails.profile);
+  const lisse = p.secondary.rails.enabled ? findProfile(p.secondary.rails.profile) : undefined;
   const chevetre = ouvertures ? findProfile(p.ouvertures.profile) : undefined;
 
   /*

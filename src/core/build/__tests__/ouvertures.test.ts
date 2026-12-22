@@ -13,6 +13,7 @@ import {
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { Ouverture } from '../../model/ouvertures';
 import type { ProjectParams } from '../../model/project';
+import { validateProject } from '../../model/validate';
 import { buildProject } from '../buildProject';
 
 const PORTAIL: Ouverture = {
@@ -315,9 +316,47 @@ describe('ce qui tient un chevêtre', () => {
     expect(lisses(m)[0]?.position).toContain('lisse de tête');
   });
 
-  it('même sur un bâtiment sans lisses', () => {
+  it('la lisse qui les tient est du profil du chevêtre, les autres restent des lisses', () => {
+    // Elle porte les deux montants en plus de son bardage : la renforcer ne doit pas
+    // obliger à changer toutes les lisses du bâtiment.
+    const p: ProjectParams = { ...avec([PORTAIL]), ouvertures: { ...avec([PORTAIL]).ouvertures, profile: 'HEB 160', grade: 'S355' } };
+    const m = buildProject(p);
+    const lisses = m.members.filter((x) => x.role === 'lisse');
+    const tenues = lisses.filter((x) => x.profileId === 'HEB 160');
+    expect(tenues).toHaveLength(1);
+    const [lisse] = tenues as [Member];
+    expect(lisse.position).toMatch(/^lisse de tête d’ouverture — long pan gauche, travée 2/);
+    expect(lisse.grade).toBe('S355');
+    expect(lisse.holes.filter((h) => h.from.endsWith('-ALT'))).toHaveLength(4);
+    // Boulonnée aux deux poteaux, sa semelle extérieure dans le plan du bardage.
+    expect(new Set(lisse.holes.filter((h) => h.from.endsWith('-PG')).map((h) => h.from))).toEqual(new Set(['1-PG', '2-PG']));
+    const dehors = (x: Member) => Math.min(...sectionOutline(getProfile(x.profileId), 1).outer.map((q) => x.start.y + memberFrame(x).ay.y * q.y + memberFrame(x).az.y * q.z));
+    expect(dehors(lisse)).toBeCloseTo(dehors(lisses.find((x) => x.id === 'LI-02-3')!), 6);
+    // Un tube n'a pas d'aile où passer ses boulons : la lisse reste une lisse.
+    const tube = buildProject({ ...p, ouvertures: { ...p.ouvertures, profile: 'SHS 160x160x8' } });
+    expect(tube.members.filter((x) => x.role === 'lisse').every((x) => x.profileId === 'UPE 160')).toBe(true);
+  });
+
+  it('ne manque pas non plus sur un bâtiment sans lisses', () => {
     const base = avec([PORTAIL]);
     const { tete } = montantEtTete({ ...base, secondary: { ...base.secondary, rails: { ...base.secondary.rails, enabled: false } } });
+    expect(tete).toBeDefined();
+  });
+
+  it('et le profil de chevêtre y est contrôlé comme ailleurs', () => {
+    const sansLisses = (profile: string): ProjectParams => {
+      const base = avec([PORTAIL]);
+      return { ...base, ouvertures: { ...base.ouvertures, profile }, secondary: { ...base.secondary, rails: { ...base.secondary.rails, enabled: false } } };
+    };
+    // Rien ne lui impose alors la hauteur de lisses qui n'existent pas…
+    expect(validateProject(sansLisses('UPE 200')).filter((x) => x.path === 'ouvertures.profile')).toEqual([]);
+    // … mais un tube n'a toujours pas d'aile où boulonner la lisse de tête.
+    expect(validateProject(sansLisses('SHS 160x160x8')).find((x) => x.path === 'ouvertures.profile')?.message).toMatch(/sans aile/);
+  });
+
+  it('ni sur un pignon qui n’en a pas, quand les long pans en ont', () => {
+    const base = avec([{ ...CHASSIS, position: 6500 }]);
+    const { tete } = montantEtTete({ ...base, secondary: { ...base.secondary, rails: { ...base.secondary.rails, onGables: false } } }, 'F1');
     expect(tete).toBeDefined();
   });
 

@@ -2,7 +2,8 @@ import { decimal } from '../math/nombre';
 import { fyForThickness, getGrade, getProfile } from '../catalog/index';
 import type { Profile, SteelGradeId } from '../catalog/types';
 import type { MemberRole } from '../geometry/member';
-import { chi, chiLT, courbes, inertieFaible, mbRd, nbRd, sujetAuDeversement } from './buckling';
+import { chi, chiLT, courbes, inertieFaible, mbRd, nbRd } from './buckling';
+import { chiLTFroid } from './deversementFroid';
 import { elancement } from './elancement';
 import {
   CM_UNIFORME,
@@ -173,7 +174,9 @@ export function verifierElement(
    * venaient des CORNIÈRES de treillis, que `sujetAuDeversement` écarte
    * désormais (χLT = 1).
    */
-  const lt = Math.abs(s.myEd) > 0 ? chiLT(p, fy, c.cls, l.lLT) : null;
+  // Une panne ou une lisse à froid est tenue par son bac (`semelleLibre.ts`) ; un chevêtre, par rien.
+  const libre = role === 'chevetre' && (p.shape === 'Z' || p.shape === 'C') ? p : null;
+  const lt = Math.abs(s.myEd) > 0 ? (libre ? chiLTFroid(libre, fy, l.lLT) : chiLT(p, fy, c.cls, l.lLT)) : null;
   const mb = lt ? mbRd(p, fy, c.cls, lt.chiLT) : 0;
 
   /**
@@ -197,7 +200,7 @@ export function verifierElement(
     lambdaZ: xz.lambdaBar,
     mbRd: mb,
     mzRk: mczRd(p, fy, c.cls),
-    torsion: sujetAuDeversement(p) && lt !== null && lt.chiLT < 1,
+    torsion: lt !== null && lt.chiLT < 1,
     cm: s.cm ?? CM_UNIFORME,
   });
   const ratioDeversement = mb > 0 ? Math.abs(s.myEd) / mb : 0;

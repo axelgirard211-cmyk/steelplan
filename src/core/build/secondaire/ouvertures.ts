@@ -10,6 +10,7 @@ import {
   type Ouverture,
 } from '../../model/ouvertures';
 import type { ProjectParams } from '../../model/project';
+import { ailesBoulonnees } from '../../model/trusquinage';
 import { barre } from './commun';
 import { debordDesLisses, gablePostStations, plafondDesLisses, railLevels } from './facades';
 import { sectionOutline } from '../../geometry/section';
@@ -217,51 +218,73 @@ export function soustraire(
 /** En deçà, le morceau de lisse restant ne se fabrique pas. */
 const LONGUEUR_MINIMALE = 100;
 
+/**
+ * Profil des lisses de tête : celui du chevêtre, dès qu'il a une aile où se boulonner.
+ *
+ * ⚠ Une lisse de tête porte les deux montants en plus de son bardage. Du profil des autres,
+ * elle ne se renforçait qu'en changeant toutes les lisses du bâtiment.
+ */
+export function profilDeTete(p: ProjectParams): string {
+  const chevetre = p.ouvertures.profile;
+  return ailesBoulonnees(getProfile(chevetre), p.connections.secondaryBolt).length > 0 ? chevetre : p.secondary.rails.profile;
+}
+
 /** Altitude la plus basse où une lisse laisse, au-dessus du linteau, de quoi souder un plat de tête (mm). */
 function appuiMinimal(p: ProjectParams, o: Ouverture): number {
-  return o.allege + o.hauteur + encombrement(p).largeur + PRISE_DE_TETE + JEU + demiLargeur(p.secondary.rails.profile);
+  return o.allege + o.hauteur + encombrement(p).largeur + PRISE_DE_TETE + JEU + demiLargeur(profilDeTete(p));
+}
+
+/** Altitudes des lisses courantes d'une façade ; aucune quand elle n'en a pas. */
+export function lissesCourantes(p: ProjectParams, face: FaceOuverture): number[] {
+  const r = p.secondary.rails;
+  return r.enabled && (r.onGables || face.startsWith('long-pan')) ? railLevels(p) : [];
 }
 
 /** Niveau qu'une ouverture réclame à elle seule : `null` quand une lisse courante lui suffit. */
 function lisseReclamee(p: ProjectParams, o: Ouverture): number | null {
   const mini = appuiMinimal(p, o);
-  const courantes = p.secondary.rails.enabled ? railLevels(p) : [];
-  return courantes.some((z) => z >= mini) ? null : Math.ceil(mini / 10) * 10;
+  return lissesCourantes(p, o.face).some((z) => z >= mini) ? null : Math.ceil(mini / 10) * 10;
 }
 
-/** Une lisse, et si elle est posée pour une ouverture. */
+/** Une lisse, et si elle tient la tête des montants d'une ouverture. */
 export interface NiveauDeLisse {
   readonly z: number;
   readonly deTete: boolean;
 }
 
 /**
- * Lisses de la travée [a, b] d'une façade, du bas vers le haut : les `courantes`, et au
- * besoin celle qui tient la tête des montants.
+ * Lisses de la travée [a, b] d'une façade, du bas vers le haut : les courantes, et au besoin
+ * celle qui tient la tête des montants.
  *
  * ⚠ Au-dessus de la dernière lisse, rien ne passait : les montants d'un portail de 5 m,
  * sous un égout de 6 m, montaient à 5,99 m et s'arrêtaient en l'air. L'ouverture reçoit
  * alors une lisse à elle ; une courante trop proche au-dessous lui cède la place.
  */
-export function lissesDeTravee(p: ProjectParams, face: FaceOuverture, a: number, b: number, courantes: readonly number[]): NiveauDeLisse[] {
-  const reclamees = ouverturesValides(p)
-    .filter((o) => o.face === face && o.position > a && o.position < b)
-    .flatMap((o) => lisseReclamee(p, o) ?? []);
-  const niveaux = courantes.map((z) => ({ z, deTete: false }));
-  if (reclamees.length === 0) return niveaux;
-  const z = Math.max(...reclamees);
-  const place = 2 * demiLargeur(p.secondary.rails.profile) + JEU;
-  return [...niveaux.filter((n) => n.z <= z - place), { z, deTete: true }];
+export function lissesDeTravee(p: ProjectParams, face: FaceOuverture, a: number, b: number): NiveauDeLisse[] {
+  const siennes = ouverturesValides(p).filter((o) => o.face === face && o.position > a && o.position < b);
+  const reclamees = siennes.flatMap((o) => lisseReclamee(p, o) ?? []);
+  let niveaux = lissesCourantes(p, face);
+  if (reclamees.length > 0) {
+    const z = Math.max(...reclamees);
+    const place = demiLargeur(p.secondary.rails.profile) + demiLargeur(profilDeTete(p)) + JEU;
+    niveaux = [...niveaux.filter((n) => n <= z - place), z];
+  }
+  const deTete = new Set(siennes.map((o) => premierAuDessus(niveaux, appuiMinimal(p, o))));
+  return niveaux.map((z) => ({ z, deTete: deTete.has(z) }));
+}
+
+const premierAuDessus = (niveaux: readonly number[], mini: number): number => Math.min(...niveaux.filter((z) => z >= mini));
+
+/** Ce qui porte les lisses de part et d'autre d'une ouverture : deux poteaux ou deux potelets (mm). */
+export function traveeDe(p: ProjectParams, o: Ouverture): [number, number] {
+  const appuis = o.face.startsWith('long-pan') ? frameStations(p.grid) : [0, ...gablePostStations(p), p.grid.span];
+  return [Math.max(...appuis.filter((s) => s <= o.position)), Math.min(...appuis.filter((s) => s > o.position))];
 }
 
 /** Altitude de la lisse continue qui tient la tête des montants : la première qui en laisse la place. */
-function niveauDAppui(p: ProjectParams, o: Ouverture): number {
-  const appuis = o.face.startsWith('long-pan') ? frameStations(p.grid) : [0, ...gablePostStations(p), p.grid.span];
-  const a = Math.max(...appuis.filter((s) => s <= o.position));
-  const b = Math.min(...appuis.filter((s) => s > o.position));
-  const mini = appuiMinimal(p, o);
-  const courantes = p.secondary.rails.enabled ? railLevels(p) : [];
-  return Math.min(...lissesDeTravee(p, o.face, a, b, courantes).map((n) => n.z).filter((z) => z >= mini));
+export function niveauDAppui(p: ProjectParams, o: Ouverture): number {
+  const niveaux = lissesDeTravee(p, o.face, ...traveeDe(p, o)).map((n) => n.z);
+  return premierAuDessus(niveaux, appuiMinimal(p, o));
 }
 
 /**
@@ -327,7 +350,7 @@ export function buildOuvertures(p: ProjectParams, out: Member[]): void {
      * entre deux lisses tiendrait par ses seules attaches, et c'est le portail
      * de 4 m de large qui décide du dimensionnement, pas la fenêtre.
      */
-    const sommet = Math.floor(niveauDAppui(p, o) - demiLargeur(p.secondary.rails.profile) - JEU);
+    const sommet = Math.floor(niveauDAppui(p, o) - demiLargeur(profilDeTete(p)) - JEU);
     poser('MG', [[gauche - dos, 0], [gauche - dos, sommet]], EZ, scale(lelong, -1), 'montant gauche');
     poser('MD', [[droite + dos, 0], [droite + dos, sommet]], EZ, lelong, 'montant droit');
 

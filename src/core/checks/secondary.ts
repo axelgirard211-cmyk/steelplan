@@ -4,26 +4,27 @@ import { tetesDePalee } from '../build/buildBracing';
 import { entraxePotelets } from '../build/secondaire/facades';
 import type { StructuralModel } from '../build/types';
 import type { SteelGradeId } from '../catalog/types';
+import { surDeuxAppuis, type ChargePonctuelle } from '../analysis/poutre';
 import { cutLengths, type Member, type MemberRole } from '../geometry/member';
 import { bracedBays } from '../model/bracing';
 import { leftSlopeRad, ridgeHeight, rightSlopeRad } from '../model/grid';
 import { coefficientsToiture, CPI_NEGATIF } from '../climat/vent';
 import { rad2deg } from '../math/tolerance';
-import { systemeEnveloppe } from '../model/enveloppe';
 import type { ProjectParams } from '../model/project';
 import type { ActionId, ActionIntensities, Combination } from '../analysis/loadCases';
-import { fyDe, verifierElement } from './element';
-import { maintienDeLaPeau, verifierSemelleLibre, type Aile } from './semelleLibre';
+import { chargesDesChevetres, type ChargeDeChevetre } from './chevetres';
+import { verifierElement } from './element';
+import { semelleLibreComprimee } from './semelleLibre';
 import type { TractionDiagonale } from './assemblages/contreventement';
-import { fusionner, pire, type AppuiPotelet, type CheckLine, type NonVerifie, type ReactionPalee } from './types';
+import { fusionner, pire, type CheckLine, type NonVerifie, type PiedDeFacade, type ReactionPalee } from './types';
 
 /**
  * OSSATURE SECONDAIRE ET CONTREVENTEMENT.
  *
- * Pannes, lisses, potelets et diagonales ne font pas partie du portique : les
- * inclure dans le modèle plan n'aurait aucun sens, ils travaillent dans d'autres
- * plans. Leurs sollicitations se calculent analytiquement — poutre sur deux
- * appuis, ou barre tendue — ce qui est ici exact et non approché.
+ * Pannes, lisses, potelets, chevêtres et diagonales ne font pas partie du
+ * portique : les inclure dans le modèle plan n'aurait aucun sens, ils travaillent
+ * dans d'autres plans. Leurs sollicitations se calculent analytiquement — poutre
+ * sur deux appuis, ou barre tendue — ce qui est ici exact et non approché.
  *
  * ⚠ Ce module existe pour que le code couleur 3D n'ait AUCUN trou : chaque barre
  * visible dans la vue doit avoir un taux de travail. Une pièce grise dans un
@@ -38,29 +39,34 @@ export function checkSecondary(
   model: StructuralModel,
   q: ActionIntensities,
   combs: readonly Combination[],
-): { lines: CheckLine[]; exclus: NonVerifie[]; piedsPotelets: AppuiPotelet[]; tractions: TractionDiagonale[] } {
-  // Un représentant par repère : deux pièces interchangeables ont, par
-  // construction, la même vérification.
-  const representants = new Map<string, Member>();
+): { lines: CheckLine[]; exclus: NonVerifie[]; piedsDeFacade: PiedDeFacade[]; tractions: TractionDiagonale[] } {
+  const chevetres = chargesDesChevetres(p, model, q);
+  // Un représentant par repère : deux pièces interchangeables ont, par construction, la
+  // même vérification. Sauf autour d'une ouverture : le même montant borde un portail de
+  // 5 m et une porte de 1 m, et tous comptent.
+  const parRepere = new Map<string, Member[]>();
   for (const m of model.members) {
     if (PORTIQUE.includes(m.role)) continue;
-    if (!representants.has(m.mark)) representants.set(m.mark, m);
+    const deja = parRepere.get(m.mark);
+    if (!deja) parRepere.set(m.mark, [m]);
+    else if (chevetres.has(m.id)) deja.push(m);
   }
 
   const lines: CheckLine[] = [];
   const exclus: NonVerifie[] = [];
-  const piedsPotelets: AppuiPotelet[] = [];
+  const piedsDeFacade: PiedDeFacade[] = [];
   const tractions: TractionDiagonale[] = [];
-  for (const m of representants.values()) {
+  for (const pieces of parRepere.values()) {
+    const m = pieces[0] as Member;
     const raison = RAISONS[m.role];
     if (raison) {
       exclus.push({ mark: m.mark, role: m.role, raison });
       continue;
     }
     let meilleure: CheckLine | null = null;
-    let pied: AppuiPotelet | null = null;
+    let pied: PiedDeFacade | null = null;
     let traction: TractionDiagonale | null = null;
-    for (const comb of combs) {
+    for (const [piece, comb] of pieces.flatMap((x) => combs.map((c) => [x, c] as const))) {
       /*
        * ⚠ Une panne reçoit le vent dans les DEUX sens : aspirée (dépression) ou
        * poussée (pression descendante, EN 1991-1-4 tableau 7.4a, valeurs
@@ -71,17 +77,26 @@ export function checkSecondary(
        */
       const sens: readonly SensVent[] = m.role === 'panne' && (comb.factors.W ?? 0) !== 0 ? ['souleve', 'pousse'] : ['souleve'];
       let ligne: CheckLine | null = null;
+      const charge = chevetres.get(piece.id);
       for (const sv of sens) {
-        const l = verifier(p, model, q, comb, m, sv);
+        const l = verifier(p, model, q, comb, piece, charge, sv);
         if (l) ligne = ligne ? fusionner(ligne, l) : l;
       }
       if (ligne) meilleure = meilleure ? fusionner(meilleure, ligne) : ligne;
-      // Le pied d'un potelet sur deux appuis rend la moitié du vent : V = qL/2.
-      if (ligne && m.role === 'potelet' && comb.kind === 'ELU' && (!pied || Math.abs(ligne.vEd) > pied.v)) {
+      // Le pied d'un potelet ou d'un montant sur deux appuis rend la moitié du vent : V = qL/2.
+      if (ligne && (m.role === 'potelet' || charge?.debout) && comb.kind === 'ELU' && (!pied || Math.abs(ligne.vEd) > pied.v)) {
         const n = Math.abs(ligne.nEd);
         const v = Math.abs(ligne.vEd);
         const sans = (effort: number, gamma: number | undefined): number => (gamma ? effort / gamma : 0);
-        pied = { mark: m.mark, n, v, combinaison: ligne.combinaison, poids: sans(n, comb.factors.G), ventSeul: sans(v, comb.factors.W) };
+        pied = {
+          mark: m.mark,
+          role: m.role === 'potelet' ? 'potelet' : 'chevetre',
+          n,
+          v,
+          combinaison: ligne.combinaison,
+          poids: sans(n, comb.factors.G),
+          ventSeul: sans(v, comb.factors.W),
+        };
       }
       // L'attache d'une diagonale se vérifie sous sa traction MAXIMALE, pas sous
       // la combinaison qui gouverne le taux de la barre.
@@ -89,7 +104,7 @@ export function checkSecondary(
         traction = { mark: m.mark, n: Math.abs(ligne.nEd), combinaison: ligne.combinaison };
       }
     }
-    if (pied) piedsPotelets.push(pied);
+    if (pied) piedsDeFacade.push(pied);
     if (traction) tractions.push(traction);
     if (meilleure) lines.push(meilleure);
     else {
@@ -100,7 +115,7 @@ export function checkSecondary(
       });
     }
   }
-  return { lines, exclus, piedsPotelets, tractions };
+  return { lines, exclus, piedsDeFacade, tractions };
 }
 
 /**
@@ -160,11 +175,12 @@ function verifier(
   q: ActionIntensities,
   comb: Combination,
   m: Member,
-  sensVent: SensVent = 'souleve',
+  charge: ChargeDeChevetre | undefined,
+  sensVent: SensVent,
 ): CheckLine | null {
   const g = (a: ActionId): number => comb.factors[a] ?? 0;
   const profil = getProfile(m.profileId);
-  const L = cutLengths(m).axis;
+  const L = charge?.portee ?? cutLengths(m).axis;
   const poidsPropre = p.loads.loads.includeSelfWeight ? (profil.G * 9.81) / 1000 : 0;
   const els = comb.kind === 'ELS';
   const lim = p.loads.deflection;
@@ -172,10 +188,24 @@ function verifier(
   let qFort = 0; // charge linéique d'axe fort (N/mm)
   let qFaible = 0; // charge linéique d'axe faible (N/mm)
   let lFaible = L; // portée de flexion d'axe faible
+  let maintien = 0; // distance entre maintiens latéraux ; 0 : la portée d'axe faible
+  let ponctuelles: readonly ChargePonctuelle[] = [];
   let nEd = 0;
   let limiteFleche = 0;
 
-  switch (m.role) {
+  // Chevêtre d'ouverture, ou lisse qui en tient les montants : voir `chevetres.ts`.
+  switch (charge ? 'chevetre' : m.role) {
+    case 'chevetre': {
+      if (!charge) return null;
+      qFort = (g('W') * charge.vent * charge.bande) / 1000;
+      ponctuelles = charge.montants.map(({ s, v }) => ({ s, v: g('W') * v }));
+      qFaible = g('G') * charge.poidsEnTravers;
+      nEd = -g('G') * charge.poidsEnBout;
+      maintien = charge.maintien;
+      limiteFleche = els && lim.rail > 0 ? L / lim.rail : 0;
+      break;
+    }
+
     case 'panne': {
       const e = model.spacings.purlins;
       if (e <= 0) return null;
@@ -239,18 +269,15 @@ function verifier(
       return null;
   }
 
-  const myEd = (qFort * L * L) / 8;
+  const efforts = surDeuxAppuis(L, qFort, ponctuelles, E * profil.Iy);
+  const myEd = efforts.moment;
   const mzEd = (qFaible * lFaible * lFaible) / 8;
-  const vEd = (qFort * L) / 2;
+  const vEd = Math.sign(myEd) * efforts.tranchant;
 
-  // Flèche d'une poutre sur deux appuis sous charge répartie.
-  const fleche =
-    limiteFleche > 0 && profil.Iy > 0
-      ? {
-          valeur: Math.abs((5 * qFort * L ** 4) / (384 * E * profil.Iy)),
-          limite: limiteFleche,
-        }
-      : null;
+  // Un linteau et une traverse basse plient aussi sous ce qu'ils portent ; une lisse, elle,
+  // est tenue dans ce plan par la tôle vissée dessus.
+  const poids = m.role === 'chevetre' ? (5 * qFaible * L ** 4) / (384 * E * profil.Iz) : 0;
+  const fleche = limiteFleche > 0 ? { valeur: Math.max(efforts.fleche, poids), limite: limiteFleche } : null;
 
   const check = verifierElement(
     m.profileId,
@@ -265,7 +292,7 @@ function verifier(
     { nEd, myEd, mzEd, vEd, cm: { cmy: 0.95, cmz: 1, cmLT: 1 } },
     // Une panne ou une lisse est maintenue par le bac de couverture d'un côté ;
     // on retient la portée entière, ce qui est du côté sûr.
-    { lcrY: L, lcrZ: lFaible, lLT: lFaible },
+    { lcrY: L, lcrZ: maintien || lFaible, lLT: maintien || lFaible },
     fleche ? fleche.valeur / fleche.limite : 0,
   );
 
@@ -273,7 +300,8 @@ function verifier(
    * Semelle libre des profils FORMÉS À FROID : le contrôle que le calcul de
    * barre ne fait pas pour eux (voir `semelleLibre.ts`).
    */
-  const libre = semelleLibreComprimee(p, m, profil, qFort, myEd, L);
+  // Des montants accrochés à une lisse y comptent pour la charge répartie de même moment.
+  const libre = semelleLibreComprimee(p, m, ponctuelles.length > 0 ? (8 * myEd) / (L * L) : qFort, myEd, L);
   const ratios = libre
     ? { ...check.ratios, stabilite: Math.max(check.ratios.stabilite, libre.ratio) }
     : check.ratios;
@@ -308,84 +336,11 @@ function verifier(
     fleche,
     avertissements,
     lcrY: L,
-    lcrZ: lFaible,
+    lcrZ: maintien || lFaible,
   };
 }
 
 /* ------------------------------------------------------------------ */
-
-/**
- * Semelle libre comprimée d'une panne ou d'une lisse formée à froid.
- *
- * QUAND elle est comprimée :
- *  — PANNE : sous SOULÈVEMENT seulement, quand le moment s'inverse. Sous la
- *    gravité, c'est l'aile haute qui est comprimée, et le bac la tient ;
- *  — LISSE : toujours en jeu, car le vent la charge dans les deux sens et le
- *    calcul ne retient que l'intensité. Sous dépression, l'aile intérieure —
- *    celle qui ne porte pas le bardage — est comprimée et libre.
- *
- * Les LIERNES sont comptées comme maintiens latéraux de la semelle libre d'une
- * panne : c'est l'hypothèse de l'EN 1993-1-3 pour des liernes attachées près de
- * cette semelle. Des liernes fixées sur l'aile haute seule ne la tiendraient
- * pas : le rapport le rappelle.
- */
-function semelleLibreComprimee(
-  p: ProjectParams,
-  m: Member,
-  profil: ReturnType<typeof getProfile>,
-  qFort: number,
-  myEd: number,
-  L: number,
-): { ratio: number; message: string } | null {
-  if (profil.shape !== 'Z' && profil.shape !== 'C') return null;
-  if (m.role !== 'panne' && m.role !== 'lisse') return null;
-  const panne = m.role === 'panne';
-  if (panne ? myEd >= 0 : myEd === 0) return null;
-
-  const { purlins, rails } = p.secondary;
-  const liernes = panne && purlins.sagBars.enabled ? purlins.sagBars.rows : 0;
-  const peau = panne ? p.enveloppe.couverture : p.enveloppe.bardage;
-  const systeme = peau.enabled ? systemeEnveloppe(peau.systeme) : null;
-  // Lisse : la semelle libre peut être l'une ou l'autre, on retient la pire.
-  const ailes: Aile[] = panne ? ['basse'] : ['haute', 'basse'];
-  const cas = ailes.map((libre) => {
-    const maintien = maintienDeLaPeau(
-      panne ? purlins.raideurPeau : rails.raideurPeau,
-      systeme,
-      libre === 'basse' ? profil.aile2 : profil.aile,
-    );
-    const v = verifierSemelleLibre({
-      profil,
-      fy: fyDe(profil, m.grade),
-      libre,
-      portee: L,
-      liernes,
-      q: Math.abs(qFort),
-      my: Math.abs(myEd),
-      cd: maintien.cd,
-    });
-    return { v, maintien };
-  });
-  const { v, maintien } = cas.reduce((a, b) => (b.v.ratio > a.v.ratio ? b : a));
-
-  const tenue =
-    maintien.cd > 0
-      ? `maintien par la peau ${decimal(maintien.cd, 0)} N·m/m/rad (${maintien.origine})`
-      : `aucun maintien attribué à la peau (${maintien.origine})`;
-  const conseil =
-    liernes > 0
-      ? ' Les liernes sont comptées comme maintiens de cette semelle : elles doivent lui être attachées.'
-      : '';
-  return {
-    ratio: v.ratio,
-    message:
-      `Semelle libre comprimée sous dépression (EN 1993-1-3 § 10.1.4) : ${decimal(v.la / 1000, 2)} m entre ` +
-      `maintiens, lfz = ${decimal(v.lfz / 1000, 2)} m, λfz = ${decimal(v.lambda, 2)}, χLT = ${decimal(v.chi, 2)} ; ` +
-      `flexion latérale Mfz = ${decimal(v.mfz / 1e6, 2)} kN·m (kh = ${decimal(v.kh, 2)}), soit ` +
-      `${decimal(100 * v.partLaterale, 0)} % de la résistance ; ${tenue}.` +
-      conseil,
-  };
-}
 
 /**
  * Réaction d'une lierne, en fraction de q·L (q parallèle au rampant, L la

@@ -1,4 +1,5 @@
 import { getProfile } from '../../catalog/index';
+import type { SteelGradeId } from '../../catalog/types';
 import { squareCut, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { normalize, sub, v3, EX, EY, type Vec3 } from '../../math/vec3';
@@ -13,7 +14,7 @@ import { dimensionsPlatineDeFaitage, sousLEntrait } from '../connections/platine
 import { releveDuPortique } from '../buildFrame';
 import { consoleDeDebord } from '../genou';
 import { axeDevantLAppui, barre, hauteurPorteur } from './commun';
-import { intervallesInterrompus, lissesDeTravee, soustraire } from './ouvertures';
+import { intervallesInterrompus, lissesDeTravee, profilDeTete, soustraire } from './ouvertures';
 import { riveDeToiture } from './pannes';
 
 /**
@@ -42,12 +43,12 @@ export function railLevels(p: ProjectParams): number[] {
 }
 
 /**
- * Altitude la plus haute où l'axe d'une lisse trouve encore où s'attacher : sous la
- * platine de la console de débord en long pan, sous la tête du poteau sinon (mm).
+ * Altitude la plus haute où l'axe d'une lisse de tête trouve encore où s'attacher : sous
+ * la platine de la console de débord en long pan, sous la tête du poteau sinon (mm).
  */
 export function plafondDesLisses(p: ProjectParams, face: FaceOuverture): number {
   const g = p.grid;
-  const demi = Math.max(...sectionOutline(getProfile(p.secondary.rails.profile), 1).outer.map((q) => Math.abs(q.y)));
+  const demi = Math.max(...sectionOutline(getProfile(profilDeTete(p)), 1).outer.map((q) => Math.abs(q.y)));
   const sous = (z: number): number => z - demi - JEU_SOUS_TETE;
   if (p.truss.enabled) return sous(Math.min(g.eaveHeight, tieLevel(g, p.truss) - sousLEntrait(p)));
   if (face.startsWith('pignon') || !p.frame.enabled || riveDeToiture(p).porteur <= 0) return sous(g.eaveHeight);
@@ -61,6 +62,9 @@ export function plafondDesLisses(p: ProjectParams, face: FaceOuverture): number 
 /** Jeu entre une lisse et la tête du poteau ou la platine au-dessus d'elle (mm). */
 const JEU_SOUS_TETE = 10;
 
+/** Nom des lisses qui tiennent la tête des montants d'une ouverture : elles portent plus que les autres. */
+export const LISSE_DE_TETE = 'lisse de tête d’ouverture';
+
 /**
  * Lisses de bardage, travée par travée ; rend leur entraxe réel.
  *
@@ -71,10 +75,13 @@ export function buildRails(p: ProjectParams, out: Member[]): number {
   const g = p.grid;
   const r = p.secondary.rails;
   const stations = frameStations(g);
-  const courantes = r.enabled ? railLevels(p) : [];
-  /** Lisses d'une travée de façade, avec leur nom. */
-  const niveaux = (face: FaceOuverture, a: number, b: number, posees = true): { z: number; nom: string }[] =>
-    lissesDeTravee(p, face, a, b, posees ? courantes : []).map(({ z, deTete }, k) => ({ z, nom: deTete ? 'lisse de tête d’ouverture' : `lisse ${k + 1}` }));
+  /** Lisses d'une travée de façade, avec leur nom et leur profil. */
+  const niveaux = (face: FaceOuverture, a: number, b: number): { z: number; nom: string; profil: string; nuance: SteelGradeId }[] =>
+    lissesDeTravee(p, face, a, b).map(({ z, deTete }, k) =>
+      deTete
+        ? { z, nom: LISSE_DE_TETE, profil: profilDeTete(p), nuance: p.ouvertures.grade }
+        : { z, nom: `lisse ${k + 1}`, profil: r.profile, nuance: r.grade },
+    );
 
   /*
    * ⚠ Les ouvertures découpent les lisses ICI, à l'endroit où l'on sait de
@@ -91,22 +98,24 @@ export function buildRails(p: ProjectParams, out: Member[]): number {
 
   // Long pans : lisses filant selon X, de part et d'autre du bâtiment.
   // Plaquées sur la face extérieure des poteaux.
-  for (const [c, yMur, face] of [
-    [0, -debordDesLisses(p, 'long-pan-gauche'), 'long-pan-gauche'],
-    [1, g.span + debordDesLisses(p, 'long-pan-droit'), 'long-pan-droit'],
+  for (const [c, face] of [
+    [0, 'long-pan-gauche'],
+    [1, 'long-pan-droit'],
   ] as const) {
     for (let t = 0; t < stations.length - 1; t++) {
       const [debut, fin] = [stations[t] as number, stations[t + 1] as number];
-      for (const [k, { z, nom }] of niveaux(face, debut, fin).entries()) {
+      for (const [k, { z, nom, profil, nuance }] of niveaux(face, debut, fin).entries()) {
         const bouts = morceaux(face, z, debut, fin);
-        const axe = auTrusquin(r.profile, z, -1);
+        const axe = auTrusquin(profil, z, -1);
+        const debord = debordDesLisses(p, face, profil);
+        const yMur = c === 0 ? -debord : g.span + debord;
         for (const [i, [x0, x1]] of bouts.entries()) {
           out.push(
             barre(
               `LI-${c}${k}-${t}${bouts.length > 1 ? `-${i}` : ''}`,
               'lisse',
-              r.profile,
-              r.grade,
+              profil,
+              nuance,
               v3(x0, yMur, axe),
               v3(x1, yMur, axe),
               EY,
@@ -134,28 +143,30 @@ export function buildRails(p: ProjectParams, out: Member[]): number {
    * poteau, comme en long pan, et flottait à 110 mm des poteaux d'angle et
    * à 140 mm des potelets, sans rien pour la tenir.
    */
-  for (const [c, xMur, face] of [
-    [0, -debordDesLisses(p, 'pignon-ouest'), 'pignon-ouest'],
-    [1, L + debordDesLisses(p, 'pignon-est'), 'pignon-est'],
+  for (const [c, face] of [
+    [0, 'pignon-ouest'],
+    [1, 'pignon-est'],
   ] as const) {
     for (let t = 0; t < appuis.length - 1; t++) {
       const [debut, fin] = [appuis[t] as number, appuis[t + 1] as number];
-      for (const [k, { z, nom }] of niveaux(face, debut, fin, r.onGables).entries()) {
+      for (const [k, { z, nom, profil, nuance }] of niveaux(face, debut, fin).entries()) {
         const bouts = morceaux(face, z, debut, fin);
-        const axe = auTrusquin(r.profile, z, 1);
+        const axe = auTrusquin(profil, z, 1);
+        const debord = debordDesLisses(p, face, profil);
+        const xMur = c === 0 ? -debord : L + debord;
         for (const [i, [y0, y1]] of bouts.entries()) {
           // Aux angles, la lisse de pignon arrive sur un poteau qui ne lui
           // présente que les rives de ses semelles : une équerre la reçoit.
           for (const yAngle of [0, g.span]) {
             if (Math.abs((yAngle === 0 ? y0 : y1) - yAngle) > 1) continue;
-            out.push(equerreDAngle(p, c === 0 ? 0 : L, yAngle, axe, appuiDesLisses(p, face), `ATL-${c}${k}-${yAngle === 0 ? 'g' : 'd'}`));
+            out.push(equerreDAngle(p, c === 0 ? 0 : L, yAngle, axe, profil, appuiDesLisses(p, face), `ATL-${c}${k}-${yAngle === 0 ? 'g' : 'd'}`));
           }
           out.push(
             barre(
               `LIP-${c}${k}-${t}${bouts.length > 1 ? `-${i}` : ''}`,
               'lisse',
-              r.profile,
-              r.grade,
+              profil,
+              nuance,
               v3(xMur, y0, axe),
               v3(xMur, y1, axe),
               EX,
@@ -203,11 +214,12 @@ function equerreDAngle(
   xPignon: number,
   yAngle: number,
   zLisse: number,
+  profilLisse: string,
   appuiPignon: number,
   id: string,
 ): Member {
   const prPoteau = getProfile(p.frame.distinctGableFrame ? p.frame.gableColumnProfile : p.frame.columnProfile);
-  const prLisse = getProfile(p.secondary.rails.profile);
+  const prLisse = getProfile(profilLisse);
   const pr = getProfile(PROFIL_EQUERRE_ANGLE);
   // Files de boulons de l'aile qu'elle reçoit : une, ou deux de part et d'autre de l'âme d'un I.
   const bolt = p.connections.secondaryBolt;

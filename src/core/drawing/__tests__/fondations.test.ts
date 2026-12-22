@@ -267,12 +267,12 @@ describe('descente de charges', () => {
     expect(entete(CAS.find(([n]) => n === 'encastré')![1]).length).toBeGreaterThan(0);
   });
 
-  it.each(CAS)('%s : les potelets et les palées y sont, sans coefficient et pondérés', (_nom, d) => {
+  it.each(CAS)('%s : les pieds de façade et les palées y sont, sans coefficient et pondérés', (_nom, d) => {
     const l = lignes(d);
-    for (const a of d.checks.piedsPotelets) {
+    for (const a of d.checks.piedsDeFacade) {
       const rangee = l.find((x) => x.includes(n1(a.poids)) && x.includes(`± ${n1(a.ventSeul)}`) && x.includes(n1(a.n)) && x.includes(`± ${n1(a.v)}`));
       expect(rangee, a.mark).toBeDefined();
-      for (const m of d.model.members.filter((x) => x.role === 'potelet' && x.mark === a.mark)) expect(rangee![0]).toContain(m.assemblage);
+      for (const m of d.model.members.filter((x) => x.role === a.role && x.mark === a.mark)) expect(rangee![0]).toContain(m.assemblage);
     }
     for (const x of d.checks.palees) {
       const rangee = l.find((y) => y.some((t) => t.includes(`${x.pieds[0]}–${x.pieds[1]}`)));
@@ -295,11 +295,13 @@ describe('descente de charges', () => {
     expect(eurocode.checks.reactions[0]!.elementaires!.some((a) => a.combinaison.startsWith('W (pignon'))).toBe(true);
   });
 
-  it('nomme les pieds dont il ne donne pas les efforts', () => {
+  it('donne les efforts de TOUS les pieds scellés, montants d’ouverture compris', () => {
     const d = CAS.find(([n]) => n === 'percé')![1];
     const t = d.parId('fondations-charges').flatMap(textes).join(' ');
     const montants = new Set(scellements(d.model, d.p).flatMap((x) => x.pieds).filter((x) => x.porteur.role === 'chevetre').map((x) => x.repere));
     expect(montants.size).toBeGreaterThan(0);
     for (const r of montants) expect(t).toContain(r);
+    expect(t).toContain('Pieds de potelets et de montants d’ouverture');
+    expect(t).not.toContain('ne sont pas calculés');
   });
 });
