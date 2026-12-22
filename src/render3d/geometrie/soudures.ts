@@ -4,6 +4,8 @@ import type { Plate, StructuralModel } from '../../core/build/types';
 import { getProfile } from '../../core/catalog/index';
 import type { Profile } from '../../core/catalog/types';
 import type { Member } from '../../core/geometry/member';
+import { bordsSoudes } from '../../core/geometry/raidisseur';
+import type { Pt2 } from '../../core/geometry/section';
 import type { Weld } from '../../core/geometry/weld';
 import { add, cross, distance, dot, normalize, scale, sub, type Vec3 } from '../../core/math/vec3';
 import { boutDe, poseDeBarre, sectionDe } from './barre';
@@ -73,6 +75,7 @@ export function cordonsDe(model: Pick<StructuralModel, 'members' | 'plates' | 'h
     const bord = [toles.get(b), toles.get(a)].find((x) => x?.kind === 'gousset-cv' || x?.kind === 'gousset-tete');
     if (bord) return rendre(bordDeGousset(bord, cote(w)));
     if (barre && tole?.kind === 'attache-lisse') return rendre(platRapporte(tole, barre, cote(w)));
+    if (tole?.kind === 'raidisseur') return rendre(bordsDeRaidisseur(tole, soudures));
     if (barre && tole?.kind === 'plat-tube') {
       return soudures.flatMap((x) => rendre([...levreDeFente(tole, barre, x)], [x]));
     }
@@ -118,6 +121,18 @@ function bordDeGousset(pl: Plate, c: number): Forme[] {
   const p0 = add(pl.origin, scale(u, Math.min(...ys)));
   const p1 = add(pl.origin, scale(u, Math.max(...ys)));
   return deuxCordons(p0, p1, n, pl.thickness / 2, w, c);
+}
+
+/** Raidisseur de poteau : trois bords soudés, des deux côtés de la tôle. */
+function bordsDeRaidisseur(pl: Plate, soudures: readonly Weld[]): Forme[] {
+  const { x: n, y: u, z: v } = poseDeTole(pl);
+  const le = (q: Pt2): Vec3 => add(pl.origin, add(scale(u, q.y), scale(v, q.z)));
+  return bordsSoudes(pl.outline).flatMap((b) => {
+    const w = soudures.find((x) => x.id.endsWith(b.sur === 'semelle' ? '-SS' : '-SA')) ?? (soudures[0] as Weld);
+    // Vers l'intérieur de la tôle, d'équerre sur le bord soudé.
+    const dedans = b.sur === 'semelle' ? scale(v, b.a.z < 0 ? 1 : -1) : u;
+    return deuxCordons(le(b.a), le(b.b), n, pl.thickness / 2, dedans, cote(w));
+  });
 }
 
 /** Plat d'attache de chevêtre : à recouvrement sur la semelle du montant. */
