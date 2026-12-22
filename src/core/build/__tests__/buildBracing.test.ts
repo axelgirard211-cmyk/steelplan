@@ -5,10 +5,9 @@ import { add, cross, dot, normalize, scale, sub } from '../../math/vec3';
 import { holeDiameter } from '../../model/connections';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { bracedBays } from '../../model/bracing';
-import { buildingLength, frameStations, ridgeHeight, ridgeY, roofZ } from '../../model/grid';
+import { buildingLength, ridgeHeight, ridgeY, roofZ } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { listerBoulons } from '../bolts';
-import { basDePlatineDeGenou } from '../buildFrame';
 import { buildProject } from '../buildProject';
 import { fenteDuPlat, longueurDeFente } from '../connections/contreventement';
 import { groupByMark } from '../marks';
@@ -414,8 +413,8 @@ describe('contreventements — attaches des diagonales', () => {
     expect(surSemelle).toHaveLength(8);
     for (const g of surSemelle) {
       const po = parId.get(g.porteur ?? '') as Member;
-      const i = frameStations(DEFAULT_PROJECT.grid).findIndex((x) => Math.abs(x - po.start.x) < 1);
-      const bas = basDePlatineDeGenou(DEFAULT_PROJECT, i, po.start.y < G.span / 2 ? 'gauche' : 'droite') as number;
+      const platine = M.plates.find((pl) => pl.id === `${po.id}-PLA`) as Plate;
+      const bas = Math.min(...platine.outline.map((q) => point(platine, q).z));
       expect(Math.max(...g.outline.map((q) => point(g, q).z)), g.id).toBeLessThan(bas);
     }
   });

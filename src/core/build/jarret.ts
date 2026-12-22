@@ -28,18 +28,18 @@ export interface ContourJarret {
 }
 
 export function contourJarret(h: Haunch): ContourJarret {
-  const hTraverse = getProfile(h.profileId).h;
+  const sousAxe = h.sousAxe ?? getProfile(h.profileId).h / 2;
   const ax = normalize(sub(h.tip, h.root));
   const down = normalize(h.down);
   // Normale de la traverse, vers le haut de sa section : la composante de −down
   // perpendiculaire à l'axe.
   const n = normalize(sub(scale(down, -1), scale(ax, dot(scale(down, -1), ax))));
   const cos = Math.max(0.2, -dot(down, n));
-  const haut = add(h.root, scale(down, hTraverse / 2 / cos));
+  const haut = add(h.root, scale(down, sousAxe / cos));
   return {
     haut,
     bas: add(haut, scale(down, h.rootDepth)),
-    pointe: sub(h.tip, scale(n, hTraverse / 2)),
+    pointe: sub(h.tip, scale(n, sousAxe)),
   };
 }
 

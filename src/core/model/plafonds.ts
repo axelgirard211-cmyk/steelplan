@@ -23,6 +23,10 @@ export const PLAFONDS = {
   ancrages: 32,
   ouvertures: 500,
   barresLibres: 2_000,
+  tolesLibres: 5_000,
+  jarretsLibres: 1_000,
+  souduresLibres: 5_000,
+  trousAjoutes: 20_000,
   /** Toutes familles confondues : portiques, pannes, liernes, lisses, potelets, fermes. */
   barres: 50_000,
 } as const;

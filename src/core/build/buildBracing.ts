@@ -4,12 +4,14 @@ import { EX, EY, add, cross, defaultUp, dot, normalize, scale, sub, v3, type Vec
 import { bracedBays, type BracingSet } from '../model/bracing';
 import { frameStations, ridgeHeight, ridgeY, roofNormal, roofZ } from '../model/grid';
 import type { ProjectParams } from '../model/project';
-import { basDePlatineDeGenou } from './buildFrame';
+import type { RetoucheDeBarre } from '../model/retouches3d';
 import { tieLevel, tieZ } from './buildTruss';
 import { aboutDuTube, dispositionDAttache, type AttacheCV, type Disposition, type TypeDAppui } from './connections/contreventement';
 import { niveauxSurFerme } from './connections/contreventementFerme';
+import { basDePlatineDeGenou, jarretsParTraverse, type JarretsParTraverse } from './connections/liaisons';
 import { reserveDeTete } from './connections/potelets';
 import { gablePostStations } from './secondaire/facades';
+import type { Constat, Haunch } from './types';
 
 /**
  * Contreventements.
@@ -41,10 +43,10 @@ import { gablePostStations } from './secondaire/facades';
 export function buildBracing(
   p: ProjectParams,
   porteurs: readonly Member[] = [],
-): { members: Member[]; attaches: AttacheCV[] } {
-  const out: Member[] = [];
-  const attaches: AttacheCV[] = [];
-  const ctx: Contexte = { p, porteurs, out, attaches };
+  haunches: readonly Haunch[] = [],
+  suivre: SuiviDUnNoeud = (q) => q,
+): Contreventements {
+  const ctx = contexte(p, porteurs, haunches, suivre);
   const g = p.grid;
   const stations = frameStations(g);
   const b = p.bracing;
@@ -187,16 +189,74 @@ export function buildBracing(
     }
   }
 
-  return { members: out, attaches };
+  return ctx;
 }
 
+/** Les diagonales posées, et ce que leurs abouts demandent aux assemblages. */
+export interface Contreventements {
+  readonly members: Member[];
+  readonly attaches: AttacheCV[];
+  /** Toutes les diagonales que le projet demande, y compris celles que la main a retirées. */
+  readonly noms: Set<string>;
+  readonly constats: Constat[];
+}
+
+/**
+ * Où est passé un nœud de maille : son point de travail, sur l'axe d'une pièce
+ * que la main a pu déplacer ou changer de profil — ou `null` si elle l'a retirée.
+ * `vers` est la direction de la diagonale, qui dit laquelle des pièces du nœud la
+ * porte.
+ */
+export type SuiviDUnNoeud = (q: Vec3, vers: Vec3) => Vec3 | null;
+
 /** Ce que la pose d'une diagonale doit connaître du reste du modèle. */
-interface Contexte {
+interface Contexte extends Contreventements {
   readonly p: ProjectParams;
   /** Pièces sur lesquelles une diagonale peut s'attacher. */
   readonly porteurs: readonly Member[];
-  readonly out: Member[];
-  readonly attaches: AttacheCV[];
+  readonly traverses: readonly Member[];
+  readonly jarrets: JarretsParTraverse;
+  readonly suivre: SuiviDUnNoeud;
+}
+
+const contexte = (p: ProjectParams, porteurs: readonly Member[], haunches: readonly Haunch[], suivre: SuiviDUnNoeud): Contexte => ({
+  p,
+  porteurs,
+  traverses: porteurs.filter((m) => m.role === 'traverse'),
+  jarrets: jarretsParTraverse(haunches, porteurs),
+  suivre,
+  members: [],
+  attaches: [],
+  noms: new Set(),
+  constats: [],
+});
+
+/**
+ * Diagonales AJOUTÉES à la main — tracées, ou recopiées d'une maille.
+ *
+ * Menée d'une pièce à l'autre, une telle diagonale reçoit les mêmes attaches que
+ * celles du générateur : plat dans le tube fendu, gousset, deux boulons. Son axe
+ * reste exactement celui que la main a tracé ; seuls ses abouts se retirent, de
+ * ce que demandent les goussets. Un bout qui n'arrive sur rien reste où il est.
+ */
+export function accrocherLesDiagonales(p: ProjectParams, ajoutees: readonly Member[], porteurs: readonly Member[], haunches: readonly Haunch[]): { readonly members: Member[]; readonly attaches: AttacheCV[] } {
+  const ctx = contexte(p, porteurs, haunches, (q) => q);
+  const members = ajoutees.map((m) => {
+    if (m.role !== 'contreventement' || getProfile(m.profileId).shape !== 'CHS') return m;
+    const axe = normalize(sub(m.end, m.start));
+    const diametre = getProfile(m.profileId).h;
+    const debut = attacher(ctx, m.start, axe, null, 0, diametre, SOUPLE);
+    const fin = attacher(ctx, m.end, scale(axe, -1), debut?.n ?? null, 0, diametre, SOUPLE);
+    const n = debut?.n ?? fin?.n;
+    if (!n) return m;
+    // Deux goussets trop près l'un de l'autre ne laissent plus de tube entre eux.
+    const [a, b] = [debut ? aboutDuTube(debut) : m.start, fin ? aboutDuTube(fin) : m.end];
+    if (dot(sub(b, a), axe) < diametre) return m;
+    if (debut) ctx.attaches.push({ tube: m.id, bout: 'start', disposition: debut });
+    if (fin) ctx.attaches.push({ tube: m.id, bout: 'end', disposition: fin });
+    return diagonale(m.profileId, m.grade, m.id, a, b, m.position, n);
+  });
+  return { members, attaches: ctx.attaches };
 }
 
 /** Comment la maille se pose dans l'espace, en plus de ses quatre sommets. */
@@ -286,24 +346,74 @@ function poser(
   n: Vec3,
   decalage: number,
 ): void {
+  ctx.noms.add(id);
+  const r = ctx.p.retouches3d.barres[id];
+  if (r?.efface) return;
+  const profil = r?.profil ?? set.profile;
+  const [na, nb] = [ctx.suivre(a, sub(b, a)), ctx.suivre(b, sub(a, b))];
+  const posee = mener(ctx, profil, na ?? a, nb ?? b, recul, n, decalage);
+  const finale = r ? menerALaMain(ctx, r, profil, posee, recul, n, decalage) : posee;
+  for (const [bout, d, touche] of [
+    ['start', finale.debut.attache, na !== a || r?.debut !== undefined],
+    ['end', finale.fin.attache, nb !== b || r?.fin !== undefined],
+  ] as const) {
+    if (d) ctx.attaches.push({ tube: id, bout, disposition: d });
+    else if (touche) {
+      const ou = bout === 'start' ? 'son origine' : 'son extrémité';
+      ctx.constats.push({ piece: id, nature: 'volante', message: `La diagonale (${position}) n’arrive plus sur une pièce à ${ou} : elle n’y a ni gousset ni boulon.` });
+    }
+  }
+  ctx.members.push(diagonale(profil, r?.nuance ?? ctx.p.bracing.grade, id, finale.debut.about, finale.fin.about, position, n));
+}
+
+/** Un bout de diagonale : son nœud, son about et l'attache qui les relie. */
+interface BoutPose {
+  readonly noeud: Vec3;
+  readonly about: Vec3;
+  readonly attache: Disposition | null;
+}
+
+interface DiagonalePosee {
+  readonly debut: BoutPose;
+  readonly fin: BoutPose;
+}
+
+/** Diagonale entre deux points de travail, éboutée par ses attaches. */
+function mener(ctx: Contexte, profil: string, a: Vec3, b: Vec3, recul: number, n: Vec3, decalage: number, pose = EXACTE): DiagonalePosee {
   const axe = normalize(sub(b, a));
   const longueur = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
-  const diametre = getProfile(set.profile).h;
-  const about = (w: Vec3, dir: Vec3, bout: 'start' | 'end'): Vec3 => {
-    const d = attacher(ctx, w, dir, n, decalage, diametre);
-    if (d) {
-      ctx.attaches.push({ tube: id, bout, disposition: d });
-      return aboutDuTube(d);
-    }
+  const diametre = getProfile(profil).h;
+  const bout = (w: Vec3, dir: Vec3): BoutPose => {
+    const d = attacher(ctx, w, dir, n, decalage, diametre, pose);
+    if (d) return { noeud: w, about: aboutDuTube(d), attache: d };
     // Un ébout ne peut pas dévorer la barre : sur une maille très courte, on se
     // contente de ce que la géométrie permet.
     const r = Math.min(recul, longueur / 3);
-    return add(add(w, scale(n, decalage)), scale(dir, r));
+    return { noeud: w, about: add(add(w, scale(n, decalage)), scale(dir, r)), attache: null };
   };
-  const debut = about(a, axe, 'start');
-  const fin = about(b, scale(axe, -1), 'end');
-  ctx.out.push(diagonale(ctx.p, set, id, debut, fin, position, n));
+  return { debut: bout(a, axe), fin: bout(b, scale(axe, -1)) };
 }
+
+/**
+ * La même, ses bouts déplacés à la main.
+ *
+ * Mené sur une autre pièce, un bout y retrouve gousset, plat et boulons : c'est
+ * son NŒUD que la main déplace. Mené en l'air — ou sur une pièce qui ne peut
+ * recevoir de gousset —, il s'arrête exactement là où on l'a mis : c'est alors
+ * son about.
+ */
+function menerALaMain(ctx: Contexte, r: RetoucheDeBarre, profil: string, posee: DiagonalePosee, recul: number, n: Vec3, decalage: number): DiagonalePosee {
+  if (!r.debut && !r.fin) return posee;
+  const a = add(posee.debut.noeud, r.debut ?? NUL);
+  const b = add(posee.fin.noeud, r.fin ?? NUL);
+  if (Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) < 1) return posee;
+  const menee = mener(ctx, profil, a, b, recul, n, decalage, SOUPLE);
+  const libre = (bout: BoutPose, avant: BoutPose, delta: Vec3 | undefined): BoutPose =>
+    bout.attache || !delta ? bout : { ...bout, about: add(avant.about, delta) };
+  return { debut: libre(menee.debut, posee.debut, r.debut), fin: libre(menee.fin, posee.fin, r.fin) };
+}
+
+const NUL: Vec3 = v3(0, 0, 0);
 
 /** Dépassement permis d'un nœud au-delà du bout de la pièce qui le reçoit (mm). */
 const MARGE_DE_NOEUD = 300;
@@ -312,21 +422,39 @@ const MARGE_DE_NOEUD = 300;
 const APPUIS: readonly Member['role'][] = ['poteau', 'traverse', 'potelet', 'membrure-sup'];
 
 /**
+ * Ce qu'on admet entre une diagonale et la pièce qui la reçoit.
+ *
+ * Le générateur pose ses nœuds exactement sur les axes. La main, elle, mène une
+ * diagonale jusqu'à la semelle du poteau aussi bien que jusqu'à son axe, et la
+ * décale entre les semelles : c'est le même assemblage, et il se pose de même.
+ */
+type Pose = 'exacte' | 'souple';
+const EXACTE: Pose = 'exacte';
+const SOUPLE: Pose = 'souple';
+
+/**
  * L'attache d'un about sur la pièce dont l'axe passe par son point de travail —
  * la première qui peut la recevoir. Au faîtage, les deux traverses y passent ;
  * seule celle dont le métal est du côté du tube convient.
+ *
+ * @param n normale au plan de la maille, ou `null` si la diagonale n'en a pas
  */
 function attacher(
   ctx: Contexte,
-  w: Vec3,
+  w0: Vec3,
   dir: Vec3,
-  n: Vec3,
+  n0: Vec3 | null,
   decalage: number,
   diametre: number,
+  pose: Pose,
 ): Disposition | null {
   for (const m of ctx.porteurs) {
     if (!APPUIS.includes(m.role)) continue;
     const f = memberFrame(m);
+    const n = planDeLAttache(f.ax, dir, n0);
+    if (!n) continue;
+    const w = pose === SOUPLE ? auDroitDeLAxe(w0, dir, n, m) : w0;
+    if (!w) continue;
     const r = sub(w, m.start);
     /*
      * ⚠ Le nœud doit être SUR la pièce, pas sur le prolongement de son axe : le
@@ -361,14 +489,48 @@ function attacher(
        */
       const selonN = dot(horsAxe, n);
       const reste = sub(horsAxe, scale(n, selonN));
-      if (m.role !== 'traverse' || Math.hypot(reste.x, reste.y, reste.z) > 1 || Math.abs(selonN) > 100) continue;
+      const admis = pose === SOUPLE ? entreSemelles(m, n) : m.role === 'traverse' ? 100 : 0;
+      if (Math.hypot(reste.x, reste.y, reste.z) > 1 || Math.abs(selonN) > admis) continue;
       travail = sub(w, horsAxe);
       decalageEffectif = decalage + selonN;
     }
-    const d = dispositionDAttache(ctx.p, m, travail, dir, n, decalageEffectif, diametre, plafondDe(ctx.p, m));
+    const d = dispositionDAttache(ctx.p, m, travail, dir, n, decalageEffectif, diametre, plafondDe(ctx, m), pose === SOUPLE ? BIAIS_SOUPLE : undefined);
     if (d) return d;
   }
   return null;
+}
+
+/** Biais admis entre le gousset et les semelles (ou l'âme) de sa pièce, quand la main a mené la diagonale : 10°. */
+const BIAIS_SOUPLE = Math.cos((10 * Math.PI) / 180);
+
+/**
+ * Plan du gousset d'un about : celui de la maille, tant que la diagonale et sa
+ * pièce y sont toutes deux. Une pièce relevée ou inclinée à la main les en sort :
+ * le gousset se pose alors dans le plan que les deux font ensemble.
+ */
+function planDeLAttache(axeAppui: Vec3, dir: Vec3, n: Vec3 | null): Vec3 | null {
+  if (n && Math.abs(dot(dir, n)) <= 1e-6 && Math.abs(dot(axeAppui, n)) <= 1e-6) return n;
+  const c = cross(axeAppui, dir);
+  const l = Math.hypot(c.x, c.y, c.z);
+  // Presque parallèle à la pièce : aucune place pour un gousset.
+  if (l < 0.15) return null;
+  const signe = n ? dot(c, n) : c.x + c.y + c.z;
+  return scale(c, (signe >= 0 ? 1 : -1) / l);
+}
+
+/** Où la diagonale passe au droit de l'axe de la pièce, si c'est près du bout que la main lui a donné. */
+function auDroitDeLAxe(w: Vec3, dir: Vec3, n: Vec3, m: Member): Vec3 | null {
+  const { ax } = memberFrame(m);
+  const e2 = cross(n, ax);
+  const k = -dot(sub(w, m.start), e2) / dot(dir, e2);
+  return Number.isFinite(k) && Math.abs(k) <= getProfile(m.profileId).h + 50 ? add(w, scale(dir, k)) : null;
+}
+
+/** Jusqu'où un gousset peut s'écarter de l'axe de sa pièce sans toucher une semelle, ou en dépasser (mm). */
+function entreSemelles(m: Member, n: Vec3): number {
+  const pr = getProfile(m.profileId);
+  if (pr.shape !== 'I') return 0;
+  return Math.abs(dot(n, memberFrame(m).az)) > 0.7 ? pr.h / 2 - pr.tf - pr.r - 15 : pr.b / 2 - 15;
 }
 
 /**
@@ -377,7 +539,7 @@ function attacher(
  *    plaquée sur cette même face ;
  *  - sur un potelet, la réserve de son attache de tête — boulons et écrous.
  */
-function plafondDe(p: ProjectParams, m: Member): ((type: TypeDAppui) => number | undefined) | undefined {
+function plafondDe({ p, traverses, jarrets }: Contexte, m: Member): ((type: TypeDAppui) => number | undefined) | undefined {
   if (m.role === 'potelet') {
     const f = memberFrame(m);
     const haut = m.start.z + f.ax.z * fibreAbscissa(f, m.start, m.cutEnd, { y: 0, z: 0 });
@@ -385,9 +547,7 @@ function plafondDe(p: ProjectParams, m: Member): ((type: TypeDAppui) => number |
     return () => plafond;
   }
   if (m.role !== 'poteau') return undefined;
-  const i = frameStations(p.grid).findIndex((x) => Math.abs(x - m.start.x) < 1);
-  if (i < 0) return undefined;
-  const genou = basDePlatineDeGenou(p, i, m.start.y < p.grid.span / 2 ? 'gauche' : 'droite') ?? undefined;
+  const genou = basDePlatineDeGenou(p, m, traverses, jarrets) ?? undefined;
   return (type) => (type === 'semelle' ? genou : undefined);
 }
 
@@ -418,8 +578,8 @@ function normale(v: Vec3): Vec3 {
 }
 
 function diagonale(
-  p: ProjectParams,
-  set: BracingSet,
+  profileId: string,
+  grade: Member['grade'],
   id: string,
   a: Vec3,
   b: Vec3,
@@ -437,8 +597,8 @@ function diagonale(
   return {
     id,
     role: 'contreventement',
-    profileId: set.profile,
-    grade: p.bracing.grade,
+    profileId,
+    grade,
     start: a,
     end: b,
     up: Math.hypot(dansLaMaille.x, dansLaMaille.y, dansLaMaille.z) > 1e-6 ? normalize(dansLaMaille) : defaultUp(axe),

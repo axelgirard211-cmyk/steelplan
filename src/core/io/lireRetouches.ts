@@ -1,6 +1,6 @@
 import type { Ajout, EntiteDessin, RetouchesDePlanche } from '../drawing/retouches';
 import { LAYER_STYLES, type Layer, type Pt } from '../drawing/scene';
-import { FormatError } from './migrate';
+import { borne, booleen, echec, liste, nombre, objet, parmi, texte } from './lecture';
 
 /**
  * RELECTURE DES RETOUCHES — à la frontière du système.
@@ -10,46 +10,6 @@ import { FormatError } from './migrate';
  * la planche entière à l'impression. Chaque champ est donc contrôlé, et un
  * fichier corrompu est refusé avec l'endroit fautif plutôt qu'à moitié dessiné.
  */
-
-type Brut = Record<string, unknown>;
-
-const echec = (path: string, attendu: string, recu: unknown): FormatError =>
-  new FormatError(`Format incorrect pour le champ « ${path} » : ${attendu} était attendu, reçu ${JSON.stringify(recu)}.`);
-
-function objet(v: unknown, path: string): Brut {
-  if (v === null || typeof v !== 'object' || Array.isArray(v)) throw echec(path, 'un objet', v);
-  return v as Brut;
-}
-
-function liste(v: unknown, path: string): unknown[] {
-  if (!Array.isArray(v)) throw echec(path, 'une liste', v);
-  return v;
-}
-
-function nombre(v: unknown, path: string): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw echec(path, 'un nombre', v);
-  return v;
-}
-
-/**
- * Nombre BORNÉ : un pas de hachure de 10⁻⁹ mm ou un cercle d'un million de
- * kilomètres sont des nombres finis, et chacun figeait le rendu de la planche.
- */
-function borne(v: unknown, path: string, min: number, max: number): number {
-  const x = nombre(v, path);
-  if (x < min || x > max) throw echec(path, `un nombre entre ${min} et ${max}`, v);
-  return x;
-}
-
-function texte(v: unknown, path: string): string {
-  if (typeof v !== 'string') throw echec(path, 'un texte', v);
-  return v;
-}
-
-function booleen(v: unknown, path: string): boolean {
-  if (typeof v !== 'boolean') throw echec(path, 'un booléen', v);
-  return v;
-}
 
 function point(v: unknown, path: string): Pt {
   const o = objet(v, path);
@@ -61,11 +21,6 @@ const points = (v: unknown, path: string): Pt[] => liste(v, path).map((p, i) => 
 function calque(v: unknown, path: string): Layer {
   if (typeof v !== 'string' || !Object.hasOwn(LAYER_STYLES, v)) throw echec(path, 'un calque connu', v);
   return v as Layer;
-}
-
-function parmi<T extends string>(v: unknown, permis: readonly T[], path: string): T {
-  if (typeof v !== 'string' || !permis.includes(v as T)) throw echec(path, permis.join(' | '), v);
-  return v as T;
 }
 
 function entite(v: unknown, path: string): EntiteDessin {

@@ -3,6 +3,7 @@ import { EN_ATTENTE, type Hole } from '../geometry/holes';
 import { memberFrame, sectionPointAt, type Member } from '../geometry/member';
 import { sectionOutline, type Pt2 } from '../geometry/section';
 import { add, cross, dot, normalize, scale, sub, type Vec3 } from '../math/vec3';
+import { A_LA_MAIN } from '../model/retouches3d';
 import type { Plate } from './types';
 
 /**
@@ -43,6 +44,12 @@ interface Occurrence {
   readonly d: number;
   /** Nature de la tôle, ou rôle de la barre. */
   readonly nature: string;
+  /**
+   * Seul, ce trou reçoit-il quand même une tige ? Oui sous une platine de pied,
+   * où c'est le béton qui le prolonge. Non dans une autre tôle, ni pour un trou
+   * percé à la main : il n'a rien à serrer tant qu'aucune pièce ne lui fait face.
+   */
+  readonly tigeSeule: boolean;
 }
 
 const USAGES: Readonly<Record<string, string>> = {
@@ -93,6 +100,7 @@ export function listerBoulons(
         piece: m.id,
         d: h.d,
         nature: m.role,
+        tigeSeule: h.from !== A_LA_MAIN,
       });
     }
   }
@@ -106,12 +114,13 @@ export function listerBoulons(
         piece: pl.id,
         d: h.d,
         nature: pl.kind,
+        tigeSeule: pl.kind === 'platine-pied',
       });
     }
   }
 
   const groupes = regrouperCoaxiaux(occurrences);
-  return groupes.map((g) => placer(g));
+  return groupes.filter((g) => g.length > 1 || g[0]?.tigeSeule).map((g) => placer(g));
 }
 
 /**

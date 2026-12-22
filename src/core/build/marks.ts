@@ -155,6 +155,7 @@ export function assignPlateMarks(plates: readonly Plate[]): Plate[] {
     'gousset-tete': 'GT',
     'attache-lisse': 'AL',
     raidisseur: 'RD',
+    libre: 'TO',
   };
   const parSignature = new Map<string, string>();
   const compteurs = new Map<string, number>();
@@ -263,7 +264,7 @@ export function assignAssemblyMarks(
   const repere = (m: Member): string => {
     const l = variantes.get(m.mark) ?? [];
     if (l.length <= 1) return m.mark;
-    return `${m.mark}${String.fromCharCode(65 + l.indexOf(signatures.get(m.id) ?? ''))}`;
+    return `${m.mark}${lettre(l.indexOf(signatures.get(m.id) ?? ''))}`;
   };
 
   const principales = new Map(members.filter((m) => m.porteur === null).map((m) => [m.id, repere(m)]));
@@ -272,6 +273,11 @@ export function assignAssemblyMarks(
     // Une pièce soudée porte le repère de son porteur : elle part avec lui.
     assemblage: m.porteur === null ? (principales.get(m.id) ?? m.mark) : (principales.get(m.porteur) ?? m.mark),
   }));
+}
+
+/** A, B… Z, puis AA, AB : retouchées à la main, les variantes d'un repère peuvent dépasser vingt-six. */
+function lettre(n: number): string {
+  return n < 26 ? String.fromCharCode(65 + n) : lettre(Math.floor(n / 26) - 1) + lettre(n % 26);
 }
 
 /** Une pièce soudée sur une barre, et sa position dans le repère de cette barre. */

@@ -1,0 +1,103 @@
+import { getProfile } from '../../catalog/index';
+import { memberFrame, type Member } from '../../geometry/member';
+import { distance, dot, normalize, sub, type Vec3 } from '../../math/vec3';
+import type { ProjectParams } from '../../model/project';
+import { genou } from '../genou';
+import type { Haunch } from '../types';
+import { surLAxe } from './geom';
+
+/**
+ * QUI TOUCHE QUI, lu sur la géométrie des pièces et non sur leurs noms.
+ *
+ * Une pièce ajoutée à la main n'a pas l'identifiant que le générateur lui aurait
+ * donné : un poteau recopié doit trouver sa traverse, son jarret et ses platines
+ * comme les autres.
+ */
+
+/** Traverse → jarrets soudés sous elle : racine ET pointe sur son axe. */
+export type JarretsParTraverse = ReadonlyMap<string, readonly Haunch[]>;
+
+export function jarretsParTraverse(haunches: readonly Haunch[], members: readonly Member[]): JarretsParTraverse {
+  const out = new Map<string, Haunch[]>();
+  if (haunches.length === 0) return out;
+  const traverses = members.filter((m) => m.role === 'traverse');
+  for (const h of haunches) {
+    const t = traverses.find((m) => surLAxe(h.root, m, 2) && surLAxe(h.tip, m, 2));
+    if (!t) continue;
+    const l = out.get(t.id);
+    if (l) l.push(h);
+    else out.set(t.id, [h]);
+  }
+  return out;
+}
+
+/** Hauteur, sous la traverse, du jarret dont la racine est à cet about (mm) ; 0 s'il n'y en a pas. */
+export function sousJarretAuBout(jarrets: JarretsParTraverse, traverse: Member, about: Vec3): number {
+  const portee = 2 * getProfile(traverse.profileId).h;
+  const h = jarrets.get(traverse.id)?.find((x) => distance(x.root, about) < Math.max(portee, 1000) && distance(x.root, about) < distance(x.tip, about));
+  return h ? Math.max(0, h.rootDepth) : 0;
+}
+
+/** La traverse posée sur la tête d'un poteau, et sa direction depuis lui. */
+export interface TraverseDuPoteau {
+  readonly traverse: Member;
+  readonly about: 'start' | 'end';
+  /** Du nœud vers la travée, unitaire. */
+  readonly vers: Vec3;
+}
+
+export function traverseDuPoteau(po: Member, traverses: readonly Member[]): TraverseDuPoteau | null {
+  const traverse = traverses.find((m) => surLAxe(po.end, m, 2));
+  if (!traverse) return null;
+  const about = distance(traverse.start, po.end) < 2 ? 'start' : 'end';
+  return { traverse, about, vers: normalize(sub(about === 'start' ? traverse.end : traverse.start, po.end)) };
+}
+
+/**
+ * Altitude du bas de la platine de genou d'un poteau, ou `null` sans genou.
+ *
+ * C'est la limite haute de tout ce qui se soude sur la face intérieure du
+ * poteau : la platine de la traverse y est plaquée sur toute sa largeur.
+ */
+export function basDePlatineDeGenou(p: ProjectParams, po: Member, traverses: readonly Member[], jarrets: JarretsParTraverse): number | null {
+  const t = p.frame.enabled ? traverseDuPoteau(po, traverses) : null;
+  if (!t) return null;
+  const { platine } = genou(p, po.end, t.vers, po.profileId, t.traverse.profileId, sousJarretAuBout(jarrets, t.traverse, po.end), {
+    epaisseur: epaisseurDeTole(p, `${po.id}-PLA`, p.connections.rafterToColumn.thickness),
+    axePoteau: axeDuPoteau(po),
+  });
+  return platine.centre.z - (platine.hauteur / 2) * axeDuPoteau(po).z;
+}
+
+/** Axe d'un poteau, de son pied vers sa tête. */
+export const axeDuPoteau = (po: Member): Vec3 => memberFrame(po).ax;
+
+/**
+ * Traverse dont l'about est en face de celui-ci au faîtage : même plan, versants
+ * opposés, abouts au même point à une demi-hauteur près — deux traverses de
+ * profils différents s'alignent par le dessus, pas par l'axe.
+ */
+export function traverseDEnFace(tr: Member, sommet: Vec3, traverses: readonly Member[]): { readonly traverse: Member; readonly sommet: Vec3 } | null {
+  const d = normalize(sub(milieu(tr), sommet));
+  let mieux: { traverse: Member; sommet: Vec3 } | null = null;
+  let dMin = Infinity;
+  for (const b of traverses) {
+    if (b === tr) continue;
+    const s = b.end.z > b.start.z ? b.end : b.start;
+    const ecart = distance(s, sommet);
+    if (ecart >= dMin || ecart > Math.max(2, (getProfile(tr.profileId).h + getProfile(b.profileId).h) / 4)) continue;
+    // De l'autre côté du joint : le tronçon d'une traverse éclissée continue, lui, dans la même direction.
+    const v = normalize(sub(milieu(b), s));
+    if (d.x * v.x + d.y * v.y > 0) continue;
+    [mieux, dMin] = [{ traverse: b, sommet: s }, ecart];
+  }
+  return mieux;
+}
+
+const milieu = (m: Member): Vec3 => ({ x: (m.start.x + m.end.x) / 2, y: (m.start.y + m.end.y) / 2, z: (m.start.z + m.end.z) / 2 });
+
+/** Épaisseur d'une platine : celle que la main lui a donnée, sinon celle du projet. */
+export const epaisseurDeTole = (p: ProjectParams, id: string, parDefaut: number): number => p.retouches3d.toles[id]?.epaisseur ?? parDefaut;
+
+/** Le point `q`, vu depuis `o`, le long de `axe` (mm). */
+export const lelongDe = (q: Vec3, o: Vec3, axe: Vec3): number => dot(sub(q, o), axe);

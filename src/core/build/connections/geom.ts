@@ -75,6 +75,14 @@ export function distanceAuSegment(q: Vec3, m: Member): number {
   return Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z);
 }
 
+/** Distance d'un point à la DROITE qui porte l'axe d'une barre, abouts compris ou non. */
+export function ecartALAxe(q: Vec3, m: Member): number {
+  const d = normalize(sub(m.end, m.start));
+  const w = sub(q, m.start);
+  const s = w.x * d.x + w.y * d.y + w.z * d.z;
+  return Math.hypot(w.x - s * d.x, w.y - s * d.y, w.z - s * d.z);
+}
+
 export function longueurAxe(m: Member): number {
   return Math.hypot(m.end.x - m.start.x, m.end.y - m.start.y, m.end.z - m.start.z);
 }

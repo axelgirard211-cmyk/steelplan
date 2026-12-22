@@ -1,5 +1,6 @@
 import { systemeEnveloppe, type SystemeEnveloppeId } from '../model/enveloppe';
 import type { ProjectParams } from '../model/project';
+import { FAMILLES_AJOUTEES, FAMILLES_DE_FICHES, type Retouches3d } from '../model/retouches3d';
 import { rubriqueDe } from '../model/validate';
 
 /**
@@ -35,7 +36,8 @@ export function parametresModifies(avant: ProjectParams, apres: ProjectParams): 
   const out: ParametreModifie[] = [];
   const comparer = (a: unknown, b: unknown, chemin: string): void => {
     if (a === b) return;
-    if (estObjet(a) && estObjet(b)) {
+    // Les retouches à la main se disent d'un mot : leur détail est dans la liste des pièces.
+    if (estObjet(a) && estObjet(b) && chemin !== 'retouches3d') {
       for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
         if (chemin === '' && HORS_OUVRAGE.has(k)) continue;
         comparer(a[k], b[k], chemin ? `${chemin}.${k}` : k);
@@ -135,9 +137,21 @@ function ecrire(v: unknown, chemin: string, unite: string, p: ProjectParams): st
     const n = v.toLocaleString('fr-FR', { maximumFractionDigits: 3 }).replace(/\u202f/g, ' ');
     return u ? `${n} ${u}` : n;
   }
+  if (chemin === 'retouches3d') return ecrireRetouches(p.retouches3d);
   if (typeof v !== 'string') return '—';
   if (chemin.endsWith('.systeme')) return systemeEnveloppe(v as SystemeEnveloppeId).court;
   return MOTS[v] ?? (v || '—');
+}
+
+/** « 3 pièces, 2 ajouts » : ce que la main a changé, et ce qu'elle a posé en plus. */
+function ecrireRetouches(r: Retouches3d): string {
+  const pieces = new Set(FAMILLES_DE_FICHES.flatMap((k) => Object.keys(r[k]))).size;
+  const ajouts = FAMILLES_AJOUTEES.reduce((n, k) => n + r[k].length, 0);
+  const l = [
+    ...(pieces > 0 ? [`${pieces} pièce${pieces > 1 ? 's' : ''}`] : []),
+    ...(ajouts > 0 ? [`${ajouts} ajout${ajouts > 1 ? 's' : ''}`] : []),
+  ];
+  return l.join(', ') || 'aucune';
 }
 
 function resumeDeListe(v: readonly unknown[], chemin: string): string {
@@ -309,6 +323,7 @@ export const LIBELLES: Readonly<Record<string, { readonly libelle: string; reado
       ['finition.zincMicrons', 'épaisseur de zinc', 'µm'],
       ['finition.note', 'note de finition', ''],
       ['freeMembers', 'barres libres', ''],
+      ['retouches3d', 'pièces retouchées à la main', ''],
     ] as const
   ).map(([chemin, libelle, unite]) => [chemin, { libelle, unite }]),
 );

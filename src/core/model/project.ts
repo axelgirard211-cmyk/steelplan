@@ -2,6 +2,8 @@ import type { AtelierParams } from './atelier';
 import type { SteelGradeId } from '../catalog/types';
 import type { Vec3 } from '../math/vec3';
 import type { RetouchesDePlanche } from '../drawing/retouches';
+import type { CoupeDAbout } from '../geometry/coupe';
+import type { MemberRole } from '../geometry/member';
 import type { BracingParams } from './bracing';
 import type { ConnectionParams } from './connections';
 import type { FrameParams } from './frame';
@@ -13,6 +15,7 @@ import type { EtatFige } from './etats';
 import type { GrillePrix } from './prix';
 import type { LoadModel } from './loads';
 import type { OuvertureParams } from './ouvertures';
+import type { Retouches3d } from './retouches3d';
 import type { SecondaryParams } from './secondary';
 import type { SiteParams } from './site';
 import type { TrussParams } from './truss';
@@ -69,6 +72,17 @@ export interface FreeMember {
   /** Rotation du profil autour de son axe (degrés). */
   readonly rotation: number;
   readonly label: string;
+  /**
+   * Rôle dans la charpente ; absent, la barre est « libre » et rien ne s'y
+   * assemble de lui-même. Copier une panne donne une panne : percée, repérée et
+   * vérifiée comme les autres.
+   */
+  readonly role?: MemberRole;
+  /** Section retournée en miroir : sans effet sur un profil symétrique. */
+  readonly miroir?: true;
+  /** Coupes d'about ; absentes, la barre est sciée d'équerre. */
+  readonly coupeDebut?: CoupeDAbout;
+  readonly coupeFin?: CoupeDAbout;
 }
 
 /**
@@ -104,6 +118,8 @@ export interface ProjectParams {
   /** Ce que le devis client ajoute au chiffrage : destinataire, lots, conditions. */
   readonly devis: DevisParams;
   readonly freeMembers: readonly FreeMember[];
+  /** Ce que la main a changé sur le modèle 3D, pièce par pièce (voir `retouches3d`). */
+  readonly retouches3d: Retouches3d;
   /**
    * Retouches du dessinateur sur les planches générées, planche par planche.
    * Elles survivent à la régénération du dossier (voir `drawing/retouches`).

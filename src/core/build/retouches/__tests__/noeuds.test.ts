@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_PROJECT } from '../../../model/defaults';
+import type { RetoucheDeBarre } from '../../../model/retouches3d';
+import { buildProject } from '../../buildProject';
+import { fermerLesNoeuds } from '../noeuds';
+import { ecarts, parId, piece, projetsDEpreuve, retoucher } from './outils';
+
+const D = DEFAULT_PROJECT;
+
+describe('nœuds refermés après une retouche', () => {
+  it('ne changent rien au modèle que le générateur vient de poser', () => {
+    /*
+     * ⚠ La géométrie du nœud est écrite deux fois : sur les paramètres quand le
+     * générateur la pose, sur les pièces quand la main y est passée. Si les deux
+     * divergeaient d'un millimètre, changer la nuance d'une traverse déplacerait
+     * sa platine.
+     */
+    for (const [nom, p] of projetsDEpreuve()) {
+      const m = buildProject(p);
+      const o = { members: m.members, haunches: m.haunches };
+      const f = fermerLesNoeuds(p, o, () => true, o);
+      expect(ecarts(m.members, f.members), nom).toEqual([]);
+      expect(ecarts(m.haunches, f.haunches), nom).toEqual([]);
+      expect(f.constats, nom).toEqual([]);
+    }
+  });
+
+  it('donnent aux profils changés à la main la géométrie du réglage « portique de pignon distinct »', () => {
+    const [poteau, traverse] = ['IPE 330', 'IPE 300'];
+    const n = D.grid.nBays;
+    const voulu = buildProject({ ...D, frame: { ...D.frame, distinctGableFrame: true, gableColumnProfile: poteau, gableRafterProfile: traverse } });
+    const barres: Record<string, RetoucheDeBarre> = {};
+    for (const m of buildProject(D).members) {
+      if (!m.id.startsWith('0-') && !m.id.startsWith(`${n}-`)) continue;
+      // Le réglage garde l'axe des poteaux et le dessus des traverses.
+      if (m.role === 'poteau') barres[m.id] = { profil: poteau, axe: true };
+      if (m.role === 'traverse' || m.role === 'console') barres[m.id] = { profil: traverse };
+    }
+    const obtenu = retoucher(D, { barres });
+
+    // Les repères dépendent de l'ordre des familles ; la rive des consoles, de la panne que le réglage déplace.
+    const comparer = <T extends { readonly id: string }>(l: readonly T[]): Record<string, unknown> =>
+      Object.fromEntries(
+        Object.entries(parId(l))
+          .filter(([id]) => !/^CV|-GC|-C[GD]/.test(id))
+          .map(([id, x]) => [id, { ...x, mark: '', assemblage: '' }]),
+      );
+    expect(ecarts(comparer(voulu.members), comparer(obtenu.members))).toEqual([]);
+    expect(ecarts(comparer(voulu.haunches), comparer(obtenu.haunches))).toEqual([]);
+    expect(ecarts(comparer(voulu.plates), comparer(obtenu.plates))).toEqual([]);
+    expect(ecarts(comparer(voulu.welds), comparer(obtenu.welds))).toEqual([]);
+    expect(obtenu.constats).toEqual([]);
+  });
+
+  it('ramènent la traverse au nu d’un poteau avancé de 200 mm', () => {
+    const avant = buildProject(D);
+    const d = { x: 0, y: 200, z: 0 };
+    const apres = retoucher(D, { barres: { '2-PG': { debut: d, fin: d } } });
+    const [po, tr] = [piece(apres.members, '2-PG'), piece(apres.members, '2-TG')];
+    // Le poteau est où la main l'a mis, sa tête remontée sur la pente.
+    expect(po.start.y).toBeCloseTo(200, 6);
+    expect(po.end.y).toBeCloseTo(200, 6);
+    expect(po.end.z).toBeCloseTo(piece(avant.members, '2-PG').end.z + 200 * (D.grid.slope / 100), 6);
+    // La traverse part maintenant de lui, sans avoir changé de pente ni de faîtage.
+    expect(ecarts(tr.start, po.end)).toEqual([]);
+    expect(ecarts(tr.end, piece(avant.members, '2-TG').end)).toEqual([]);
+    // La platine de genou a suivi, avec ses boulons dans le poteau.
+    const pla = piece(apres.plates, '2-PG-PLA');
+    expect(pla.origin.y - piece(avant.plates, '2-PG-PLA').origin.y).toBeCloseTo(200, 3);
+    expect(po.holes.filter((h) => h.from === pla.id)).toHaveLength(pla.holes.length);
+    expect(apres.constats).toEqual([]);
+  });
+
+  it('se défont au-delà d’une hauteur de profil, et le disent', () => {
+    const loin = { x: 0, y: 1500, z: 0 };
+    const m = retoucher(D, { barres: { '2-PG': { debut: loin, fin: loin } } });
+    // Le poteau est resté où il est, d'équerre, sans remonter chercher la traverse.
+    expect(piece(m.members, '2-PG').end.z).toBeCloseTo(piece(buildProject(D).members, '2-PG').end.z, 6);
+    expect(m.plates.some((pl) => pl.id === '2-PG-PLA')).toBe(false);
+    expect(m.constats.map((c) => [c.piece, c.nature])).toContainEqual(['2-PG', 'noeud']);
+  });
+
+  it('gardent la coupe donnée à la main', () => {
+    const coupe = { retrait: -120, normale: { x: 1, y: 0, z: 0 } };
+    const m = retoucher(D, { barres: { '2-PG': { coupeFin: coupe } } });
+    const po = piece(m.members, '2-PG');
+    expect(po.cutEnd.point.z - po.end.z).toBeCloseTo(120, 6);
+    expect(po.cutEnd.normal).toEqual({ x: 0, y: 0, z: 1 });
+    // Le nœud, lui, n'a pas bougé : la traverse et sa platine non plus.
+    expect(ecarts(piece(m.plates, '2-PG-PLA').origin, piece(buildProject(D).plates, '2-PG-PLA').origin)).toEqual([]);
+  });
+
+  it('gardent le jeu des potelets sous une traverse de pignon plus haute', () => {
+    const avant = buildProject(D);
+    const apres = retoucher(D, { barres: { '0-TG': { profil: 'IPE 500' } } });
+    const potelets = avant.members.filter((m) => m.role === 'potelet' && m.start.x === 0 && m.start.y < D.grid.span / 2);
+    expect(potelets.length).toBeGreaterThan(0);
+    const h = (500 - 360) / Math.cos(Math.atan(D.grid.slope / 100));
+    for (const pt of potelets) expect(pt.end.z - piece(apres.members, pt.id).end.z, pt.id).toBeCloseTo(h, 0);
+  });
+});

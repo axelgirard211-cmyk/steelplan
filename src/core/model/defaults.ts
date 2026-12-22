@@ -4,6 +4,7 @@ import { FINITION_PAR_DEFAUT } from './finition';
 import { GRILLE_PAR_DEFAUT } from './prix';
 import { ATELIER_PAR_DEFAUT } from './atelier';
 import { OUVERTURES_PAR_DEFAUT } from './ouvertures';
+import { SANS_RETOUCHE_3D } from './retouches3d';
 import { SITE_PAR_DEFAUT } from './site';
 import type { ProjectParams } from './project';
 
@@ -12,7 +13,7 @@ import type { ProjectParams } from './project';
  * égout à 6 m, bipente 10 %. Sert de point de départ et de gabarit de test.
  */
 export const DEFAULT_PROJECT: ProjectParams = {
-  version: 6,
+  version: 7,
   meta: {
     nom: 'Nouveau projet',
     client: '',
@@ -209,6 +210,7 @@ export const DEFAULT_PROJECT: ProjectParams = {
     },
   },
   freeMembers: [],
+  retouches3d: SANS_RETOUCHE_3D,
   retouches: [],
   variante: '',
   etats: [],

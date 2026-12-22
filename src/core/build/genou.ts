@@ -1,6 +1,6 @@
 import { getProfile } from '../catalog/index';
 import type { CutPlane } from '../geometry/member';
-import { add, normalize, scale, sub, v3, type Vec3 } from '../math/vec3';
+import { add, dot, EZ, normalize, scale, sub, type Vec3 } from '../math/vec3';
 import type { ProjectParams } from '../model/project';
 
 /**
@@ -27,8 +27,20 @@ import type { ProjectParams } from '../model/project';
  * des axes du poteau et de la traverse. Seuls les PLANS DE COUPE changent, et le
  * modèle de calcul — qui lit les points de travail — n'en est pas affecté.
  */
+export interface PlatineDuNoeud {
+  /** Centre de la tôle, à mi-épaisseur. */
+  readonly centre: Vec3;
+  readonly epaisseur: number;
+  readonly hauteur: number;
+  readonly largeur: number;
+  /** Hauteur où se répartissent les boulons : la traverse et son jarret. */
+  readonly hauteurUtile: number;
+  /** Milieu de cette bande, sur la tôle — le centre de la grille de boulons. */
+  readonly grille: Vec3;
+}
+
 export interface Genou {
-  /** Plan de coupe de la traverse : face d'appui contre la platine, verticale. */
+  /** Plan de coupe de la traverse : face d'appui contre la platine, parallèle au poteau. */
   readonly coupeTraverse: CutPlane;
   /** Racine du jarret : sur l'axe de la traverse, dans ce même plan. */
   readonly racineJarret: Vec3;
@@ -37,33 +49,34 @@ export interface Genou {
    * panne sablière s'y pose, à l'aplomb du poteau, comme sur la traverse.
    */
   readonly coupePoteau: CutPlane;
-  readonly platine: {
-    /** Centre de la tôle, à mi-épaisseur. */
-    readonly centre: Vec3;
-    readonly hauteur: number;
-    readonly largeur: number;
-    /** Hauteur où se répartissent les boulons : la traverse et son jarret. */
-    readonly hauteurUtile: number;
-    /** Altitude du milieu de cette bande — le centre de la grille de boulons. */
-    readonly zGrille: number;
-  };
+  /** Du poteau vers la travée, perpendiculairement à son axe : le côté de la semelle boulonnée. */
+  readonly vers: Vec3;
+  readonly platine: PlatineDuNoeud;
 }
 
-/**
- * Normale « haut » d'une traverse de direction `d` : perpendiculaire à elle,
- * dans le plan du portique, tournée vers le ciel quel que soit le sens de `d`.
- */
-function hautDeTraverse(d: Vec3): Vec3 {
-  const n = normalize(v3(0, -d.z, d.y));
-  return n.z >= 0 ? n : scale(n, -1);
+/** Ce que la main peut changer à un nœud ; à défaut, les réglages du projet. */
+export interface ReglagesDuNoeud {
+  /** Épaisseur de la platine d'about (mm). */
+  readonly epaisseur?: number;
+  /** Axe du poteau, vers sa tête ; vertical à défaut. */
+  readonly axePoteau?: Vec3;
+}
+
+/** Hauteur du jarret de genou sous la semelle basse d'une traverse (mm), selon le projet. */
+export function sousTraverse(p: ProjectParams, profilTraverse: string): number {
+  return p.frame.haunch.enabled ? Math.max(0, p.frame.haunch.depth - getProfile(profilTraverse).h) : 0;
 }
 
 /**
  * Genou au point de travail `travail`, la traverse partant vers `versTravee`.
  *
+ * ⚠ Écrit en VECTEURS, dans le plan du poteau et de la traverse, et non en y et
+ * en z : un poteau incliné à la main, un portique tourné en plan ont le même
+ * genou que les autres, sa platine à plat sur la semelle du poteau.
+ *
  * @param profilPoteau  profil du poteau de CETTE file (les pignons peuvent différer)
  * @param profilTraverse profil de la traverse de cette file
- * @param avecJarret    le jarret de genou existe-t-il ?
+ * @param sousJarret    hauteur du jarret sous la traverse (mm) ; 0 sans jarret
  */
 export function genou(
   p: ProjectParams,
@@ -71,58 +84,53 @@ export function genou(
   versTravee: Vec3,
   profilPoteau: string,
   profilTraverse: string,
-  avecJarret: boolean,
+  sousJarret: number,
+  reglages: ReglagesDuNoeud = {},
 ): Genou {
   const ep = p.connections.rafterToColumn;
+  const t = reglages.epaisseur ?? ep.thickness;
   const po = getProfile(profilPoteau);
   const tr = getProfile(profilTraverse);
   const d = normalize(versTravee);
-  const signe = d.y >= 0 ? 1 : -1;
-
-  // Face de coupe de la traverse : semelle intérieure du poteau, plus l'épaisseur
-  // de la platine qui s'y plaque.
-  const yCoupe = travail.y + signe * (po.h / 2 + ep.thickness);
-  const racine = surLAxeEnY(travail, d, yCoupe);
+  const c = reglages.axePoteau ?? EZ;
+  const vers = normalize(sub(d, scale(c, dot(d, c))));
 
   /*
-   * Hauteurs VERTICALES : la coupe est d'aplomb, et une section inclinée de α y
-   * présente une hauteur h / cos α. Prendre h laissait la semelle haute de la
-   * traverse dépasser de la platine d'une dizaine de millimètres.
+   * Hauteurs mesurées le long du POTEAU : la coupe lui est parallèle, et une
+   * section inclinée de α y présente une hauteur h / cos α. Prendre h laissait la
+   * semelle haute de la traverse dépasser de la platine d'une dizaine de millimètres.
    */
-  const cosA = Math.max(0.2, Math.hypot(d.x, d.y));
+  const cosA = Math.max(0.2, dot(d, vers));
+  // Face de coupe de la traverse : semelle intérieure du poteau, plus l'épaisseur
+  // de la platine qui s'y plaque.
+  const recul = po.h / 2 + t;
+  const racine = add(travail, scale(d, recul / cosA));
   const demiTraverse = tr.h / 2 / cosA;
-  const zHaut = racine.z + demiTraverse;
-  const sousJarret = avecJarret ? Math.max(0, p.frame.haunch.depth - tr.h) : 0;
-  const zBas = racine.z - demiTraverse - sousJarret;
 
   /*
    * La platine AFFLEURE le dessus de traverse et ne déborde que vers le bas. Un
    * débord en tête aurait dépassé de la tête de poteau, coupée dans le plan de
    * la couverture, et heurté l'échantignolle de la panne sablière.
    */
-  const hauteurUtile = zHaut - zBas;
+  const hauteurUtile = 2 * demiTraverse + sousJarret;
   const hauteur = hauteurUtile + ep.overhang;
-  const centre = v3(
-    travail.x,
-    travail.y + signe * (po.h / 2 + ep.thickness / 2),
-    zHaut - hauteur / 2,
-  );
-  const haut = hautDeTraverse(d);
+  // Milieu de la tôle, à mi-épaisseur, au niveau de la racine ; tout s'y compte le long du poteau.
+  const surLaTole = (k: number): Vec3 => add(racine, add(scale(vers, -t / 2), scale(c, k)));
+  const haut = normalize(sub(c, scale(d, dot(c, d))));
 
   return {
-    coupeTraverse: {
-      point: v3(travail.x, yCoupe, racine.z),
-      // Vers l'extérieur de la traverse, c'est-à-dire vers le poteau.
-      normal: v3(0, -signe, 0),
-    },
+    // Vers l'extérieur de la traverse, c'est-à-dire vers le poteau.
+    coupeTraverse: { point: racine, normal: scale(vers, -1) },
     racineJarret: racine,
     coupePoteau: { point: add(travail, scale(haut, tr.h / 2)), normal: haut },
+    vers,
     platine: {
-      centre,
+      centre: surLaTole(demiTraverse - hauteur / 2),
+      epaisseur: t,
       hauteur,
       largeur: po.b + 2 * ep.overhang,
       hauteurUtile,
-      zGrille: (zHaut + zBas) / 2,
+      grille: surLaTole(-sousJarret / 2),
     },
   };
 }
@@ -133,13 +141,8 @@ export function genou(
  */
 export interface Console {
   readonly coupe: CutPlane;
-  readonly platine: {
-    readonly centre: Vec3;
-    readonly hauteur: number;
-    readonly largeur: number;
-    readonly hauteurUtile: number;
-    readonly zGrille: number;
-  };
+  readonly vers: Vec3;
+  readonly platine: PlatineDuNoeud;
 }
 
 export function consoleDeDebord(
@@ -148,29 +151,12 @@ export function consoleDeDebord(
   versRive: Vec3,
   profilPoteau: string,
   profilTraverse: string,
+  reglages: ReglagesDuNoeud = {},
 ): Console {
-  const ep = p.connections.rafterToColumn;
-  const po = getProfile(profilPoteau);
-  const tr = getProfile(profilTraverse);
-  const d = normalize(versRive);
-  const signe = d.y >= 0 ? 1 : -1;
-  const yCoupe = travail.y + signe * (po.h / 2 + ep.thickness);
-  const racine = surLAxeEnY(travail, d, yCoupe);
-  const cosA = Math.max(0.2, Math.hypot(d.x, d.y));
-  const hauteurUtile = tr.h / cosA;
-  const hauteur = hauteurUtile + ep.overhang;
-  const zHaut = racine.z + hauteurUtile / 2;
-  return {
-    coupe: { point: v3(travail.x, yCoupe, racine.z), normal: v3(0, -signe, 0) },
-    // Affleurante en tête, comme celle du genou : même tête de poteau.
-    platine: {
-      centre: v3(travail.x, travail.y + signe * (po.h / 2 + ep.thickness / 2), zHaut - hauteur / 2),
-      hauteur,
-      largeur: po.b + 2 * ep.overhang,
-      hauteurUtile,
-      zGrille: racine.z,
-    },
-  };
+  // Affleurante en tête, comme celle du genou : même tête de poteau. Elle n'a
+  // jamais de jarret.
+  const g = genou(p, travail, versRive, profilPoteau, profilTraverse, 0, reglages);
+  return { coupe: g.coupeTraverse, vers: g.vers, platine: g.platine };
 }
 
 /**
@@ -183,10 +169,4 @@ export function pointDeRive(genouOuAppui: Vec3, versLeFaitage: Vec3, debord: num
   const horizontal = Math.hypot(versLeFaitage.y, versLeFaitage.x);
   if (horizontal < 1e-9) return genouOuAppui;
   return sub(genouOuAppui, scale(versLeFaitage, debord / horizontal));
-}
-
-/** Point de la droite (origine, d) d'ordonnée `y`. */
-function surLAxeEnY(origine: Vec3, d: Vec3, y: number): Vec3 {
-  if (Math.abs(d.y) < 1e-9) return origine;
-  return add(origine, scale(d, (y - origine.y) / d.y));
 }

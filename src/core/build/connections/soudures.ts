@@ -5,6 +5,7 @@ import type { Pt2 } from '../../geometry/section';
 import { cordonsDePlatine, gorgeUsuelle, weld, type Weld } from '../../geometry/weld';
 import { add, cross, dot, length, scale, sub, type Vec3 } from '../../math/vec3';
 import type { ProjectParams } from '../../model/project';
+import { estAjoutee } from '../../model/retouches3d';
 import { epaisseurParoi } from '../bolts';
 import { contourJarret } from '../jarret';
 import type { Haunch, Plate } from '../types';
@@ -75,9 +76,13 @@ export function souduresDesToles(p: ProjectParams, plates: readonly Plate[], par
       out.push(...souduresDeRaidisseur(p, pl, piece));
       continue;
     }
+    if (pl.kind === 'libre') {
+      out.push(soudureDUneToleLibre(pl, piece));
+      continue;
+    }
     // Platine d'about d'une traverse ou d'une console en I : semelles et âme,
     // chacune à sa gorge — la règle même du calcul (voir `cordonsDePlatine`).
-    const about = pl.kind === 'platine-about' && /-PL[AFC]$/.test(pl.id) && (profil.shape === 'I' || profil.shape === 'U');
+    const about = pl.kind === 'platine-about' && (/-PL[AFC]$/.test(pl.id) || estAjoutee(pl.id)) && (profil.shape === 'I' || profil.shape === 'U');
     if (about) {
       const ep = pl.id.endsWith('-PLF') ? p.connections.ridge : p.connections.rafterToColumn;
       const c = cordonsDePlatine(pl.thickness, profil.tf, profil.tw, pl.id.endsWith('-PLC') ? 'angle' : ep.soudureSemelles);
@@ -110,6 +115,40 @@ export function souduresDesToles(p: ProjectParams, plates: readonly Plate[], par
 }
 
 const milieu = (a: Vec3, b: Vec3): Vec3 => scale(add(a, b), 0.5);
+
+/**
+ * Cordon d'une tôle posée à la main sur une barre. À PLAT sur une de ses faces,
+ * elle est soudée sur son pourtour ; debout, par un angle double le long du bord
+ * qui touche la barre.
+ */
+function soudureDUneToleLibre(pl: Plate, piece: Member): Weld {
+  const profil = getProfile(piece.profileId);
+  const f = memberFrame(piece);
+  const n = cross(pl.u, pl.v);
+  const d = sub(pl.origin, piece.start);
+  const contre = (axe: Vec3, demis: readonly number[]): boolean =>
+    Math.abs(dot(n, axe)) > 0.95 && demis.some((e) => Math.abs(Math.abs(dot(d, axe)) - e - pl.thickness / 2) < 3);
+  const ame = profil.shape === 'I' ? [profil.tw / 2, profil.b / 2] : [profil.b / 2];
+  const aPlat = contre(f.az, [profil.h / 2]) || contre(f.ay, ame);
+  const gorge = gorgeUsuelle(paroiMini(profil), pl.thickness);
+  const cotes = pl.outline.map((a, i) => [a, pl.outline[(i + 1) % pl.outline.length] as Pt2] as const);
+  const long = ([a, b]: readonly [Pt2, Pt2]): number => Math.hypot(b.y - a.y, b.z - a.z);
+  if (aPlat) {
+    const l = cotes.reduce((t, c) => t + long(c), 0);
+    const premier = cotes[0] as readonly [Pt2, Pt2];
+    return weld(`${pl.id}-SO`, 'angle', gorge, l, [piece.id, pl.id], pointDeLaTole(pl, { y: (premier[0].y + premier[1].y) / 2, z: (premier[0].z + premier[1].z) / 2 }), `tôle soudée à plat sur ${profil.id}`, { pourtour: true });
+  }
+  // Le bord en contact : celui dont le milieu est le plus près de l'axe de la barre.
+  const bord = cotes
+    .map((c) => {
+      const at = pointDeLaTole(pl, { y: (c[0].y + c[1].y) / 2, z: (c[0].z + c[1].z) / 2 });
+      const r = sub(at, piece.start);
+      return { l: long(c), at, ecart: length(sub(r, scale(f.ax, dot(r, f.ax)))) };
+    })
+    .filter((c) => c.l > 1)
+    .sort((a, b) => a.ecart - b.ecart || b.l - a.l)[0];
+  return weld(`${pl.id}-SO`, 'angle-double', gorge, bord?.l ?? 0, [piece.id, pl.id], bord?.at ?? pl.origin, `tôle soudée sur ${profil.id}`);
+}
 
 /** Point d'une tôle donné dans son repère local. */
 const pointDeLaTole = (pl: Plate, q: Pt2): Vec3 => add(pl.origin, add(scale(pl.u, q.y), scale(pl.v, q.z)));

@@ -5,7 +5,8 @@ import type { ProjectParams } from '../model/project';
 import type { Weld } from '../geometry/weld';
 import { add, dot, scale, sub, type Vec3 } from '../math/vec3';
 import { fibreAbscissa, memberFrame } from '../geometry/member';
-import { distanceAuSegment, surLAxe } from './connections/geom';
+import { distanceAuSegment } from './connections/geom';
+import { jarretsParTraverse } from './connections/liaisons';
 import { attachesDePannes, percerEnSymetrie } from './connections/attaches';
 import { attachesDeLisses, percerPoteauxEnSymetrie } from './connections/lisses';
 import { passagesDeLiernes, percerPannesPourLiernes } from './connections/liernes';
@@ -16,7 +17,9 @@ import { attachesDeContreventement, type AttacheCV } from './connections/contrev
 import { tetesDePotelets } from './connections/potelets';
 import { raidisseursDePoteaux } from './connections/raidisseurs';
 import { souduresDesAttaches, souduresDesJarrets, souduresDesToles } from './connections/soudures';
-import type { Haunch, Plate } from './types';
+import { rienDeRetouche } from '../model/retouches3d';
+import { piecesDuModele, retoucherLesCordons, retoucherLesToles } from './retouches/assemblages';
+import type { Constat, Haunch, Plate } from './types';
 
 /**
  * Génération des assemblages.
@@ -41,6 +44,8 @@ export interface ConnectionResult {
   readonly porteurs: ReadonlyMap<string, string>;
   /** Traverse qui porte chaque jarret. */
   readonly porteursJarrets: ReadonlyMap<string, string>;
+  /** Retouches à la main qui n'ont pas trouvé leur pièce. */
+  readonly constats: readonly Constat[];
 }
 
 export function buildConnections(
@@ -59,13 +64,15 @@ export function buildConnections(
 
   const parId = new Map(members.map((m) => [m.id, m]));
 
+  const jarrets = jarretsParTraverse(haunches, members);
+
   piedsDePoteaux(p, members, plates);
   piedsDePotelets(p, members, plates);
   if (p.frame.enabled) {
-    genoux(p, members, parId, plates, ajouter);
-    raidisseursDePoteaux(p, members, plates);
+    genoux(p, members, jarrets, plates, ajouter);
+    raidisseursDePoteaux(p, members, jarrets, plates);
     consoles(p, members, plates, ajouter);
-    faitages(p, members, plates);
+    faitages(p, members, jarrets, plates);
   }
   if (p.truss.enabled) {
     goussets(p, members, plates, ajouter);
@@ -85,35 +92,23 @@ export function buildConnections(
   percerPannesPourLiernes(members, holes);
 
   const porteurs = new Map([...porteursDesAttaches(members), ...porteursEquerres]);
-  const porteursJarrets = porteursDesJarrets(haunches, members);
+  const porteursJarrets = new Map([...jarrets].flatMap(([t, l]) => l.map((h) => [h.id, t] as const)));
+
+  // La main passe après les assemblages et avant les cordons : une tôle épaissie
+  // ou déplacée reçoit les siens, une tôle effacée n'en a pas.
+  const retouchees = rienDeRetouche(p.retouches3d) ? null : retoucherLesToles(p, members, plates, holes);
+  const posees = retouchees?.plates ?? plates;
 
   // Les cordons se déduisent des pièces posées et de leurs porteurs : ils ne
   // sont pas saisis séparément.
   const welds = [
-    ...souduresDesToles(p, plates, parId),
-    ...souduresDesJarrets(p, haunches, porteursJarrets, parId, plates),
+    ...souduresDesToles(p, posees, parId),
+    ...souduresDesJarrets(p, haunches, porteursJarrets, parId, posees),
     ...souduresDesAttaches(members, porteurs, parId),
   ];
-
-  return { plates, holes, welds, porteurs, porteursJarrets };
-}
-
-/**
- * Jarret : traverse et jarret se rattachent par la GÉOMÉTRIE — racine et pointe
- * sur l'axe de la traverse. Les identifiants ne le disent pas (« 0-JG » ne
- * préfixe pas « 0-TG »).
- */
-function porteursDesJarrets(
-  haunches: readonly Haunch[],
-  members: readonly Member[],
-): Map<string, string> {
-  const out = new Map<string, string>();
-  const traverses = members.filter((m) => m.role === 'traverse');
-  for (const h of haunches) {
-    const t = traverses.find((m) => surLAxe(h.root, m, 2) && surLAxe(h.tip, m, 2));
-    if (t) out.set(h.id, t.id);
-  }
-  return out;
+  if (!retouchees) return { plates, holes, welds, porteurs, porteursJarrets, constats: [] };
+  const cordons = retoucherLesCordons(p, welds, piecesDuModele(members, haunches, posees));
+  return { plates: posees, holes, welds: cordons.welds, porteurs, porteursJarrets, constats: [...retouchees.constats, ...cordons.constats] };
 }
 
 /**

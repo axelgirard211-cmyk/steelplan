@@ -112,6 +112,7 @@ const plafond5 = (v: number): number => Math.ceil(v / 5 - 1e-9) * 5;
  * @param plafond  altitude au-dessus de laquelle le gousset ne peut monter, selon
  *   qu'il est sur l'âme ou sur la semelle : le bas de la platine de genou pour un
  *   gousset de semelle de poteau, la réserve de tête pour un potelet.
+ * @param biais    cosinus du biais admis entre le gousset et les semelles, ou l'âme.
  */
 export function dispositionDAttache(
   p: ProjectParams,
@@ -122,6 +123,7 @@ export function dispositionDAttache(
   decalage: number,
   diametreTube: number,
   plafond?: (type: TypeDAppui) => number | undefined,
+  biais = 0.999,
 ): Disposition | null {
   const pr = getProfile(appui.profileId);
   if (pr.shape === 'L') return dispositionSurCorniere(p, appui, travail, a, n, decalage, diametreTube);
@@ -131,11 +133,11 @@ export function dispositionDAttache(
   let type: TypeDAppui;
   let face: number;
   let obstacle: number;
-  if (Math.abs(dot(n, f.az)) > 0.999) {
+  if (Math.abs(dot(n, f.az)) > biais) {
     type = 'ame';
     face = pr.tw / 2;
     obstacle = pr.b / 2;
-  } else if (Math.abs(dot(n, f.ay)) > 0.999) {
+  } else if (Math.abs(dot(n, f.ay)) > biais) {
     type = 'semelle';
     face = pr.h / 2;
     obstacle = pr.h / 2;
@@ -149,6 +151,11 @@ export function dispositionDAttache(
   if (c2 < 0.2 || Math.abs(dot(a, n)) > 1e-6) return null;
 
   const t = p.connections.gusset.thickness;
+  const gousset = decalage - (decalage >= 0 ? 1 : -1) * t;
+  // Un gousset en biais n'atteint pas l'âme à la même cote qu'un gousset d'équerre.
+  const paroi = type === 'ame' ? f.ay : f.az;
+  const vers = dot(e2, paroi);
+  face = (face - Math.sign(vers) * gousset * dot(n, paroi)) / Math.abs(vers);
   const bolt = p.connections.gusset.bolt;
   const d0 = holeDiameter(bolt);
   const pince = Math.max(1.5 * d0, minEdgeDistance(bolt));
@@ -211,7 +218,6 @@ export function dispositionDAttache(
       (face + 5 + (diametreTube / 2) * Math.abs(c1)) / c2,
     ),
   );
-  const signeDecalage = decalage >= 0 ? 1 : -1;
   return {
     appui: appui.id,
     type,
@@ -221,7 +227,7 @@ export function dispositionDAttache(
     e1,
     e2,
     decalage,
-    gousset: decalage - signeDecalage * t,
+    gousset,
     face,
     boulons: [lambda1, lambda2],
     about,
@@ -255,7 +261,7 @@ export function attachesDeContreventement(
   ajouter: (memberId: string, h: Hole[]) => void = () => {},
 ): void {
   const grade = p.bracing.grade;
-  const noeuds = new Map<string, Disposition[]>();
+  const noeuds = new Map<string, { readonly nom: string; readonly ds: Disposition[] }>();
   for (const at of attaches) {
     const d = at.disposition;
     plates.push(platDeTube(at, grade));
@@ -263,11 +269,15 @@ export function attachesDeContreventement(
     // de part et d'autre d'une âme ne se confondent pas en une tôle qui la traverse.
     const cote = `${Math.round(d.e2.x)},${Math.round(d.e2.y)},${Math.round(d.e2.z)}`;
     const cle = `${d.appui}|${Math.round(d.travail.x)},${Math.round(d.travail.y)},${Math.round(d.travail.z)}|${Math.round(d.gousset)}|${cote}`;
-    noeuds.set(cle, [...(noeuds.get(cle) ?? []), d]);
+    const n = noeuds.get(cle);
+    if (n) n.ds.push(d);
+    // ⚠ Nommé par la diagonale qu'il reçoit, et non par son rang : retirer une
+    // palée renumérotait tous les goussets suivants, et une épaisseur changée à la
+    // main sur l'un d'eux serait passée à son voisin.
+    else noeuds.set(cle, { nom: `GC-${at.tube}-${at.bout === 'start' ? 0 : 1}`, ds: [d] });
   }
-  let k = 0;
-  for (const ds of noeuds.values()) {
-    const g = goussetDuNoeud(ds, `GC${k++}`, grade);
+  for (const { nom, ds } of noeuds.values()) {
+    const g = goussetDuNoeud(ds, nom, grade);
     plates.push(g);
     // Gousset boulonné : la pièce porteuse est percée au droit de ses boulons.
     const d = ds[0] as Disposition;

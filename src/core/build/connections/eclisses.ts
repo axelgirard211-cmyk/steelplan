@@ -5,7 +5,8 @@ import { add, dot, normalize, scale, sub, v3, type Vec3 } from '../../math/vec3'
 import { sectionOutline, type Pt2 } from '../../geometry/section';
 import { holeDiameter, minEdgeDistance, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
-import { frameStations } from '../../model/grid';
+import { frameStations, roofZ } from '../../model/grid';
+import { nodeStations, tieZ } from '../buildTruss';
 import type { Plate, PlateHole } from '../types';
 import { colineaires, contourAutourDesTrous, couperDemiPlan, longueurAxe, proche, rectangle } from './geom';
 
@@ -157,6 +158,36 @@ export function trusquinage(profil: { a: number; t: number; r: number }, bolt: B
   return Math.max(mini, Math.min(maxi, usuel));
 }
 
+/**
+ * Abscisse du plan de ferme où passe cette barre : celui du gousset contre lequel
+ * sa cornière se plaque.
+ *
+ * ⚠ Lu sur la BARRE, et non sur la file la plus proche : une ferme avancée à la
+ * main de cinquante centimètres laissait ses goussets derrière elle.
+ */
+function planDeLaFerme(b: Member, epaisseur: number): number {
+  const pr = getProfile(b.profileId);
+  return pr.shape === 'L' ? b.start.x - memberFrame(b).ay.x * (pr.cy + epaisseur / 2) : b.start.x;
+}
+
+/**
+ * Nom d'un nœud de ferme : sa file, sa membrure et son rang. ⚠ Nommé par ses
+ * coordonnées, le gousset changeait de nom avec la portée — et la tôle qu'on
+ * avait épaissie à la main redevenait celle du générateur. Un nœud que l'épure
+ * ne connaît pas, emmené à la main, garde ses coordonnées pour nom.
+ */
+function nomsDesNoeuds(p: ProjectParams): (q: Vec3) => string {
+  const files = frameStations(p.grid);
+  const ys = nodeStations(p.grid, p.truss);
+  const pres = (a: number, b: number): boolean => Math.abs(a - b) < 1;
+  return (q) => {
+    const i = files.findIndex((x) => pres(x, q.x));
+    const k = ys.findIndex((y) => pres(y, q.y));
+    const membrure = pres(q.z, roofZ(p.grid, q.y)) ? 'S' : pres(q.z, tieZ(p.grid, p.truss, q.y)) ? 'I' : null;
+    return i >= 0 && k >= 0 && membrure ? `GOU-${i}-${membrure}${k}` : `GOU-${[q.x, q.y, q.z].map((v) => Math.round(v)).join('|')}`;
+  };
+}
+
 /** Une barre qui quitte un nœud : sa direction, son ébout, sa ligne de trous. */
 interface Sortie {
   readonly u: Vec3;
@@ -188,17 +219,10 @@ export function goussets(
    * l'autre cornière. Ce hangar portait 408 goussets au lieu de 204 — près de
    * 2,5 t de tôle commandée pour rien, et pas un gousset entre les deux ailes.
    */
-  const files = frameStations(p.grid);
-  const dansLePlan = (q: Vec3): Vec3 => {
-    const x = files.reduce((a, b) => (Math.abs(b - q.x) < Math.abs(a - q.x) ? b : a), files[0] ?? q.x);
-    return v3(x, q.y, q.z);
-  };
-  /** Clé d'un nœud, et identifiant du gousset qui s'y trouve. */
-  const cleBrute = (q0: Vec3): string => {
-    const q = dansLePlan(q0);
-    return `${Math.round(q.x)}|${Math.round(q.y)}|${Math.round(q.z)}`;
-  };
-  const cleDuNoeud = (q: Vec3): string => `GOU-${cleBrute(q)}`;
+  const nommer = nomsDesNoeuds(p);
+  const planDe = (b: Member): number => planDeLaFerme(b, gu.thickness);
+  /** Clé d'un nœud, qui est aussi l'identifiant de son gousset. */
+  const cleDuNoeud = (b: Member, q: Vec3): string => nommer(v3(planDe(b), q.y, q.z));
 
   // Distances des boulons à l'about, communes à la barre et au gousset. C'est
   // cette liste, et rien d'autre, qui définit l'assemblage.
@@ -213,14 +237,14 @@ export function goussets(
     string,
     { point: Vec3; sorties: Sortie[]; barres: Set<string> }
   >();
-  const noter = (q: Vec3, sortie: Sortie, id: string): void => {
-    const cle = cleBrute(q);
+  const noter = (b: Member, q: Vec3, sortie: Sortie): void => {
+    const cle = cleDuNoeud(b, q);
     const n = noeuds.get(cle);
     if (n) {
       n.sorties.push(sortie);
-      n.barres.add(id);
+      n.barres.add(b.id);
     } else {
-      noeuds.set(cle, { point: dansLePlan(q), sorties: [sortie], barres: new Set([id]) });
+      noeuds.set(cle, { point: v3(planDe(b), q.y, q.z), sorties: [sortie], barres: new Set([b.id]) });
     }
   };
 
@@ -243,22 +267,21 @@ export function goussets(
     // gousset correspondant — et sur la même ligne de trusquinage.
     const fibre = fibreDeBoulonnage(getProfile(b.profileId), bolt);
     const ligne = scale(f.az, fibre.z);
-    noter(b.start, { u: versB, recul: sDebut, ligne }, b.id);
-    noter(b.end, { u: scale(versB, -1), recul: l - sFin, ligne }, b.id);
+    noter(b, b.start, { u: versB, recul: sDebut, ligne });
+    noter(b, b.end, { u: scale(versB, -1), recul: l - sFin, ligne });
 
     ajouter(
       b.id,
       distances.flatMap((d) => [
-        hole(sDebut + d, fibre, bolt, 'y', 'aile', cleDuNoeud(b.start)),
-        hole(sFin - d, fibre, bolt, 'y', 'aile', cleDuNoeud(b.end)),
+        hole(sDebut + d, fibre, bolt, 'y', 'aile', cleDuNoeud(b, b.start)),
+        hole(sFin - d, fibre, bolt, 'y', 'aile', cleDuNoeud(b, b.end)),
       ]),
     );
   }
 
   const membrures = members.filter((m) => m.role === 'membrure-sup' || m.role === 'membrure-inf');
 
-  for (const [cle, n] of noeuds) {
-    const id = `GOU-${cle}`.replace('GOU-GOU-', 'GOU-');
+  for (const [id, n] of noeuds) {
     // ⚠ Le gousset porte les trous de TOUTES les barres qui aboutissent au nœud,
     // calculés depuis les mêmes directions et les mêmes distances que les trous
     // des barres. Un gousset non percé partirait en atelier inutilisable, et une

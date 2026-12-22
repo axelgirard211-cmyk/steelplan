@@ -85,7 +85,9 @@ export function attachesDePannes(
       // Tolérance déduite de l'empilage réel des pièces, pas choisie au hasard.
       const portee = -semelle.z + getProfile(p.connections.purlinCleat.profile).h + 20;
       const cleat = laPlusProche(attaches, point, portee);
-      const provenance = cleat ? cleat.id : 'échantignole';
+      // Sans une cornière dessous alors que les autres pannes en ont, la panne a été
+      // emmenée ailleurs : elle reste percée, mais aucun boulon ne la tient.
+      const provenance = cleat ? cleat.id : attaches.length > 0 ? EN_ATTENTE : 'échantignole';
 
       const trousPanne: Hole[] = [];
       const trousCleat: Hole[] = [];

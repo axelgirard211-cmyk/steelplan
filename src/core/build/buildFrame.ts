@@ -3,7 +3,7 @@ import { miterCut, squareCut, type CutPlane, type Member } from '../geometry/mem
 import { frameStations, leftSlopeRad, rafterLength, ridgeHeight, ridgeY } from '../model/grid';
 import type { ProjectParams } from '../model/project';
 import { add, cross, dot, normalize, scale, sub, v3, EX, EY, type Vec3 } from '../math/vec3';
-import { consoleDeDebord, genou, pointDeRive } from './genou';
+import { consoleDeDebord, genou, pointDeRive, sousTraverse } from './genou';
 import { tieLevel, tieZ } from './buildTruss';
 import { sousLEntrait } from './connections/platines';
 import { riveDeToiture } from './secondaire/pannes';
@@ -104,7 +104,7 @@ export function buildColumns(p: ProjectParams): Member[] {
     const dirs = directionsDeTraverse(p, x);
     const coupe = (tete: Vec3, versTravee: Vec3): CutPlane | null =>
       p.frame.enabled && !surTreillis
-        ? genou(p, tete, versTravee, profils.poteau, profils.traverse, p.frame.haunch.enabled).coupePoteau
+        ? genou(p, tete, versTravee, profils.poteau, profils.traverse, sousTraverse(p, profils.traverse)).coupePoteau
         : null;
 
     out.push(
@@ -113,24 +113,6 @@ export function buildColumns(p: ProjectParams): Member[] {
     );
   }
   return out;
-}
-
-/**
- * Altitude du bas de la platine de genou d'un poteau, ou `null` sans genou.
- *
- * C'est la limite haute de tout ce qui se soude sur la face intérieure du
- * poteau : la platine de la traverse y est plaquée sur toute sa largeur.
- */
-export function basDePlatineDeGenou(p: ProjectParams, i: number, cote: 'gauche' | 'droite'): number | null {
-  if (!p.frame.enabled || appuiTreillis(p)) return null;
-  const x = frameStations(p.grid)[i];
-  if (x === undefined) return null;
-  const profils = profilsFile(p, i);
-  const dirs = directionsDeTraverse(p, x);
-  const releve = releveDuPortique(p, i);
-  const tete = cote === 'gauche' ? v3(x, 0, teteGauche(p) + releve) : v3(x, p.grid.span, teteDroite(p) + releve);
-  const k = genou(p, tete, dirs[cote], profils.poteau, profils.traverse, p.frame.haunch.enabled);
-  return k.platine.centre.z - k.platine.hauteur / 2;
 }
 
 /**
@@ -235,8 +217,9 @@ function bipente(
   const faitageVersG = normalize(sub(genouG, faitage));
   const faitageVersD = normalize(sub(genouD, faitage));
   const profilPoteau = profilsFile(p, i).poteau;
-  const kneeG = genou(p, genouG, rampantG, profilPoteau, profilTraverse, f.haunch.enabled);
-  const kneeD = genou(p, genouD, rampantD, profilPoteau, profilTraverse, f.haunch.enabled);
+  const sousJarret = sousTraverse(p, profilTraverse);
+  const kneeG = genou(p, genouG, rampantG, profilPoteau, profilTraverse, sousJarret);
+  const kneeD = genou(p, genouD, rampantD, profilPoteau, profilTraverse, sousJarret);
 
   // ÉCLISSAGE : au-delà d'une certaine portée, une traverse ne se transporte
   // pas d'un seul tenant. On la débite en deux tronçons raccordés par éclisses,
@@ -294,8 +277,9 @@ function monopente(
   const rampantInverse = normalize(sub(genouG, genouD));
   // Deux genoux, bas et haut : la traverse s'arrête sur une platine à chacun.
   const profilPoteau = profilsFile(p, i).poteau;
-  const kneeG = genou(p, genouG, rampant, profilPoteau, profilTraverse, f.haunch.enabled);
-  const kneeD = genou(p, genouD, rampantInverse, profilPoteau, profilTraverse, f.haunch.enabled);
+  const sousJarret = sousTraverse(p, profilTraverse);
+  const kneeG = genou(p, genouG, rampant, profilPoteau, profilTraverse, sousJarret);
+  const kneeD = genou(p, genouD, rampantInverse, profilPoteau, profilTraverse, sousJarret);
   // Le débord n'existe qu'à l'égout, côté bas : c'est là que la panne de rive est posée.
   poserConsole(members, p, i, file, 'G', genouG, rampant, profilPoteau, profilTraverse);
 
