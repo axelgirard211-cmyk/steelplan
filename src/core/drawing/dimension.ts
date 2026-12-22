@@ -91,14 +91,17 @@ export function coteLineaire(
   let angle = rad2deg(Math.atan2(uy, ux));
   while (angle > 90) angle -= 180;
   while (angle <= -90) angle += 180;
+  // ⚠ Tracée à rebours, la cote garde son texte à l'endroit : il change alors de
+  // côté du trait, et de bout. Sans cela le trait barrait le nombre.
+  const rebours = ux < -1e-9 || (Math.abs(ux) <= 1e-9 && uy < 0);
   const milieu = placeInterieure
     ? pt((a2.x + b2.x) / 2, (a2.y + b2.y) / 2)
     : pt(b2.x + ux * (FLECHE_L * 2 + 1), b2.y + uy * (FLECHE_L * 2 + 1));
 
-  const dTexte = placeInterieure ? 1.0 : 0;
+  const dTexte = placeInterieure ? (rebours ? -1 : 1) : 0;
   s.texte(pt(milieu.x + nx * dTexte, milieu.y + ny * dTexte), texte, {
     hauteur,
-    ancrage: placeInterieure ? 'centre' : 'gauche',
+    ancrage: placeInterieure ? 'centre' : rebours ? 'droite' : 'gauche',
     ligneDeBase: placeInterieure ? 'bas' : 'milieu',
     rotation: angle,
   });

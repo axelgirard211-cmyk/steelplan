@@ -6,12 +6,14 @@ import { DEFAULT_PROJECT } from '../../model/defaults';
 import { TEMPLATES } from '../../model/templates';
 import type { ProjectParams } from '../../model/project';
 import { deg2rad } from '../../math/tolerance';
-import type { DrawEntity } from '../scene';
+import { coteLineaire } from '../dimension';
+import { DrawScene, pt, type DrawEntity, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
 import { sheetDebit } from '../sheets/debit';
 import { sheetFacade, type Face } from '../sheets/facades';
 import { elementsAFabriquer } from '../sheets/element';
 import { sheetFabrication, sheetsTolesAPlat } from '../sheets/fabrication';
+import { coinsDe } from './textesSuperposes';
 
 /**
  * LISIBILITÉ DE LA COTATION SUR LES PLANS D'ATELIER.
@@ -155,4 +157,40 @@ describe('cotation des planches d’atelier', () => {
       }
     }
   });
+});
+
+describe('cote linéaire, quel que soit le sens où on la trace', () => {
+  /*
+   * ⚠ Une façade vue de l'autre côté se cote de droite à gauche. Le texte, ramené
+   * à l'endroit, passait alors SOUS le trait et se trouvait barré ; serrée, la
+   * cote s'écrivait sur la queue de sa flèche.
+   */
+  const o = pt(100, 100);
+  const sens: [string, number][] = [['à droite', 0], ['à gauche', 180], ['en haut', 90], ['en bas', -90], ['en biais', 35], ['en biais, à rebours', 215]];
+
+  /** Le point est-il dans le quadrilatère (convexe) du texte ? */
+  const dedans = (q: Pt, c: readonly Pt[]): boolean =>
+    c.every((a, i) => {
+      const b = c[(i + 1) % c.length] as Pt;
+      return (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x) > 0;
+    });
+
+  for (const [nom, angle] of sens) {
+    for (const [cas, l] of [['large', 60], ['serrée', 5]] as const) {
+      it(`${cas}, tracée ${nom} : aucun trait ne barre le nombre`, () => {
+        const s = new DrawScene();
+        const b = pt(o.x + l * Math.cos(deg2rad(angle)), o.y + l * Math.sin(deg2rad(angle)));
+        coteLineaire(s, o, b, 0, 1234, { attaches: false });
+        const texte = s.entities.find((e) => e.kind === 'texte') as Extract<DrawEntity, { kind: 'texte' }>;
+        const coins = coinsDe(texte);
+        for (const e of s.entities) {
+          if (e.kind !== 'ligne') continue;
+          for (let k = 0; k <= 200; k++) {
+            const q = pt(e.a.x + ((e.b.x - e.a.x) * k) / 200, e.a.y + ((e.b.y - e.a.y) * k) / 200);
+            expect(dedans(q, coins), `${q.x.toFixed(1)} ; ${q.y.toFixed(1)}`).toBe(false);
+          }
+        }
+      });
+    }
+  }
 });
