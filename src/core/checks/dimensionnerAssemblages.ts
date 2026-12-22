@@ -1,7 +1,7 @@
 import { buildProject } from '../build/buildProject';
 import type { StructuralModel } from '../build/types';
-import { getProfile } from '../catalog/index';
-import { BOLT_DIAMETERS, CLASSES_TIGE, type EndPlateParams } from '../model/connections';
+import { findProfile, getProfile } from '../catalog/index';
+import { BOLT_DIAMETERS, CLASSES_TIGE, entraxeSurSemelle, type BoltSpec, type EndPlateParams } from '../model/connections';
 import type { ProjectParams } from '../model/project';
 import { isValid, validateProject } from '../model/validate';
 import type { AssemblageCheck } from './assemblages/types';
@@ -62,13 +62,33 @@ const audessus = (valeurs: readonly number[], v: number): number | null => valeu
 const EP_PLATINE = [12, 15, 18, 20, 25, 30, 35, 40, 45, 50];
 const EP_PIED = [15, 20, 25, 30, 35, 40, 45, 50, 60];
 const EP_GOUSSET = [6, 8, 10, 12, 15, 20, 25];
+const EP_RAIDISSEUR = [10, 12, 15, 20, 25, 30];
 const TIGES = [16, 20, 24, 27, 30];
 
-/** Leviers d'une platine d'about : rangées, diamètre, classe, épaisseur. */
-function leviersPlatine(cle: 'rafterToColumn' | 'ridge', ou: string): Record<'rangees' | 'diametre' | 'classe' | 'epaisseur' | 'soudure', Levier> {
+/** Entraxe de files le plus serré que les poteaux du projet laissent à ce boulon. */
+function entraxeMiniAuGenou(p: ProjectParams, bolt: BoltSpec): number {
+  const ids = [p.frame.columnProfile, ...(p.frame.distinctGableFrame ? [p.frame.gableColumnProfile] : [])];
+  const poteaux = ids.map(findProfile).filter((x) => x?.shape === 'I');
+  return Math.max(0, ...poteaux.map((po) => entraxeSurSemelle(po as { tw: number; r: number }, bolt)));
+}
+
+/** Leviers d'une platine d'about : files, rangées, diamètre, classe, épaisseur. */
+function leviersPlatine(cle: 'rafterToColumn' | 'ridge', ou: string): Record<'files' | 'rangees' | 'diametre' | 'classe' | 'epaisseur' | 'soudure', Levier> {
   const ep = (p: ProjectParams): EndPlateParams => p.connections[cle];
   const poser = (p: ProjectParams, e: EndPlateParams): ProjectParams => ({ ...p, connections: { ...p.connections, [cle]: e } });
   return {
+    /*
+     * Rapprocher les files de l'âme ne coûte rien et raidit tout ce qui plie sous
+     * la traction des boulons. Le congé du poteau, où s'assoit la rondelle, borne.
+     */
+    files: {
+      nom: `entraxe des files de boulons — ${ou}`,
+      valeur: (p) => `${ep(p).gauge} mm`,
+      suivant: (p) => {
+        const mini = entraxeMiniAuGenou(p, ep(p).bolt);
+        return ep(p).gauge > mini ? poser(p, { ...ep(p), gauge: Math.max(mini, ep(p).gauge - 10) }) : null;
+      },
+    },
     rangees: {
       nom: `rangées de boulons — ${ou}`,
       valeur: (p) => String(ep(p).rows),
@@ -79,7 +99,11 @@ function leviersPlatine(cle: 'rafterToColumn' | 'ridge', ou: string): Record<'ra
       valeur: (p) => `M${ep(p).bolt.d}`,
       suivant: (p) => {
         const d = audessus(BOLT_DIAMETERS, ep(p).bolt.d) as EndPlateParams['bolt']['d'] | null;
-        return d ? poser(p, { ...ep(p), bolt: { ...ep(p).bolt, d } }) : null;
+        if (!d) return null;
+        const bolt = { ...ep(p).bolt, d };
+        // Une rondelle plus large repousse les files, si elles serraient déjà le congé.
+        const gauge = cle === 'rafterToColumn' ? Math.max(ep(p).gauge, entraxeMiniAuGenou(p, bolt)) : ep(p).gauge;
+        return poser(p, { ...ep(p), bolt, gauge });
       },
     },
     classe: {
@@ -100,6 +124,34 @@ function leviersPlatine(cle: 'rafterToColumn' | 'ridge', ou: string): Record<'ra
         return t ? poser(p, { ...ep(p), thickness: t }) : null;
       },
     },
+  };
+}
+
+/** Raidisseurs du poteau : les poser à un niveau, puis les épaissir. */
+const RAIDISSEUR = {
+  bas: poserRaidisseur('bas', 'raidisseurs du poteau au droit du jarret'),
+  haut: poserRaidisseur('haut', 'raidisseurs du poteau en tête'),
+  epaisseur: {
+    nom: 'épaisseur des raidisseurs du poteau',
+    valeur: (p: ProjectParams) => `${p.connections.raidisseurs.epaisseur} mm`,
+    suivant: (p: ProjectParams) => {
+      const { raidisseurs } = p.connections;
+      const epaisseur = audessus(EP_RAIDISSEUR, raidisseurs.epaisseur);
+      return (raidisseurs.bas || raidisseurs.haut) && epaisseur
+        ? { ...p, connections: { ...p.connections, raidisseurs: { ...raidisseurs, epaisseur } } }
+        : null;
+    },
+  },
+} satisfies Record<string, Levier>;
+
+function poserRaidisseur(niveau: 'bas' | 'haut', nom: string): Levier {
+  return {
+    nom,
+    valeur: (p) => (p.connections.raidisseurs[niveau] ? 'soudés' : 'aucun'),
+    suivant: (p) =>
+      p.connections.raidisseurs[niveau]
+        ? null
+        : { ...p, connections: { ...p.connections, raidisseurs: { ...p.connections.raidisseurs, [niveau]: true } } },
   };
 }
 
@@ -195,7 +247,15 @@ function leviersPour(a: AssemblageCheck, p: ProjectParams, model: StructuralMode
   const g = a.gouverne;
   if (a.id === 'genou' || a.id === 'faitage') {
     const l = leviersPlatine(a.id === 'genou' ? 'rafterToColumn' : 'ridge', a.id === 'genou' ? 'genou' : 'faîtage');
-    if (g.startsWith('moment')) return [l.rangees, l.diametre, l.classe, l.epaisseur];
+    if (g.includes('raidisseur')) return [RAIDISSEUR.epaisseur];
+    // Ce que le poteau ne reprend pas : ses raidisseurs, au niveau qui en manque.
+    // Celui des deux qui n'y peut rien ne fait pas baisser le taux, et n'est pas gardé.
+    if (g.includes('l’âme du poteau')) return [RAIDISSEUR.bas, RAIDISSEUR.haut, RAIDISSEUR.epaisseur];
+    if (g.startsWith('moment')) {
+      const duPoteau = g.includes('du poteau');
+      return [...(a.id === 'genou' ? [l.files] : []), ...(duPoteau ? [RAIDISSEUR.haut, RAIDISSEUR.bas] : []), l.rangees, l.diametre, l.classe, l.epaisseur];
+    }
+    if (g.startsWith('compression de la semelle')) return [];
     if (g.includes('platine d’about')) return [l.epaisseur, l.diametre];
     // La gorge suit la plus mince des deux tôles : la platine si elle l'est, sinon
     // la semelle — que seule la pleine pénétration dépasse.
@@ -221,9 +281,16 @@ function leviersPour(a: AssemblageCheck, p: ProjectParams, model: StructuralMode
 
 /** La voie à suivre quand aucun réglage ne suffit. */
 function conseil(a: AssemblageCheck): string {
-  if (a.gouverne.startsWith('cordon') || a.gouverne.startsWith('soudure')) {
+  const g = a.gouverne;
+  if (g.startsWith('cordon') || g.startsWith('soudure')) {
     return 'soudure limitée par l’épaisseur de la pièce soudée : profil plus fort, ou jarret plus haut';
   }
+  if (g.startsWith('cisaillement de l’âme du poteau')) {
+    return 'jarret plus haut, ou poteau à l’âme plus épaisse (HEA, HEB) ; une doublure d’âme se calcule à part';
+  }
+  if (g.startsWith('écrasement de l’âme du poteau')) return 'poteau plus fort, ou jarret plus haut';
+  if (g.startsWith('compression de la semelle')) return 'jarret plus haut, ou traverse plus forte : sa semelle comprimée est à bout';
+  if (a.id === 'genou' && g.includes('du poteau')) return 'poteau à semelle plus épaisse, ou jarret plus haut';
   if (a.id.startsWith('tete-')) return 'raidir la traverse de pignon ou revoir l’attache de tête';
   if (a.id === 'pied') return 'massif et ancrage à concevoir avec le bureau d’études béton';
   return 'assemblage à reprendre à la main : aucun réglage disponible ne suffit';

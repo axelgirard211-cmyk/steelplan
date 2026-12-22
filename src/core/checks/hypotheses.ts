@@ -1,3 +1,4 @@
+import { decimal } from '../math/nombre';
 import { hypothesesClimat } from '../climat/index';
 import type { StructuralModel } from '../build/types';
 import type { ProjectParams } from '../model/project';
@@ -24,8 +25,9 @@ export function hypotheses(
     ...hypothesesClimat(p),
     ...hypothesesFroid(model.members.map((m) => m.profileId)),
     `Modèle : portique plan, pieds de poteaux ${pied}, assemblages traverse-poteau supposés rigides.`,
-    `Coefficients partiels γM0 = γM1 = 1,00. Module d’Young E = 210 000 N/mm².`,
-    `Longueur de flambement dans le plan : ${kPoteau.toFixed(2)} × hauteur pour les poteaux, ` +
+    `Coefficients partiels γM0 = γM1 = 1,00 pour les barres et les tôles, γM2 = 1,25 pour les ` +
+      `boulons et les cordons. Module d’Young E = 210 000 N/mm².`,
+    `Longueur de flambement dans le plan : ${decimal(kPoteau, 2)} × hauteur pour les poteaux, ` +
       '1,00 × longueur pour les traverses et membrures.',
     'Imperfection d’aplomb φ = φ0·αh·αm (EN 1993-1-1 § 5.3.2) représentée par des forces ' +
       'horizontales équivalentes φ·V, ajoutées à toutes les combinaisons.',
@@ -40,10 +42,10 @@ export function hypotheses(
           : 'très souple';
     h.push(
       `Sensibilité au second ordre : αcr = ${
-        Number.isFinite(sens.alphaCr) ? sens.alphaCr.toFixed(1) : '∞'
+        Number.isFinite(sens.alphaCr) ? decimal(sens.alphaCr, 1) : '∞'
       } (EN 1993-1-1 § 5.2.1), ossature ${nom}` +
         (sens.amplification > 1
-          ? `, efforts multipliés par ${sens.amplification.toFixed(2)}.`
+          ? `, efforts multipliés par ${decimal(sens.amplification, 2)}.`
           : '.'),
     );
     if (sens.classe === 'instable') {
@@ -60,7 +62,7 @@ export function hypotheses(
 
   if (model.spacings.purlins > 0) {
     h.push(
-      `Longueur de déversement des traverses : ${model.spacings.purlins.toFixed(0)} mm, ` +
+      `Longueur de déversement des traverses : ${decimal(model.spacings.purlins, 0)} mm, ` +
         'soit l’entraxe réel des pannes — cela suppose la semelle comprimée maintenue. ' +
         'En zone de moment négatif (jarret) et sous soulèvement, c’est la semelle inférieure ' +
         'qui est comprimée : un bracon est alors nécessaire.',
@@ -70,7 +72,7 @@ export function hypotheses(
   }
   if (model.spacings.rails > 0) {
     h.push(
-      `Maintien latéral des poteaux : ${model.spacings.rails.toFixed(0)} mm, entraxe réel des lisses.`,
+      `Maintien latéral des poteaux : ${decimal(model.spacings.rails, 0)} mm, entraxe réel des lisses.`,
     );
   }
 
@@ -106,6 +108,17 @@ export function hypotheses(
       `pannes L/${p.loads.deflection.purlin}, lisses L/${p.loads.deflection.rail}, ` +
       `déplacement en tête de poteau H/${p.loads.deflection.columnDrift}.`,
   );
+  if (p.frame.enabled) {
+    const { haut, bas, epaisseur } = p.connections.raidisseurs;
+    const ou = haut && bas ? 'en tête et au pied du jarret' : haut ? 'en tête' : 'au pied du jarret';
+    h.push(
+      'Genou et faîtage : méthode des composants (EN 1993-1-8 § 6.2), dans les deux sens de ' +
+        'flexion. Platine et semelle du poteau fléchies, rangée par rangée et par groupes ; âmes ' +
+        'tendues ; âme du poteau écrasée et cisaillée ; semelle comprimée, boulons et cordons. ' +
+        (haut || bas ? `Poteau raidi ${ou}, plats de ${epaisseur} mm. ` : 'Poteau sans raidisseur. ') +
+        'La rigidité des nœuds (§ 5.2) et la pointe du jarret ne sont pas vérifiées.',
+    );
+  }
   if (p.truss.enabled) {
     h.push(
       'Treillis : membrures continues, montants et diagonales articulés à leurs abouts — ' +

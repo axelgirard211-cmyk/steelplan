@@ -1,3 +1,4 @@
+import { decimal } from '../math/nombre';
 import { rect, type Rect } from '../catalog/geom';
 import type { ColdProfile } from '../catalog/types';
 import { GAMMA_M0 } from './coefficients';
@@ -200,11 +201,11 @@ export function sectionEfficace(
 
   const gouverne =
     chiD < 0.99
-      ? `flambement par distorsion de la lèvre (χd = ${chiD.toFixed(2)})`
+      ? `flambement par distorsion de la lèvre (χd = ${decimal(chiD, 2)})`
       : rhoFlange < 0.99
-        ? `voilement local de l’aile comprimée (ρ = ${rhoFlange.toFixed(2)})`
+        ? `voilement local de l’aile comprimée (ρ = ${decimal(rhoFlange, 2)})`
         : rhoWeb < 0.99
-          ? `voilement local de l’âme (ρ = ${rhoWeb.toFixed(2)})`
+          ? `voilement local de l’âme (ρ = ${decimal(rhoWeb, 2)})`
           : 'section entièrement efficace';
 
   return {

@@ -9,6 +9,7 @@ import type { ProjectParams } from './project';
 import { CLASSES_EXECUTION } from './atelier';
 import { verifierChiffrage } from './validationChiffrage';
 import { verifierEnveloppe } from './validationEnveloppe';
+import { verifierGenou } from './validationGenou';
 
 export type IssueLevel = 'erreur' | 'avertissement';
 
@@ -289,6 +290,7 @@ export function validateProject(p: ProjectParams): Issue[] {
   };
   platine('connections.rafterToColumn', p.connections.rafterToColumn);
   platine('connections.ridge', p.connections.ridge);
+  if (p.frame.enabled) verifierGenou(p, err, warn);
 
   // Éclisse posée : bornée comme une platine (un million de rangées figeait la génération).
   if (p.connections.splice.enabled) {

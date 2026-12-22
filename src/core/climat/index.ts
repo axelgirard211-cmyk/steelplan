@@ -1,3 +1,4 @@
+import { decimal } from '../math/nombre';
 import { buildingLength, leftSlopeRad, ridgeHeight } from '../model/grid';
 import type { ProjectParams } from '../model/project';
 import { rad2deg } from '../math/tolerance';
@@ -183,29 +184,29 @@ export function hypothesesClimat(p: ProjectParams): string[] {
   const n = c.neige;
   const v = c.vent;
   const z = (x: readonly [number, number]): string =>
-    `${x[0].toFixed(2)} / ${x[1].toFixed(2)}`;
+    `${decimal(x[0], 2)} / ${decimal(x[1], 2)}`;
 
   const out = [
-    `Neige EN 1991-1-3 : région ${n.sol.zone} à ${n.sol.altitude} m ⇒ sk = ${n.sol.sk.toFixed(2)} kN/m², ` +
-      `µ1 = ${n.mu1.toFixed(2)} ⇒ s = ${n.s.toFixed(2)} kN/m².`,
+    `Neige EN 1991-1-3 : région ${n.sol.zone} à ${n.sol.altitude} m ⇒ sk = ${decimal(n.sol.sk, 2)} kN/m², ` +
+      `µ1 = ${decimal(n.mu1, 2)} ⇒ s = ${decimal(n.s, 2)} kN/m².`,
     ...repartition,
-    `Vent EN 1991-1-4 : région ${p.site.zoneVent}, terrain ${p.site.terrain}, ze = ${v.ze.toFixed(1)} m ⇒ ` +
-      `vb = ${v.vb.toFixed(0)} m/s, vm = ${v.vm.toFixed(1)} m/s, qp = ${v.qp.toFixed(3)} kN/m².`,
-    `Coefficients de paroi : D = ${c.paroi.D.toFixed(2)} (au vent), E = ${c.paroi.E.toFixed(2)} (sous le vent), ` +
-      `A ${c.paroi.A.toFixed(1)} · B ${c.paroi.B.toFixed(1)} · C ${c.paroi.C.toFixed(1)} (parois parallèles au vent).`,
+    `Vent EN 1991-1-4 : région ${p.site.zoneVent}, terrain ${p.site.terrain}, ze = ${decimal(v.ze, 1)} m ⇒ ` +
+      `vb = ${decimal(v.vb, 0)} m/s, vm = ${decimal(v.vm, 1)} m/s, qp = ${decimal(v.qp, 3)} kN/m².`,
+    `Coefficients de paroi : D = ${decimal(c.paroi.D, 2)} (au vent), E = ${decimal(c.paroi.E, 2)} (sous le vent), ` +
+      `A ${decimal(c.paroi.A, 1)} · B ${decimal(c.paroi.B, 1)} · C ${decimal(c.paroi.C, 1)} (parois parallèles au vent).`,
     `Coefficients de toiture, vent de travers (négatif / positif) : F ${z(c.toiture.F)} · G ${z(c.toiture.G)} · ` +
       `H ${z(c.toiture.H)} · I ${z(c.toiture.I)} · J ${z(c.toiture.J)}.`,
     'Portiques : vent PAR ZONES, en huit cas — de travers dans les deux sens, versant au vent aspiré ' +
-      `(cpi +${CPI_POSITIF.toFixed(1)} puis ${CPI_NEGATIF.toFixed(1)}) ou poussé (cpi ${CPI_NEGATIF.toFixed(1)}), ` +
-      `puis sur pignon (cpi +${CPI_POSITIF.toFixed(1)} puis ${CPI_NEGATIF.toFixed(1)}). Chaque paroi reçoit qp × (cpe − cpi) ` +
+      `(cpi +${decimal(CPI_POSITIF, 1)} puis ${decimal(CPI_NEGATIF, 1)}) ou poussé (cpi ${decimal(CPI_NEGATIF, 1)}), ` +
+      `puis sur pignon (cpi +${decimal(CPI_POSITIF, 1)} puis ${decimal(CPI_NEGATIF, 1)}). Chaque paroi reçoit qp × (cpe − cpi) ` +
       'de sa zone : D et E sur les long-pans, F à J en toiture, A à C et F à I sous vent de pignon. Le portique ' +
       'courant reçoit la bande de la première file intérieure, la plus exposée.',
-    `Pannes : succion de la bande de rive G, cpe = ${c.cpePannes.toFixed(2)}, augmentée de cpi = +${CPI_POSITIF.toFixed(2)} ; ` +
-      `lisses et potelets : pression D, augmentée de cpi = ${CPI_NEGATIF.toFixed(2)}. La pointe des angles F ` +
-      `(${c.zonage.cpePointe.toFixed(2)}) dimensionne la fixation du bac, que SteelPlan ne vérifie pas.`,
+    `Pannes : succion de la bande de rive G, cpe = ${decimal(c.cpePannes, 2)}, augmentée de cpi = +${decimal(CPI_POSITIF, 2)} ; ` +
+      `lisses et potelets : pression D, augmentée de cpi = ${decimal(CPI_NEGATIF, 2)}. La pointe des angles F ` +
+      `(${decimal(c.zonage.cpePointe, 2)}) dimensionne la fixation du bac, que SteelPlan ne vérifie pas.`,
     'Coefficients cpe,10 RECOMMANDÉS par l’EN 1991-1-4 (tableaux 7.1, 7.3a-b, 7.4a-b). L’annexe nationale ' +
       'française remplace le tableau 7.4a : ses valeurs ne sont pas appliquées ici et sont à contrôler.',
-    `Pression intérieure prise à +${CPI_POSITIF.toFixed(2)} et à ${CPI_NEGATIF.toFixed(2)} (EN 1991-1-4 § 7.2.9), ` +
+    `Pression intérieure prise à +${decimal(CPI_POSITIF, 2)} et à ${decimal(CPI_NEGATIF, 2)} (EN 1991-1-4 § 7.2.9), ` +
       'bâtiment sans face dominante.',
     'Vent sur pignon : la pression sur le pignon lui-même descend par les potelets et la poutre au vent, ' +
       'calculés par le cheminement simplifié des contreventements.',
@@ -213,13 +214,13 @@ export function hypothesesClimat(p: ProjectParams): string[] {
   if (p.site.altitude > ALTITUDE_PSI_NEIGE) {
     out.push(
       `Site à ${p.site.altitude} m, au-dessus de ${ALTITUDE_PSI_NEIGE} m : ψ0 de la neige porté à ` +
-        `${facteursEffectifs(p).psi0Neige.toFixed(2)} (NF EN 1990/NA, tableau A1.1).`,
+        `${decimal(facteursEffectifs(p).psi0Neige, 2)} (NF EN 1990/NA, tableau A1.1).`,
     );
   }
   if (n.sAccidentelle > 0) {
     out.push(
-      `Région ${n.sol.zone} : charge de neige ACCIDENTELLE sAd = ${n.sol.sAd.toFixed(2)} kN/m² au sol, ` +
-        `soit ${n.sAccidentelle.toFixed(2)} kN/m² en toiture, vérifiée sous combinaison accidentelle.`,
+      `Région ${n.sol.zone} : charge de neige ACCIDENTELLE sAd = ${decimal(n.sol.sAd, 2)} kN/m² au sol, ` +
+        `soit ${decimal(n.sAccidentelle, 2)} kN/m² en toiture, vérifiée sous combinaison accidentelle.`,
     );
   }
   return out;

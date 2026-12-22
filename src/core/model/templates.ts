@@ -10,8 +10,10 @@ import type { ProjectParams } from './project';
  * l'utilisateur à ignorer les taux de travail dès sa première ouverture — c'est
  * exactement le contraire de ce qu'on veut.
  *
- * Les profils retenus ci-dessous sont ceux qui sortent vérifiés du module de
- * calcul avec les charges du gabarit ; un test le contrôle à chaque exécution.
+ * Les profils ET les assemblages retenus ci-dessous sont ceux qui sortent
+ * vérifiés du module de calcul avec les charges du gabarit ; un test le contrôle
+ * à chaque exécution. ⚠ Il ne regardait que les barres : le bâtiment industriel
+ * s'ouvrait sur des pieds de poteaux à 2,06, tiges d'ancrage en traction.
  */
 
 export interface Template {
@@ -47,6 +49,7 @@ function derive(patch: {
   };
   columnBase?: Partial<ProjectParams['connections']['columnBase']>;
   rafterToColumn?: Partial<ProjectParams['connections']['rafterToColumn']>;
+  gusset?: Partial<ProjectParams['connections']['gusset']>;
 }): ProjectParams {
   const d = DEFAULT_PROJECT;
   return {
@@ -77,6 +80,7 @@ function derive(patch: {
       ...d.connections,
       columnBase: { ...d.connections.columnBase, ...patch.columnBase },
       rafterToColumn: { ...d.connections.rafterToColumn, ...patch.rafterToColumn },
+      gusset: { ...d.connections.gusset, ...patch.gusset },
     },
     freeMembers: [],
   };
@@ -150,7 +154,11 @@ export const TEMPLATES: readonly Template[] = [
         // Équipements suspendus : ponts, gaines, éclairage.
         loads: { loads: { permanent: 0.4, exploitation: 0.4, neige: 0.55 } },
         // Sous un HEA 500, la platine de 550 mm mettait les tiges sous la semelle.
-        columnBase: { length: 700, width: 400 },
+        // Le moment d'encastrement tire sur les tiges : M30 de classe 8.8.
+        columnBase: { length: 700, width: 400, thickness: 40, anchorDiameter: 30, anchorClass: '8.8' },
+        // Le congé d'un HEA 500 est large : à 100 mm, la rondelle portait dessus.
+        rafterToColumn: { gauge: 110 },
+        gusset: { thickness: 12, bolt: { d: 20, cls: '8.8' } },
       }),
   },
 
@@ -218,7 +226,8 @@ export const TEMPLATES: readonly Template[] = [
           columnProfile: 'IPE 270',
           rafterProfile: 'IPE 240',
           baseFixity: 'encastre',
-          haunch: { enabled: false, length: 800, depth: 400 },
+          // Sans jarret, l'âme mince d'un IPE 270 ne passait pas le cisaillement du genou.
+          haunch: { enabled: true, length: 800, depth: 400 },
         },
         secondary: {
           purlins: { profile: 'IPE 160', spacing: 1300, sagBars: { enabled: true, rows: 1, diameter: 16 } },
@@ -228,9 +237,8 @@ export const TEMPLATES: readonly Template[] = [
         enveloppe: { bardage: { longPanGauche: false, pignonOuest: false, pignonEst: false } },
         // Toiture légère très sensible au soulèvement.
         loads: { loads: { permanent: 0.12, neige: 0.45, ventPression: 0.7, ventDepression: 1.1 } },
-        // Sans jarret, la platine n'a que la hauteur d'un IPE 240 : six rangées de
-        // M20 s'y seraient touchées (30 mm d'entraxe pour 48 au minimum).
-        rafterToColumn: { rows: 4 },
+        // Semelle de 135 mm : des M20 à 100 mm d'entraxe s'y perçaient à 17 mm du bord.
+        rafterToColumn: { rows: 4, thickness: 15, gauge: 75, bolt: { d: 16, cls: '10.9' } },
       }),
   },
 ];

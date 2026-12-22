@@ -185,8 +185,10 @@ describe('invariant — chaque tôle soudée l’est sur la bonne pièce', () =>
           // Le plat d'about d'un tube est soudé sur les deux lèvres de sa fente :
           // deux cordons, chacun entre le tube et le plat.
           // La platine d'about d'une barre en I : ses deux semelles et son âme.
+          // Un raidisseur : les deux semelles du poteau, puis son âme, chacune à sa gorge.
           const about = pl.kind === 'platine-about' && /-PL[AFC]$/.test(pl.id);
-          const attendus = pl.kind === 'plat-tube' ? 2 : about ? 3 : 1;
+          const deux = pl.kind === 'plat-tube' || pl.kind === 'raidisseur';
+          const attendus = deux ? 2 : about ? 3 : 1;
           // Le cordon est déposé sur le porteur, ou sur une tôle déjà soudée sur
           // lui : le gousset de tête du potelet de faîtage, sous la platine.
           const surLePorteur = (id: string): boolean =>
@@ -284,9 +286,11 @@ describe('invariant — jarrets et échantignolles font partie de leur traverse'
     expect(traverses.every((e) => e.pieces.length > 0)).toBe(true);
     // Et chaque traverse emporte sa platine de genou.
     expect(traverses.some((e) => e.toles.some((t) => t.position.includes('traverse-poteau')))).toBe(true);
-    // Un poteau ne porte que sa platine de pied et les goussets de ses palées.
+    // Un poteau ne porte que sa platine de pied, ses raidisseurs et les goussets de ses palées.
     const poteaux = elements.filter((e) => e.membre.role === 'poteau');
-    expect(poteaux.every((e) => e.toles.every((t) => t.kind === 'platine-pied' || t.kind === 'gousset-cv'))).toBe(true);
+    const siennes = new Set(['platine-pied', 'raidisseur', 'gousset-cv']);
+    expect(poteaux.every((e) => e.toles.every((t) => siennes.has(t.kind)))).toBe(true);
+    expect(poteaux.every((e) => e.toles.filter((t) => t.kind === 'raidisseur').length === 4)).toBe(true);
   });
 });
 

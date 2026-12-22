@@ -18,8 +18,7 @@ import type { ProjectParams } from '../model/project';
 import { longueurMaille, longueurMaintien, verifierElement } from './element';
 import { kFlambementPlan } from './buckling';
 import { cmDepuisDiagramme, type TronconMoment } from './interaction';
-import { effortsAuxNoeuds, verifierAssemblages } from './assemblages/index';
-import type { EffortsAssemblage } from './assemblages/platineAbout';
+import { effortsAuxNoeuds, verifierAssemblages, type EffortsDuPortique } from './assemblages/index';
 import { sensibilite, type SensibiliteSecondOrdre } from '../analysis/secondOrdre';
 import { EnveloppeReactions } from './reactions';
 import { checkSecondary } from './secondary';
@@ -152,10 +151,7 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
    */
   let pireSensibilite: SensibiliteSecondOrdre | null = null;
   const courses = new Map<string, CoursePotelet>();
-  const effortsAssemblages: {
-    genou: EffortsAssemblage | null;
-    faitage: EffortsAssemblage | null;
-  }[] = [];
+  const effortsAssemblages: EffortsDuPortique[] = [];
 
   for (const { fm, tributary, represente } of perimetre === 'secondaire' ? [] : aVerifier) {
     const chargé = { ...fm, tributary };
@@ -186,10 +182,16 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
       releverReactions(enveloppe, chargé, res, comb, represente, files);
       // Flèche de la traverse de RIVE au droit des potelets : la course de leurs oblongs.
       if (comb.kind === 'ELS' && Math.abs(fm.x - (files[0] ?? 0)) < 1) releverCourses(model, fm, res, comb, courses);
-      // ⚠ Seul le portique COURANT sert aux assemblages : il est le plus
-      // sollicité, et c'est un seul détail qui part en atelier pour tous.
-      if (tributary >= p.grid.baySpacing) {
-        effortsAssemblages.push(effortsAuxNoeuds(chargé, res, comb));
+      /*
+       * ⚠ Les DEUX portiques servent aux assemblages. Un seul détail part en
+       * atelier pour tous, mais il ne se pose pas sur les mêmes profils : un
+       * portique de pignon distinct reçoit la même platine sur un poteau plus
+       * mince. Et un bâtiment d'une seule travée n'a que des portiques de rive :
+       * à ne lire que le courant, son genou n'était pas vérifié du tout.
+       */
+      if (comb.kind === 'ELU') {
+        const portique = tributary >= p.grid.baySpacing ? 'portique courant' : 'portique de rive';
+        effortsAssemblages.push(effortsAuxNoeuds(chargé, res, comb, { amplification: sens.amplification, portique }));
       }
     }
   }

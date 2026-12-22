@@ -1,3 +1,4 @@
+import { decimal } from '../../math/nombre';
 import type { Plate, StructuralModel } from '../../build/types';
 import { getGrade, getProfile } from '../../catalog/index';
 import type { Pt2 } from '../../geometry/section';
@@ -127,7 +128,7 @@ export function verifierAttachesDeContreventement(
         id: `cv-${t.mark}`,
         libelle: `Attache de diagonale ${t.mark} — ${tube.position.split(/ — |,/)[0]}, sur ${getProfile(appui.profileId).id}`,
         boulon: `${nB} × ${designationBoulon(bolt)}`,
-        sollicitations: `N = ${(N / 1000).toFixed(1).replace('.', ',')} kN (traction de la diagonale)`,
+        sollicitations: `N = ${decimal(N / 1000, 1)} kN (traction de la diagonale)`,
         combinaison: t.combinaison,
         verifs,
         nonCouvert: NON_COUVERT,

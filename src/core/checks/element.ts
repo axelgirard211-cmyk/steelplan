@@ -1,3 +1,4 @@
+import { decimal } from '../math/nombre';
 import { fyForThickness, getGrade, getProfile } from '../catalog/index';
 import type { Profile, SteelGradeId } from '../catalog/types';
 import type { MemberRole } from '../geometry/member';
@@ -113,7 +114,7 @@ export function verifierElement(
   const froid = p.shape === 'Z' || p.shape === 'C';
   if (c.cls === 4 && !froid) {
     avertissements.push(
-      `Section de classe 4 (${c.gouverne} : ${c.rapport.toFixed(1)} > ${c.limite.toFixed(1)}) : ` +
+      `Section de classe 4 (${c.gouverne} : ${decimal(c.rapport, 1)} > ${decimal(c.limite, 1)}) : ` +
         'le voilement local n’est pas couvert, résultat indicatif uniquement.',
     );
   }
@@ -125,7 +126,7 @@ export function verifierElement(
   if (reduc < 1) {
     avertissements.push(
       `Effort tranchant supérieur à la moitié de la résistance plastique : ` +
-        `limite d’élasticité réduite de ${((1 - reduc) * 100).toFixed(0)} % dans l’âme.`,
+        `limite d’élasticité réduite de ${decimal((1 - reduc) * 100, 0)} % dans l’âme.`,
     );
   }
   const fyRed = fy * reduc;
@@ -209,7 +210,7 @@ export function verifierElement(
 
   if (xz.lambdaBar > 3) {
     avertissements.push(
-      `Élancement hors plan λ̄ = ${xz.lambdaBar.toFixed(1)} : élément très élancé, ` +
+      `Élancement hors plan λ̄ = ${decimal(xz.lambdaBar, 1)} : élément très élancé, ` +
         'maintiens latéraux à revoir.',
     );
   }
@@ -222,7 +223,7 @@ export function verifierElement(
   const el = elancement(p, role, l.lcrY, l.lcrZ);
   if (el.ratio > 1) {
     avertissements.push(
-      `Élancement λ = ${el.lambda.toFixed(0)} au-delà de la limite de bonne pratique ` +
+      `Élancement λ = ${decimal(el.lambda, 0)} au-delà de la limite de bonne pratique ` +
         `(${el.limite}) : barre trop fine pour être montée et tenue droite.`,
     );
   }

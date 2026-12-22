@@ -1,3 +1,4 @@
+import { decimal } from '../math/nombre';
 import { getProfile } from '../catalog/index';
 import { gablePostStations } from '../build/buildSecondary';
 import type { StructuralModel } from '../build/types';
@@ -275,8 +276,8 @@ function verifier(
     // Le libellé de combinaison ne dit pas le sens du vent : on l'écrit ici.
     ...(sensVent === 'pousse'
       ? [
-          `Vent examiné dans les deux sens : dépression ${q.wToit.toFixed(2)} kN/m² et pression ` +
-            `descendante ${ventDescendant(p, q).toFixed(2)} kN/m² (EN 1991-1-4 tab. 7.4a, cpi = −0,3).`,
+          `Vent examiné dans les deux sens : dépression ${decimal(q.wToit, 2)} kN/m² et pression ` +
+            `descendante ${decimal(ventDescendant(p, q), 2)} kN/m² (EN 1991-1-4 tab. 7.4a, cpi = −0,3).`,
         ]
       : []),
   ];
@@ -353,8 +354,8 @@ function semelleLibreComprimee(
   return {
     ratio: pire.ratio,
     message:
-      `Semelle libre comprimée (EN 1993-1-3 § 10.1.4) : λfz = ${pire.lambda.toFixed(2)}, ` +
-      `χLT = ${pire.chi.toFixed(2)} sur ${(lfz / 1000).toFixed(2)} m entre maintiens, sans ` +
+      `Semelle libre comprimée (EN 1993-1-3 § 10.1.4) : λfz = ${decimal(pire.lambda, 2)}, ` +
+      `χLT = ${decimal(pire.chi, 2)} sur ${decimal(lfz / 1000, 2)} m entre maintiens, sans ` +
       'maintien attribué au bac (conservatif). La flexion latérale de la semelle libre n’est PAS ' +
       'calculée : à vérifier sur les tables du fabricant.' +
       liernes,

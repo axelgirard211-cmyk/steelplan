@@ -1,3 +1,4 @@
+import { decimal } from '../../math/nombre';
 import { getGrade, getProfile } from '../../catalog/index';
 import type { SteelGradeId } from '../../catalog/types';
 import {
@@ -192,7 +193,7 @@ function verifierCas(c: ContextePied, r: Reaction): AssemblageCheck {
     libelle: c.libelle,
     boulon: `${cb.anchorCount} tiges M${cb.anchorDiameter} ${cb.anchorClass}`,
     // N, V et M d'une même combinaison ; N négatif : soulèvement.
-    sollicitations: `N = ${r.fz.toFixed(1)} kN · V = ${r.fy.toFixed(1)} kN · M = ${r.m.toFixed(1)} kN·m`,
+    sollicitations: `N = ${decimal(r.fz, 1)} kN · V = ${decimal(r.fy, 1)} kN · M = ${decimal(r.m, 1)} kN·m`,
     combinaison: r.combinaison,
     verifs,
     nonCouvert,

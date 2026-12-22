@@ -160,7 +160,7 @@ describe('assemblages du projet', () => {
     const genou = R.assemblages.find((a) => a.id === 'genou');
     const faitage = R.assemblages.find((a) => a.id === 'faitage');
     expect(genou && faitage).toBeTruthy();
-    const m = (s: string): number => Number(/M = ([\d.-]+)/.exec(s)?.[1] ?? 0);
+    const m = (s: string): number => Number((/M = ([\d,-]+)/.exec(s)?.[1] ?? '0').replace(',', '.'));
     expect(m(genou!.sollicitations)).toBeGreaterThan(m(faitage!.sollicitations));
   });
 
@@ -173,7 +173,7 @@ describe('assemblages du projet', () => {
       (P.grid.baySpacing / 1000);
     const isostatique = (q * (P.grid.span / 1000) ** 2) / 8;
     const genou = R.assemblages.find((a) => a.id === 'genou');
-    const m = Number(/M = ([\d.-]+)/.exec(genou?.sollicitations ?? '')?.[1] ?? 0);
+    const m = Number((/M = ([\d,-]+)/.exec(genou?.sollicitations ?? '')?.[1] ?? '0').replace(',', '.'));
     expect(m, `${m} kN·m pour ${isostatique.toFixed(0)} isostatique`).toBeLessThan(isostatique);
     expect(m).toBeGreaterThan(isostatique * 0.3);
   });

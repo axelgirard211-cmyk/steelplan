@@ -126,6 +126,7 @@ export const DEFAULT_PROJECT: ProjectParams = {
       overhang: 40,
       soudureSemelles: 'angle',
     },
+    raidisseurs: { bas: true, haut: true, epaisseur: 15 },
     ridge: {
       thickness: 20,
       bolt: { d: 20, cls: '10.9' },

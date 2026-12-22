@@ -3,6 +3,7 @@ import { holeSignature } from '../geometry/holes';
 import { notchSignature } from '../geometry/notches';
 import { cutAngleDeg, cutLengths, memberFrame, type Member, type MemberRole } from '../geometry/member';
 import { dot, scale, add, sub, type Vec3 } from '../math/vec3';
+import { longueurSemelleJarret } from './jarret';
 import type { Haunch, Plate } from './types';
 
 /**
@@ -86,7 +87,15 @@ export function assignMarks(members: readonly Member[]): Member[] {
   });
 }
 
-/** Même principe pour les jarrets, regroupés sur profil + longueur + hauteur. */
+/**
+ * Même principe pour les jarrets, regroupés sur profil, longueur, hauteur — et
+ * semelle.
+ *
+ * ⚠ Leur racine est d'aplomb, leur dos suit la traverse : sous une toiture à une
+ * seule pente, le jarret du poteau bas s'ouvre et celui du poteau haut se ferme.
+ * Même longueur, même hauteur, et pourtant deux pièces : ils portaient un seul
+ * repère, donc un seul plan de découpe, faux pour l'un des deux.
+ */
 export function assignHaunchMarks(haunches: readonly Haunch[]): Haunch[] {
   const parSignature = new Map<string, string>();
   let n = 0;
@@ -94,7 +103,7 @@ export function assignHaunchMarks(haunches: readonly Haunch[]): Haunch[] {
     const l = Math.round(
       Math.hypot(h.tip.x - h.root.x, h.tip.y - h.root.y, h.tip.z - h.root.z),
     );
-    const sig = `${h.profileId}|${h.grade}|${l}|${Math.round(h.rootDepth)}`;
+    const sig = `${h.profileId}|${h.grade}|${l}|${Math.round(h.rootDepth)}|${Math.round(longueurSemelleJarret(h))}`;
     let mark = parSignature.get(sig);
     if (!mark) {
       n += 1;
@@ -125,6 +134,7 @@ export function assignPlateMarks(plates: readonly Plate[]): Plate[] {
     'plat-tube': 'PC',
     'gousset-tete': 'GT',
     'attache-lisse': 'AL',
+    raidisseur: 'RD',
   };
   const parSignature = new Map<string, string>();
   const compteurs = new Map<string, number>();

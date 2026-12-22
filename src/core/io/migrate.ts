@@ -46,9 +46,21 @@ const MIGRATIONS: Readonly<Record<number, Migration>> = {
    * reçoit DÉSACTIVÉS : son prix a peut-être déjà été remis à un client, il ne
    * doit pas prendre vingt mille euros de bac à l'ouverture. Le chiffrage les
    * nomme parmi les postes non chiffrés, et une case les ajoute.
+   *
+   * Même règle pour les raidisseurs de poteau, arrivés au même format : ses plans
+   * ne les montraient pas, et ses poteaux sont peut-être déjà débités. L'âme nue
+   * du genou est maintenant vérifiée, et peut sortir au-delà de 1 : c'est
+   * l'affaire de la vérification, pas de la relecture du fichier.
    */
-  5: (raw) => ({ enveloppe: { couverture: { enabled: false }, bardage: { enabled: false } }, ...raw }),
+  5: (raw) => {
+    const lues = raw['connections'];
+    const connections =
+      lues === undefined || estObjet(lues) ? { connections: { raidisseurs: { bas: false, haut: false }, ...lues } } : {};
+    return { enveloppe: { couverture: { enabled: false }, bardage: { enabled: false } }, ...raw, ...connections };
+  },
 };
+
+const estObjet = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export class FormatError extends Error {
   constructor(message: string) {

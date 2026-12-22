@@ -86,7 +86,7 @@ function largeurTexte(texte: string, hauteur: number): number {
  * dessin, et les compter rognerait inutilement la place disponible sur les bords
  * de la planche.
  */
-function textesDeLaScene(s: DrawScene): Boite[] {
+export function textesDeLaScene(s: DrawScene): Boite[] {
   const out: Boite[] = [];
   for (const e of s.entities) {
     if (e.kind !== 'texte') continue;
@@ -105,7 +105,7 @@ function textesDeLaScene(s: DrawScene): Boite[] {
   return out;
 }
 
-function chevauche(a: Boite, b: Boite, marge: number): boolean {
+export function chevauche(a: Boite, b: Boite, marge: number): boolean {
   return (
     a.x0 - marge < b.x1 && b.x0 - marge < a.x1 && a.y0 - marge < b.y1 && b.y0 - marge < a.y1
   );
@@ -122,7 +122,7 @@ const MARGE = 1.2;
  * part — c'est-à-dire précisément la longue panne au-dessus de laquelle on
  * essaie d'écrire.
  */
-function segmentCoupeBoite(a: Pt, b: Pt, r: Boite): boolean {
+export function segmentCoupeBoite(a: Pt, b: Pt, r: Boite): boolean {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   let t0 = 0;
