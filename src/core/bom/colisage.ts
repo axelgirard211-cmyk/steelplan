@@ -1,4 +1,4 @@
-import type { StructuralModel } from '../build/types';
+import type { Plate, StructuralModel } from '../build/types';
 import { plateMassKg } from '../build/buildProject';
 import { elementsAFabriquer, tolesLibres } from '../drawing/sheets/element';
 import { cutLengths, type MemberRole } from '../geometry/member';
@@ -73,12 +73,15 @@ export interface Colisage {
 }
 
 /**
- * Phases de montage, dans l'ordre où la grue les prend.
+ * Phases de montage, dans l'ordre où la grue les prend. L'ordre de montage du
+ * chantier les reprend : un colisage qui en suivrait un autre le ferait mentir.
  *
- * Elles reprennent celles du plan de repérage : un colisage qui suivrait un
- * autre ordre ferait mentir le plan de montage.
+ * ⚠ Les contreventements viennent AVANT l'ossature secondaire, et ce n'est pas
+ * un détail d'ordonnancement : tant qu'une travée n'est pas contreventée, elle
+ * ne tient que par la grue. Poser les pannes d'abord revient à charger une
+ * structure qui n'est pas encore stable.
  */
-const PHASES: readonly { readonly titre: string; readonly roles: readonly MemberRole[] }[] = [
+export const PHASES: readonly { readonly titre: string; readonly roles: readonly MemberRole[] }[] = [
   { titre: '1 — Poteaux et potelets', roles: ['poteau', 'potelet'] },
   {
     titre: '2 — Traverses et fermes',
@@ -89,6 +92,12 @@ const PHASES: readonly { readonly titre: string; readonly roles: readonly Member
   { titre: '4 — Pannes, lisses et liernes', roles: ['panne', 'lisse', 'chevetre', 'lierne', 'attache', 'equerre'] },
   { titre: '5 — Pièces ajoutées au projet', roles: ['libre'] },
 ];
+
+/**
+ * Les barres qu'une tôle libre accompagne : celles d'une palée pour son gousset,
+ * les traverses éclissées et les fermes pour toutes les autres.
+ */
+export const roleDeLaTole = (pl: Pick<Plate, 'kind'>): MemberRole => (pl.kind === 'gousset-cv' ? 'contreventement' : 'traverse');
 
 export function colisage(
   model: StructuralModel,
@@ -134,8 +143,7 @@ export function colisage(
     libres.set(pl.mark, {
       mark: pl.mark,
       profileId: `Tôle ép. ${pl.thickness}`,
-      // Elles accompagnent les traverses éclissées et les fermes qu'elles assemblent.
-      role: 'traverse',
+      role: roleDeLaTole(pl),
       quantite: 1,
       longueur: Math.max(Math.max(...ys) - Math.min(...ys), Math.max(...zs) - Math.min(...zs)),
       unitaire: plateMassKg(pl),

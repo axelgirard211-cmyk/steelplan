@@ -13,3 +13,6 @@ export const decimal = (v: number, decimales: number): string => {
 
 /** Longueur en mètres, sans zéro inutile : « 12 m », « 2,8 m ». */
 export const enMetres = (mm: number): string => `${String(mm / 1000).replace('.', ',')} m`;
+
+/** « 36 056 » : par tranches de trois chiffres, l'espace insécable que l'imprimante connaît. */
+export const milliers = (v: number): string => String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');

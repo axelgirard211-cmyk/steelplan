@@ -1,7 +1,7 @@
 import type { StructuralModel } from '../../build/types';
 import { piedsDuBatiment, scellements, surLeSol, type Pied, type Scellement } from '../../bom/scellements';
 import type { ChecksReport } from '../../checks/types';
-import { decimal } from '../../math/nombre';
+import { decimal, milliers } from '../../math/nombre';
 import { buildingLength, frameStations } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { chaineDeCotes } from '../dimension';
@@ -239,6 +239,3 @@ function notes(s: DrawScene, model: StructuralModel, p: ProjectParams, types: re
   s.ligne(pt(zone.min.x, zone.max.y), zone.max, 'contour-fin');
   for (const [i, t] of lignes.entries()) s.texte(pt(zone.min.x, zone.max.y - 5 - i * 4.4), t, { hauteur: 2.3, gras: i === 1 });
 }
-
-/** « 36 056 » : une longueur de chantier se lit par tranches de trois chiffres. */
-const milliers = (mm: number): string => String(Math.round(mm)).replace(/\B(?=(\d{3})+$)/g, ' ');

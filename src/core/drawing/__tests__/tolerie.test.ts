@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { imbriquer, type Placement } from '../../bom/imbrication';
 import { buildProject } from '../../build/buildProject';
 import { TEMPLATES } from '../../model/templates';
+import { segmentCoupeBoite } from '../encombrement';
 import { emprise } from '../geometrie2d';
 import { fenetreDe } from '../layout';
 import type { DrawEntity } from '../scene';
@@ -34,11 +35,18 @@ describe('planches de tôlerie', () => {
       for (const q of imbrication.flatMap((e) => e.dispositions.flatMap((d) => d.placements as readonly Placement[]))) placees.set(q.mark, (placees.get(q.mark) ?? 0) + 1);
       const nommees = new Map<string, number>();
       for (const s of planches) {
-        const pieces = s.scene.entities.filter((e): e is Polyligne => e.kind === 'polyligne' && e.fermee && e.layer === 'contour-fin').map((e) => emprise([e]));
+        const pieces = s.scene.entities.filter((e): e is Polyligne => e.kind === 'polyligne' && e.fermee && e.layer === 'contour-fin');
         for (const t of textes(s).filter((x) => placees.has(x.texte) && x.ancrage === 'centre')) {
           const b = emprise([t]);
-          const dedans = pieces.some((c) => b.min.x >= c.min.x - 0.05 && b.max.x <= c.max.x + 0.05 && b.min.y >= c.min.y - 0.05 && b.max.y <= c.max.y + 0.05);
+          const dedans = pieces.some((c) => {
+            const e = emprise([c]);
+            return b.min.x >= e.min.x && b.max.x <= e.max.x && b.min.y >= e.min.y && b.max.y <= e.max.y;
+          });
           expect(dedans, `${id} : ${t.texte} déborde de sa pièce`).toBe(true);
+          const boite = { x0: b.min.x, y0: b.min.y, x1: b.max.x, y1: b.max.y };
+          const barre = pieces.some((c) => c.points.some((q, i) => segmentCoupeBoite(q, c.points[(i + 1) % c.points.length]!, boite)));
+          expect(barre, `${id} : ${t.texte} écrit sur le contour de sa pièce`).toBe(false);
+          expect(t.hauteur, `${id} : ${t.texte} illisible`).toBeGreaterThanOrEqual(1.2);
           nommees.set(t.texte, (nommees.get(t.texte) ?? 0) + 1);
         }
       }

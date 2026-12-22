@@ -1,7 +1,9 @@
 import { nomFichierTole, type Disposition, type ImbricationEpaisseur, type Placement } from '../../bom/imbrication';
 import type { Plate } from '../../build/types';
 import { designationDeTrou } from '../../geometry/holes';
+import { milliers } from '../../math/nombre';
 import { roundMm } from '../../math/tolerance';
+import { segmentCoupeBoite } from '../encombrement';
 import { fenetreDe, type CartoucheData } from '../layout';
 import { largeurTexte } from '../metriques';
 import { ECHELLES, libelleEchelle } from '../scale';
@@ -60,7 +62,7 @@ export function sheetsTolerie(
     const utilise = e.toles > 0 ? `${((e.masseUtile / e.masseCommandee) * 100).toFixed(0)} % utilisés` : 'aucune tôle';
     k.s.texte(
       pt(fenetre.max.x, k.y),
-      `${e.toles} tôle${e.toles > 1 ? 's' : ''} ${e.longueur} × ${e.largeur} — ${roundMm(e.masseCommandee)} kg — ${utilise}`,
+      `${e.toles} tôle${e.toles > 1 ? 's' : ''} ${e.longueur} × ${e.largeur} — ${milliers(e.masseCommandee)} kg — ${utilise}`,
       { hauteur: 2.4, ancrage: 'droite' },
     );
     k.s.ligne(pt(fenetre.min.x, k.y - 2), pt(fenetre.max.x, k.y - 2), 'contour');
@@ -116,8 +118,9 @@ const etendue = (pl: Plate): readonly [number, number] => {
 function dessinerDisposition(s: DrawScene, d: Disposition, o: Pt, echelle: number, e: ImbricationEpaisseur, formes: ReadonlyMap<string, Plate>): void {
   s.rectangle(o, pt(o.x + e.longueur / echelle, o.y + e.largeur / echelle), 'contour');
   for (const q of d.placements) {
-    s.polyligne(contourPose(q, formes.get(q.mark) as Plate).map((p) => pt(o.x + p.x / echelle, o.y + p.y / echelle)), true, 'contour-fin');
-    nommer(s, q, o, echelle);
+    const contour = contourPose(q, formes.get(q.mark) as Plate).map((p) => pt(o.x + p.x / echelle, o.y + p.y / echelle));
+    s.polyligne(contour, true, 'contour-fin');
+    nommer(s, q.mark, contour);
   }
   s.texte(pt(o.x, o.y - 4.5), `Disposition ${d.numero} × ${d.nombre} — ${(d.utilisation * 100).toFixed(0)} % — éch. ${libelleEchelle(echelle)}`, { hauteur: 2.2, gras: true });
 }
@@ -129,13 +132,31 @@ function contourPose(q: Placement, pl: Plate): Pt[] {
   return pl.outline.map((p) => (q.tournee ? pt(q.x + q.largeur - (p.z - z0), q.y + (p.y - y0)) : pt(q.x + (p.y - y0), q.y + (p.z - z0))));
 }
 
+/** Hauteurs essayées pour un repère, de la plus lisible à la plus petite (mm). */
+const HAUTEURS: readonly number[] = [2, 1.8, 1.6, 1.4];
+const HAUTEUR_MINI = 1.2;
+
 /**
- * Le repère au milieu de la pièce, le long de son grand côté.
+ * Le repère au milieu de la matière, sans toucher le contour de sa pièce.
  * ⚠ Plus petit s'il le faut, jamais absent : la moitié des pièces d'une tôle
  * restaient des rectangles muets, et l'opérateur ne savait plus quoi marquer.
  */
-function nommer(s: DrawScene, q: Placement, o: Pt, echelle: number): void {
-  const [l, h] = [q.largeur / echelle, q.hauteur / echelle];
-  const hauteur = Math.min(2, h * 0.72, (0.88 * l) / largeurTexte(q.mark, 1));
-  s.texte(pt(o.x + q.x / echelle + l / 2, o.y + q.y / echelle + h / 2), q.mark, { hauteur, ancrage: 'centre', ligneDeBase: 'milieu' });
+function nommer(s: DrawScene, mark: string, contour: readonly Pt[]): void {
+  const c = centreDeGravite(contour);
+  const tient = (h: number): boolean => {
+    const demi = largeurTexte(mark, h) / 2 + 0.2;
+    const boite = { x0: c.x - demi, x1: c.x + demi, y0: c.y - h / 2 - 0.2, y1: c.y + h / 2 + 0.2 };
+    return !contour.some((q, i) => segmentCoupeBoite(q, contour[(i + 1) % contour.length] as Pt, boite));
+  };
+  s.texte(c, mark, { hauteur: HAUTEURS.find(tient) ?? HAUTEUR_MINI, ancrage: 'centre', ligneDeBase: 'milieu' });
+}
+
+function centreDeGravite(contour: readonly Pt[]): Pt {
+  let [aire, x, y] = [0, 0, 0];
+  contour.forEach((a, i) => {
+    const b = contour[(i + 1) % contour.length] as Pt;
+    const k = a.x * b.y - b.x * a.y;
+    [aire, x, y] = [aire + k, x + (a.x + b.x) * k, y + (a.y + b.y) * k];
+  });
+  return pt(x / (3 * aire), y / (3 * aire));
 }
