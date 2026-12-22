@@ -36,6 +36,8 @@ export interface EtatDuDessin {
   readonly fenetre: Fenetre | null;
   /** Point visé, et là où est la main. */
   readonly visee: { readonly v: Visee; readonly souris: Px; readonly nomSous: string | null } | null;
+  /** Ce qui se tape en ce moment : il l'emporte sur la mesure. */
+  readonly frappe: string;
   /** D'où partent les distances. */
   readonly base: Vec3 | null;
   readonly apercu: Apercu | null;
@@ -49,6 +51,7 @@ export const RIEN: EtatDuDessin = {
   poigneesPrises: [],
   fenetre: null,
   visee: null,
+  frappe: '',
   base: null,
   apercu: null,
 };
@@ -95,13 +98,13 @@ export class Dessin implements Traceur {
     }
   }
 
-  /** Ce qui se lit près du pointeur : la mesure, puis ce à quoi l'on est accroché. */
+  /** Ce qui se lit près du pointeur : la valeur que l'on tape, ou la mesure ; puis ce à quoi l'on est accroché. */
   private lignes(): string[] {
-    const { visee, base, apercu } = this.etat;
+    const { visee, frappe, base, apercu } = this.etat;
     if (!visee) return [];
     const { v, nomSous } = visee;
     const l = base ? distance(base, v.p) : 0;
-    const mesure = apercu?.texte ?? (l > 0 ? `${enMm(l)} mm${v.suivi ? ` · ${v.suivi.nom}` : ''}` : null);
+    const mesure = frappe !== '' ? `${frappe}▏` : apercu?.texte ?? (l > 0 ? `${enMm(l)} mm${v.suivi ? ` · ${v.suivi.nom}` : ''}` : null);
     const nature = LIBELLE_NATURE[v.nature];
     const ou = [nature, v.nature === 'libre' || v.nature === 'file' ? null : nomSous].filter((x): x is string => x !== null && x !== '');
     return [mesure, ou.length > 0 ? ou.join(' · ') : null].filter((x): x is string => x !== null);

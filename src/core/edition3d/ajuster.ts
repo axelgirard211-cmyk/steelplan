@@ -1,5 +1,5 @@
 import { getProfile } from '../catalog/index';
-import { coupePossible, sortant, type Bout, type CoupeDAbout } from '../geometry/coupe';
+import { coupeAuxAngles, coupePossible, sortant, type Bout, type CoupeDAbout } from '../geometry/coupe';
 import { fibreAbscissa, memberFrame, type Member, type MemberFrame } from '../geometry/member';
 import { sectionOutline } from '../geometry/section';
 import { add, cross, dot, length, normalize, scale, sub, v3, type Vec3 } from '../math/vec3';
@@ -45,6 +45,16 @@ export interface OptionsDAjuster {
 
 export function ajuster(p: ProjectParams, m: StructuralModel, d: AboutDesigne, face: Face, o: OptionsDAjuster = {}): Retouche | RefusDAjuster {
   return finir(p, m, [{ ...d, face, ...o }]);
+}
+
+/** Coupe un about de biais, sur place : de tant de degrés vu de face, de tant vu de dessus, comme on règle la scie. */
+export function biaiser(p: ProjectParams, m: StructuralModel, d: AboutDesigne, hauteur: number, largeur: number): Retouche | RefusDAjuster {
+  const b = m.members.find((x) => x.id === d.piece);
+  if (!b) return 'parallele';
+  if (Math.max(Math.abs(hauteur), Math.abs(largeur)) >= 80) return 'biais';
+  const { ax, ay, az } = memberFrame(b);
+  const { x, y, z } = coupeAuxAngles(d.bout, 0, hauteur, largeur).normale;
+  return ajuster(p, m, d, { point: boutVisible(b, d.bout), normale: add(scale(ax, x), add(scale(ay, y), scale(az, z))) });
 }
 
 interface Fin extends AboutDesigne, OptionsDAjuster {

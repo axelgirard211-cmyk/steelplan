@@ -6,8 +6,9 @@ import { add, distance, normalize, scale, v3 } from '../../math/vec3';
 import { DEFAULT_PROJECT as D } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
 import type { Retouche } from '../carnet';
-import { boulonsDe, changerTout, copierTout, deplacerTout, effacerTout, estUnBoulon, idDuBoulon, retrouver } from '../ensemble';
+import { boulonsDe, changerTout, copierTout, deplacerTout, effacerTout, estUnBoulon, idDuBoulon, retrouver, trousEnFace } from '../ensemble';
 import { repeter, translation } from '../mouvement';
+import { trousDe } from '../percer';
 
 const M = buildProject(D);
 const avec = (p: ProjectParams, r: Retouche): ProjectParams => ({ ...p, freeMembers: r.freeMembers, retouches3d: r.retouches3d });
@@ -27,6 +28,16 @@ describe('un boulon se désigne comme une pièce', () => {
       expect(estUnBoulon(id)).toBe(true);
       expect(idDuBoulon(b)).toBe(id);
     }
+  });
+
+  it('se retrouve par n’importe lequel des trous qu’il traverse', () => {
+    const id = boulonDuGenou(M);
+    const b = boulonsDe(M).get(id);
+    const trous = trousDe(D, M, '2-PG-PLA').map((h) => trousEnFace(D, M, h));
+    const mien = trous.find((l) => b?.pieces.every((x) => l.some((h) => h.piece === x)));
+    expect(mien).toHaveLength(b?.pieces.length ?? 0);
+    // Par le trou d'en face, on retombe sur les mêmes.
+    for (const h of mien ?? []) expect(new Set(trousEnFace(D, M, h).map((x) => x.piece))).toEqual(new Set(b?.pieces));
   });
 
   it('se déplace : ce sont ses trous qui bougent, dans toutes les pièces qu’il serre', () => {

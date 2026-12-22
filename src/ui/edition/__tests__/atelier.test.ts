@@ -50,6 +50,7 @@ class Banc {
       masquer: () => undefined,
       toutAfficher: () => undefined,
       cadrer: () => undefined,
+      accueillir: () => undefined,
       planDeFace: (p: Vec3 | null) => this.atelier.planDeFace(p),
     };
     this.session = new Session(this.depot, vue);
@@ -136,6 +137,16 @@ describe('au repos', () => {
     expect(banc.session.selection()).toHaveLength(1);
     expect(estUnBoulon(banc.session.selection()[0] as string)).toBe(true);
     expect(banc.session.selection()[0]).toBe(id);
+  });
+
+  it('le clic droit choisit la pièce qu’il montre, sans défaire une sélection qui la contient', () => {
+    const e = banc.vue.ou(v3(banc.barre('2-PG').start.x, 0, 2_400));
+    banc.atelier.clicDroit(e.x, e.y);
+    expect(banc.session.selection()).toEqual(['2-PG']);
+    banc.session.choisir(['1-PG', '2-PG']);
+    banc.atelier.clicDroit(e.x, e.y);
+    expect(banc.session.selection()).toEqual(['1-PG', '2-PG']);
+    expect(banc.menu).toEqual({ x: e.x, y: e.y });
   });
 
   it('le clic droit ouvre le menu ; dans une commande, il vaut Entrée', () => {

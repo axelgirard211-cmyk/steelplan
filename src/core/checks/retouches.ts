@@ -30,7 +30,7 @@ export function homologues(calcule: PlanDePortique, plan: PlanDePortique): (memb
 
 /** Le suivi de chaque pièce d'un modèle retouché : son résultat, ou ce qui l'en prive. */
 export class SuiviDesPieces {
-  private readonly raisons = new Map<string, { readonly m: Member; readonly raison: string }>();
+  private readonly raisons = new Map<string, { readonly m: Member; readonly raison: string; readonly tombe?: true }>();
   private readonly lignes = new Map<string, CheckLine>();
   private readonly aAssembler = new Set<string>();
   /** Ce qui met un portique entier hors du calcul, une phrase par portique. */
@@ -73,7 +73,8 @@ export class SuiviDesPieces {
       const pieces = [...new Set(fm.segments.map((s) => s.memberId))].flatMap((id) => homologue(id) ?? []);
       const raison = `tel qu’il est dessiné, le portique ${plan.nom} ne tient pas dans son plan`;
       this.horsCalcul.push(`${raison} (${[...new Set(pieces.map((m) => m.mark))].join(', ')})`);
-      for (const m of pieces) this.exclure(m, `${raison} : rien n’y stabilise cette pièce`);
+      // ⚠ Cette raison l'emporte sur toute autre : c'est la seule qui soit un défaut de l'ouvrage.
+      for (const m of pieces) this.raisons.set(m.id, { m, raison: `${raison} : rien n’y stabilise cette pièce`, tombe: true });
     }
   }
 
@@ -97,7 +98,7 @@ export class SuiviDesPieces {
 
   parPiece(): Map<string, TauxDePiece> {
     const out = new Map<string, TauxDePiece>([...this.lignes].map(([id, ligne]) => [id, { ligne }]));
-    for (const [id, { raison }] of this.raisons) if (!out.has(id)) out.set(id, { ligne: null, raison });
+    for (const [id, { raison, tombe }] of this.raisons) if (!out.has(id)) out.set(id, { ligne: null, raison, ...(tombe ? { tombe } : {}) });
     return out;
   }
 }

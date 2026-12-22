@@ -53,65 +53,6 @@
   flex-direction: column;
 }
 
-.edition3d {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  gap: 10px;
-}
-
-.edition3d-vue {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.edition3d-canevas {
-  flex: 1;
-  min-height: 0;
-  border: 1px solid var(--bord);
-  border-radius: 8px;
-  overflow: hidden;
-  background: linear-gradient(180deg, var(--fond-panneau), var(--fond-alt));
-}
-
-.edition3d-canevas canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.edition3d-etat {
-  font-size: 12px;
-  color: var(--texte-doux);
-  font-variant-numeric: tabular-nums;
-}
-
-.edition3d-panneau {
-  width: 320px;
-  flex: none;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-/* X, Y, Z sur une ligne pleine largeur, sous leur libellé. */
-dl.paires dd.coords {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  text-align: left;
-  white-space: nowrap;
-}
-
-dl.paires dd.coords input {
-  width: calc(100% - 30px) !important;
-}
-
 .edition-mode {
   flex: 1;
   min-height: 0;

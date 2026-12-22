@@ -84,6 +84,9 @@ export class VueDEssai implements VueDeSession {
   cadrer(ids: readonly string[] | null): void {
     this.appels.push(`cadrer ${ids ? ids.join(',') : 'tout'}`);
   }
+  accueillir(): void {
+    // Rien n'est isolé, dans un essai.
+  }
   planDeFace(par: Vec3 | null): ReturnType<VueDeSession['planDeFace']> {
     return planDuBatiment('horizontal', par ?? v3(0, 0, 0));
   }

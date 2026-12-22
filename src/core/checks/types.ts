@@ -106,7 +106,10 @@ export interface NonVerifie {
 }
 
 /** Résultat d'une pièce désignée par son identifiant : sa ligne, ou pourquoi elle n'en a pas. */
-export type TauxDePiece = { readonly ligne: CheckLine } | { readonly ligne: null; readonly raison: string };
+export type TauxDePiece =
+  | { readonly ligne: CheckLine }
+  /** `tombe` : telle qu'elle est dessinée, rien ne la tient. Ce n'est pas un calcul qui manque. */
+  | { readonly ligne: null; readonly raison: string; readonly tombe?: true };
 
 /** Réaction d'un pied de potelet (kN). */
 export interface AppuiPotelet {

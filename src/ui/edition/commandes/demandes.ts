@@ -152,7 +152,7 @@ export const ecrire = (v: number): string => String(Math.round(v * 1000) / 1000)
 /** Un texte, lu tel quel. */
 export function* texte(d: Pick<Demande, 'invite' | 'defaut'>): Dialogue<string | null> {
   for (;;) {
-    const r = yield { ...d, attend: 'valeur' };
+    const r = yield { ...d, attend: 'valeur', libre: true };
     if (r.type === 'entree') return d.defaut ?? null;
     if (r.type === 'saisie') return r.texte.trim();
   }

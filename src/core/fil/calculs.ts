@@ -1,4 +1,5 @@
 import { dimensionner, type OptionsDimensionnement, type Proposition } from '../checks/dimensionner';
+import { tauxDesPieces, type TauxDesPieces } from '../checks/tauxDesPieces';
 import { bilan, type Bilan } from '../comparaison/bilan';
 import { changements, type Changements } from '../comparaison/changements';
 import { coupDoeil, type CoupDoeil } from '../comparaison/coupDoeil';
@@ -15,6 +16,8 @@ import type { Progres } from './servir';
 export interface Taches {
   /** Taux, masse et prix : à chaque saisie, pour l'en-tête. */
   readonly coupDoeil: { readonly entree: { readonly projet: ProjectParams }; readonly sortie: CoupDoeil };
+  /** Taux de chaque barre : à chaque modification, dans l'écran d'édition 3D. */
+  readonly taux: { readonly entree: { readonly projet: ProjectParams }; readonly sortie: TauxDesPieces };
   readonly dimensionnement: {
     readonly entree: { readonly projet: ProjectParams; readonly options: Omit<OptionsDimensionnement, 'onProgres'> };
     readonly sortie: Proposition;
@@ -37,6 +40,8 @@ export function executer(d: Demande, onProgres: Progres): Taches[Tache]['sortie'
   switch (d.tache) {
     case 'coupDoeil':
       return coupDoeil(d.projet);
+    case 'taux':
+      return tauxDesPieces(d.projet);
     case 'dimensionnement':
       return dimensionner(d.projet, { ...d.options, onProgres });
     case 'bilan':

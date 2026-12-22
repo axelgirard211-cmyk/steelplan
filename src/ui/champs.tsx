@@ -94,7 +94,8 @@ export function ChampNombre({
   unite,
   largeur = 82,
 }: {
-  valeur: number;
+  /** `null` : les pièces choisies n'ont pas toutes la même. */
+  valeur: number | null;
   onChange: (v: number) => void;
   pas?: number;
   min?: number;
@@ -102,14 +103,15 @@ export function ChampNombre({
   unite?: string;
   largeur?: number;
 }): JSX.Element {
-  const [brouillon, setBrouillon] = useState(String(valeur));
+  const ecrite = valeur === null ? '' : String(valeur);
+  const [brouillon, setBrouillon] = useState(ecrite);
   const annule = useRef(false);
   // Une valeur changée ailleurs (annulation, ouverture de fichier) l'emporte.
-  useEffect(() => setBrouillon(String(valeur)), [valeur]);
+  useEffect(() => setBrouillon(ecrite), [ecrite]);
   const appliquer = (texte: string): void => {
     const v = texte.trim() === '' ? NaN : Number(texte);
     if (Number.isFinite(v) && v !== valeur) onChange(v);
-    else setBrouillon(String(valeur));
+    else setBrouillon(ecrite);
   };
   return (
     <>
@@ -118,6 +120,7 @@ export function ChampNombre({
         type="number"
         value={brouillon}
         step={pas}
+        {...(valeur === null ? { placeholder: 'varie' } : {})}
         {...(min === undefined ? {} : { min })}
         {...(max === undefined ? {} : { max })}
         style={{ width: largeur, textAlign: 'right' }}
@@ -140,7 +143,7 @@ export function ChampNombre({
           if (e.key === 'Enter') e.currentTarget.blur();
           if (e.key === 'Escape') {
             annule.current = true;
-            setBrouillon(String(valeur));
+            setBrouillon(ecrite);
             e.currentTarget.blur();
           }
         }}
@@ -292,17 +295,23 @@ export function ChampProfil({
   onChange,
   familles,
 }: {
-  valeur: string;
+  /** `null` : les pièces choisies n'ont pas toutes le même. */
+  valeur: string | null;
   onChange: (v: string) => void;
   familles?: readonly ProfileFamily[];
 }): JSX.Element {
   const ordre = familles ?? FAMILY_ORDER;
   // Un profil hors des familles proposées reste affichable : un projet ancien ou
   // un fichier édité à la main ne doit pas voir sa valeur remplacée en silence.
-  const horsListe = !PROFILES.some((p) => p.id === valeur && ordre.includes(p.family));
+  const horsListe = valeur !== null && !PROFILES.some((p) => p.id === valeur && ordre.includes(p.family));
 
   return (
-    <select ref={libeller} value={valeur} onChange={(e) => onChange(e.target.value)}>
+    <select ref={libeller} value={valeur ?? ''} onChange={(e) => onChange(e.target.value)}>
+      {valeur === null && (
+        <option value="" disabled>
+          varie
+        </option>
+      )}
       {horsListe && <option value={valeur}>{valeur}</option>}
       {ordre.map((f) => {
         const liste = PROFILES.filter((p) => p.family === f);
@@ -325,11 +334,17 @@ export function ChampNuance({
   valeur,
   onChange,
 }: {
-  valeur: SteelGradeId;
+  /** `null` : les pièces choisies n'ont pas toutes la même. */
+  valeur: SteelGradeId | null;
   onChange: (v: SteelGradeId) => void;
 }): JSX.Element {
   return (
-    <select ref={libeller} value={valeur} onChange={(e) => onChange(e.target.value as SteelGradeId)}>
+    <select ref={libeller} value={valeur ?? ''} onChange={(e) => onChange(e.target.value as SteelGradeId)}>
+      {valeur === null && (
+        <option value="" disabled>
+          varie
+        </option>
+      )}
       {GRADE_IDS.map((g) => (
         <option key={g} value={g}>
           {g}

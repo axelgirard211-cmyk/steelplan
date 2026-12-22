@@ -39,6 +39,8 @@ export interface VueDeSession {
   cadrer(ids: readonly string[] | null): void;
   /** Le plan que l'on regarde de face, passant par ce point s'il est donné. */
   planDeFace(par: Vec3 | null): PlanDeTravail;
+  /** Une commande vient de changer le modèle : ce qu'elle a tracé se voit, même parmi des pièces isolées. */
+  accueillir(avant: StructuralModel, apres: StructuralModel): void;
 }
 
 export interface EtatDeSession {
@@ -175,6 +177,7 @@ export class Session implements Poste {
       return null;
     }
     this.depot.ecrire(libelle, r);
+    this.vue.accueillir(m, this.modele());
     this.signaler(m, this.modele());
     return r;
   }
@@ -184,8 +187,9 @@ export class Session implements Poste {
     if (avant === apres) return;
     const connus = new Set(avant.constats.map((c) => `${c.piece}|${c.message}`));
     const neufs = [...new Set(apres.constats.filter((c) => !connus.has(`${c.piece}|${c.message}`)).map((c) => c.message))];
-    for (const x of neufs.slice(0, 3)) this.dire(`⚠ ${x}`);
-    if (neufs.length > 3) this.dire(`⚠ Et ${neufs.length - 3} autres remarques, dans la liste des retouches.`);
+    const montres = neufs.length > 3 ? 2 : 3;
+    for (const x of neufs.slice(0, montres)) this.dire(`⚠ ${enTete(x)}`);
+    if (neufs.length > montres) this.dire(`⚠ Et ${neufs.length - montres} autres remarques, dans la liste des retouches.`);
   }
 
   dire(message: string): void {
@@ -296,6 +300,30 @@ export class Session implements Poste {
     this.suivre(c.libelle, c.faire);
   }
 
+  /** Celle que relance Entrée au repos. */
+  get derniereCommande(): Commande3d | null {
+    return this.derniere;
+  }
+
+  /** Un autre projet s'est ouvert : ni sélection, ni commande, ni plan ne lui appartiennent. Les réglages, si. */
+  vider(): void {
+    this.dUnBloc(() => {
+      this.interrompre();
+      this.avant = [];
+      this.papiers = null;
+      this.dernierPoint = null;
+      this.pointeur = null;
+      this.changer({ selection: [], journal: [], planFixe: null });
+    });
+  }
+
+  /** Ctrl+Z : le dernier point d'un tracé en cours ; sinon la commande s'arrête, et la dernière modification se défait. */
+  revenir(): void {
+    if (this.etat.demande?.options?.some((o) => o.mot === 'U')) return this.taper('U');
+    this.interrompre();
+    this.annuler();
+  }
+
   /** Échap : quitte la commande ; au repos, lâche la sélection. */
   echapper(): void {
     if (this.conversation) {
@@ -366,6 +394,9 @@ export class Session implements Poste {
     for (const c of COMMANDES) if (!c.discrete) this.dire(`${c.alias[0] as string} — ${c.libelle} : ${c.aide}`);
   }
 }
+
+/** Une phrase commence par une majuscule, même quand un autre l'a écrite pour la citer. */
+export const enTete = (x: string): string => x.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
 
 /** « Déplacer — point de base » plutôt que toute l'invite et ses exemples. */
 const court = (invite: string): string => invite.replace(/ \[.*\]$/, '').replace(/ \(.*\)/, '').replace(/, ou .*$/, '');

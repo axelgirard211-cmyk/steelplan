@@ -1,6 +1,6 @@
 import { BOUTS, lireCoupe, type Bout, type CoupeDAbout } from '../geometry/coupe';
-import { memberFrame, type Member } from '../geometry/member';
-import { add, cross, defaultUp, dot, length, normalize, scale, sub, v3, type Vec3 } from '../math/vec3';
+import { memberFrame, type Member, type MemberRole } from '../geometry/member';
+import { add, cross, defaultUp, dot, EX, EY, EZ, length, normalize, scale, sub, v3, type Vec3 } from '../math/vec3';
 import type { FreeMember, ProjectParams } from '../model/project';
 import { deportALaMain, redresser, tourner, transporter } from '../build/retouches/barres';
 import { cleDAbout } from '../build/retouches/noeuds';
@@ -71,13 +71,33 @@ export function poserLibre(m: FreeMember, vers: Place): FreeMember {
 }
 
 /** Rotation (degrés) d'un profil autour de son axe, pour que sa hauteur regarde vers `up`. */
-export function rotationPour(axe: Vec3, up: Vec3): number {
+export const rotationPour = (axe: Vec3, up: Vec3): number => angleEntre(defaultUp(normalize(axe)), up, axe);
+
+function angleEntre(de: Vec3, vers: Vec3, axe: Vec3): number {
   const x = normalize(axe);
-  const zero = defaultUp(x);
-  const u = redresser(up, x);
-  const deg = (Math.atan2(dot(cross(zero, u), x), dot(zero, u)) * 180) / Math.PI;
+  const u = redresser(vers, x);
+  const deg = (Math.atan2(dot(cross(de, u), x), dot(de, u)) * 180) / Math.PI;
   const rond = Math.round(deg * 1e7) / 1e7;
   return rond === -180 ? 180 : rond + 0;
+}
+
+/**
+ * Où regarde la hauteur d'une barre posée comme il se doit : le ciel ; la portée du
+ * bâtiment, si elle est verticale ; le vent, pour ce qui tient une façade.
+ *
+ * ⚠ `defaultUp` ne le dit pas : il prend l'axe du bâtiment le moins aligné avec la
+ * barre, et couche donc sur le flanc tout ce qui monte dans le plan d'un portique.
+ */
+export function hautNaturel(axe: Vec3, role: MemberRole = 'libre'): Vec3 {
+  const x = normalize(axe);
+  const vers = Math.abs(x.z) > 0.999 ? (role === 'potelet' ? EX : EY) : role === 'lisse' || role === 'chevetre' ? cross(EZ, x) : EZ;
+  return normalize(sub(vers, scale(x, dot(vers, x))));
+}
+
+/** Angle d'un profil autour de son axe (degrés), compté depuis sa pose naturelle. */
+export function angleDuProfil(b: Member): number {
+  const { ax, az } = memberFrame(b);
+  return angleEntre(hautNaturel(ax, b.role), az, ax);
 }
 
 /**

@@ -303,7 +303,7 @@ export function* percer(poste: Poste): Commande {
 
 /* ---------------- Gruger ---------------- */
 
-const COTES: Readonly<Record<NotchSide, string>> = { sup: 'semelle haute', inf: 'semelle basse', gauche: 'côté gauche', droite: 'côté droit' };
+export const NOM_DU_COTE: Readonly<Record<NotchSide, string>> = { sup: 'semelle haute', inf: 'semelle basse', gauche: 'côté gauche', droite: 'côté droit' };
 
 export function* gruger(poste: Poste): Commande {
   const x = yield* piece(poste, { invite: 'Gruger — la barre, près du bout, du côté de la semelle à retirer' }, (id) => {
@@ -319,7 +319,7 @@ export function* gruger(poste: Poste): Commande {
   // La semelle, son congé et un peu d'air : de quoi venir buter contre une âme.
   const defaut = `100,${Math.ceil(((pr.tf ?? 10) + (pr.r ?? 0)) / 5) * 5 + 5}`;
   for (;;) {
-    const mot = yield* texte({ invite: `Gruger la ${COTES[cote]} — longueur, profondeur (mm)`, defaut });
+    const mot = yield* texte({ invite: `Gruger la ${NOM_DU_COTE[cote]} — longueur, profondeur (mm)`, defaut });
     if (mot === null) return;
     const [longueur, profondeur] = lireNombres(mot) ?? [];
     if (longueur === undefined || profondeur === undefined) {

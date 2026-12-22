@@ -5,7 +5,7 @@ import { boulonsDe } from '../../core/edition3d/ensemble';
 import type { PieceVisee } from '../../core/edition3d/visee';
 import { add, dot, normalize, scale, sub, type Vec3 } from '../../core/math/vec3';
 import type { Champ } from '../champ';
-import { enVec3, enVecteur } from './accrochage';
+import { enVec3 } from './accrochage';
 
 /**
  * BOULONS SOUS LA MAIN.
@@ -68,10 +68,4 @@ export function percerLeCylindre(o: Vec3, d: Vec3, base: Vec3, axe: Vec3, hauteu
     [t0, t1] = [Math.max(t0, Math.min(u, v)), Math.min(t1, Math.max(u, v))];
   }
   return t0 <= t1 ? t0 : null;
-}
-
-/** Tête et écrou d'un boulon : où le cerner. */
-export function boutsDuBoulon(b: BoltPlacement): readonly THREE.Vector3[] {
-  const axe = normalize(b.axis);
-  return [b.at, add(b.at, scale(axe, b.grip))].map(enVecteur);
 }

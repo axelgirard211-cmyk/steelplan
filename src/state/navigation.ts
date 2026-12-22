@@ -67,6 +67,8 @@ export interface Demande2d {
   readonly n: number;
 }
 
+export type ModeEdition = '3d' | '2d';
+
 interface Navigation {
   onglet: Onglet;
   demande2d: Demande2d | null;
@@ -77,6 +79,11 @@ interface Navigation {
   setOnglet(o: Onglet): void;
   /** Ouvre la planche en 2D dans la page d'édition, cadrée sur les repères. */
   voirEn2d(planche: string, reperes: readonly string[]): void;
+  /** Ce que montre la page d'édition, retrouvé au retour : le modèle, ou une planche. */
+  modeEdition: ModeEdition;
+  choisirModeEdition(m: ModeEdition): void;
+  /** Ouvre la page d'édition sur le modèle en 3D. */
+  modifierEn3d(): void;
   /**
    * Dossier ouvert dans l'onglet Plans : un poste, le dossier complet, ou
    * `null` tant qu'aucun n'est choisi. Gardé d'un onglet à l'autre : revenir
@@ -95,7 +102,10 @@ export const useNavigation = create<Navigation>((set, get) => ({
   rubrique: null,
   allerA: (titre) => set({ onglet: 'projet', rubrique: { titre, n: (get().rubrique?.n ?? 0) + 1 } }),
   setOnglet: (onglet) => set({ onglet }),
-  voirEn2d: (planche, reperes) => set({ onglet: 'edition', demande2d: { planche, reperes, n: (get().demande2d?.n ?? 0) + 1 } }),
+  voirEn2d: (planche, reperes) => set({ onglet: 'edition', modeEdition: '2d', demande2d: { planche, reperes, n: (get().demande2d?.n ?? 0) + 1 } }),
+  modeEdition: '3d',
+  choisirModeEdition: (modeEdition) => set({ modeEdition }),
+  modifierEn3d: () => set({ onglet: 'edition', modeEdition: '3d' }),
   postePlans: null,
   choisirPoste: (postePlans) => set({ postePlans }),
   vueFabriquer: 'debit',

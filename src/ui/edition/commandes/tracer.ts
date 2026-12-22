@@ -2,7 +2,8 @@ import { GRADE_IDS } from '../../../core/catalog/index';
 import { chercherProfil, profilsProches } from '../../../core/catalog/recherche';
 import { memberFrame, type Member, type MemberRole } from '../../../core/geometry/member';
 import { decimal } from '../../../core/math/nombre';
-import { add, defaultUp, distance, dot, normalize, rotateAround, scale, sub, type Vec3 } from '../../../core/math/vec3';
+import { add, distance, dot, normalize, rotateAround, scale, sub, type Vec3 } from '../../../core/math/vec3';
+import { hautNaturel, rotationPour } from '../../../core/edition3d/barres';
 import { planDeFace, planPar, projeterSurPlan, type PlanDeTravail } from '../../../core/edition3d/plan';
 import { coiffer, platineUsuelle, raidir } from '../../../core/edition3d/poser';
 import { cordonProbable, souder as souderLesPieces } from '../../../core/edition3d/souder';
@@ -80,9 +81,9 @@ function* demanderRole(poste: Poste): Dialogue<void> {
 /* ---------------- Barre ---------------- */
 
 /** La barre telle que la tracent ces réglages. */
-function aTracer(r: Reglages, start: Vec3, end: Vec3): BarreDApercu {
+function aTracer(r: Reglages, start: Vec3, end: Vec3): BarreDApercu & { readonly up: Vec3 } {
   const ax = normalize(sub(end, start));
-  return { profil: r.profil, start, end, up: rotateAround(defaultUp(ax), ax, (r.rotation * Math.PI) / 180) };
+  return { profil: r.profil, start, end, up: rotateAround(hautNaturel(ax, r.role), ax, (r.rotation * Math.PI) / 180) };
 }
 
 export function* barre(poste: Poste): Commande {
@@ -126,9 +127,11 @@ export function* barre(poste: Poste): Commande {
 }
 
 function tirerUneBarre(poste: Poste, start: Vec3, end: Vec3): boolean {
-  const { profil, nuance, role, rotation } = poste.reglages();
+  const reglages = poste.reglages();
+  const { profil, nuance, role } = reglages;
   const r = poste.executer(`Tracer ${profil}`, (p) => {
-    const c = tracerBarre(p, { profil, nuance, role, rotation, start, end });
+    const { up } = aTracer(reglages, start, end);
+    const c = tracerBarre(p, { profil, nuance, role, start, end, rotation: rotationPour(sub(end, start), up) });
     if (!c) poste.dire('Barre : au moins 20 mm entre les deux points.');
     return c;
   });

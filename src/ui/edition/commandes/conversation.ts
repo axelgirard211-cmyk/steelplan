@@ -30,6 +30,8 @@ export interface Demande {
    */
   readonly attend: 'point' | 'piece' | 'selection' | 'abouts' | 'valeur';
   readonly options?: readonly Option[];
+  /** La réponse est un texte : l'espace s'y écrit, au lieu de valider. */
+  readonly libre?: true;
   /** Ce que vaut Entrée. */
   readonly defaut?: string;
   /** D'où partent les distances, et les axes que suit le pointeur. */

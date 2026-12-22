@@ -114,6 +114,27 @@ export function trouverCommande(texte: string): Commande3d | null {
   return debuts.size === 1 && seule ? seule : null;
 }
 
+/**
+ * Les commandes que ce début peut désigner, la plus probable d'abord : celle dont
+ * c'est l'alias, puis celles dont un nom commence ainsi, puis celles qui en parlent.
+ */
+export function suggerer(texte: string, maxi = 7): Commande3d[] {
+  const t = cle(texte);
+  if (!/^[A-Z]/.test(t)) return [];
+  const exacte = PAR_NOM.get(t);
+  const rang = (c: Commande3d): number => {
+    if (c === exacte) return 0;
+    if (cle(c.libelle).startsWith(t)) return 1;
+    if (c.alias.some((a) => cle(a).startsWith(t))) return 2;
+    return t.length >= 3 && cle(`${c.libelle} ${c.aide}`).includes(t) ? 3 : Infinity;
+  };
+  return COMMANDES.map((c) => ({ c, r: rang(c) }))
+    .filter((x) => x.r < Infinity)
+    .sort((a, b) => a.r - b.r)
+    .slice(0, maxi)
+    .map((x) => x.c);
+}
+
 export const commande = (nom: string): Commande3d => {
   const c = COMMANDES.find((x) => x.nom === nom);
   if (!c) throw new Error(`commande inconnue : ${nom}`);

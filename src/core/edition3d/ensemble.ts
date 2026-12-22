@@ -9,7 +9,7 @@ import { effacer } from './effacer';
 import { lexique } from './lexique';
 import type { Mouvement } from './mouvement';
 import { deplacer } from './mouvoir';
-import { percer, reprendreTrous, trousDuBoulon } from './percer';
+import { percer, reprendreTrous, trousDuBoulon, type TrouDesigne, type TrouSitue } from './percer';
 import { changer, type Proprietes } from './proprietes';
 import type { Creation } from './recopie';
 
@@ -38,6 +38,20 @@ export function boulonsDe(m: StructuralModel): ReadonlyMap<string, BoltPlacement
   let l = BOULONS.get(m);
   if (!l) BOULONS.set(m, (l = new Map(listerBoulons(m.members, m.plates).map((b) => [idDuBoulon(b), b]))));
   return l;
+}
+
+/**
+ * Tous les trous que traverse le boulon de celui-ci ; le trou seul, s'il n'en a pas.
+ *
+ * ⚠ Reprendre un trou sans son vis-à-vis démonte le boulon : on les reprend ensemble.
+ */
+export function trousEnFace(p: ProjectParams, m: StructuralModel, h: TrouDesigne): readonly TrouDesigne[] {
+  for (const b of boulonsDe(m).values()) {
+    if (!b.pieces.includes(h.piece)) continue;
+    const l: TrouSitue[] = trousDuBoulon(p, m, b);
+    if (l.some((x) => x.piece === h.piece && x.place === h.place)) return l;
+  }
+  return [h];
 }
 
 /** Les pièces d'une sélection, et ses boulons que ne tient aucune d'elles. */

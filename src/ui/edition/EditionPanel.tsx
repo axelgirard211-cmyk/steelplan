@@ -16,11 +16,10 @@ import '../theme/edition.css';
  * passe du modèle à ses plans sans changer d'onglet.
  */
 
-type Mode = '3d' | '2d';
-
 export function EditionPanel(): JSX.Element {
   const page = useRef<HTMLElement>(null);
-  const [mode, setMode] = useState<Mode>('3d');
+  const mode = useNavigation((s) => s.modeEdition);
+  const setMode = useNavigation((s) => s.choisirModeEdition);
   const [pleinEcran, setPleinEcran] = useState(false);
   const { dossier, retouches } = useDossier();
   const [plancheId, setPlancheId] = useState<string>(() => dossier[0]?.id ?? '');
@@ -35,7 +34,6 @@ export function EditionPanel(): JSX.Element {
   const [cible, setCible] = useState<{ reperes: readonly string[]; n: number } | null>(null);
   useEffect(() => {
     if (!demande) return;
-    setMode('2d');
     setPlancheId(demande.planche);
     setCible({ reperes: demande.reperes, n: demande.n });
   }, [demande]);
@@ -109,9 +107,9 @@ export function EditionPanel(): JSX.Element {
       </div>
 
       <div className="edition-corps">
-        {/* La 3D reste montée : en y revenant, on retrouve sa vue et sa sélection. */}
+        {/* La 3D reste montée : en y revenant, on retrouve le point de vue que l'on avait. */}
         <div className="edition-mode" hidden={mode !== '3d'}>
-          <Edition3d />
+          <Edition3d actif={mode === '3d'} />
         </div>
         {mode === '2d' &&
           (planche ? (

@@ -5,7 +5,7 @@ import { boulonsDe, estUnBoulon } from '../../core/edition3d/ensemble';
 import { lexique } from '../../core/edition3d/lexique';
 import { planDuBatiment, planQuiFaitFace, type PlanDeTravail } from '../../core/edition3d/plan';
 import { AXES_DU_BATIMENT, viseeLibre, type PieceVisee, type Suivi, type Visee } from '../../core/edition3d/visee';
-import { distance, v3, type Vec3 } from '../../core/math/vec3';
+import { v3, type Vec3 } from '../../core/math/vec3';
 import type { Traceur } from '../../render3d/calque';
 import type { Champ } from '../../render3d/champ';
 import { enVec3, enVecteur, pieceSous, reperesDe, type Repere } from '../../render3d/edition/accrochage';
@@ -69,6 +69,10 @@ export class Atelier implements SurSouris {
   private ici: { readonly x: number; readonly y: number; readonly t: Touches } | null = null;
   private vise: { readonly v: Visee; readonly sous: string | null } | null = null;
   private boulonsSurvoles: readonly BoltPlacement[] = [];
+  /** Ce qui se tape à la ligne de commande : lu près du pointeur, là où l'on regarde. */
+  private frappe = '';
+  /** Points que la palette montre du doigt : le bout, le trou dont on y lit la cote. */
+  private signales: readonly Vec3[] = [];
   /** Direction tenue par Maj, ou par une flèche. */
   private verrou: { readonly suivi: Suivi; readonly fixe: boolean } | null = null;
   private image = 0;
@@ -138,8 +142,9 @@ export class Atelier implements SurSouris {
       poigneesPrises: this.prises,
       fenetre: this.fenetre,
       visee: montre && this.ici && vise && !this.ici.t.doigt ? { v: vise.v, souris: this.ici, nomSous: vise.sous } : null,
+      frappe: demande ? this.frappe : '',
       base: demande?.attend === 'point' ? (demande.base ?? null) : null,
-      apercu,
+      apercu: apercu ?? (this.signales.length > 0 ? { points: this.signales } : null),
     };
     this.scene.demanderCalque();
   }
@@ -219,6 +224,18 @@ export class Atelier implements SurSouris {
     return true;
   }
 
+  /** Une valeur s'écrit à la ligne de commande. */
+  ecrire(texte: string): void {
+    if (texte === this.frappe) return;
+    this.frappe = texte;
+    if (this.session.lire().demande) this.redessiner();
+  }
+
+  signaler(points: readonly Vec3[]): void {
+    this.signales = points;
+    this.redessiner();
+  }
+
   /** Une touche ou un réglage a changé : le pointeur, lui, n'a pas bougé. */
   raviser(t: Partial<Touches> = {}): void {
     if (this.ici) this.pointer(this.ici.x, this.ici.y, { ...this.ici.t, ...t });
@@ -268,10 +285,12 @@ export class Atelier implements SurSouris {
     if (!this.session.lire().demande) this.scene.approcherDe(x, y);
   }
 
-  /** Dans une commande, le clic droit vaut Entrée ; au repos, il ouvre le menu. */
+  /** Dans une commande, le clic droit vaut Entrée ; au repos, il ouvre le menu, sur la pièce montrée. */
   clicDroit(x: number, y: number): void {
-    if (this.session.lire().demande) this.session.taper('');
-    else this.sur.surMenu(x, y);
+    if (this.session.lire().demande) return this.session.taper('');
+    const { sous } = this.viser(x, y, { maj: false, ctrl: false, doigt: false });
+    if (sous && !this.session.selection().includes(sous.id)) this.session.choisir([sous.id, ...(sous.avec ?? [])]);
+    this.sur.surMenu(x, y);
   }
 
   toutCadrer(): void {
@@ -409,5 +428,3 @@ const PLONGEE = 0.26;
 
 /** Un clic ajoute, Maj retire, Ctrl et le doigt basculent. */
 const gesteDe = (t: Touches): Geste => (t.maj ? 'retirer' : t.ctrl || t.doigt ? 'basculer' : 'ajouter');
-
-export const ecartEntre = (a: Vec3, b: Vec3): number => distance(a, b);
