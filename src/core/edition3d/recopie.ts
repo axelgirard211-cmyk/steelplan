@@ -4,7 +4,7 @@ import type { Hole } from '../geometry/holes';
 import { memberFrame, type Member } from '../geometry/member';
 import { add, cross, distance, dot, length, normalize, scale, sub, type Vec3 } from '../math/vec3';
 import type { FreeMember, ProjectParams } from '../model/project';
-import { placeDuTrou, type RetoucheDeTole, type ToleLibre, type TrouDeBarre } from '../model/retouches3d';
+import { placeDuTrou, type RetoucheDeBarre, type RetoucheDeTole, type ToleLibre, type TrouDeBarre } from '../model/retouches3d';
 import { buildProject } from '../build/buildProject';
 import { distanceAuSegment, longueurAxe, plateFrame, proche } from '../build/connections/geom';
 import type { Haunch, Plate, StructuralModel } from '../build/types';
@@ -45,8 +45,9 @@ export class Recopie {
   private readonly toles: { readonly pl: Plate; readonly t: Mouvement; readonly noms: Noms; readonly porteur: string | null | undefined }[] = [];
   private readonly trous = new Map<string, { readonly trous: readonly Hole[]; readonly rebouches: readonly string[] }>();
   private readonly provisoires: { readonly id: string; readonly soudee: boolean; readonly noms: Noms; readonly de: string }[] = [];
+  private readonly jarrets: { readonly id: string; readonly noms: Noms; readonly de: string }[] = [];
   private readonly tendus: { readonly id: string; readonly bout: Bout; readonly q: Vec3 }[] = [];
-  private readonly tables: { readonly noms: Noms; readonly t: Mouvement }[] = [];
+  private readonly tables: { readonly noms: Noms; readonly t: Mouvement; readonly remplace: boolean }[] = [];
 
   constructor(
     private readonly p: ProjectParams,
@@ -56,10 +57,10 @@ export class Recopie {
     this.c = new Carnet(p);
   }
 
-  /** Une série de recopies par un même mouvement. */
-  serie(t: Mouvement): Noms {
+  /** Une série de recopies par un même mouvement ; `remplace` si l'original s'en va. */
+  serie(t: Mouvement, remplace = false): Noms {
     const noms: Noms = new Map();
-    this.tables.push({ noms, t });
+    this.tables.push({ noms, t, remplace });
     return noms;
   }
 
@@ -80,18 +81,24 @@ export class Recopie {
   }
 
   /** Une barre nouvelle, écrite comme on la veut, et les trous qu'elle doit porter. */
-  neuve(b: Omit<FreeMember, 'id'>, de: Member, trous: readonly Hole[], coupes: { readonly start?: CoupeDAbout | undefined; readonly end?: CoupeDAbout | undefined } = {}): string {
+  neuve(b: Omit<FreeMember, 'id'>, trous: readonly Hole[], rebouches: readonly string[], fiche: Lacunaire<RetoucheDeBarre>): string {
     const id = this.c.barres.ajouter(b);
     this.crees.add(id);
-    this.trous.set(id, { trous, rebouches: this.p.retouches3d.trousDeBarre[de.id]?.rebouches ?? [] });
-    if (coupes.start || coupes.end) this.c.poser('barres', id, { coupeDebut: coupes.start, coupeFin: coupes.end });
+    this.trous.set(id, { trous, rebouches });
+    this.c.poser('barres', id, fiche);
     return id;
+  }
+
+  /** Une barre du générateur, effacée, qui revient à sa place avec les trous de la main. */
+  rendue(id: string, trous: readonly Hole[], rebouches: readonly string[]): void {
+    this.trous.set(id, { trous, rebouches });
+    this.crees.add(id);
   }
 
   /**
    * Une pièce qui n'a de raison d'être que si le reste du modèle ne la donne pas
-   * déjà : l'échantignolle d'une panne recopiée. En double, ou sans rien qui la
-   * porte, elle est retirée une fois le modèle construit.
+   * déjà : l'échantignolle d'une panne recopiée. En double, ou — `soudee` — sans rien
+   * qui la porte, elle est retirée une fois le modèle construit.
    */
   provisoire(b: Member, t: Mouvement, noms: Noms, soudee: boolean): void {
     if (noms.has(b.id)) return;
@@ -112,6 +119,7 @@ export class Recopie {
     const id = this.c.jarrets.ajouter({ profil: h.profileId, nuance: h.grade, racine, pointe, bas: t.direction(h.down), hauteur: h.rootDepth, libelle: copie(h.position) });
     noms.set(h.id, id);
     this.crees.add(id);
+    this.jarrets.push({ id, noms, de: h.id });
   }
 
   /** Cette pièce vient-elle d'être recopiée, ou était-elle déjà là ? */
@@ -139,11 +147,11 @@ export class Recopie {
 
   private ajouter(b: Member, x: FreeMember): string {
     const { id: _, ...reste } = x;
-    const { coupeDebut, coupeFin } = this.p.retouches3d.barres[b.id] ?? {};
+    const { coupeDebut, coupeFin, entailles } = this.p.retouches3d.barres[b.id] ?? {};
     const id = this.c.barres.ajouter(reste);
     this.crees.add(id);
     // Une coupe donnée à la main reste une coupe donnée à la main : un nœud ne la reprend pas.
-    if (coupeDebut || coupeFin) this.c.poser('barres', id, { coupeDebut, coupeFin });
+    if (coupeDebut || coupeFin || entailles) this.c.poser('barres', id, { coupeDebut, coupeFin, entailles });
     return id;
   }
 
@@ -172,7 +180,7 @@ export class Recopie {
    * d'un côté de l'arbalétrier : il s'en écarte de quelques dixièmes de degré, et
    * sa copie, menée suivant lui, arrivait six centimètres à côté.
    */
-  private tendue(b: Member): [Vec3, Vec3] {
+  tendue(b: Member): [Vec3, Vec3] {
     if (b.role !== 'contreventement') return [b.start, b.end];
     const appuis = this.lx.appuis(b.id);
     return (['start', 'end'] as const).map((bout) => {
@@ -187,9 +195,18 @@ export class Recopie {
     }) as [Vec3, Vec3];
   }
 
-  /** Cornières en trop, et diagonales restées en l'air. */
+  /** Cornières et jarrets en trop, et diagonales restées en l'air. */
   private trier(n: StructuralModel): boolean {
     let change = false;
+    for (const { id, noms, de } of this.jarrets) {
+      const x = n.haunches.find((h) => h.id === id);
+      const double = x ? n.haunches.find((h) => h.id !== id && h.profileId === x.profileId && proche(h.root, x.root) && proche(h.tip, x.tip)) : undefined;
+      if (!double) continue;
+      this.c.jarrets.retirer(id);
+      this.crees.delete(id);
+      noms.set(de, double.id);
+      change = true;
+    }
     const parId = new Map(n.members.map((x) => [x.id, x]));
     for (const { id, soudee, noms, de } of this.provisoires) {
       const x = parId.get(id);
@@ -249,19 +266,27 @@ export class Recopie {
       this.crees.add(id);
       change = true;
     }
-    for (const { noms, t } of this.tables) {
-      for (const [id, x] of Object.entries(r.toles)) change = this.reporter('toles', id, noms, parNom, tournee(x, t)) || change;
-      for (const [id, x] of Object.entries(r.trousDeTole)) change = this.reporter('trousDeTole', id, noms, parNom, x) || change;
+    for (const { noms, t, remplace } of this.tables) {
+      for (const [id, x] of Object.entries(r.toles)) change = this.reporter('toles', id, noms, parNom, tournee(x, t), remplace) || change;
+      for (const [id, x] of Object.entries(r.trousDeTole)) change = this.reporter('trousDeTole', id, noms, parNom, x, remplace) || change;
     }
     if (Object.keys(r.soudures).length > 0 || r.souduresLibres.length > 0) change = this.souder(change ? this.construire() : n) || change;
     return change;
   }
 
   /** Ce que la main avait changé d'une pièce du générateur, changé de même sur sa recopie. */
-  private reporter<K extends 'toles' | 'trousDeTole' | 'soudures'>(famille: K, id: string, noms: Noms, connues: ReadonlyMap<string, unknown>, fiche: ProjectParams['retouches3d'][K][string]): boolean {
+  private reporter<K extends 'toles' | 'trousDeTole' | 'soudures'>(
+    famille: K,
+    id: string,
+    noms: Noms,
+    connues: ReadonlyMap<string, unknown>,
+    fiche: ProjectParams['retouches3d'][K][string],
+    remplace: boolean,
+  ): boolean {
     const nom = traduire(id, noms);
-    if (nom === null || nom === id || !connues.has(nom) || this.c.lire(famille, nom)) return false;
+    if (nom === null || nom === id || !connues.has(nom) || (this.c.lire(famille, nom) && !remplace)) return false;
     this.c.poser(famille, nom, fiche as Lacunaire<ProjectParams['retouches3d'][K][string]>);
+    if (remplace) this.c.poser(famille, id, null);
     return true;
   }
 
@@ -269,9 +294,9 @@ export class Recopie {
     let change = false;
     const r = this.p.retouches3d;
     const cordons = new Map(n.welds.map((w) => [w.id, w]));
-    for (const { noms, t } of this.tables) {
-      for (const [id, x] of Object.entries(r.soudures)) change = this.reporter('soudures', id, noms, cordons, x) || change;
-      for (const s of r.souduresLibres) {
+    for (const { noms, t, remplace } of this.tables) {
+      for (const [id, x] of Object.entries(r.soudures)) change = this.reporter('soudures', id, noms, cordons, x, remplace) || change;
+      for (const s of remplace ? [] : r.souduresLibres) {
         const [a, b] = s.entre.map((x) => noms.get(x));
         if (!a || !b || (a === s.entre[0] && b === s.entre[1])) continue;
         const { id: _, ...reste } = s;

@@ -52,7 +52,8 @@ export function fermerLesNoeuds(p: ProjectParams, o: Ossature, aReprendre: (id: 
   const pieces = new Map(o.members.map((m) => [m.id, m]));
   const jarrets = new Map(o.haunches.map((h) => [h.id, h]));
   const constats: Constat[] = [];
-  const ctx: Contexte = { p, pieces, jarrets, clos: new Set(), coupee: (id, bout) => coupeALaMain(p, id, bout) };
+  const coupee: Contexte['coupee'] = (id, bout) => coupeALaMain(p, id, bout);
+  const ctx: Contexte = { p, pieces, jarrets, clos: new Set(), coupee, detache: (id, bout) => coupee(id, bout)?.franche === true };
 
   const de = (role: Member['role']): Member[] => o.members.filter((m) => m.role === role);
   const traverses = de('traverse');
@@ -102,6 +103,8 @@ interface Contexte {
   readonly clos: Set<string>;
   /** Coupe donnée à la main à cet about, s'il y en a une : elle passe avant celle du nœud. */
   readonly coupee: (id: string, bout: 'start' | 'end') => CoupeDAbout | undefined;
+  /** La main a-t-elle scié la pièce ici ? Les moitiés d'une traverse coupée près du genou ne s'y referment pas toutes les deux. */
+  readonly detache: (id: string, bout: 'start' | 'end') => boolean;
 }
 
 const coupeALaMain = (p: ProjectParams, id: string, bout: 'start' | 'end'): CoupeDAbout | undefined => {
@@ -120,7 +123,7 @@ function fermerLeGenou(ctx: Contexte, idPoteau: string, idTraverse: string): boo
   if (!w) return false;
   const about = distance(tr.start, w) <= distance(tr.end, w) ? 'start' : 'end';
   const r = portee(po, tr);
-  if (distance(tr[about], w) > r || distance(po.end, w) > r) return false;
+  if (distance(tr[about], w) > r || distance(po.end, w) > r || ctx.detache(tr.id, about) || ctx.detache(po.id, 'end')) return false;
   const vers = normalize(sub(about === 'start' ? tr.end : tr.start, w));
   const axePoteau = normalize(sub(w, po.start));
   const jarret = jarretAuBout(ctx, tr, about);
@@ -140,7 +143,7 @@ function fermerLaConsole(ctx: Contexte, idConsole: string, idPoteau: string): bo
   const po = ctx.pieces.get(idPoteau) as Member;
   if (getProfile(po.profileId).shape !== 'I') return false;
   const w = croisement(po, co);
-  if (!w || distance(co.start, w) > portee(po, co) || distance(po.end, w) > portee(po, co)) return false;
+  if (!w || distance(co.start, w) > portee(po, co) || distance(po.end, w) > portee(po, co) || ctx.detache(co.id, 'start')) return false;
   const c = consoleDeDebord(ctx.p, w, normalize(sub(co.end, w)), po.profileId, co.profileId, {
     epaisseur: epaisseurDeTole(ctx.p, `${co.id}-PLC`, ctx.p.connections.rafterToColumn.thickness),
     axePoteau: memberFrame(po).ax,
@@ -152,6 +155,7 @@ function fermerLaConsole(ctx: Contexte, idConsole: string, idPoteau: string): bo
 /** Tête de poteau sous une ferme : ramenée sous l'entrait, à l'aplomb du poteau. */
 function poserSousLEntrait(ctx: Contexte, idPoteau: string, entraits: readonly Member[]): void {
   const po = ctx.pieces.get(idPoteau) as Member;
+  if (ctx.detache(po.id, 'end')) return;
   for (const e of entraits) {
     // Les deux cornières de l'entrait sont de part et d'autre du plan de la ferme.
     const w = croisement(po, ctx.pieces.get(e.id) as Member, getProfile(po.profileId).b / 2);
@@ -218,7 +222,7 @@ function fermerLeFaitage(ctx: Contexte, idA: string, idB: string): boolean {
   const b = ctx.pieces.get(idB) as Member;
   const [ba, bb] = [a, b].map((m) => (m.end.z > m.start.z ? 'end' : 'start')) as ['start' | 'end', 'start' | 'end'];
   const r = portee(a, b);
-  if (distance(a[ba], b[bb]) > 2 * r) return false;
+  if (distance(a[ba], b[bb]) > 2 * r || ctx.detache(a.id, ba) || ctx.detache(b.id, bb)) return false;
   const versA = normalize(sub(ba === 'end' ? a.start : a.end, a[ba]));
   const versB = normalize(sub(bb === 'end' ? b.start : b.end, b[bb]));
   // De part et d'autre du joint, et non dans le prolongement l'une de l'autre au même versant.

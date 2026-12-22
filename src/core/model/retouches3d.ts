@@ -1,6 +1,7 @@
 import type { SteelGradeId } from '../catalog/types';
 import type { CoupeDAbout } from '../geometry/coupe';
 import type { Hole, Oblong } from '../geometry/holes';
+import { notch, type Notch } from '../geometry/notches';
 import type { Pt2 } from '../geometry/section';
 import type { WeldType } from '../geometry/weld';
 import type { Vec3 } from '../math/vec3';
@@ -41,7 +42,14 @@ export interface RetoucheDeBarre {
   readonly miroir?: true;
   readonly coupeDebut?: CoupeDAbout;
   readonly coupeFin?: CoupeDAbout;
+  readonly entailles?: readonly Entaille[];
 }
+
+/** Grugeage taillé à la main : un rectangle retiré d'une fibre, sur une portion de la barre. */
+export type Entaille = Pick<Notch, 's0' | 's1' | 'depth' | 'side'> & {
+  /** Présent, `s0` et `s1` se comptent depuis l'extrémité, vers l'intérieur. */
+  readonly depuis?: DepuisLAbout;
+};
 
 /** Retouche d'un jarret du générateur. */
 export interface RetoucheDeJarret {
@@ -191,6 +199,11 @@ export const SANS_RETOUCHE_3D: Retouches3d = {
 export const FAMILLES_DE_FICHES = ['barres', 'jarrets', 'toles', 'trousDeBarre', 'trousDeTole', 'soudures'] as const;
 export const FAMILLES_AJOUTEES = ['tolesLibres', 'jarretsLibres', 'souduresLibres'] as const;
 
+/** Le grugeage que donne une entaille sur une barre de longueur `l`. */
+export const grugeage = (e: Entaille, l: number): Notch =>
+  e.depuis === 'fin' ? notch(l - e.s1, l - e.s0, e.depth, e.side, GRUGE_A_LA_MAIN) : notch(e.s0, e.s1, e.depth, e.side, GRUGE_A_LA_MAIN);
+const GRUGE_A_LA_MAIN = 'grugeage à la main';
+
 /** Ni pièce retouchée, ni pièce ajoutée. */
 export const rienDeRetouche = (r: Retouches3d): boolean =>
   FAMILLES_DE_FICHES.every((k) => Object.keys(r[k]).length === 0) && FAMILLES_AJOUTEES.every((k) => r[k].length === 0);
@@ -211,6 +224,14 @@ export const A_LA_MAIN = 'à la main';
 export const placeDuTrou = (h: Pick<Hole, 's' | 'at' | 'through'>, l: number): string =>
   `${h.through}:${h.s > l / 2 + 0.25 ? `f${demi(l - h.s)}` : demi(h.s)}:${demi(h.at.y)}:${demi(h.at.z)}`;
 export const placeDansLaTole = (h: { readonly at: Pt2 }): string => `${demi(h.at.y)}:${demi(h.at.z)}`;
+
+/** Le trou que désigne une place : l'inverse de `placeDuTrou`, au demi-millimètre ; `null` si ce n'en est pas une. */
+export function trouALaPlace(place: string, l: number): Pick<Hole, 's' | 'at' | 'through'> | null {
+  const [through, s, y, z] = place.split(':');
+  if ((through !== 'y' && through !== 'z') || s === undefined) return null;
+  const [n, at] = [Number(s.replace('f', '')), { y: Number(y), z: Number(z) }];
+  return [n, at.y, at.z].every(Number.isFinite) ? { s: s.startsWith('f') ? l - n : n, at, through } : null;
+}
 
 /** Au demi-millimètre, sans zéro négatif : « -0 » et « 0 » seraient deux places. */
 const demi = (v: number): number => Math.round(v * 2) / 2 + 0;

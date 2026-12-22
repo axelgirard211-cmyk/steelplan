@@ -3,7 +3,9 @@ import { memberFrame, squareCut, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { add, distance, dot, length, normalize, scale, sub, v3, type Vec3 } from '../../math/vec3';
 import { distanceAuSegment } from '../connections/geom';
+import { porteursDesAttaches } from '../connections/porteurs';
 import { replacer, tourner, translater, transporter } from './barres';
+import type { Remplacante } from './remplacantes';
 
 /**
  * CE QUI SUIT une pièce retouchée, sans qu'on ait à le reprendre une par une :
@@ -22,28 +24,29 @@ export type Devenir = ReadonlyMap<string, Member | null>;
 /** Suiveur → ce qui le remplace : rien, lui-même déplacé, ou plusieurs pièces. */
 export type Remplacements = Map<string, Member[]>;
 
-export function suivre(avant: readonly Member[], devenir: Devenir): Remplacements {
+export function suivre(avant: readonly Member[], devenir: Devenir, remplacee: Remplacante): Remplacements {
   const out: Remplacements = new Map();
   const de = (...roles: Member['role'][]): Member[] => avant.filter((m) => roles.includes(m.role));
   const touche = (l: readonly Member[]): boolean => l.some((m) => devenir.has(m.id));
 
   const pannes = de('panne');
+  const poteaux = de('poteau');
   const rampants = de('traverse', 'console', 'membrure-sup');
   if (touche(pannes) || touche(rampants)) {
-    glisser(out, devenir, {
+    glisser(out, devenir, remplacee, {
       cornieres: de('attache'),
       portees: pannes,
       porteurs: rampants,
       portee: (at) => getProfile(at.profileId).h + 40, // du dessous de la panne à l'axe de sa cornière
       face: dessusDeSection,
+      appuyee: (c) => porteursDesAttaches([c, ...poteaux.flatMap((m) => (devenir.has(m.id) ? (devenir.get(m.id) ?? []) : m))]).size > 0,
     });
   }
-  if (touche(pannes)) liernes(out, avant, devenir, pannes.filter((m) => devenir.has(m.id)));
+  if (touche(pannes)) liernes(out, avant, devenir, remplacee, pannes.filter((m) => devenir.has(m.id)));
 
   const lisses = de('lisse');
-  const poteaux = de('poteau');
   if (touche(lisses) || touche(poteaux)) {
-    glisser(out, devenir, { cornieres: de('equerre'), portees: lisses, porteurs: poteaux, portee: () => 400, face: dansLaSemelle });
+    glisser(out, devenir, remplacee, { cornieres: de('equerre'), portees: lisses, porteurs: poteaux, portee: () => 400, face: dansLaSemelle, appuyee: () => false });
   }
   return out;
 }
@@ -74,9 +77,11 @@ interface Cornieres {
   readonly portee: (c: Member) => number;
   /** Cote de la face soudée, selon la hauteur de section du porteur (mm). */
   readonly face: (porteur: Member) => number;
+  /** Privée de la pièce la plus proche, tient-elle encore à une autre ? */
+  readonly appuyee: (c: Member) => boolean;
 }
 
-function glisser(out: Remplacements, devenir: Devenir, { cornieres, portees, porteurs, portee, face }: Cornieres): void {
+function glisser(out: Remplacements, devenir: Devenir, remplacee: Remplacante, { cornieres, portees, porteurs, portee, face, appuyee }: Cornieres): void {
   // Les bouts que reçoit chaque cornière. ⚠ La plus proche seulement : près de
   // l'égout, deux échantignolles peuvent être à vingt centimètres.
   const recus = new Map<Member, { piece: Member; bout: 0 | 1 }[]>();
@@ -91,11 +96,14 @@ function glisser(out: Remplacements, devenir: Devenir, { cornieres, portees, por
   }
   for (const c of cornieres) {
     const bouts = recus.get(c) ?? [];
-    const porteur = plusProche(scale(add(c.start, c.end), 0.5), porteurs, () => 1000);
-    const nouveau = porteur ? devenir.get(porteur.id) : undefined;
+    const milieu = scale(add(c.start, c.end), 0.5);
+    const porteur = plusProche(milieu, porteurs, () => 1000);
+    const devenu = porteur ? devenir.get(porteur.id) : undefined;
+    const nouveau = porteur && devenu === null ? remplacee(porteur, milieu) : devenu;
     if (nouveau === undefined && !bouts.some((b) => devenir.has(b.piece.id))) continue;
     if (nouveau === null) {
-      out.set(c.id, []);
+      // La traverse s'en va, mais l'échantignolle de la sablière coiffe le poteau : elle y reste.
+      if (!appuyee(c)) out.set(c.id, []);
       continue;
     }
     const menee = porteur && nouveau ? emmener(c, porteur, nouveau, face) : c;
@@ -103,7 +111,8 @@ function glisser(out: Remplacements, devenir: Devenir, { cornieres, portees, por
     // Une place par déplacement distinct, au demi-millimètre ; la plus proche d'abord.
     const places = new Map<number, Vec3>();
     for (const { piece, bout } of bouts) {
-      const apres = devenir.get(piece.id);
+      const devenue = devenir.get(piece.id);
+      const apres = devenue === null ? remplacee(piece, piece[bout === 0 ? 'start' : 'end']) : devenue;
       if (apres === null) continue;
       // Où la panne repose le long de la pièce porteuse, avant et après, depuis la cornière.
       const de = axe0 ? dot(sub(appuis(piece)[bout], c.start), axe0) : 0;
@@ -147,13 +156,14 @@ function emmener(c: Member, avant: Member, apres: Member, face: (m: Member) => n
 }
 
 /** Liernes : leurs bouts suivent la panne qu'ils traversent, et tombent avec elle. */
-function liernes(out: Remplacements, avant: readonly Member[], devenir: Devenir, touchees: readonly Member[]): void {
+function liernes(out: Remplacements, avant: readonly Member[], devenir: Devenir, remplacee: Remplacante, touchees: readonly Member[]): void {
   const pannes = avant.filter((m) => m.role === 'panne');
   for (const ln of avant.filter((m) => m.role === 'lierne')) {
     if (!touchees.some((pa) => traverse(ln.start, pa) || traverse(ln.end, pa))) continue;
     const bouts = [ln.start, ln.end].map((q) => {
       const pa = pannes.filter((m) => traverse(q, m)).sort((a, b) => distanceAuSegment(q, a) - distanceAuSegment(q, b))[0];
-      const apres = pa ? devenir.get(pa.id) : undefined;
+      const devenue = pa ? devenir.get(pa.id) : undefined;
+      const apres = pa && devenue === null ? remplacee(pa, q) : devenue;
       return apres === null ? null : pa && apres ? transporter(pa, apres, q) : q;
     });
     const [start, end] = bouts;

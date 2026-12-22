@@ -13,6 +13,8 @@ export interface CoupeDAbout {
   readonly retrait: number;
   /** Normale vers l'extérieur de la barre : x le long de l'axe, y en largeur, z en hauteur. */
   readonly normale: Vec3;
+  /** Coupe franche : la main a détaché cet about, aucun nœud ne le reprend, si près qu'il soit. */
+  readonly franche?: true;
 }
 
 export type Bout = 'start' | 'end';

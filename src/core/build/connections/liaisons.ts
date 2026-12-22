@@ -96,6 +96,10 @@ export function traverseDEnFace(tr: Member, sommet: Vec3, traverses: readonly Me
 
 const milieu = (m: Member): Vec3 => ({ x: (m.start.x + m.end.x) / 2, y: (m.start.y + m.end.y) / 2, z: (m.start.z + m.end.z) / 2 });
 
+/** La main a-t-elle scié cette barre à cet about ? Rien ne s'y boulonne plus. */
+export const aboutScie = (p: ProjectParams, id: string, bout: 'start' | 'end'): boolean =>
+  p.retouches3d.barres[id]?.[bout === 'start' ? 'coupeDebut' : 'coupeFin']?.franche === true;
+
 /** Épaisseur d'une platine : celle que la main lui a donnée, sinon celle du projet. */
 export const epaisseurDeTole = (p: ProjectParams, id: string, parDefaut: number): number => p.retouches3d.toles[id]?.epaisseur ?? parDefaut;
 

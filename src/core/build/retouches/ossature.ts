@@ -10,6 +10,7 @@ import { jarretsParTraverse } from '../connections/liaisons';
 import type { Constat, Haunch } from '../types';
 import { retoucherBarre, tourner, transporter } from './barres';
 import { fermerLesNoeuds } from './noeuds';
+import { remplacantes, type Remplacante } from './remplacantes';
 import { suivre, type Devenir } from './suiveurs';
 
 /**
@@ -52,7 +53,9 @@ export function retoucherOssature(
   };
 
   for (const m of avant.ossature) if (barres[m.id]) devenir.set(m.id, appliquer(m));
-  const suiveurs = suivre(avant.ossature, devenir);
+  const libres = avant.libres.flatMap((m) => appliquer(m) ?? []);
+  const remplacee = remplacantes([...libres, ...[...devenir.values()].filter((m) => m !== null)]);
+  const suiveurs = suivre(avant.ossature, devenir, remplacee);
   const ossature = avant.ossature.flatMap((m): Member[] => {
     // Une pièce qui en suit une autre part de là où celle-ci l'a menée.
     const menes = suiveurs.get(m.id);
@@ -62,9 +65,8 @@ export function retoucherOssature(
   });
   for (const m of avant.ossature) if (suiveurs.has(m.id)) devenir.set(m.id, ossature.find((x) => x.id === m.id) ?? null);
 
-  const libres = avant.libres.flatMap((m) => appliquer(m) ?? []);
   const jarrets = [
-    ...jarretsDesTraverses(p, avant, devenir, constats),
+    ...jarretsDesTraverses(p, avant, devenir, remplacee, constats),
     ...p.retouches3d.jarretsLibres
       .filter((j) => findProfile(j.profil))
       .map((j) => jarretAjoute(j, [...ossature, ...libres])),
@@ -82,7 +84,7 @@ export function retoucherOssature(
     ossature: fermee.members.slice(0, ossature.length),
     libres: fermee.members.slice(ossature.length),
     jarrets: fermee.haunches,
-    suivre: suiviDesNoeuds(avant.ossature, new Map(fermee.members.map((m) => [m.id, m])), devenir),
+    suivre: suiviDesNoeuds(avant.ossature, new Map(fermee.members.map((m) => [m.id, m])), devenir, remplacee),
     constats: [...constats, ...fermee.constats],
     origines,
     clos: fermee.clos,
@@ -102,7 +104,7 @@ const JARRET_MINI = 10;
  * Changer le profil de la traverse change celui du jarret, taillé dedans, et
  * garde la hauteur TOTALE du genou : c'est ce que ferait le réglage du projet.
  */
-function jarretsDesTraverses(p: ProjectParams, avant: Avant, devenir: Devenir, constats: Constat[]): Haunch[] {
+function jarretsDesTraverses(p: ProjectParams, avant: Avant, devenir: Devenir, remplacee: Remplacante, constats: Constat[]): Haunch[] {
   const sous = jarretsParTraverse(avant.jarrets, avant.ossature);
   const traverseDe = new Map([...sous].flatMap(([t, l]) => l.map((h) => [h.id, t] as const)));
   const parId = new Map(avant.ossature.map((m) => [m.id, m]));
@@ -110,7 +112,8 @@ function jarretsDesTraverses(p: ProjectParams, avant: Avant, devenir: Devenir, c
     const r = p.retouches3d.jarrets[h.id];
     if (r?.efface) return [];
     const tr = parId.get(traverseDe.get(h.id) ?? '');
-    const apres = tr ? devenir.get(tr.id) : undefined;
+    const devenue = tr ? devenir.get(tr.id) : undefined;
+    const apres = tr && devenue === null && remplacee(tr, h.tip) ? remplacee(tr, h.root) : devenue;
     if (apres === null) return [];
     let j = h;
     if (tr && apres) {
@@ -176,7 +179,7 @@ const APPUIS: readonly Member['role'][] = ['poteau', 'traverse', 'potelet', 'mem
  * Un nœud de contreventement reste sur la pièce où le générateur l'avait mis :
  * avancer un poteau emmène le pied de ses diagonales.
  */
-function suiviDesNoeuds(avant: readonly Member[], apres: ReadonlyMap<string, Member>, devenir: Devenir): SuiviDUnNoeud {
+function suiviDesNoeuds(avant: readonly Member[], apres: ReadonlyMap<string, Member>, devenir: Devenir, remplacee: Remplacante): SuiviDUnNoeud {
   const bougees = avant.filter((m) => APPUIS.includes(m.role) && apres.get(m.id) !== m);
   if (bougees.length === 0) return enPlace;
   const appuis = avant.filter((m) => APPUIS.includes(m.role)).map((m) => ({ m, demi: demiHauteur(m) }));
@@ -203,7 +206,7 @@ function suiviDesNoeuds(avant: readonly Member[], apres: ReadonlyMap<string, Mem
     }
     const appui = mieux;
     if (!appui) return enPlace(q, vers);
-    const devenue = devenir.get(appui.id) === null ? undefined : apres.get(appui.id);
+    const devenue = devenir.get(appui.id) === null ? remplacee(appui, q) : apres.get(appui.id);
     if (!devenue) return null;
     return devenue === appui ? enPlace(q, vers) : { point: transporter(appui, devenue, q), direction: (d) => tourner(appui, devenue, d) };
   };

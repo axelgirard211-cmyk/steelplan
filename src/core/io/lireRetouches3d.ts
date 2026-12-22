@@ -10,6 +10,7 @@ import type { WeldType } from '../geometry/weld';
 import { dot, normalize, scale, sub, v3, type Vec3 } from '../math/vec3';
 import { SANS_RETOUCHE_3D } from '../model/retouches3d';
 import type {
+  Entaille,
   JarretLibre,
   RetoucheDeBarre,
   RetoucheDeJarret,
@@ -88,7 +89,11 @@ const coupe =
   (bout: Bout) =>
   (v: unknown, path: string): CoupeDAbout => {
     const o = objet(v, path);
-    const c: CoupeDAbout = { retrait: longueur(o['retrait'], `${path}.retrait`), normale: direction(o['normale'], `${path}.normale`) };
+    const c: CoupeDAbout = {
+      retrait: longueur(o['retrait'], `${path}.retrait`),
+      normale: direction(o['normale'], `${path}.normale`),
+      ...facultatif(o, 'franche', path, vrai),
+    };
     if (!coupePossible(c, bout)) throw echec(`${path}.normale`, 'une coupe d’about de moins de 80°', o['normale']);
     return c;
   };
@@ -148,7 +153,21 @@ function barre(v: unknown, path: string): RetoucheDeBarre {
     ...facultatif(o, 'miroir', path, vrai),
     ...facultatif(o, 'coupeDebut', path, coupe('start')),
     ...facultatif(o, 'coupeFin', path, coupe('end')),
+    ...facultatif(o, 'entailles', path, entailles),
   };
+}
+
+function entailles(v: unknown, path: string): Entaille[] {
+  return liste(v, path).map((x, i) => {
+    const [o, ici] = [objet(x, `${path}[${i}]`), `${path}[${i}]`];
+    return {
+      s0: longueur(o['s0'], `${ici}.s0`),
+      s1: longueur(o['s1'], `${ici}.s1`),
+      depth: positive(o['depth'], `${ici}.depth`),
+      side: parmi(o['side'], ['sup', 'inf', 'gauche', 'droite'], `${ici}.side`),
+      ...facultatif(o, 'depuis', ici, extremite),
+    };
+  });
 }
 
 function jarret(v: unknown, path: string): RetoucheDeJarret {

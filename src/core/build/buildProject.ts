@@ -11,13 +11,14 @@ import {
 import { RHO_ACIER, deg2rad } from '../math/tolerance';
 import { defaultUp, normalize, rotateAround, sub } from '../math/vec3';
 import type { ProjectParams } from '../model/project';
-import { PREFIXE, rienDeRetouche } from '../model/retouches3d';
+import { grugeage, PREFIXE, rienDeRetouche } from '../model/retouches3d';
 import { polygonArea } from '../geometry/section';
 import type { Fente } from '../geometry/member';
 import { longueurDeposee, type Weld } from '../geometry/weld';
 import { accrocherLesDiagonales, buildBracing } from './buildBracing';
 import { buildConnections } from './buildConnections';
 import { fenteDuPlat } from './connections/contreventement';
+import { longueurAxe } from './connections/geom';
 import { buildColumns, buildSolidRafters } from './buildFrame';
 import { buildSecondary } from './buildSecondary';
 import { buildTruss } from './buildTruss';
@@ -74,9 +75,11 @@ export function buildProject(p: ProjectParams): StructuralModel {
   const percees = brutes.map((m) => {
     const h = assemblages.holes.get(m.id);
     const fe = fentes.get(m.id);
+    const e = p.retouches3d.barres[m.id]?.entailles;
     return {
       ...m,
       holes: h && h.length > 0 ? h : m.holes,
+      ...(e ? { notches: [...m.notches, ...e.map((x) => grugeage(x, longueurAxe(m)))] } : {}),
       porteur: assemblages.porteurs.get(m.id) ?? null,
       ...(fe ? { fentes: fe.sort((a, b) => a.about.localeCompare(b.about)) } : {}),
     };

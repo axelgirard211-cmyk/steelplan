@@ -1,14 +1,15 @@
 import type { Bout } from '../geometry/coupe';
 import { memberFrame, sectionPointAt, type Member } from '../geometry/member';
 import { add, distance, dot, scale, sub, type Vec3 } from '../math/vec3';
-import type { ProjectParams } from '../model/project';
+import type { FreeMember, ProjectParams } from '../model/project';
 import { estAjoutee } from '../model/retouches3d';
 import { plateFrame } from '../build/connections/geom';
 import type { StructuralModel } from '../build/types';
-import { attendre, corriger, ecrireBarre, emmenee, LES_DEUX, mener, placeDe, reprisParUnNoeud, type Attendu, type Place } from './barres';
+import { attendre, corriger, ecrireBarre, emmenee, LES_DEUX, mener, placeDe, poserLibre, reprisParUnNoeud, type Attendu, type Place } from './barres';
 import { auMicron, Carnet, type Retouche } from './carnet';
 import { lexique, type Lexique } from './lexique';
 import { translation, type Mouvement } from './mouvement';
+import { enBarreLibre, Recopie } from './recopie';
 import { ancrer, positionLibre } from './toles';
 
 /**
@@ -62,6 +63,7 @@ export function mouvoir(p: ProjectParams, m: StructuralModel, d: Designation, t:
     if (distance(vers.start, vers.end) < 1) continue;
     places.set(id, vers);
     ecrireBarre(c, p, m, id, vers, pris);
+    if (pris.size === 1) for (const bout of pris) rattacher(c, id, bout);
     if (reprisParUnNoeud(b)) for (const bout of pris) attendus.push(attendre(b, bout, mener(placeDe(b), t, pris), t));
   }
   suivreALaMain(p, c, lx, m, places, bouts);
@@ -107,9 +109,19 @@ export function mouvoir(p: ProjectParams, m: StructuralModel, d: Designation, t:
 
 const NUL: Vec3 = { x: 0, y: 0, z: 0 };
 
-/** Mouvement d'une pièce AJOUTÉE, soudée sur une barre qui vient de bouger. */
+/** Un about scié que l'on tire ailleurs peut de nouveau s'assembler : la coupe reste, et n'est plus franche. */
+function rattacher(c: Carnet, id: string, bout: Bout): void {
+  const cle = bout === 'start' ? 'coupeDebut' : 'coupeFin';
+  const coupe = c.lire('barres', id)?.[cle];
+  if (!coupe?.franche) return;
+  const { franche: _, ...reste } = coupe;
+  const droite = Math.abs(reste.retrait) < 1e-3 && Math.abs(reste.normale.x) > 1 - 1e-9;
+  c.completer('barres', id, { [cle]: droite ? undefined : reste });
+}
+
+/** Mouvement d'une pièce soudée sur une barre qui vient de bouger, quand le générateur ne l'emmène pas de lui-même. */
 function soudeSur(lx: Lexique, places: ReadonlyMap<string, Place>, porteur: string | null, pres: Vec3, id: string): Mouvement | null {
-  const vers = porteur === null || !estAjoutee(id) ? undefined : places.get(porteur);
+  const vers = porteur === null || !(estAjoutee(id) || estAjoutee(porteur)) ? undefined : places.get(porteur);
   return vers ? emmenee(lx.barres.get(porteur as string) as Member, vers, pres) : null;
 }
 
@@ -117,6 +129,10 @@ function soudeSur(lx: Lexique, places: ReadonlyMap<string, Place>, porteur: stri
  * Ce qui a été AJOUTÉ à la main suit comme ce que pose le générateur : la
  * cornière recopiée part avec sa traverse et glisse sous sa panne, la diagonale
  * et la lierne ajoutées gardent leurs bouts sur les pièces qui les portent.
+ *
+ * ⚠ Et ce que le générateur avait posé sur une barre AJOUTÉE — l'échantignolle
+ * restée sur la moitié d'une traverse coupée — devient ajouté à son tour quand
+ * cette barre s'en va : là où il l'avait mise, il n'y a plus rien pour la tenir.
  */
 function suivreALaMain(p: ProjectParams, c: Carnet, lx: Lexique, m: StructuralModel, places: ReadonlyMap<string, Place>, bouts: ReadonlyMap<string, ReadonlySet<Bout>>): void {
   if (places.size === 0) return;
@@ -124,7 +140,19 @@ function suivreALaMain(p: ProjectParams, c: Carnet, lx: Lexique, m: StructuralMo
     const vers = places.get(id);
     return vers ? emmenee(lx.barres.get(id) as Member, vers, q) : null;
   };
-  for (const [id, libre] of [...c.barres.toutes()]) {
+  const ajoutees = new Set([...places.keys()].filter(estAjoutee));
+  const suiveuses = [
+    ...[...c.barres.toutes()].map(([id]) => id),
+    ...(ajoutees.size === 0 ? [] : m.members.filter((b) => !estAjoutee(b.id) && lx.meneurs(b.id).some((x) => ajoutees.has(x))).map((b) => b.id)),
+  ];
+  const ecrire = (b: Member, nue: FreeMember, vers: Place): void => {
+    if (distance(vers.start, nue.start) < 0.01 && distance(vers.end, nue.end) < 0.01) return;
+    if (estAjoutee(b.id)) return ecrireBarre(c, p, m, b.id, vers, LES_DEUX);
+    const { id: _, ...reste } = poserLibre(nue, vers);
+    c.poser('barres', b.id, { efface: true });
+    c.barres.ajouter(reste);
+  };
+  for (const id of suiveuses) {
     if (bouts.has(id)) continue;
     const b = lx.barres.get(id);
     if (!b) continue;
@@ -141,7 +169,7 @@ function suivreALaMain(p: ProjectParams, c: Carnet, lx: Lexique, m: StructuralMo
       const s = glissements.length > 0 && Math.max(...glissements) - Math.min(...glissements) < 0.5 ? (glissements[0] as number) : 0;
       const pas = scale(axe, s);
       const vers = mener(placeDe(b), t0, LES_DEUX);
-      ecrireBarre(c, p, m, id, { ...vers, start: add(vers.start, pas), end: add(vers.end, pas) }, LES_DEUX);
+      ecrire(b, enBarreLibre(b, { label: b.position }), { ...vers, start: add(vers.start, pas), end: add(vers.end, pas) });
       continue;
     }
     const appuis =
@@ -151,13 +179,14 @@ function suivreALaMain(p: ProjectParams, c: Carnet, lx: Lexique, m: StructuralMo
           ? { start: traversee(lx, id, b.start), end: traversee(lx, id, b.end) }
           : null;
     if (!appuis) continue;
+    const [start, end] = new Recopie(p, m).tendue(b);
+    const libre = c.barres.lire(id) ?? { ...enBarreLibre(b, { label: b.position }), start, end };
     const deplaces = (['start', 'end'] as const).map((bout) => {
       const t = appuis[bout] ? passage(appuis[bout] as string, libre[bout]) : null;
       return t ? t.point(libre[bout]) : libre[bout];
     }) as [Vec3, Vec3];
-    if (deplaces[0] === libre.start && deplaces[1] === libre.end) continue;
     if (distance(deplaces[0], deplaces[1]) < 1) continue;
-    ecrireBarre(c, p, m, id, mener({ ...placeDe(b), start: deplaces[0], end: deplaces[1] }, translation(NUL), new Set(['start'])), LES_DEUX);
+    ecrire(b, libre, mener({ ...placeDe(b), start: deplaces[0], end: deplaces[1] }, translation(NUL), new Set(['start'])));
   }
 }
 

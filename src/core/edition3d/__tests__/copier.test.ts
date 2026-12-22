@@ -122,11 +122,11 @@ describe('copier', () => {
     const m = buildProject(p);
     const r = copier(p, m, ['2-TG', '2-PG', '2-CG'], [symetrie(v3(0, milieu, 0), v3(0, 1, 0))]);
     const n = apres(p, r);
-    // Le portique est refait, genoux et pieds compris ; seule manque la cornière
-    // de la panne faîtière, qui n'était soudée que du côté effacé.
+    // Le portique est refait à l'identique, genoux, pieds et cornières de panne compris.
     const assemblages = (x: StructuralModel): string[] => x.plates.map((pl) => pl.mark).sort();
     expect(assemblages(n)).toEqual(assemblages(M));
-    expect(n.members.filter((b) => b.role === 'attache').length).toBe(M.members.filter((b) => b.role === 'attache').length - 1);
-    expect(n.stats.boltCount).toBe(M.stats.boltCount - 4);
+    expect(n.members.filter((b) => b.role === 'attache').length).toBe(M.members.filter((b) => b.role === 'attache').length);
+    expect(n.stats.boltCount).toBe(M.stats.boltCount);
+    expect(n.stats.massKg).toBeCloseTo(M.stats.massKg, 1);
   });
 });

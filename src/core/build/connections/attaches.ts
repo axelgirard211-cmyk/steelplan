@@ -6,6 +6,7 @@ import { holeDiameter, minEdgeDistance } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import { estAjoutee } from '../../model/retouches3d';
 import { distanceAuSegment, longueurAxe, pointSurLAxe } from './geom';
+import { aboutScie } from './liaisons';
 
 /**
  * ATTACHES DE PANNES ET DE LISSES.
@@ -74,8 +75,17 @@ export function attachesDePannes(
     const fPanne = memberFrame(pa);
 
     // Une panne débitée par travée repose sur un appui à chacun de ses abouts,
-    // le boulon étant reculé de sa pince.
-    for (const s of [pince, l - pince]) {
+    // le boulon étant reculé de sa pince. Jointe à sa voisine, elle passe d'un
+    // trait sur l'appui du milieu, et garde les deux rangées qu'elles y avaient.
+    // Tolérance déduite de l'empilage réel des pièces, pas choisie au hasard.
+    const dessous = -semelle.z + getProfile(p.connections.purlinCleat.profile).h + 20;
+    const passages = attaches
+      .map((c) => ({ c, s: dot(sub(scale(add(c.start, c.end), 0.5), pa.start), fPanne.ax) }))
+      .filter(({ c, s }) => s > 4 * pince && s < l - 4 * pince && distanceAuSegment(add(pointSurLAxe(pa, s), scale(fPanne.az, semelle.z)), c) < dessous)
+      .flatMap(({ s }) => [s - pince, s + pince]);
+    const debut = aboutScie(p, pa.id, 'start') ? [] : [pince];
+    const fin = aboutScie(p, pa.id, 'end') ? [] : [l - pince];
+    for (const s of [...debut, ...passages, ...fin]) {
       // ⚠ Le boulon n'est pas sur l'axe de la panne mais dans sa SEMELLE
       // INFÉRIEURE : c'est depuis ce point-là qu'il faut chercher la cornière,
       // sinon on la cherche à 120 mm de sa position réelle et on ne la trouve pas.
@@ -83,9 +93,7 @@ export function attachesDePannes(
         pointSurLAxe(pa, s),
         scale(fPanne.az, semelle.z),
       );
-      // Tolérance déduite de l'empilage réel des pièces, pas choisie au hasard.
-      const portee = -semelle.z + getProfile(p.connections.purlinCleat.profile).h + 20;
-      const cleat = laPlusProche(attaches, point, portee);
+      const cleat = laPlusProche(attaches, point, dessous);
       // Sans une cornière dessous alors que les autres pannes en ont, la panne a été
       // emmenée ailleurs : elle reste percée, mais aucun boulon ne la tient.
       const provenance = cleat ? cleat.id : attaches.length > 0 ? EN_ATTENTE : 'échantignole';

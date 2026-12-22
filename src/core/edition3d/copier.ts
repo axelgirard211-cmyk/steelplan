@@ -31,7 +31,8 @@ export function copier(p: ProjectParams, m: StructuralModel, pieces: Iterable<st
       choisies.has(x.id) || (soudees.has(x.id) && r.neuf(noms.get(x.porteur ?? '')));
     const barres = m.members.filter((b) => choisies.has(b.id));
     for (const b of barres) r.barre(b, t, noms);
-    for (const b of m.members) if (!choisies.has(b.id) && aRecopier(b)) r.barre(b, t, noms);
+    // Provisoires : à la place d'une traverse effacée, le générateur repose lui-même ses cornières.
+    for (const b of m.members) if (!choisies.has(b.id) && aRecopier(b)) r.provisoire(b, t, noms, false);
     for (const id of cornieres) r.provisoire(lx.barres.get(id) as Member, t, noms, true);
     for (const h of m.haunches) if (aRecopier(h)) r.jarret(h, t, noms);
     for (const pl of m.plates) if (aRecopier(pl)) r.tole(pl, t, noms);

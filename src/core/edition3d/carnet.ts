@@ -127,6 +127,7 @@ function nettoyer<T extends object>(fiche: T): T | null {
     if ((k === 'debut' || k === 'fin' || k === 'deplacement') && nul(v as Vec3)) continue;
     out[k] = v;
   }
+  if ((out['entailles'] as unknown[] | undefined)?.length === 0) delete out['entailles'];
   const { rebouches, ajoutes } = out as { rebouches?: unknown[]; ajoutes?: unknown[] };
   if (rebouches && ajoutes && rebouches.length + ajoutes.length === 0) return null;
   return Object.keys(out).length === 0 ? null : (out as T);

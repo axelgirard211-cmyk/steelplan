@@ -1,14 +1,11 @@
-import { getProfile } from '../catalog/index';
 import type { Hole } from '../geometry/holes';
 import type { Member } from '../geometry/member';
 import type { ProjectParams } from '../model/project';
 import type { Weld } from '../geometry/weld';
-import { add, dot, scale, sub, type Vec3 } from '../math/vec3';
-import { fibreAbscissa, memberFrame } from '../geometry/member';
-import { distanceAuSegment } from './connections/geom';
 import { jarretsParTraverse } from './connections/liaisons';
 import { attachesDePannes, percerEnSymetrie } from './connections/attaches';
 import { attachesDeLisses, percerPoteauxEnSymetrie } from './connections/lisses';
+import { porteursDesAttaches } from './connections/porteurs';
 import { passagesDeLiernes, percerPannesPourLiernes } from './connections/liernes';
 import { eclisses, goussets } from './connections/eclisses';
 import { attachesDeChevetres } from './connections/chevetres';
@@ -110,69 +107,4 @@ export function buildConnections(
   if (!retouchees) return { plates, holes, welds, porteurs, porteursJarrets, constats: [] };
   const cordons = retoucherLesCordons(p, welds, piecesDuModele(members, haunches, posees));
   return { plates: posees, holes, welds: cordons.welds, porteurs, porteursJarrets, constats: [...retouchees.constats, ...cordons.constats] };
-}
-
-/**
- * Échantignolle → la pièce qui la porte : la traverse, la console ou la
- * membrure dont le MÉTAL est sous elle — ou la tête de poteau, pour la panne
- * sablière posée à son aplomb.
- *
- * ⚠ « Sous elle » se juge entre les COUPES de la pièce, pas sur son épure. La
- * traverse commence au point de travail, à l'axe du poteau, mais son métal ne
- * commence qu'au nu de la platine : l'échantignolle de la sablière, à l'aplomb
- * du poteau, aurait été soudée sur une traverse qui n'existe pas à cet endroit.
- */
-function porteursDesAttaches(members: readonly Member[]): Map<string, string> {
-  const out = new Map<string, string>();
-  const porteurs = members.filter(
-    (m) => m.role === 'traverse' || m.role === 'console' || m.role === 'membrure-sup',
-  );
-  const poteaux = members.filter((m) => m.role === 'poteau');
-  for (const at of members.filter((m) => m.role === 'attache')) {
-    const milieu = scale(add(at.start, at.end), 0.5);
-    const portee = getProfile(at.profileId).h + 20;
-    const meilleur = porteurs
-      .filter((m) => dansLeMetal(m, milieu))
-      .map((m) => ({ m, d: distanceAuSegment(milieu, m) - getProfile(m.profileId).h / 2 }))
-      .filter((x) => x.d < portee)
-      .sort((a, b) => a.d - b.d)[0];
-    if (meilleur) {
-      out.set(at.id, meilleur.m.id);
-      continue;
-    }
-    // Panne sablière : l'échantignolle coiffe la tête de poteau.
-    const tete = poteaux.find((po) => {
-      const pr = getProfile(po.profileId);
-      return (
-        Math.abs(milieu.x - po.end.x) < pr.b &&
-        // À l'aplomb de la section du poteau, et non simplement « près » : une
-        // échantignolle de rive, en l'air au bout d'un débord, n'y est pas.
-        Math.abs(milieu.y - po.end.y) < pr.h / 2 + 10 &&
-        milieu.z > po.end.z &&
-        milieu.z - po.end.z < 2 * pr.h + portee
-      );
-    });
-    if (tete) out.set(at.id, tete.id);
-  }
-  return out;
-}
-
-/**
- * `q` tombe-t-il entre les deux coupes de `m`, sur la fibre de la section qui
- * lui fait face ?
- *
- * ⚠ Pas sur l'AXE : une traverse en pente coupée d'aplomb au faîtage s'arrête
- * plus loin en haut qu'à l'axe. L'échantignolle de la faîtière, posée sur la
- * semelle haute à trois centimètres du faîtage, en était déclarée « hors du
- * métal » — et partait en pièce volante.
- */
-function dansLeMetal(m: Member, q: Vec3): boolean {
-  const f = memberFrame(m);
-  const d = sub(q, m.start);
-  const demi = getProfile(m.profileId).h / 2;
-  const fibre = { y: 0, z: Math.max(-demi, Math.min(demi, dot(d, f.az))) };
-  const s0 = fibreAbscissa(f, m.start, m.cutStart, fibre);
-  const s1 = fibreAbscissa(f, m.start, m.cutEnd, fibre);
-  const s = dot(d, f.ax);
-  return s >= Math.min(s0, s1) - 1 && s <= Math.max(s0, s1) + 1;
 }

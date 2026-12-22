@@ -13,12 +13,15 @@ import type { ProjectParams } from './project';
  */
 export function verifierRetouches3d(p: ProjectParams, err: (path: string, message: string) => void): void {
   const r = p.retouches3d;
-  const trous = [...Object.values(r.trousDeBarre), ...Object.values(r.trousDeTole)].reduce((n, x) => n + x.ajoutes.length, 0) + r.tolesLibres.reduce((n, t) => n + t.trous.length, 0);
+  const trous =
+    [...Object.values(r.trousDeBarre), ...Object.values(r.trousDeTole)].reduce((n, x) => n + x.ajoutes.length, 0) +
+    r.tolesLibres.reduce((n, t) => n + t.trous.length, 0) +
+    Object.values(r.barres).reduce((n, b) => n + (b.entailles?.length ?? 0), 0);
   for (const [n, max, quoi] of [
     [r.tolesLibres.length, PLAFONDS.tolesLibres, 'tôles ajoutées'],
     [r.jarretsLibres.length, PLAFONDS.jarretsLibres, 'jarrets ajoutés'],
     [r.souduresLibres.length, PLAFONDS.souduresLibres, 'cordons ajoutés'],
-    [trous, PLAFONDS.trousAjoutes, 'trous ajoutés'],
+    [trous, PLAFONDS.trousAjoutes, 'trous et grugeages ajoutés'],
   ] as const) {
     if (n > max) err('retouches3d', `Au plus ${max.toLocaleString('fr-FR')} ${quoi} à la main.`);
   }

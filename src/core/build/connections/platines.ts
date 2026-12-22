@@ -2,7 +2,7 @@ import { getProfile } from '../../catalog/index';
 import { boltGrid, grilleDePlatine, hole, pitchFor, semellesDerrierePlatine, type Hole } from '../../geometry/holes';
 import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline, type Pt2 } from '../../geometry/section';
-import { add, cross, distance, dot, normalize, scale, sub, type Vec3 } from '../../math/vec3';
+import { add, cross, distance, dot, length, normalize, scale, sub, type Vec3 } from '../../math/vec3';
 import { holeDiameter, minEdgeDistance, positionsDesAncrages, tigeDAncrage, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import type { Plate, PlateHole } from '../types';
@@ -38,7 +38,7 @@ export function piedsDePoteaux(
   const { dTrou } = tigeDAncrage(cb);
   const trous: PlateHole[] = positionsDesAncrages(cb).map((at) => ({ at, d: dTrou }));
 
-  for (const po of members.filter((m) => m.role === 'poteau')) {
+  for (const po of posesAuSol(members, 'poteau')) {
     const f = memberFrame(po);
     const epaisseur = epaisseurDeTole(p, `${po.id}-PLP`, cb.thickness);
     // Repère de la tôle : elle est horizontale, sous le pied du poteau.
@@ -63,6 +63,19 @@ export function piedsDePoteaux(
       position: `pied de poteau — ${po.position}`,
     });
   }
+}
+
+/** Sans ceux qui continuent un poteau : la moitié haute d'un poteau coupé en deux à la main ne se scelle pas. */
+function posesAuSol(members: readonly Member[], role: 'poteau' | 'potelet'): Member[] {
+  const poteaux = members.filter((m) => m.role === role);
+  return poteaux.filter((po) => {
+    const { ax } = memberFrame(po);
+    return !poteaux.some((x) => {
+      const d = sub(po.start, x.start);
+      const s = dot(d, ax);
+      return x !== po && s > 1 && length(sub(d, scale(ax, s))) < 1 && dot(memberFrame(x).ax, ax) > 0.9999;
+    });
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -173,7 +186,7 @@ export function piedsDePotelets(
   const pince = Math.max(1.5 * dTrou, minEdgeDistance(bolt));
   const arrondi = (v: number): number => Math.ceil(v / 10) * 10;
 
-  for (const po of members.filter((m) => m.role === 'potelet')) {
+  for (const po of posesAuSol(members, 'potelet')) {
     const pr = getProfile(po.profileId);
     if (pr.shape !== 'I') continue;
     const f = memberFrame(po);
