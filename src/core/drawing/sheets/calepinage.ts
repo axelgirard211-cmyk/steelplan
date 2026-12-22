@@ -1,7 +1,9 @@
 import { getProfile } from '../../catalog/index';
-import { tauxDeChute, type CalepinageProfil, type Schema } from '../../bom/calepinage';
+import { tauxDeChute, type CalepinageProfil, type Coupe, type Schema } from '../../bom/calepinage';
+import { decimal, enMetres } from '../../math/nombre';
 import { roundMm } from '../../math/tolerance';
 import { fenetreDe, type CartoucheData } from '../layout';
+import { largeurTexte } from '../metriques';
 import { pt, type DrawScene } from '../scene';
 import type { Sheet } from '../sheet';
 import { Curseur, planchesDe } from './curseur';
@@ -16,6 +18,8 @@ import { Curseur, planchesDe } from './curseur';
  */
 
 const TEXTE = 2.0;
+/** Étiquette posée au-dessus de la barre, quand la coupe est trop étroite pour la porter. */
+const TEXTE_AU_DESSUS = 1.8;
 const HAUTEUR_BARRE = 6;
 const PAS_SCHEMA = 13;
 const ENTETE_PROFIL = 9;
@@ -65,8 +69,8 @@ export function sheetsCalepinage(calepinage: readonly CalepinageProfil[], opts: 
 
 function enteteProfil(k: Curseur, c: CalepinageProfil, suite: string): void {
   const f = k.fenetre;
-  const taux = (tauxDeChute(c) * 100).toFixed(1).replace('.', ',');
-  const barres = c.barres > 0 ? `${c.barres} barre${c.barres > 1 ? 's' : ''}` : 'aucune barre';
+  const taux = decimal(tauxDeChute(c) * 100, 1);
+  const barres = c.barres > 0 ? `${c.barres} barre${c.barres > 1 ? 's' : ''}` : 'à longueur';
   k.s.texte(pt(f.min.x, k.y), `${getProfile(c.profil).id} — ${c.grade}${suite}`, { hauteur: 3, gras: true });
   k.s.texte(pt(f.max.x, k.y), `${barres} — ${roundMm(c.masseCommandee)} kg commandés — chute ${taux} %`, {
     hauteur: 2.4,
@@ -76,26 +80,49 @@ function enteteProfil(k: Curseur, c: CalepinageProfil, suite: string): void {
   k.y -= ENTETE_PROFIL;
 }
 
+/** Coupes identiques qui se suivent dans la barre. */
+function suitesDe(coupes: readonly Coupe[]): { coupe: Coupe; nombre: number }[] {
+  const out: { coupe: Coupe; nombre: number }[] = [];
+  for (const c of coupes) {
+    const d = out.at(-1);
+    if (d && d.coupe.mark === c.mark && roundMm(d.coupe.longueur) === roundMm(c.longueur)) d.nombre += 1;
+    else out.push({ coupe: c, nombre: 1 });
+  }
+  return out;
+}
+
 /** Une barre, ses coupes bout à bout, et sa chute hachurée. */
 function dessinerSchema(s: DrawScene, sch: Schema, x0: number, y: number, largeur: number, xLegende: number): void {
   const k = largeur / sch.barre;
   s.texte(pt(xLegende, y - 1), `Schéma ${sch.numero}`, { hauteur: 2.4, gras: true });
-  s.texte(pt(xLegende, y - 4.6), `× ${sch.nombre} — barre ${sch.barre / 1000} m`, { hauteur: TEXTE });
+  const nature = sch.surMesure ? 'longueur de' : 'barre';
+  s.texte(pt(xLegende, y - 4.6), `× ${sch.nombre} — ${nature} ${enMetres(sch.barre)}`, { hauteur: TEXTE });
 
   const yb = y - HAUTEUR_BARRE;
   s.rectangle(pt(x0, yb), pt(x0 + largeur, y), 'contour');
   let x = x0;
-  for (const c of sch.coupes) {
-    const l = c.longueur * k;
-    s.ligne(pt(x + l, yb), pt(x + l, y), 'contour');
-    // Repère et longueur dans la coupe, ou au-dessus quand elle est trop courte.
-    const libelle = `${c.mark} · ${roundMm(c.longueur)}`;
-    const dedans = l > libelle.length * TEXTE * 0.6 + 2;
-    s.texte(pt(x + l / 2, dedans ? yb + 1.6 : y + 0.8), dedans ? libelle : c.mark, {
-      hauteur: dedans ? TEXTE : 1.6,
-      ancrage: 'centre',
-    });
-    x += l;
+  let finDEtiquette = x0;
+  for (const { coupe, nombre } of suitesDe(sch.coupes)) {
+    const l = coupe.longueur * k;
+    const libelle = `${coupe.mark} · ${roundMm(coupe.longueur)}`;
+    const dedans = l > largeurTexte(libelle, TEXTE) + 2;
+    for (let i = 1; i <= nombre; i += 1) {
+      s.ligne(pt(x + i * l, yb), pt(x + i * l, y), 'contour');
+      if (dedans) s.texte(pt(x + (i - 0.5) * l, yb + 1.6), libelle, { hauteur: TEXTE, ancrage: 'centre' });
+    }
+    /*
+     * ⚠ Trop étroites pour porter leur étiquette, les pièces d'une suite en
+     * partagent une, au-dessus : douze « CO1 » s'y superposaient, sans dire à
+     * quelle longueur les couper.
+     */
+    if (!dedans) {
+      const etiquette = nombre > 1 ? `${nombre} × ${libelle}` : libelle;
+      const w = largeurTexte(etiquette, TEXTE_AU_DESSUS);
+      const gauche = Math.max(finDEtiquette, x + (nombre * l - w) / 2);
+      s.texte(pt(gauche, y + 0.8), etiquette, { hauteur: TEXTE_AU_DESSUS });
+      finDEtiquette = gauche + w + 1.5;
+    }
+    x += nombre * l;
   }
   // La chute, hachurée : ce qui part au stock ou à la ferraille.
   if (sch.chute > 0.5) {

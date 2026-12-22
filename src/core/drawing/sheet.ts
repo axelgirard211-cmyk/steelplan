@@ -27,6 +27,8 @@ export interface Sheet {
   readonly format: SheetFormat;
   /** Dénominateur de l'échelle normalisée retenue. */
   readonly echelle: number;
+  /** Tableaux, ou pièces chacune à son échelle : la planche n'en annonce aucune. */
+  readonly sansEchelle?: true;
   readonly scene: DrawScene;
   /**
    * Postes destinataires, quand la planche les connaît mieux que la table de

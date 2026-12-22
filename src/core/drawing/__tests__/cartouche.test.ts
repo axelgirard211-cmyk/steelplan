@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { buildBom } from '../../bom/index';
+import { buildProject } from '../../build/buildProject';
+import { runChecks } from '../../checks/index';
 import { DEFAULT_PROJECT } from '../../model/defaults';
+import { buildSheets } from '../buildSheets';
 import { dessinerCadre, fenetreDe, objetTientAuTableau } from '../layout';
 import { largeurTexte } from '../metriques';
+import { sheetsBordereau } from '../postes';
 import { DrawScene } from '../scene';
+import type { Sheet } from '../sheet';
 
 /* ================================================================== */
 /* Tableau des indices du cartouche                                    */
@@ -75,5 +81,45 @@ describe('tableau des indices', () => {
     expect(t).toContain('OBJET DE LA MODIFICATION');
     // Rien d'inventé : pas d'« édition originale » que personne n'a écrite.
     expect(t.some((x) => /originale|première diffusion/i.test(x))).toBe(false);
+  });
+});
+
+/* ================================================================== */
+/* Échelle annoncée                                                    */
+/* ================================================================== */
+
+describe('échelle annoncée au cartouche', () => {
+  const p = DEFAULT_PROJECT;
+  const m = buildProject(p);
+  const dossier = buildSheets(m, p, buildBom(p, m), runChecks(p, m));
+  /** Ce qui est écrit sous le mot « ÉCHELLE ». */
+  const annoncee = (s: Sheet): string | undefined => {
+    const t = s.scene.entities.flatMap((e) => (e.kind === 'texte' ? [e] : []));
+    const case_ = t.find((e) => e.texte === 'ÉCHELLE')!;
+    return t.find((e) => e.at.x === case_.at.x && e.at.y < case_.at.y)?.texte;
+  };
+
+  it('un tableau, ou des tôles chacune à la sienne, n’en annoncent aucune', () => {
+    /*
+     * ⚠ « ÉCHELLE 1:1 » sur le plan de découpe : une tôle de 600 mm dessinée sur
+     * 60 mm s'y serait mesurée à la règle.
+     */
+    const familles = ['commande', 'calepinage', 'toles-a-plat', 'montage-ordre', 'nomenclature-', 'note-', 'colisage', 'gammes', 'controle'];
+    for (const f of familles) {
+      const planches = dossier.filter((x) => x.id.startsWith(f));
+      expect(planches.length, f).toBeGreaterThan(0);
+      for (const s of planches) expect(annoncee(s), s.id).toBe('—');
+    }
+    for (const s of sheetsBordereau('debit', dossier, p.meta)) expect(annoncee(s)).toBe('—');
+  });
+
+  it('un dessin annonce la sienne, grandeur nature comprise', () => {
+    expect(annoncee(dossier.find((x) => x.id === 'debit-PO1')!)).toMatch(/^1:\d+$/);
+    const nature = dossier.find((x) => x.kind === 'debit' && x.echelle === 1)!;
+    expect(annoncee(nature), nature.id).toBe('1:1');
+    // Le bordereau la répète telle quelle : il écrivait « — » pour cette planche.
+    const lignes = sheetsBordereau('debit', dossier, p.meta).flatMap((s) => s.scene.entities.flatMap((e) => (e.kind === 'texte' ? [e] : [])));
+    const y = lignes.find((e) => e.texte === nature.titre)!.at.y;
+    expect(lignes.filter((e) => e.at.y === y).map((e) => e.texte)).toContain('1:1');
   });
 });

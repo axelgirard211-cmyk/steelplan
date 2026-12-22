@@ -1,6 +1,7 @@
 import { getProfile } from '../../core/catalog/index';
 import {
   BOLT_DIAMETERS,
+  CLASSES_TIGE,
   entraxeSurSemelle,
   holeDiameter,
   minEdgeDistance,
@@ -9,6 +10,7 @@ import {
   type BoltClass,
   type BoltDiameter,
   type BoltSpec,
+  type ClasseTige,
 } from '../../core/model/connections';
 import { useProjectStore } from '../../state/store';
 import { Bascule, ChampChoix, ChampNombre, ChampProfil, libellerAvec } from '../champs';
@@ -139,6 +141,14 @@ export function AssemblagesFiche(): JSX.Element {
             onChange={(v) =>
               edit('Diamètre des tiges', (d) => void (d.connections.columnBase.anchorDiameter = v))
             }
+          />
+        </dd>
+        <dt>— classe des tiges</dt>
+        <dd>
+          <ChampChoix<ClasseTige>
+            valeur={cb.anchorClass}
+            options={CLASSES_TIGE.map((c) => [c, c] as const)}
+            onChange={(v) => edit('Classe des tiges', (d) => void (d.connections.columnBase.anchorClass = v))}
           />
         </dd>
         <dt>— scellement</dt>

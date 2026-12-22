@@ -2,6 +2,7 @@ import type { Plate, StructuralModel } from '../../build/types';
 import { getProfile } from '../../catalog/index';
 import type { FinitionParams } from '../../model/finition';
 import { dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '../layout';
+import { SANS_ECHELLE } from '../scale';
 import { DrawScene, pt, type Bbox } from '../scene';
 import type { Sheet } from '../sheet';
 import { dessinerCoupe, planDeVues } from './coupes';
@@ -196,13 +197,13 @@ export function sheetsTolesAPlat(model: StructuralModel, opts: FabricationOption
     }
     const total = Math.ceil(rangees.length / RANGEES);
     const titre = `Tôles à plat — plans de découpe${total > 1 ? ` (${n + 1}/${total})` : ''}`;
-    dessinerCadre(s, format, { meta: opts.meta, titre, echelle: 1, page: opts.page, total: opts.total });
+    dessinerCadre(s, format, { meta: opts.meta, titre, ...SANS_ECHELLE, page: opts.page, total: opts.total });
     planches.push({
       id: `toles-a-plat-${n + 1}`,
       kind: 'atelier',
       titre,
       format,
-      echelle: 1,
+      ...SANS_ECHELLE,
       scene: s,
       postes: ['tolerie', 'assemblage', 'controle'],
     });

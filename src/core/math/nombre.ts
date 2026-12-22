@@ -10,3 +10,6 @@ export const decimal = (v: number, decimales: number): string => {
   const signe = Number(texte) === 0 ? '' : '−';
   return texte.replace('.', ',').replace(/^-/, signe);
 };
+
+/** Longueur en mètres, sans zéro inutile : « 12 m », « 2,8 m ». */
+export const enMetres = (mm: number): string => `${String(mm / 1000).replace('.', ',')} m`;

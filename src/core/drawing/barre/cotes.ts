@@ -1,3 +1,4 @@
+import { decimal } from '../../math/nombre';
 import { roundMm } from '../../math/tolerance';
 import { coteLineaire } from '../dimension';
 import { pt, type DrawScene, type Pt } from '../scene';
@@ -57,7 +58,7 @@ export function cotesCumulees(
     if (xt > x + 0.05) {
       s.ligne(pt(x, yO + sens * 0.8), pt(xt, yO + sens * 2.4), 'cotation');
     }
-    s.texte(pt(xt + 0.7, yO + sens * 2.4), `${roundMm(p.s - origine.s)}`, {
+    s.texte(pt(xt + 0.7, yO + sens * 2.4), decimal(p.s - origine.s, 0), {
       hauteur: TEXTE,
       rotation: 90,
       ancrage: sens > 0 ? 'gauche' : 'droite',
@@ -66,7 +67,7 @@ export function cotesCumulees(
     xTexte = xt;
   }
   // Encombrement de la cotation : la ligne, plus la hauteur du plus long texte.
-  const long = Math.max(...uniques.map((p) => `${roundMm(p.s - origine.s)}`.length));
+  const long = Math.max(...uniques.map((p) => decimal(p.s - origine.s, 0).length));
   return yO + sens * (2.4 + long * TEXTE * 0.62 + 1);
 }
 

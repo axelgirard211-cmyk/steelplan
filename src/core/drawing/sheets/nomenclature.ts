@@ -2,6 +2,7 @@ import { decimal } from '../../math/nombre';
 import type { Bom } from '../../bom/index';
 import { roundMm } from '../../math/tolerance';
 import { dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '../layout';
+import { SANS_ECHELLE } from '../scale';
 import { DrawScene, pt } from '../scene';
 import type { Sheet } from '../sheet';
 
@@ -135,7 +136,7 @@ function lignesBoulons(bom: Bom): string[][] {
     decimal(l.grip, 1),
     String(l.count),
     l.usage,
-    l.massUnit.toFixed(3),
+    decimal(l.massUnit, 3),
     decimal(l.massTotal, 1),
   ]);
 }
@@ -168,7 +169,7 @@ function tableau(
     dessinerCadre(s, format, {
       meta: opts.meta,
       titre: titreComplet,
-      echelle: 1,
+      ...SANS_ECHELLE,
       page: opts.page,
       total: opts.total,
     });
@@ -179,8 +180,7 @@ function tableau(
       kind: 'nomenclature',
       titre: titreComplet,
       format,
-      // Une nomenclature n'est pas à l'échelle : c'est un tableau, pas un dessin.
-      echelle: 1,
+      ...SANS_ECHELLE,
       scene: s,
     });
   }
@@ -250,7 +250,7 @@ function syntheseSheet(bom: Bom, opts: NomenclatureOptions): Sheet {
   dessinerCadre(s, format, {
     meta: opts.meta,
     titre: 'Synthèse du projet',
-    echelle: 1,
+    ...SANS_ECHELLE,
     page: opts.page,
     total: opts.total,
   });
@@ -260,13 +260,13 @@ function syntheseSheet(bom: Bom, opts: NomenclatureOptions): Sheet {
     [
       'MASSES',
       [
-        ['Barres', `${t.massMembers.toFixed(0)} kg`],
-        ['Tôles d’assemblage', `${t.massPlates.toFixed(0)} kg`],
-        ['Acier de charpente', `${t.massSteel.toFixed(0)} kg`],
-        ['Boulonnerie', `${t.massBolts.toFixed(1)} kg`],
-        ['TOTAL À LIVRER', `${t.massTotal.toFixed(0)} kg`],
+        ['Barres', `${decimal(t.massMembers, 0)} kg`],
+        ['Tôles d’assemblage', `${decimal(t.massPlates, 0)} kg`],
+        ['Acier de charpente', `${decimal(t.massSteel, 0)} kg`],
+        ['Boulonnerie', `${decimal(t.massBolts, 1)} kg`],
+        ['TOTAL À LIVRER', `${decimal(t.massTotal, 0)} kg`],
         ...Object.entries(t.massByGrade).map(
-          ([n, m]) => [`dont ${n}`, `${(m ?? 0).toFixed(0)} kg`] as [string, string],
+          ([n, m]) => [`dont ${n}`, `${decimal(m ?? 0, 0)} kg`] as [string, string],
         ),
       ],
     ],
@@ -276,17 +276,17 @@ function syntheseSheet(bom: Bom, opts: NomenclatureOptions): Sheet {
         ['Pièces', String(t.pieceCount)],
         ['Repères distincts', String(t.markCount)],
         ['Boulons', String(t.boltCount)],
-        ['Cordons de soudure', `${t.weldMetres.toFixed(1)} m`],
-        ['Métal d’apport', `${t.weldMassKg.toFixed(2)} kg`],
+        ['Cordons de soudure', `${decimal(t.weldMetres, 1)} m`],
+        ['Métal d’apport', `${decimal(t.weldMassKg, 2)} kg`],
       ],
     ],
     [
       'SURFACES',
       [
-        ['Emprise au sol', `${t.footprintM2.toFixed(1)} m²`],
-        ['Toiture développée', `${t.roofM2.toFixed(1)} m²`],
-        ['À peindre ou galvaniser', `${t.paintM2.toFixed(1)} m²`],
-        ['Ratio de charpente', `${t.kgPerM2.toFixed(1)} kg/m²`],
+        ['Emprise au sol', `${decimal(t.footprintM2, 1)} m²`],
+        ['Toiture développée', `${decimal(t.roofM2, 1)} m²`],
+        ['À peindre ou galvaniser', `${decimal(t.paintM2, 1)} m²`],
+        ['Ratio de charpente', `${decimal(t.kgPerM2, 1)} kg/m²`],
       ],
     ],
   ];
@@ -309,7 +309,7 @@ function syntheseSheet(bom: Bom, opts: NomenclatureOptions): Sheet {
     kind: 'nomenclature',
     titre: 'Synthèse du projet',
     format,
-    echelle: 1,
+    ...SANS_ECHELLE,
     scene: s,
   };
 }

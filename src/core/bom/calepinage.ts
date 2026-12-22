@@ -32,10 +32,23 @@ export interface Coupe {
   readonly angleFin: number;
 }
 
+/**
+ * En dessous, une pièce ne se commande pas à l'unité (mm).
+ *
+ * ⚠ La commande demandait seize cornières de 120 mm « à longueur » : seize
+ * coupes facturées, et seize bouts de ferraille à réceptionner sans un repère,
+ * quand la scie de l'atelier les sort d'une seule longueur de 2 m.
+ */
+export const PIECE_COURTE = 1_000;
+/** Une longueur commandée pour être recoupée s'arrondit au décimètre du dessus (mm). */
+const ARRONDI_DE_COMMANDE = 100;
+
 export interface Schema {
   readonly numero: number;
-  /** Longueur de la barre du commerce (mm). */
+  /** Longueur de la barre : du commerce, ou commandée sur mesure (mm). */
   readonly barre: number;
+  /** Longueur commandée exprès pour y recouper des pièces courtes, et non barre du commerce. */
+  readonly surMesure: boolean;
   /** Coupes, dans l'ordre où elles sortent de la barre. */
   readonly coupes: readonly Coupe[];
   /** Ce qui reste au bout, tombées et traits de scie déduits (mm). */
@@ -48,10 +61,10 @@ export interface CalepinageProfil {
   readonly profil: string;
   readonly grade: SteelGradeId;
   readonly schemas: readonly Schema[];
-  /** Coupes plus longues que toute barre du commerce : à commander à longueur. */
+  /** Coupes à commander à longueur : trop longues pour une barre, ou qui en gaspilleraient trop. */
   readonly aLongueur: readonly Coupe[];
   readonly barres: number;
-  /** Longueur commandée en barres (mm), coupes à longueur non comprises. */
+  /** Longueur commandée en barres, celles à recouper comprises (mm), sans les coupes à longueur. */
   readonly longueurCommandee: number;
   /** Longueur réellement débitée en pièces (mm). */
   readonly longueurUtile: number;
@@ -135,6 +148,61 @@ export function calepinerProfil(
   return meilleur as CalepinageProfil;
 }
 
+interface Barre {
+  readonly barre: number;
+  readonly coupes: Coupe[];
+  reste: number;
+}
+
+/** Place que prend une coupe dans sa barre : sa longueur et un trait de scie. */
+const encombrement = (c: Coupe, a: AtelierParams): number => c.longueur + a.traitDeScie;
+/** Place utile d'une barre : sa longueur moins les deux tombées. */
+const capacite = (barre: number, a: AtelierParams): number => barre - 2 * a.tombee + a.traitDeScie;
+
+/** Meilleur ajustement décroissant. Chaque coupe doit tenir dans la plus longue des barres. */
+function ranger(coupes: readonly Coupe[], disponibles: readonly number[], a: AtelierParams): Barre[] {
+  const ouvertes: Barre[] = [];
+  for (const c of [...coupes].sort((x, y) => y.longueur - x.longueur)) {
+    const e = encombrement(c, a);
+    // La barre ouverte où la coupe laisse le moins de reste…
+    let meilleure: Barre | null = null;
+    for (const b of ouvertes) {
+      if (b.reste >= e && (!meilleure || b.reste < meilleure.reste)) meilleure = b;
+    }
+    if (meilleure) {
+      meilleure.coupes.push(c);
+      meilleure.reste -= e;
+      continue;
+    }
+    // … sinon une barre neuve : la standard si la coupe y tient, la plus
+    // courte des longues sinon.
+    const barre = disponibles.find((l) => capacite(l, a) >= e) as number;
+    ouvertes.push({ barre, coupes: [c], reste: capacite(barre, a) - e });
+  }
+  return ouvertes;
+}
+
+/** Pièces courtes réunies dans des longueurs commandées au plus juste, que l'atelier recoupe. */
+function aRecouper(courtes: readonly Coupe[], plusLongue: number, a: AtelierParams): Barre[] {
+  return ranger(courtes, [plusLongue], a).map((b) => {
+    const occupe = plusLongue - b.reste;
+    const barre = Math.min(plusLongue, Math.ceil(occupe / ARRONDI_DE_COMMANDE - 1e-9) * ARRONDI_DE_COMMANDE);
+    return { barre, coupes: b.coupes, reste: barre - occupe };
+  });
+}
+
+/** Barres identiques réunies en schémas, les plus répétés d'abord. */
+function grouper(barres: readonly Barre[]): (Barre & { nombre: number })[] {
+  const parSignature = new Map<string, Barre & { nombre: number }>();
+  for (const b of barres) {
+    const sig = `${b.barre}|${b.coupes.map((c) => `${c.mark}:${Math.round(c.longueur)}`).join(',')}`;
+    const deja = parSignature.get(sig);
+    if (deja) deja.nombre += 1;
+    else parSignature.set(sig, { ...b, nombre: 1 });
+  }
+  return [...parSignature.values()].sort((x, y) => y.nombre - x.nombre || x.reste - y.reste);
+}
+
 function calepinerSur(
   profil: string,
   grade: SteelGradeId,
@@ -161,67 +229,41 @@ function calepinerSur(
   }
 
   const plusLongue = disponibles[disponibles.length - 1] as number;
-  // Place que prend une coupe : sa longueur et un trait de scie.
-  const encombrement = (c: Coupe): number => c.longueur + a.traitDeScie;
-  // Place utile d'une barre : sa longueur moins les deux tombées.
-  const capacite = (barre: number): number => barre - 2 * a.tombee + a.traitDeScie;
-
-  const aLongueur: Coupe[] = coupes.filter((c) => encombrement(c) > capacite(plusLongue));
-  const aRanger = coupes
-    .filter((c) => encombrement(c) <= capacite(plusLongue))
-    .sort((x, y) => y.longueur - x.longueur);
-
-  const ouvertes: { barre: number; coupes: Coupe[]; reste: number }[] = [];
-  for (const c of aRanger) {
-    const e = encombrement(c);
-    // La barre ouverte où la coupe laisse le moins de reste…
-    let meilleure: (typeof ouvertes)[number] | null = null;
-    for (const b of ouvertes) {
-      if (b.reste >= e && (!meilleure || b.reste < meilleure.reste)) meilleure = b;
-    }
-    if (meilleure) {
-      meilleure.coupes.push(c);
-      meilleure.reste -= e;
-      continue;
-    }
-    // … sinon une barre neuve : la standard si la coupe y tient, la plus
-    // courte des longues sinon.
-    const barre = disponibles.find((l) => capacite(l) >= e) as number;
-    ouvertes.push({ barre, coupes: [c], reste: capacite(barre) - e });
-  }
-
-  // Regroupement des barres identiques en schémas.
-  const parSignature = new Map<string, { barre: number; coupes: Coupe[]; reste: number; nombre: number }>();
-  for (const b of ouvertes) {
-    const sig = `${b.barre}|${b.coupes.map((c) => `${c.mark}:${Math.round(c.longueur)}`).join(',')}`;
-    const deja = parSignature.get(sig);
-    if (deja) deja.nombre += 1;
-    else parSignature.set(sig, { ...b, nombre: 1 });
-  }
+  const tient = (c: Coupe): boolean => encombrement(c, a) <= capacite(plusLongue, a);
+  const debitees = grouper(ranger(coupes.filter(tient), disponibles, a));
   /*
    * ⚠ Un schéma qui jette plus que la part admise est ABANDONNÉ : ses pièces
    * se commandent à longueur. Sans cela, des pannes de 6 m sortaient chacune
    * d'une barre de 12 m, et la commande achetait deux fois l'acier des pannes —
    * ce qu'aucun bureau d'études ne ferait : il les fait débiter par le
-   * négociant.
+   * négociant. Ses pièces courtes, elles, partagent une longueur à recouper.
    */
-  const gardes = [...parSignature.values()].filter((b) => Math.max(0, b.reste) / b.barre <= a.chuteMaxi);
-  for (const b of parSignature.values()) {
-    if (gardes.includes(b)) continue;
-    for (let k = 0; k < b.nombre; k++) aLongueur.push(...b.coupes);
-  }
-  const schemas: Schema[] = gardes
-    .sort((x, y) => y.nombre - x.nombre || x.reste - y.reste)
-    .map((b, i) => ({ numero: i + 1, barre: b.barre, coupes: b.coupes, chute: Math.max(0, b.reste), nombre: b.nombre }));
+  const gardes = debitees.filter((b) => Math.max(0, b.reste) / b.barre <= a.chuteMaxi);
+  const abandonnees = debitees
+    .filter((b) => !gardes.includes(b))
+    .flatMap((b) => Array.from({ length: b.nombre }, () => b.coupes).flat());
+  const courte = (c: Coupe): boolean => c.longueur < PIECE_COURTE;
+  const aLongueur = [...coupes.filter((c) => !tient(c)), ...abandonnees.filter((c) => !courte(c))];
+  const recoupees = grouper(aRecouper(abandonnees.filter(courte), plusLongue, a));
 
-  const longueurCommandee = gardes.reduce((t, b) => t + b.barre * b.nombre, 0);
+  const barres = [...gardes, ...recoupees];
+  const schemas: Schema[] = barres.map((b, i) => ({
+    numero: i + 1,
+    barre: b.barre,
+    surMesure: i >= gardes.length,
+    coupes: b.coupes,
+    chute: Math.max(0, b.reste),
+    nombre: b.nombre,
+  }));
+
+  const longueurCommandee = barres.reduce((t, b) => t + b.barre * b.nombre, 0);
   const aLongueurTotal = aLongueur.reduce((t, c) => t + c.longueur, 0);
   return {
     profil,
     grade,
     schemas,
     aLongueur,
-    barres: gardes.reduce((t, b) => t + b.nombre, 0),
+    barres: barres.reduce((t, b) => t + b.nombre, 0),
     longueurCommandee,
     longueurUtile: utileTotal,
     chutesStockees: gardes.flatMap((b) => Array.from({ length: b.nombre }, () => b.reste)).filter((r) => r >= a.chuteReutilisable),

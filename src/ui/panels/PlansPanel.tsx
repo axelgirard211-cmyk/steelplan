@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { libelleEchelle } from '../../core/drawing/scale';
+import { echelleAnnoncee } from '../../core/drawing/scale';
 import type { Sheet, SheetKind } from '../../core/drawing/sheet';
 import { sheetToSvg, tailleFeuille } from '../../render2d/svgString';
 import { dxfEnOctets, sheetToDxf } from '../../export/dxf';
@@ -227,7 +227,7 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
                       {s.titre}
                       {parPlanche.has(s.id) ? <span title="Planche retouchée à la main"> ✎</span> : null}
                     </span>
-                    <span className="compte">{libelleEchelle(s.echelle)}</span>
+                    <span className="compte">{echelleAnnoncee(s)}</span>
                   </button>
                 </li>
               ))}
@@ -243,7 +243,7 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
               ? `Planche ${choisie + 1} / ${sheets.length}`
               : `${choisie + 1} / ${sheets.length} du poste${(vues[choisie]?.numero ?? 0) > 0 ? ` · planche ${vues[choisie]?.numero} du dossier` : ''}`}{' '}
             · {sheet.format} paysage ·{' '}
-            {libelleEchelle(sheet.echelle)} · {sheet.scene.length} entités
+            {sheet.sansEchelle ? 'sans échelle' : echelleAnnoncee(sheet)} · {sheet.scene.length} entités
           </span>
           <span className="separateur" />
           <button

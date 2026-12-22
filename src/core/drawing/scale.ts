@@ -14,6 +14,17 @@ export function libelleEchelle(denominateur: number): string {
 }
 
 /**
+ * Planche de tableaux, ou de pièces chacune à son échelle : rien ne s'y mesure
+ * à la règle. Son papier se compte en millimètres, d'où le dénominateur 1.
+ */
+export const SANS_ECHELLE = { echelle: 1, sansEchelle: true } as const;
+
+/** Échelle annoncée par une planche : au cartouche, au bordereau et à l'écran. */
+export function echelleAnnoncee(p: { readonly echelle: number; readonly sansEchelle?: true }): string {
+  return p.sansEchelle ? '—' : libelleEchelle(p.echelle);
+}
+
+/**
  * Plus grande échelle normalisée à laquelle l'emprise tient dans la fenêtre.
  * « Plus grande » signifie le plus petit dénominateur : on remplit la feuille,
  * car un dessin trop petit est un dessin qu'on ne peut pas coter.

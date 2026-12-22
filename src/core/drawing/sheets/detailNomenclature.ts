@@ -1,7 +1,7 @@
 import { diametreNominal, type BoltPlacement } from '../../build/bolts';
 import { contourJarret } from '../../build/jarret';
 import { LIBELLE_TOLE, type Haunch, type Plate } from '../../build/types';
-import { boltLength, classeDe } from '../../bom/boulonnerie';
+import { boltLength, classeDuBoulon } from '../../bom/boulonnerie';
 import { getProfile } from '../../catalog/index';
 import { designationDeTrou } from '../../geometry/holes';
 import { cutLengths, type Member } from '../../geometry/member';
@@ -58,8 +58,9 @@ export function lignesDuNoeud(p: ProjectParams, n: PiecesDuNoeud): string[][] {
   }
   const designation = (b: BoltPlacement): string => {
     const dn = diametreNominal(b);
-    if (b.kind === 'ancrage') return `Tige d’ancrage M${dn} — scellement ${p.connections.columnBase.anchorEmbedment}`;
-    return `Boulon M${dn} × ${boltLength(b.grip, dn)} — cl. ${classeDe(b.d, p)}`;
+    const cls = classeDuBoulon(b, p);
+    if (b.kind === 'ancrage') return `Tige M${dn} — cl. ${cls} — scellement ${p.connections.columnBase.anchorEmbedment}`;
+    return `Boulon M${dn} × ${boltLength(b.grip, dn)} — cl. ${cls}`;
   };
   for (const { x: b, n: nb } of compte(n.boulons, designation).values()) {
     lignes.push(['', designation(b), b.kind === 'ancrage' ? 'écrou, contre-écrou, rondelle' : 'écrou, 2 rondelles', `${nb}`]);

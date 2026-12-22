@@ -1,4 +1,5 @@
 import { dessinerCadre, fenetreDe, PAGE_A_NUMEROTER, type CartoucheData } from './layout';
+import { echelleAnnoncee, SANS_ECHELLE } from './scale';
 import { DrawScene, pt } from './scene';
 import type { Sheet } from './sheet';
 import { dessinerTableau, HAUTEUR_LIGNE, HAUTEUR_TETE, type Colonne } from './sheets/nomenclature';
@@ -154,7 +155,7 @@ export function sheetsBordereau(
     String(numero),
     sheet.titre,
     sheet.format,
-    sheet.echelle > 1 ? `1:${sheet.echelle}` : '—',
+    echelleAnnoncee(sheet),
     meta.indice || 'A',
   ];
 
@@ -200,10 +201,10 @@ export function sheetsBordereau(
     }
 
     const titre = pages > 1 ? `Bordereau — ${def.libelle} (${n + 1}/${pages})` : `Bordereau — ${def.libelle}`;
-    dessinerCadre(s, format, { meta, titre, echelle: 1, page: 0, total: 0 });
+    dessinerCadre(s, format, { meta, titre, ...SANS_ECHELLE, page: 0, total: 0 });
     // Le bordereau n'appartient pas au dossier numéroté : il l'accompagne.
     s.remplacerTexte(PAGE_A_NUMEROTER, '—');
-    out.push({ id: `bordereau-${poste}${pages > 1 ? `-${n + 1}` : ''}`, kind: 'bordereau', titre, format, echelle: 1, scene: s, postes: [poste] });
+    out.push({ id: `bordereau-${poste}${pages > 1 ? `-${n + 1}` : ''}`, kind: 'bordereau', titre, format, ...SANS_ECHELLE, scene: s, postes: [poste] });
   }
   return out;
 }
