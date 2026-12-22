@@ -16,21 +16,45 @@ export interface Boite {
 
 export type Segment = readonly [Pt, Pt];
 
-/**
- * Boîtes des textes déjà présents dans la scène.
- *
- * ⚠ Le cartouche et le cadre sont EXCLUS : ils vivent hors de la fenêtre de
- * dessin, et les compter rognerait inutilement la place disponible sur les bords
- * de la planche.
- */
-export function textesDeLaScene(s: DrawScene): Boite[] {
-  return s.entities.flatMap((e): Boite[] => {
-    if (e.kind !== 'texte' || e.layer === 'cartouche' || e.layer === 'cadre') return [];
-    // Tourné comme il s'écrit : une cote verticale occupe une colonne, pas une ligne.
-    const c = coinsDuTexte(e);
-    return [{ x0: Math.min(...c.map((q) => q.x)), y0: Math.min(...c.map((q) => q.y)), x1: Math.max(...c.map((q) => q.x)), y1: Math.max(...c.map((q) => q.y)) }];
-  });
+/** Ce qu'une planche porte, relevé au fil de ses ajouts. */
+interface Releve {
+  lues: number;
+  readonly textes: Boite[];
+  readonly traits: Segment[];
 }
+
+/**
+ * ⚠ Une scène ne fait que grandir : on ne relit que ce qui s'y est ajouté. Chaque
+ * nombre posé relisait toute la planche, un quart du temps de tracé d'un dossier.
+ */
+const RELEVES = new WeakMap<DrawScene, Releve>();
+
+function releveDe(s: DrawScene): Releve {
+  let r = RELEVES.get(s);
+  if (!r) RELEVES.set(s, (r = { lues: 0, textes: [], traits: [] }));
+  for (const { entities } = s; r.lues < entities.length; r.lues++) {
+    const e = entities[r.lues] as DrawEntity;
+    // Le cartouche et le cadre vivent hors de la fenêtre de dessin : les compter
+    // rognerait inutilement la place sur les bords de la planche.
+    if (e.layer === 'cartouche' || e.layer === 'cadre') continue;
+    if (e.kind === 'texte') r.textes.push(boiteDuTexte(e));
+    else for (const l of lignesDe(e, PAS_DES_OBSTACLES)) for (let i = 1; i < l.length; i++) r.traits.push([l[i - 1] as Pt, l[i] as Pt]);
+  }
+  return r;
+}
+
+/** Tourné comme il s'écrit : une cote verticale occupe une colonne, pas une ligne. */
+function boiteDuTexte(e: Extract<DrawEntity, { kind: 'texte' }>): Boite {
+  const c = coinsDuTexte(e);
+  const [xs, ys] = [c.map((q) => q.x), c.map((q) => q.y)];
+  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
+/** Boîtes des textes déjà présents dans la scène, cartouche et cadre exclus. */
+export const textesDeLaScene = (s: DrawScene): readonly Boite[] => releveDe(s).textes;
+
+/** Tout ce que la planche a déjà tracé, ramené à des segments, cartouche et cadre exclus. */
+export const traitsDeLaScene = (s: DrawScene): readonly Segment[] => releveDe(s).traits;
 
 export function chevauche(a: Boite, b: Boite, marge: number): boolean {
   return (
@@ -70,14 +94,6 @@ export function segmentCoupeBoite(a: Pt, b: Pt, r: Boite): boolean {
   return rogner(-dx, a.x - r.x0) && rogner(dx, r.x1 - a.x) && rogner(-dy, a.y - r.y0) && rogner(dy, r.y1 - a.y);
 }
 
-/** Tout ce que la planche a déjà tracé, ramené à des segments. Le cadre et le cartouche n'en sont pas. */
-export function traitsDe(entites: readonly DrawEntity[]): Segment[] {
-  return entites.flatMap((e): Segment[] => {
-    if (e.layer === 'cadre' || e.layer === 'cartouche') return [];
-    return lignesDe(e, PAS_DES_OBSTACLES).flatMap((l) => l.slice(1).map((q, i): Segment => [l[i] as Pt, q]));
-  });
-}
-
 /** Ce qu'on paie, dans l'ordre où cela gêne : sortir du cadre, deux textes l'un sur l'autre, un trait sur un texte. */
 const GENE = { dehors: 1000, surUnTexte: 100, barre: 10 };
 
@@ -88,7 +104,7 @@ const GENE = { dehors: 1000, surUnTexte: 100, barre: 10 };
  */
 export function poserAuMieux(s: DrawScene, essais: readonly ((brouillon: DrawScene) => void)[], fenetre?: Bbox): void {
   const textes = textesDeLaScene(s);
-  const traits = traitsDe(s.entities);
+  const traits = traitsDeLaScene(s);
   let choisi: DrawScene | null = null;
   let moindre = Infinity;
   for (const tracer of essais) {
@@ -98,10 +114,10 @@ export function poserAuMieux(s: DrawScene, essais: readonly ((brouillon: DrawSce
     for (const t of textesDeLaScene(brouillon)) {
       if (fenetre && (t.x0 < fenetre.min.x || t.x1 > fenetre.max.x || t.y0 < fenetre.min.y || t.y1 > fenetre.max.y)) gene += GENE.dehors;
       gene += GENE.surUnTexte * textes.filter((a) => chevauche(t, a, 0.4)).length;
-      gene += GENE.barre * traits.filter(([a, b]) => segmentCoupeBoite(a, b, t)).length;
+      gene += GENE.barre * traits.filter((x) => segmentCoupeBoite(x[0], x[1], t)).length;
     }
-    const miens = traitsDe(brouillon.entities);
-    gene += GENE.barre * textes.filter((t) => miens.some(([a, b]) => segmentCoupeBoite(a, b, t))).length;
+    const miens = traitsDeLaScene(brouillon);
+    gene += GENE.barre * textes.filter((t) => miens.some((x) => segmentCoupeBoite(x[0], x[1], t))).length;
     if (gene >= moindre) continue;
     [choisi, moindre] = [brouillon, gene];
     if (gene === 0) break;
@@ -140,14 +156,16 @@ const CARREAU = 12;
  * son voisinage, pas les trois mille d'une façade à treillis.
  */
 export class Voisinage {
-  private readonly carreaux = new Map<string, number[]>();
+  private readonly carreaux = new Map<number, number[]>();
   /** Dernière demande où chaque trait est sorti : il ne sort qu'une fois par demande. */
   private readonly vus: Int32Array;
   private demande = 0;
 
   constructor(private readonly traits: readonly Segment[]) {
     this.vus = new Int32Array(traits.length);
-    for (const [i, [a, b]] of traits.entries()) {
+    for (const [i, trait] of traits.entries()) {
+      const a = trait[0];
+      const b = trait[1];
       this.chaque({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) }, (cle, c) => {
         if (!segmentCoupeBoite(a, b, c)) return;
         const l = this.carreaux.get(cle);
@@ -162,7 +180,9 @@ export class Voisinage {
     const demande = ++this.demande;
     const out: Segment[] = [];
     this.chaque(zone, (cle) => {
-      for (const i of this.carreaux.get(cle) ?? []) {
+      const l = this.carreaux.get(cle);
+      if (!l) return;
+      for (const i of l) {
         if (this.vus[i] === demande) continue;
         this.vus[i] = demande;
         out.push(this.traits[i] as Segment);
@@ -171,10 +191,10 @@ export class Voisinage {
     return out;
   }
 
-  private chaque(zone: Boite, faire: (cle: string, carreau: Boite) => void): void {
+  private chaque(zone: Boite, faire: (cle: number, carreau: Boite) => void): void {
     for (let i = Math.floor(zone.x0 / CARREAU); i <= Math.floor(zone.x1 / CARREAU); i++) {
       for (let j = Math.floor(zone.y0 / CARREAU); j <= Math.floor(zone.y1 / CARREAU); j++) {
-        faire(`${i},${j}`, { x0: i * CARREAU, y0: j * CARREAU, x1: (i + 1) * CARREAU, y1: (j + 1) * CARREAU });
+        faire(i * 65536 + j, { x0: i * CARREAU, y0: j * CARREAU, x1: (i + 1) * CARREAU, y1: (j + 1) * CARREAU });
       }
     }
   }

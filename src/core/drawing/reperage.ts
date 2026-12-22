@@ -1,6 +1,6 @@
 import { getProfile } from '../catalog/index';
 import type { Member } from '../geometry/member';
-import { chevauche, seCroisent, segmentCoupeBoite, textesDeLaScene, traitsDe, Voisinage, type Boite, type Segment } from './encombrement';
+import { chevauche, seCroisent, segmentCoupeBoite, textesDeLaScene, traitsDeLaScene, Voisinage, type Boite, type Segment } from './encombrement';
 import { distanceAuSegment } from './geometrie2d';
 import { largeurTexte } from './metriques';
 import { pt, type Bbox, type DrawScene, type Pt } from './scene';
@@ -83,7 +83,7 @@ export function etiqueterPieces(s: DrawScene, t: Transform2D, v: ViewDir, membre
     hauteur: opts.hauteur ?? 2.0,
     boites: [...(opts.occupe ?? []), ...textesDeLaScene(s)],
     axes: new Voisinage(membres.map((m) => [appliquer(t, project(m.start, v)), appliquer(t, project(m.end, v))])),
-    traits: new Voisinage(traitsDe(s.entities)),
+    traits: new Voisinage(traitsDeLaScene(s)),
     rappels: [],
     centre: centreDe(t, v, membres),
     fenetre: opts.fenetre ?? { min: pt(-Infinity, -Infinity), max: pt(Infinity, Infinity) },
@@ -238,7 +238,7 @@ function meilleurePose(accroches: readonly Accroche[], texte: { readonly l: numb
       if (depart >= cout) break;
       const [dx, dy] = [r + texte.l + 1 + MARGE, r + texte.h / 2 + MARGE];
       const zone: Boite = { x0: accroche.x - dx, y0: accroche.y - dy, x1: accroche.x + dx, y1: accroche.y + dy };
-      const proches: Proches = { boites: place.boites.filter((b) => chevauche(b, zone, 0)), axes: place.axes.dans(zone), traits: place.traits.dans(zone), rappels: place.rappels };
+      const proches: Proches = { boites: place.boites.filter((b) => chevauche(b, zone, 0)), axes: place.axes, traits: place.traits, rappels: place.rappels };
       for (const [ecart, surcout] of DIRECTIONS) {
         for (const sens of [0, Math.PI]) {
           const angle = perpendiculaire + sens + (ecart * Math.PI) / 180;
@@ -269,26 +269,34 @@ const tient = (b: Boite, f: Bbox): boolean => b.x0 >= f.min.x && b.x1 <= f.max.x
 /** Ce qu'une ligne de rappel de cette longueur peut rencontrer : le reste de la planche ne gêne pas. */
 interface Proches {
   readonly boites: readonly Boite[];
-  readonly axes: readonly Segment[];
-  readonly traits: readonly Segment[];
+  /** Axes des pièces et traits de toute la planche, lus par carreaux autour de chaque place. */
+  readonly axes: Voisinage;
+  readonly traits: Voisinage;
   readonly rappels: readonly Segment[];
 }
 
 /** Ce que coûte une place, à partir de `c` ; au-delà de `plafond`, elle a perdu et on n'achève pas le compte. */
 function gene({ bout, boite }: Pose, sortie: Pt, c: number, plafond: number, { boites, axes, traits, rappels }: Proches): number {
   if (c >= plafond) return Infinity;
-  if (boites.some((q) => chevauche(boite, q, MARGE)) || axes.some(([p, q]) => segmentCoupeBoite(p, q, boite))) return Infinity;
+  // Une planche en évalue des dizaines de milliers : les segments se lisent par indice,
+  // l'itérateur d'une paire coûtait plus que le calcul.
+  if (boites.some((q) => chevauche(boite, q, MARGE)) || axes.dans(boite).some((x) => segmentCoupeBoite(x[0], x[1], boite))) return Infinity;
   for (const q of boites) if (segmentCoupeBoite(sortie, bout, q)) c += COUT.rappelSurUnTexte;
-  for (const [p, q] of rappels) {
-    if (segmentCoupeBoite(p, q, boite)) c += COUT.rappelSurUnTexte;
-    if (seCroisent(sortie, bout, p, q)) c += COUT.rappelsCroises;
+  for (const x of rappels) {
+    if (segmentCoupeBoite(x[0], x[1], boite)) c += COUT.rappelSurUnTexte;
+    if (seCroisent(sortie, bout, x[0], x[1])) c += COUT.rappelsCroises;
   }
   const large: Boite = { x0: boite.x0 - MARGE_TRAIT, y0: boite.y0 - MARGE_TRAIT, x1: boite.x1 + MARGE_TRAIT, y1: boite.y1 + MARGE_TRAIT };
+  for (const x of traits.dans(large)) {
+    if (segmentCoupeBoite(x[0], x[1], large)) c += COUT.traitSousLeTexte;
+    if (c >= plafond) return Infinity;
+  }
   const milieu = pt((sortie.x + bout.x) / 2, (sortie.y + bout.y) / 2);
   const rappel: Boite = { x0: Math.min(sortie.x, bout.x) - LONGE, y0: Math.min(sortie.y, bout.y) - LONGE, x1: Math.max(sortie.x, bout.x) + LONGE, y1: Math.max(sortie.y, bout.y) + LONGE };
-  for (const [p, q] of traits) {
+  for (const x of traits.dans(rappel)) {
     if (c >= plafond) break;
-    if (segmentCoupeBoite(p, q, large)) c += COUT.traitSousLeTexte;
+    const p = x[0];
+    const q = x[1];
     if (!segmentCoupeBoite(p, q, rappel)) continue;
     if (distanceAuSegment(bout, p, q) < LONGE && distanceAuSegment(milieu, p, q) < LONGE) c += COUT.rappelLongeUnTrait;
     else if (seCroisent(sortie, bout, p, q)) c += COUT.rappelSurUnTrait;

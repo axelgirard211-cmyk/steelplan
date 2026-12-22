@@ -1,5 +1,5 @@
 import type { Weld } from '../../geometry/weld';
-import { chevauche, seCroisent, segmentCoupeBoite, textesDeLaScene, traitsDe, type Boite, type Segment } from '../encombrement';
+import { chevauche, seCroisent, segmentCoupeBoite, textesDeLaScene, traitsDeLaScene, type Boite, type Segment } from '../encombrement';
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import { empriseDuSymbole, symboleSoudure } from '../weldSymbol';
 
@@ -36,7 +36,7 @@ export function poserSoudures(s: DrawScene, zone: Bbox, cordons: readonly { w: W
     x1: Math.max(zone.max.x, ...cordons.map((c) => c.at.x)),
     y1: Math.max(zone.max.y, ...cordons.map((c) => c.at.y)),
   };
-  const traits = traitsDe(s.entities).filter(([a, b]) => segmentCoupeBoite(a, b, portee));
+  const traits = traitsDeLaScene(s).filter(([a, b]) => segmentCoupeBoite(a, b, portee));
   const textes = textesDeLaScene(s).filter((t) => chevauche(t, portee, 0.8));
   const poses: (Pose | undefined)[] = cordons.map(() => undefined);
   // Le premier posé ne sait rien des suivants : un second tour lui rend sa chance.

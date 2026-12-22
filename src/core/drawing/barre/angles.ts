@@ -1,7 +1,7 @@
 import { inclinaisonDeCoupe, type Member } from '../../geometry/member';
 import { decimal } from '../../math/nombre';
 import { rad2deg } from '../../math/tolerance';
-import { chevauche, segmentCoupeBoite, textesDeLaScene, traitsDe, arcEnPoints, Voisinage, type Boite } from '../encombrement';
+import { chevauche, segmentCoupeBoite, textesDeLaScene, traitsDeLaScene, arcEnPoints, Voisinage, type Boite } from '../encombrement';
 import { largeurTexte } from '../metriques';
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import type { Face, Vue } from './vue';
@@ -96,7 +96,7 @@ function coterAngle(
   const metal = bout === 'start' ? 1 : -1;
 
   const textes = textesDeLaScene(s);
-  const traits = new Voisinage(traitsDe(s.entities));
+  const traits = new Voisinage(traitsDeLaScene(s));
   const essais: Essai[] = [];
   for (const [a0, a1] of secteurs) {
     for (const [rang, rayon] of RAYONS.entries()) {

@@ -17,7 +17,18 @@ import { appliquer, empriseProjetee, project, type Transform2D, type ViewDir } f
  * coupe biaise se dessinait d'équerre. Un plan d'atelier qui ne montre pas la
  * pièce telle qu'on la scie n'est pas un plan d'atelier.
  */
-export function silhouette(m: Member, v: ViewDir): Pt[] {
+export function silhouette(m: Member, v: ViewDir): readonly Pt[] {
+  let vues = PROJETEES.get(m);
+  if (!vues) PROJETEES.set(m, (vues = new Map()));
+  let contour = vues.get(v);
+  if (!contour) vues.set(v, (contour = projeter(m, v)));
+  return contour;
+}
+
+/** Une élévation projette quatre fois chaque barre : son emprise, son tracé, ce qu'elle cache, son repère. */
+const PROJETEES = new WeakMap<Member, Map<ViewDir, readonly Pt[]>>();
+
+function projeter(m: Member, v: ViewDir): Pt[] {
   const profil = getProfile(m.profileId);
   const f = memberFrame(m);
   const a = project(m.start, v);
