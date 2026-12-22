@@ -3,7 +3,7 @@ import { ajouter, retouchesVides } from '../../drawing/retouches';
 import { pt } from '../../drawing/scene';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
-import { changements } from '../taches';
+import { changements } from '../changements';
 
 const D = DEFAULT_PROJECT;
 

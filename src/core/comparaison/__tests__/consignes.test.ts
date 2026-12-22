@@ -6,7 +6,7 @@ import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
 import { consignes, resumer } from '../consignes';
 import { changementsToCsv } from '../csv';
-import { changements } from '../taches';
+import { changements } from '../changements';
 
 const D = DEFAULT_PROJECT;
 const platine: ProjectParams = {

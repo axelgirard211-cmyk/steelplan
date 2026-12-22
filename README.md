@@ -63,7 +63,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
   - attaches des diagonales de contreventement (tube fendu sur gousset) ;
   - têtes de potelets à oblongs, dont la course est comparée à la flèche de la traverse.
 - **Descente de charges** par appui (A1, B3…) : compression, soulèvement, effort horizontal et moment, avec la combinaison qui produit chaque valeur.
-- **Dimensionnement automatique** (étape Vérifier ou assistant) : poste par poste (portique ou ferme, pannes, lisses et contreventements, laminés ou formés à froid), le logiciel cherche le profil le plus léger qui tient. En option, il change de famille et règle les assemblages. Il présente ensuite une proposition, appliquée d'un clic et annulable d'un seul Ctrl+Z. Le calcul tourne en tâche de fond (Web Worker), avec suivi de l'avancement, et peut être interrompu.
+- **Dimensionnement automatique** (étape Vérifier ou assistant) : poste par poste (portique ou ferme, pannes, lisses et contreventements, laminés ou formés à froid), le logiciel cherche le profil le plus léger qui tient. En option, il change de famille et règle les assemblages. Il présente ensuite une proposition, appliquée d'un clic et annulable d'un seul Ctrl+Z. Le calcul tourne en tâche de fond, avec suivi de l'avancement, et peut être interrompu.
 - **Rapport** : une ligne par pièce, qui garde le pire de chaque critère. Les hypothèses sont rédigées avec les valeurs réelles. Les pièces non vérifiées sont nommées avec leur raison.
 
 ### Plans d'atelier par poste
@@ -114,7 +114,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 ### Variantes et indices
 
 - **Variantes côte à côte** : l'état en cours et les solutions mises de côté, une par colonne, aux mêmes prix et sous les mêmes charges. On y lit le prix de vente et ses lots, la masse, le nombre de pièces, de boulons et de mètres de soudure, les profils, la hauteur libre, le pire taux de travail et les efforts rendus aux massifs. La moins chère et la plus légère sont désignées parmi celles qui tiennent.
-- **Sept solutions essayées d'un clic**, chacune dimensionnée en tâche de fond : profils au plus juste, ossature en S355, portique ou ferme treillis, pieds encastrés ou articulés, pannes laminées ou Z, une travée de moins, une travée de plus. Un essai qui supprimerait une ouverture est refusé, avec sa raison. Passer à une variante met l'état quitté à sa place : rien ne se perd.
+- **Sept solutions essayées d'un clic**, dimensionnées en quelques secondes, à plusieurs de front : profils au plus juste, ossature en S355, portique ou ferme treillis, pieds encastrés ou articulés, pannes laminées ou Z, une travée de moins, une travée de plus. Un essai qui supprimerait une ouverture est refusé, avec sa raison. Passer à une variante met l'état quitté à sa place : rien ne se perd.
 - **Diffusion d'un indice** : inscrire l'envoi écrit la ligne du tableau des indices, avec l'objet de la modification rédigé d'après les réglages changés, et garde une copie du projet tel qu'il part.
 - **Ce qui change** depuis un indice, ou depuis un autre fichier `.steelplan`, rangé par geste d'atelier : pièces à fabriquer, à reprendre, étiquettes à changer (même pièce, autre repère), pièces en trop, boulonnerie, réglages modifiés, planches à remplacer. Les pièces se comparent par leur forme, leurs perçages et leurs soudures, pas par leur repère. Le PDF contient une fiche de modification et les seules planches à remplacer ; le tableau s'exporte en CSV.
 - L'écran prévient quand des planches modifiées porteraient encore l'indice déjà envoyé.
@@ -228,13 +228,13 @@ src/
 │   ├── climat/          neige et vent déduits du site (EN 1991-1-3, EN 1991-1-4 et annexes nationales)
 │   ├── analysis/        combinaisons EN 1990, modèle de portique extrait de la 3D, solveur plan, second ordre
 │   ├── checks/          vérifications EN 1993-1-1, 1-3 et 1-8 (assemblages/), descente de charges,
-│   │                    dimensionnement automatique et son Web Worker
+│   │                    dimensionnement automatique
 │   ├── drawing/         dossier de plans : planches (sheets/), cartouche, échelles, cotation, postes, retouches
 │   ├── bom/             nomenclatures, calepinage, imbrication, colisage, chiffrage, CSV
 │   ├── devis/           devis client : lots au prix de vente, mentions obligatoires, mise en page A4
 │   ├── comparaison/     variantes proposées et bilan de chacune, diffusion d'un indice, pièces, réglages
-│   │                    et planches qui changent d'un état à l'autre, et son Web Worker
-│   ├── fil/             dialogue commun aux Web Workers : demande, avancement, résultat
+│   │                    et planches qui changent d'un état à l'autre
+│   ├── fil/             calculs servis hors du fil de l'interface (Web Worker), et leur dialogue avec la page
 │   ├── io/              fichier .steelplan, migrations, sauvegarde automatique, grille de prix et en-tête
 │   │                    de l'entreprise
 │   └── math/            vecteurs 3D, tolérances, convention d'unités
@@ -245,11 +245,11 @@ src/
 └── ui/                  panneaux des étapes, assistant, saisie, vue 3D, édition, éditeur 2D, thème CSS
 ```
 
-`src/core` n'importe ni React, ni Three.js, ni zustand, ni jsPDF, ni aucun module de `ui/`, `state/`, `render2d/`, `render3d/` ou `export/`. Seuls des tests y font exception. Le calcul, la génération du modèle, les plans et les nomenclatures ne dépendent donc d'aucune bibliothèque d'interface. Ce sont des fonctions déterministes, hors temps de calcul mesurés et date du jour, testées sous Node sans navigateur. Six modules touchent au navigateur :
+`src/core` n'importe ni React, ni Three.js, ni zustand, ni jsPDF, ni aucun module de `ui/`, `state/`, `render2d/`, `render3d/` ou `export/`. Seuls des tests y font exception. Le calcul, la génération du modèle, les plans et les nomenclatures ne dépendent donc d'aucune bibliothèque d'interface. Ce sont des fonctions déterministes, hors temps de calcul mesurés et date du jour, testées sous Node sans navigateur. Cinq modules touchent au navigateur :
 
 - `core/io/storage.ts` accède au `localStorage`, avec un repli s'il est indisponible ;
 - `core/io/grilleEntreprise.ts` et `core/io/entreprise.ts` gardent la grille de prix et l'en-tête de l'entreprise, en passant par `storage.ts` ;
-- `core/checks/dimensionner.worker.ts` et `core/comparaison/comparaison.worker.ts` sont les points d'entrée des Web Workers, et `core/fil/servir.ts` leur dialogue avec la page.
+- `core/fil/calculs.worker.ts` et `core/fil/servir.ts` servent, hors du fil de l'interface, les calculs qui prennent du temps : l'état du projet affiché dans l'en-tête, le dimensionnement, les variantes et ce qui change entre deux indices. `ui/calculsEnFond.ts` les demande ; sans Web Worker, les mêmes calculs se font sur place.
 
 Chaque planche est décrite une seule fois, en mm papier. Trois moteurs la traduisent : SVG pour l'écran, PDF et DXF. Le solveur et la géométrie travaillent en mm, N et N·mm. Les charges surfaciques, saisies ou déduites du site, sont en kN/m² (arrondies à 0,01 kN/m²) ; la descente de charges est en kN et kN·m. Les autres arrondis sont réservés à l'affichage.
 

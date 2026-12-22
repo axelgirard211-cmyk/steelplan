@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { MOTIFS, type Proposition } from '../../core/checks/dimensionner';
-import { dimensionnerEnFond, type Avancement } from '../dimensionnerEnFond';
+import type { Proposition } from '../../core/checks/dimensionner';
+import { MOTIFS } from '../../core/checks/motifs';
+import { sansEtats } from '../../core/model/etats';
+import { calculerEnFond } from '../calculsEnFond';
+import type { Avancement } from '../enFond';
 import { FAMILY_LABELS } from '../../core/catalog/index';
 import { useProjectStore } from '../../state/store';
 import { num } from '../format';
@@ -33,7 +36,7 @@ export function DimensionnementFiche(): JSX.Element {
     setCalcul(true);
     setAvancement(null);
     // À côté de l'interface : l'écran reste vivant et suit l'avancement.
-    const tache = dimensionnerEnFond(project, { changerDeFamille, assemblages }, setAvancement);
+    const tache = calculerEnFond('dimensionnement', { projet: sansEtats(project), options: { changerDeFamille, assemblages } }, setAvancement);
     interrompre.current = tache.interrompre;
     tache.resultat
       .then(setProp)

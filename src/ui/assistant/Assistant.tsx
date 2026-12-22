@@ -1,7 +1,6 @@
 import { produce, type Draft } from 'immer';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildProject } from '../../core/build/buildProject';
-import { dimensionnerEnFond, type Avancement } from '../dimensionnerEnFond';
 import { runChecks } from '../../core/checks/index';
 import { horsDomaineSecondOrdre } from '../../core/checks/types';
 import { DEFAULT_PROJECT } from '../../core/model/defaults';
@@ -10,7 +9,9 @@ import { buildingLength } from '../../core/model/grid';
 import type { ProjectParams } from '../../core/model/project';
 import { TEMPLATES } from '../../core/model/templates';
 import { rubriqueDe, validateProject } from '../../core/model/validate';
+import { calculerEnFond } from '../calculsEnFond';
 import { marquerLesAides } from '../champs';
+import type { Avancement } from '../enFond';
 import { mm, num } from '../format';
 import { Modale } from '../Modale';
 import { EtapeBatiment, EtapeCharges, EtapeDimensions, EtapeOssature } from './etapes';
@@ -104,7 +105,7 @@ export function Assistant({
     setEchec(null);
     // À côté de l'interface : la fenêtre reste vivante et dit où en est la recherche.
     // Profils, puis assemblages : le projet créé sort vérifié jusqu'aux platines.
-    const tache = dimensionnerEnFond(p, { assemblages: true }, setAvancement);
+    const tache = calculerEnFond('dimensionnement', { projet: p, options: { assemblages: true } }, setAvancement);
     interrompre.current = tache.interrompre;
     tache.resultat
       .then((r) =>

@@ -4,6 +4,7 @@ import { getProfile, type ProfileFamily } from '../catalog/index';
 import type { ProjectParams } from '../model/project';
 import { dimensionnerAssemblages, type PropositionAssemblages } from './dimensionnerAssemblages';
 import { runChecks, type ChecksReport } from './index';
+import type { MotifChangement } from './motifs';
 import { candidats, postesActifs, type Poste } from './postes';
 import {
   chercher,
@@ -32,25 +33,6 @@ import {
  * meilleur couple que la somme de leurs meilleurs choix isolés — et c'est
  * assumé : un optimum global demanderait d'explorer le produit des catalogues.
  */
-
-/**
- * Pourquoi un poste change. Sans cette raison, une proposition qui ALOURDIT une
- * pièce déjà vérifiée paraît arbitraire, et c'est tout le reste qu'on cesse de
- * croire.
- */
-export type MotifChangement =
-  /** L'ancien profil dépassait la cible : il fallait renforcer. */
-  | 'renfort'
-  /** L'ancien profil tenait, un plus léger tient aussi. */
-  | 'allegement'
-  /** L'ancien profil tenait au calcul mais était trop élancé pour être monté. */
-  | 'elancement';
-
-export const MOTIFS: Readonly<Record<MotifChangement, string>> = {
-  renfort: 'insuffisant',
-  allegement: 'allégement',
-  elancement: 'trop élancé pour être monté',
-};
 
 export interface ChangementPoste {
   readonly poste: string;

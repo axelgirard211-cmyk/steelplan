@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { scenarios, type IdScenario, type VarianteProposee } from '../../core/comparaison/scenarios';
 import { sansEtats } from '../../core/model/etats';
 import type { ProjectParams } from '../../core/model/project';
-import { INTERROMPU, type Avancement } from '../enFond';
-import { comparerEnFond } from './comparerEnFond';
+import { calculerDeFront } from '../calculsEnFond';
+import type { Avancement } from '../enFond';
 
 /** Ce qu'il faut dire d'un essai quand son résultat ne parle pas de lui-même. */
 export interface Message {
@@ -11,12 +11,19 @@ export interface Message {
   readonly texte: string;
 }
 
+/** Les essais lancés : ceux qui tournent, et combien sont rendus. */
+interface EnCours {
+  readonly total: number;
+  readonly rendus: number;
+  readonly menes: Readonly<Partial<Record<IdScenario, Avancement | null>>>;
+}
+
 /**
  * LES VARIANTES QU'ON SE DEMANDE À CHAQUE AFFAIRE, à un clic.
  *
  * Chacune part de l'état en cours, change une chose, et sort dimensionnée :
- * profils et assemblages réglés au plus léger qui tient. Les essais tournent sur
- * un autre fil, et le tableau se remplit à mesure.
+ * profils et assemblages réglés au plus léger qui tient. Les essais tournent à
+ * plusieurs de front, sur d'autres fils, et le tableau se remplit à mesure.
  */
 export function PropositionsFiche({
   projet,
@@ -29,34 +36,42 @@ export function PropositionsFiche({
   /** Range la variante obtenue ; rend ce qu'il faut en dire, ou `null`. */
   onVariante: (nom: string, v: VarianteProposee) => Message | null;
 }): JSX.Element {
-  const [enCours, setEnCours] = useState<IdScenario | null>(null);
-  const [avancement, setAvancement] = useState<Avancement | null>(null);
+  const [enCours, setEnCours] = useState<EnCours | null>(null);
   const [messages, setMessages] = useState<Readonly<Partial<Record<IdScenario, Message | null>>>>({});
   const interrompre = useRef<(() => void) | null>(null);
-  // Quitter la vue interrompt l'essai en cours : personne ne le lirait.
+  // Quitter la vue interrompt les essais en cours : personne ne les lirait.
   useEffect(() => () => interrompre.current?.(), []);
 
   const liste = scenarios(projet);
-  const essayer = async (ids: readonly IdScenario[]): Promise<void> => {
-    for (const id of ids) {
-      const s = liste.find((x) => x.id === id);
-      if (!s) continue;
-      setEnCours(id);
-      setAvancement(null);
-      const tache = comparerEnFond('variante', { projet: sansEtats(projet), id }, setAvancement);
-      interrompre.current = tache.interrompre;
-      let message: Message | null;
-      try {
-        message = onVariante(s.nom, await tache.resultat);
-      } catch (e) {
-        const texte = e instanceof Error ? e.message : String(e);
-        if (texte === INTERROMPU) break;
-        message = { ton: 'erreur', texte };
-      }
-      setMessages((m) => ({ ...m, [id]: message }));
-    }
-    interrompre.current = null;
-    setEnCours(null);
+  const nom = (id: IdScenario): string => liste.find((s) => s.id === id)?.nom ?? '';
+  const essayer = (ids: readonly IdScenario[]): void => {
+    setEnCours({ total: ids.length, rendus: 0, menes: {} });
+    const essais = calculerDeFront(
+      'variante',
+      ids.map((id) => ({ projet: sansEtats(projet), id })),
+      {
+        progres: (rang, a) => setEnCours((e) => e && { ...e, menes: { ...e.menes, [ids[rang] as IdScenario]: a } }),
+        fini: (rang, issue) => {
+          const id = ids[rang] as IdScenario;
+          const message = 'erreur' in issue ? ({ ton: 'erreur', texte: issue.erreur } as const) : onVariante(nom(id), issue.resultat);
+          setMessages((m) => ({ ...m, [id]: message }));
+          setEnCours((e) => {
+            if (!e) return e;
+            const { [id]: _rendu, ...menes } = e.menes;
+            return { ...e, rendus: e.rendus + 1, menes };
+          });
+        },
+      },
+    );
+    interrompre.current = () => {
+      essais.interrompre();
+      interrompre.current = null;
+      setEnCours(null);
+    };
+    void essais.fini.then(() => {
+      interrompre.current = null;
+      setEnCours(null);
+    });
   };
 
   const possibles = liste.filter((s) => s.empechement === '').map((s) => s.id);
@@ -72,22 +87,26 @@ export function PropositionsFiche({
             key={s.id}
             type="button"
             className="plat"
-            aria-busy={enCours === s.id}
+            aria-busy={enCours !== null && s.id in enCours.menes}
             disabled={bloque || s.empechement !== ''}
             title={empechement || s.empechement || s.description}
-            onClick={() => void essayer([s.id])}
+            onClick={() => essayer([s.id])}
           >
             {s.nom}
           </button>
         ))}
-        <button type="button" className="primaire" disabled={bloque} title={empechement || undefined} onClick={() => void essayer(possibles)}>
+        <button type="button" className="primaire" disabled={bloque} title={empechement || undefined} onClick={() => essayer(possibles)}>
           Tout essayer
         </button>
       </div>
       {enCours && (
         <p className="avancement" role="status">
-          <progress max={avancement?.total ?? 1} value={avancement?.fait ?? 0} aria-label="Dimensionnement de la variante" />{' '}
-          {liste.find((s) => s.id === enCours)?.nom} : {avancement ? avancement.libelle : 'préparation…'}{' '}
+          <progress max={enCours.total} value={enCours.rendus + partFaite(enCours)} aria-label="Dimensionnement des variantes" />{' '}
+          {enCours.total > 1 && `${enCours.rendus} prête${enCours.rendus > 1 ? 's' : ''} sur ${enCours.total}. `}
+          {liste
+            .filter((s) => s.id in enCours.menes)
+            .map((s) => `${s.nom} : ${enCours.menes[s.id]?.libelle ?? 'préparation'}`)
+            .join(' · ')}{' '}
           <button type="button" className="plat" onClick={() => interrompre.current?.()}>
             Interrompre
           </button>
@@ -122,4 +141,9 @@ export function PropositionsFiche({
       </details>
     </section>
   );
+}
+
+/** Ce qui est déjà fait des essais encore en route, en nombre d'essais. */
+function partFaite(e: EnCours): number {
+  return Object.values(e.menes).reduce((s, a) => s + (a ? a.fait / Math.max(1, a.total) : 0), 0);
 }

@@ -1,10 +1,10 @@
 import { useEffect, useReducer, useRef } from 'react';
 import type { Bilan } from '../../core/comparaison/bilan';
-import type { Demande } from '../../core/comparaison/taches';
+import type { Demande } from '../../core/fil/calculs';
 import { sansEtats } from '../../core/model/etats';
 import type { ProjectParams } from '../../core/model/project';
+import { calculer, ouvrirCalculs } from '../calculsEnFond';
 import { INTERROMPU, type Fil } from '../enFond';
-import { ouvrirComparaison } from './comparerEnFond';
 
 /** Un état à résumer. */
 export interface Sujet {
@@ -52,7 +52,7 @@ export function useBilans(sujets: readonly Sujet[]): (id: string) => EtatDuBilan
     for (const s of sujets) {
       if (memesCles(memoire.get(s.id)?.cle, s.cle) || memesCles(demandes.current.get(s.id), s.cle)) continue;
       demandes.current.set(s.id, s.cle);
-      fil.current ??= ouvrirComparaison();
+      fil.current ??= ouvrirCalculs();
       const rendre = (m: Memoire): void => {
         // Le sujet a changé entre-temps : cette réponse n'est plus la sienne.
         if (demandes.current.get(s.id) !== s.cle) return;
@@ -60,7 +60,7 @@ export function useBilans(sujets: readonly Sujet[]): (id: string) => EtatDuBilan
         memoire.set(s.id, m);
         redessiner();
       };
-      fil.current.demander<Bilan>({ tache: 'bilan', projet: sansEtats(s.projet) }).then(
+      calculer(fil.current, 'bilan', { projet: sansEtats(s.projet) }).then(
         (bilan) => rendre({ cle: s.cle, bilan, erreur: '' }),
         (e: Error) => {
           if (e.message !== INTERROMPU) rendre({ cle: s.cle, bilan: null, erreur: e.message });

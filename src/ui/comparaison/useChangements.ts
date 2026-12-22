@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import type { Changements } from '../../core/comparaison/taches';
+import type { Changements } from '../../core/comparaison/changements';
 import type { ProjectParams } from '../../core/model/project';
+import { calculerEnFond } from '../calculsEnFond';
 import { INTERROMPU, type Avancement } from '../enFond';
-import { comparerEnFond } from './comparerEnFond';
 
 export interface EtatDesChangements {
   readonly changements: Changements | null;
@@ -25,7 +25,7 @@ export function useChangements(avant: ProjectParams | null, apres: ProjectParams
   useEffect(() => {
     if (!avant || connue) return undefined;
     setEtat({ avancement: null, erreur: '' });
-    const tache = comparerEnFond('changements', { avant, apres }, (avancement) => setEtat({ avancement, erreur: '' }));
+    const tache = calculerEnFond('changements', { avant, apres }, (avancement) => setEtat({ avancement, erreur: '' }));
     tache.resultat.then(
       (changements) => {
         derniere = { cle, changements };

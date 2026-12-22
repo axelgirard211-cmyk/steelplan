@@ -24,6 +24,7 @@ export interface Fil<D> {
 export const INTERROMPU = 'interrompu';
 
 interface Attente {
+  readonly demande: unknown;
   readonly ok: (r: never) => void;
   readonly ko: (e: Error) => void;
   readonly progres: ((a: Avancement) => void) | undefined;
@@ -34,11 +35,17 @@ type Calcul<D> = (demande: D, progres: Progres) => unknown;
 /**
  * @param creer `() => new Worker(new URL('….worker.ts', import.meta.url), { type: 'module' })`,
  *   écrit en toutes lettres chez l'appelant : c'est là que l'empaqueteur le lit.
- * @param surPlace charge le même calcul, pour les navigateurs sans fil
- *   d'exécution ; les autres n'ont pas à le télécharger deux fois.
+ * @param surPlace charge le même calcul, pour les pages qui n'obtiennent pas de
+ *   fil ; les autres n'ont pas à le télécharger deux fois.
  */
 export function ouvrirFil<D>(creer: () => Worker, surPlace: () => Promise<Calcul<D>>): Fil<D> {
-  return typeof Worker === 'undefined' ? filSurPlace(surPlace) : filDedie(creer());
+  if (typeof Worker === 'undefined') return filSurPlace(surPlace);
+  try {
+    return filDedie(creer(), surPlace);
+  } catch {
+    // Page ouverte depuis le disque : le navigateur refuse d'y créer un fil.
+    return filSurPlace(surPlace);
+  }
 }
 
 /** Un seul calcul, qu'on peut interrompre ; le fil se ferme avec lui. */
@@ -50,15 +57,19 @@ export function lancer<D, R>(
   return { resultat: fil.demander<R>(demande, onProgres).finally(() => fil.fermer()), interrompre: () => fil.fermer() };
 }
 
-function filDedie<D>(tache: Worker): Fil<D> {
+function filDedie<D>(tache: Worker, surPlace: () => Promise<Calcul<D>>): Fil<D> {
   const attentes = new Map<number, Attente>();
   let rang = 0;
   let ouvert = true;
+  let aRepondu = false;
+  /** Prend la suite d'un fil qui n'a jamais démarré. */
+  let releve: Fil<D> | null = null;
   const toutRejeter = (message: string): void => {
     for (const a of attentes.values()) a.ko(new Error(message));
     attentes.clear();
   };
   tache.onmessage = (e: MessageEvent<Reponse>): void => {
+    aRepondu = true;
     const m = e.data;
     const a = attentes.get(m.rang);
     if (!a) return;
@@ -70,23 +81,33 @@ function filDedie<D>(tache: Worker): Fil<D> {
     if (m.type === 'fin') a.ok(m.resultat as never);
     else a.ko(new Error(m.message));
   };
-  // Le module n'a pas pu se charger, ou a levé hors d'un calcul : rien ne répondra plus.
   tache.onerror = (e): void => {
-    ouvert = false;
     tache.terminate();
+    if (!aRepondu) {
+      // Le module n'a pas pu se charger : le même calcul se fait sur place.
+      releve = filSurPlace(surPlace);
+      for (const a of attentes.values()) void releve.demander<never>(a.demande as D, a.progres).then(a.ok, a.ko);
+      attentes.clear();
+      return;
+    }
+    // Il a levé hors d'un calcul : rien ne répondra plus.
+    ouvert = false;
     toutRejeter(e.message || 'Le calcul en tâche de fond a échoué.');
   };
   return {
-    demander: <R>(demande: D, progres?: (a: Avancement) => void) =>
-      new Promise<R>((ok, ko) => {
+    demander: <R>(demande: D, progres?: (a: Avancement) => void) => {
+      if (releve) return releve.demander<R>(demande, progres);
+      return new Promise<R>((ok, ko) => {
         if (!ouvert) return ko(new Error(INTERROMPU));
         rang += 1;
-        attentes.set(rang, { ok, ko, progres });
+        attentes.set(rang, { demande, ok, ko, progres });
         const requete: Requete<D> = { rang, demande };
         tache.postMessage(requete);
-      }),
+      });
+    },
     fermer: () => {
       ouvert = false;
+      releve?.fermer();
       tache.terminate();
       toutRejeter(INTERROMPU);
     },
