@@ -4,4 +4,9 @@
  * ⚠ Les hypothèses et les sollicitations partent sur la note de calcul, à côté de
  * taux écrits « 0,54 ». La même feuille disait « αcr = 14.6 » et « cpi -0.3 ».
  */
-export const decimal = (v: number, decimales: number): string => v.toFixed(decimales).replace('.', ',').replace(/^-/, '−');
+export const decimal = (v: number, decimales: number): string => {
+  const texte = v.toFixed(decimales);
+  // Un pied articulé rend un moment de −10⁻¹⁴ : la planche des massifs disait « -0,0 ».
+  const signe = Number(texte) === 0 ? '' : '−';
+  return texte.replace('.', ',').replace(/^-/, signe);
+};

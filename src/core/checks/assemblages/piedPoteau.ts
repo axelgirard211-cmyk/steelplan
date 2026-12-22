@@ -1,4 +1,5 @@
 import { decimal } from '../../math/nombre';
+import { depasse } from '../../math/tolerance';
 import { getGrade, getProfile } from '../../catalog/index';
 import type { SteelGradeId } from '../../catalog/types';
 import {
@@ -93,7 +94,7 @@ export function verifierPiedPoteau(c: ContextePied, ...cas: readonly Reaction[])
   let pire: AssemblageCheck | null = null;
   for (const r of cas) {
     const v = verifierCas(c, r);
-    if (!pire || v.ratio > pire.ratio) pire = v;
+    if (!pire || depasse(v.ratio, pire.ratio)) pire = v;
   }
   return pire ?? verifierCas(c, { fz: 0, fy: 0, m: 0, combinaison: '—' });
 }

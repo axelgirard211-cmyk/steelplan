@@ -1,3 +1,4 @@
+import { decimal } from '../math/nombre';
 import { rad2deg, roundMm } from '../math/tolerance';
 import { pt, type DrawScene, type Pt } from './scene';
 
@@ -170,7 +171,7 @@ export function coteAngulaire(
   const r = rayon + 1.8;
   s.texte(
     pt(sommet.x + Math.cos(milieu) * r, sommet.y + Math.sin(milieu) * r),
-    `${valeurDeg.toFixed(1)}°`,
+    `${decimal(valeurDeg, 1)}°`,
     {
       hauteur: opts.hauteurTexte ?? 2.2,
       ancrage: 'centre',
@@ -197,7 +198,7 @@ export function coteNiveau(s: DrawScene, at: Pt, altitudeMm: number, longueurTra
 export function formatNiveau(mm: number): string {
   const m = mm / 1000;
   const signe = m >= 0 ? '+' : '−';
-  return `${signe}${Math.abs(m).toFixed(3)}`;
+  return `${signe}${decimal(Math.abs(m), 3)}`;
 }
 
 /** Bulle de repère : le cercle contenant le repère de la pièce, et son attache. */

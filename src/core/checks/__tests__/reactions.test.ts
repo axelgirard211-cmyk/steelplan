@@ -141,3 +141,28 @@ describe('pieds de potelets', () => {
     }
   });
 });
+
+describe('à égalité', () => {
+  /*
+   * ⚠ La demi-neige de gauche et celle de droite poussent autant l'une que
+   * l'autre sur un pied encastré : départagées par un arrondi, elles donnaient à
+   * deux massifs symétriques deux descentes de charges différentes.
+   */
+  it('donne la même ligne aux deux massifs d’une file symétrique', () => {
+    for (const t of TEMPLATES) {
+      const p = t.build();
+      if (p.grid.roofType !== 'bipente') continue;
+      const { reactions } = runChecks(p, buildProject(p));
+      for (const a of reactions.filter((r) => r.repere.startsWith('A'))) {
+        const b = reactions.find((r) => r.repere === a.repere.replace('A', 'B'));
+        for (const cas of ['compression', 'soulevement', 'horizontal', 'moment'] as const) {
+          const c = b?.[cas] ?? { fz: NaN, fy: NaN };
+          // Au défaut d'aplomb près : il penche toute la file du même côté.
+          const marge = 0.03 * Math.max(...a.cas!.map((r) => Math.abs(r.fz)));
+          expect(Math.abs(a[cas].fz - c.fz), `${t.id} ${a.repere} ${cas}, vertical`).toBeLessThan(marge);
+          expect(Math.abs(Math.abs(a[cas].fy) - Math.abs(c.fy)), `${t.id} ${a.repere} ${cas}, horizontal`).toBeLessThan(marge);
+        }
+      }
+    }
+  });
+});

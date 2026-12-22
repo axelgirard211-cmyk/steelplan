@@ -314,7 +314,7 @@ function FicheFichier(): JSX.Element {
     try {
       const relu = serializeProject(deserializeProject(texte).project);
       return relu === texte
-        ? { ok: true, message: `Aller-retour sans perte (${(texte.length / 1024).toFixed(1)} ko).` }
+        ? { ok: true, message: `Aller-retour sans perte (${num(texte.length / 1024, 1)} ko).` }
         : { ok: false, message: 'Le projet relu diffère du projet enregistré.' };
     } catch (e) {
       return { ok: false, message: e instanceof Error ? e.message : String(e) };

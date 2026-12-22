@@ -1,3 +1,4 @@
+import { decimal } from '../../math/nombre';
 import { getProfile } from '../../catalog/index';
 import type { StructuralModel } from '../../build/types';
 import { fibreAbscissa, memberFrame, sectionPointAt, type Member } from '../../geometry/member';
@@ -424,7 +425,7 @@ export function sheetPlan(
     traitDeCoupe(s, a, b, c.lettre, { x: -1, y: 0 });
   }
 
-  s.texte(pt(fenetre.min.x, fenetre.max.y - 5), `Emprise ${(L / 1000).toFixed(2)} × ${(g.span / 1000).toFixed(2)} m`, {
+  s.texte(pt(fenetre.min.x, fenetre.max.y - 5), `Emprise ${decimal(L / 1000, 2)} × ${decimal(g.span / 1000, 2)} m`, {
     hauteur: 2.5,
   });
 

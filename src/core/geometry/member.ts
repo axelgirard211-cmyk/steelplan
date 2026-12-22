@@ -141,8 +141,19 @@ export interface MemberFrame {
 /**
  * Repère local. `up` est ré-orthogonalisé contre l'axe : le constructeur de
  * barres peut donner une direction approchée sans casser l'orthonormalité.
+ *
+ * Gardé avec la barre, qui est immuable : assemblages, repérage, métré et vues
+ * le redemandent des dizaines de fois.
  */
 export function memberFrame(m: Member): MemberFrame {
+  let f = REPERES.get(m);
+  if (!f) REPERES.set(m, (f = calculerRepere(m)));
+  return f;
+}
+
+const REPERES = new WeakMap<Member, MemberFrame>();
+
+function calculerRepere(m: Member): MemberFrame {
   const ax = normalize(sub(m.end, m.start));
   const azBrut = sub(m.up, scale(ax, dot(m.up, ax)));
   const az = normalize(azBrut);
@@ -194,6 +205,14 @@ export interface CutLengths {
  * long de la barre et on mesure entre les deux plans de coupe.
  */
 export function cutLengths(m: Member): CutLengths {
+  let l = LONGUEURS.get(m);
+  if (!l) LONGUEURS.set(m, (l = mesurer(m)));
+  return l;
+}
+
+const LONGUEURS = new WeakMap<Member, CutLengths>();
+
+function mesurer(m: Member): CutLengths {
   const f = memberFrame(m);
   const profile = getProfile(m.profileId);
   const { outer } = sectionOutline(profile);

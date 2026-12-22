@@ -1,3 +1,4 @@
+import { decimal } from '../../math/nombre';
 import type { Plate, StructuralModel } from '../../build/types';
 import type { AppuiPotelet, ChecksReport } from '../../checks/types';
 import { souleve, type EnveloppeAppui } from '../../checks/reactions';
@@ -288,7 +289,7 @@ function dessinerDescente(
   s.ligne(pt(zone.min.x, y), pt(zone.max.x, y), 'cotation');
   y -= 3.6;
 
-  const n = (v: number, d = 1): string => v.toFixed(d).replace('.', ',');
+  const n = (v: number, d = 1): string => decimal(v, d);
   for (const a of appuis) {
     if (y < zone.min.y + 6) break;
     rangee(

@@ -1,3 +1,4 @@
+import { decimal } from '../math/nombre';
 import type { SteelGradeId } from '../catalog/types';
 import { buildingLength, type GridParams } from './grid';
 
@@ -112,9 +113,9 @@ export function refusOuverture(
   }
   if (o.position < 0 || o.position + o.largeur > L) {
     return (
-      `déborde de la façade : ${(o.position / 1000).toFixed(2)} à ` +
-      `${((o.position + o.largeur) / 1000).toFixed(2)} m pour une façade de ` +
-      `${(L / 1000).toFixed(2)} m`
+      `déborde de la façade : ${decimal(o.position / 1000, 2)} à ` +
+      `${decimal((o.position + o.largeur) / 1000, 2)} m pour une façade de ` +
+      `${decimal(L / 1000, 2)} m`
     );
   }
   if (o.allege < 0) return 'allège négative';
@@ -126,8 +127,8 @@ export function refusOuverture(
    */
   if (o.allege + o.hauteur > g.eaveHeight) {
     return (
-      `dépasse l’égout : tête à ${((o.allege + o.hauteur) / 1000).toFixed(2)} m ` +
-      `pour un égout à ${(g.eaveHeight / 1000).toFixed(2)} m`
+      `dépasse l’égout : tête à ${decimal((o.allege + o.hauteur) / 1000, 2)} m ` +
+      `pour un égout à ${decimal(g.eaveHeight / 1000, 2)} m`
     );
   }
   return null;

@@ -1,3 +1,4 @@
+import { decimal } from '../../math/nombre';
 import type { Bom } from '../../bom/index';
 import { roundMm } from '../../math/tolerance';
 import { dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '../layout';
@@ -85,11 +86,11 @@ function lignesDebit(bom: Bom): string[][] {
     String(l.quantity),
     String(roundMm(l.length)),
     String(roundMm(l.lengthMax)),
-    `${l.angleStart.toFixed(1)} / ${l.angleEnd.toFixed(1)}`,
+    `${decimal(l.angleStart, 1)} / ${decimal(l.angleEnd, 1)}`,
     l.holes > 0 ? String(l.holes) : '—',
     l.notches > 0 ? String(l.notches) : '—',
-    l.massUnit.toFixed(1),
-    l.massTotal.toFixed(1),
+    decimal(l.massUnit, 1),
+    decimal(l.massTotal, 1),
   ]);
 }
 
@@ -112,8 +113,8 @@ function lignesToles(bom: Bom): string[][] {
     `${roundMm(l.width)} × ${roundMm(l.height)} × ${l.thickness}`,
     l.holes > 0 ? `${l.holes} × Ø${l.holeDiameter}` : '—',
     String(l.quantity),
-    l.massUnit.toFixed(2),
-    l.massTotal.toFixed(1),
+    decimal(l.massUnit, 2),
+    decimal(l.massTotal, 1),
   ]);
 }
 
@@ -131,11 +132,11 @@ function lignesBoulons(bom: Bom): string[][] {
   return bom.bolts.map((l) => [
     l.designation,
     l.cls,
-    l.grip.toFixed(1),
+    decimal(l.grip, 1),
     String(l.count),
     l.usage,
     l.massUnit.toFixed(3),
-    l.massTotal.toFixed(1),
+    decimal(l.massTotal, 1),
   ]);
 }
 

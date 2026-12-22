@@ -5,6 +5,7 @@ import {
   deserializeProject,
   serializeProject,
 } from '../core/io/serialize';
+import { num } from './format';
 import type { ProjectParams } from '../core/model/project';
 
 /**
@@ -169,7 +170,7 @@ export const TAILLE_MAX_PROJET = 5 * 1024 * 1024;
  */
 export function lireProjet(f: Blob): Promise<string> {
   if (f.size > TAILLE_MAX_PROJET) {
-    const mo = (f.size / (1024 * 1024)).toFixed(1).replace('.', ',');
+    const mo = num(f.size / (1024 * 1024), 1);
     return Promise.reject(
       new FormatError(`Fichier trop volumineux (${mo} Mo) : un projet SteelPlan ne dépasse pas 5 Mo. Vérifier le fichier choisi.`),
     );

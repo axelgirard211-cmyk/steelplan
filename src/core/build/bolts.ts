@@ -75,7 +75,18 @@ const USAGES: Readonly<Record<string, string>> = {
 export function listerBoulons(
   members: readonly Member[],
   plates: readonly Plate[],
-): BoltPlacement[] {
+): readonly BoltPlacement[] {
+  // La même liste sert au métré, à la 3D, à l'IFC et à chaque planche de détail.
+  const connue = LISTES.get(members);
+  if (connue?.plates === plates) return connue.boulons;
+  const boulons = chercherLesBoulons(members, plates);
+  LISTES.set(members, { plates, boulons });
+  return boulons;
+}
+
+const LISTES = new WeakMap<readonly Member[], { readonly plates: readonly Plate[]; readonly boulons: readonly BoltPlacement[] }>();
+
+function chercherLesBoulons(members: readonly Member[], plates: readonly Plate[]): BoltPlacement[] {
   const occurrences: Occurrence[] = [];
   const liernes = new Set(members.filter((m) => m.role === 'lierne').map((m) => m.id));
   for (const m of members) {

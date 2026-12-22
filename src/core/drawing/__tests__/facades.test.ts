@@ -74,9 +74,9 @@ describe('les quatre faces existent', () => {
   it('porte les niveaux sol, égout et faîtage', () => {
     for (const face of ['avant', 'arriere', 'ouest', 'est'] as Face[]) {
       const t = textes(planche(P, face)).join(' ');
-      expect(t, face).toContain('+0.000');
-      expect(t, face).toContain('+6.000');
-      expect(t, face).toContain('+7.000');
+      expect(t, face).toContain('+0,000');
+      expect(t, face).toContain('+6,000');
+      expect(t, face).toContain('+7,000');
     }
   });
 

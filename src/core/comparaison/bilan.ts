@@ -1,3 +1,4 @@
+import { decimal } from '../math/nombre';
 import { buildBom } from '../bom/index';
 import { valoriser, type Lot } from '../bom/valorisation';
 import { buildProject } from '../build/buildProject';
@@ -129,7 +130,7 @@ export function ossature(p: ProjectParams): string {
 /** « 5 travées de 6,00 m ». */
 export function trame(p: ProjectParams): string {
   const n = p.grid.nBays;
-  return `${n} travée${n > 1 ? 's' : ''} de ${(p.grid.baySpacing / 1000).toFixed(2).replace('.', ',')} m`;
+  return `${n} travée${n > 1 ? 's' : ''} de ${decimal(p.grid.baySpacing / 1000, 2)} m`;
 }
 
 function profils(p: ProjectParams): Bilan['profils'] {

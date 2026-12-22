@@ -1,3 +1,4 @@
+import { decimal } from '../math/nombre';
 import { ouverturesRefusees } from '../build/secondaire/ouvertures';
 import { getProfile } from '../catalog/index';
 import { dimensionner, type OptionsDimensionnement } from '../checks/dimensionner';
@@ -76,7 +77,7 @@ export function proposer(
     projet: r.projet,
     reserves: [
       ...r.insuffisants.map((x) => `aucun profil du catalogue ne tient pour : ${x.toLowerCase()}`),
-      ...(r.assemblages?.insolubles ?? []).map((x) => `${x.assemblage} à ${x.ratio.toFixed(2).replace('.', ',')} : ${x.conseil}`),
+      ...(r.assemblages?.insolubles ?? []).map((x) => `${x.assemblage} à ${decimal(x.ratio, 2)} : ${x.conseil}`),
     ],
   };
 }
@@ -229,7 +230,7 @@ function autreTrame(p: ProjectParams, delta: 1 | -1): Ebauche {
   const b = p.bracing;
   return {
     id: delta > 0 ? 'travees-plus' : 'travees-moins',
-    nom: `${n} travée${n > 1 ? 's' : ''} de ${(entraxe / 1000).toFixed(2).replace('.', ',')} m`,
+    nom: `${n} travée${n > 1 ? 's' : ''} de ${decimal(entraxe / 1000, 2)} m`,
     description:
       delta > 0
         ? 'La même longueur, portiques plus rapprochés : pannes et lisses plus légères, un portique et deux massifs de plus.'

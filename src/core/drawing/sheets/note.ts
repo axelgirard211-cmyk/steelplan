@@ -1,3 +1,4 @@
+import { decimal } from '../../math/nombre';
 import { AVERTISSEMENT, RATIO_LABELS, horsDomaineSecondOrdre, type ChecksReport } from '../../checks/types';
 import { dessinerCadre, fenetreDe, type CartoucheData } from '../layout';
 import { DrawScene, pt } from '../scene';
@@ -53,7 +54,7 @@ const COLONNES: Colonne[] = [
 
 const n = (v: number, d = 0): string =>
   v.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
-const taux = (v: number): string => (v <= 0 ? '—' : v.toFixed(2).replace('.', ','));
+const taux = (v: number): string => (v <= 0 ? '—' : decimal(v, 2));
 
 /**
  * Largeur d'un caractère, en fraction de la hauteur de texte.
@@ -90,7 +91,7 @@ export function sheetsNote(rapport: ChecksReport, opts: NoteOptions): Sheet[] {
     taux(l.ratios.stabilite),
     taux(l.ratios.fleche),
     taux(l.ratios.elancement),
-    l.ratio.toFixed(2).replace('.', ','),
+    decimal(l.ratio, 2),
     RATIO_LABELS[l.gouverne],
     l.combinaison,
   ]);
@@ -187,7 +188,7 @@ function planchesAssemblages(rapport: ChecksReport, opts: NoteOptions): Sheet[] 
   return enPlanches('note-assemblages', 'Note de pré-dimensionnement — assemblages (EN 1993-1-8)', blocs, 2, opts);
 }
 
-const taux2 = (v: number): string => v.toFixed(2).replace('.', ',');
+const taux2 = (v: number): string => decimal(v, 2);
 
 /** Découpe un texte à la largeur utile, aux espaces. */
 function couper(texte: string, cars: number): string[] {

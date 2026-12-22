@@ -1,3 +1,4 @@
+import { decimal } from '../../math/nombre';
 import { getProfile } from '../../catalog/index';
 import {
   cutAngleDeg,
@@ -378,8 +379,8 @@ function ficheTechnique(
     ['Quantité', `${quantite}`],
     ['Longueur de coupe', `${roundMm(longueurAxe)} mm`],
     ['Longueur maxi', `${roundMm(longueurMaxi)} mm`],
-    ['Masse unitaire', `${memberMassKg(m).toFixed(1)} kg`],
-    ['Masse totale', `${(memberMassKg(m) * quantite).toFixed(1)} kg`],
+    ['Masse unitaire', `${decimal(memberMassKg(m), 1)} kg`],
+    ['Masse totale', `${decimal(memberMassKg(m) * quantite, 1)} kg`],
     ['Perçages', `${m.holes.length}`],
     ...(m.fentes && m.fentes.length > 0
       ? ([['Fentes d’about', m.fentes.map((f) => `${f.about === 'origine' ? 'origine' : 'extrémité'} ${roundMm(f.longueur)} × ${f.largeur}`).join(', ')]] as [string, string][])

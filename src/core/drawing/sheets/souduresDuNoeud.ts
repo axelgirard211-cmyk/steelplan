@@ -31,8 +31,15 @@ const DIRECTIONS = ANGLES.map((a) => pt(Math.cos(a), Math.sin(a)));
 const COUT = { traitSousLeSymbole: 60, symbolesSuperposes: 400, flechesCroisees: 45, flecheSurUnTexte: 45, flecheSurUnTrait: 0.6 };
 
 export function poserSoudures(s: DrawScene, zone: Bbox, cordons: readonly { w: Weld; at: Pt }[]): void {
-  const traits = traitsDe(s);
-  const textes = textesDeLaScene(s);
+  // Rien de ce qui se pose ici ne sort de la vue : le reste de la planche ne gêne pas.
+  const portee = {
+    x0: Math.min(zone.min.x, ...cordons.map((c) => c.at.x)),
+    y0: Math.min(zone.min.y, ...cordons.map((c) => c.at.y)),
+    x1: Math.max(zone.max.x, ...cordons.map((c) => c.at.x)),
+    y1: Math.max(zone.max.y, ...cordons.map((c) => c.at.y)),
+  };
+  const traits = traitsDe(s).filter(([a, b]) => segmentCoupeBoite(a, b, portee));
+  const textes = textesDeLaScene(s).filter((t) => chevauche(t, portee, 0.8));
   const poses: (Pose | undefined)[] = cordons.map(() => undefined);
   // Le premier posé ne sait rien des suivants : un second tour lui rend sa chance.
   for (let tour = 0; tour < 3; tour++) {
