@@ -32,7 +32,16 @@ import { rubriqueParTitre } from '../projet/rubriques';
 import '../theme/projet.css';
 import { ChampLongueur, ChampNombre, marquerLesAides } from '../champs';
 import { mm, num } from '../format';
+import { usePremiereImagePassee } from '../premiereImage';
 import { rad2deg } from '../../core/math/tolerance';
+
+/** Ce que montre la page à l'ouverture, et qui se passe du modèle. */
+const AU_PREMIER_ECRAN: ReadonlySet<string> = new Set([
+  'Trame — paramètres',
+  'Trame — grandeurs déduites',
+  'Toiture',
+  'Portique',
+]);
 
 /**
  * Écran de contrôle du modèle : montre côte à côte les PARAMÈTRES saisis et les
@@ -105,9 +114,11 @@ export function ProjetPanel(): JSX.Element {
     memoriserApercu(v);
   };
 
+  // À l'ouverture, les fiches du bas de page, tirées du modèle, laissent passer celles du haut.
+  const imagePassee = usePremiereImagePassee();
   // Une fiche qui porte une erreur se voit de loin, même en faisant défiler.
   const ancre = (titre: string, contenu: JSX.Element): JSX.Element | null =>
-    visible(titre) ? (
+    visible(titre) && (imagePassee || AU_PREMIER_ECRAN.has(titre)) ? (
       <div id={rubriqueParTitre(titre).id} className={(comptes.get(titre)?.erreurs ?? 0) > 0 ? 'ancre-rubrique en-erreur' : 'ancre-rubrique'}>
         {contenu}
       </div>

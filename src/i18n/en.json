@@ -52,6 +52,8 @@
   "fichier.depuis.minutes": "{n} min ago",
   "fichier.depuis.heures": "{n} h ago",
   "fichier.depuis.jours": "{n} d ago",
+  "fichier.deposer": "Drop to open this project",
+  "fichier.depotRefuse": "This file is not a SteelPlan project (.steelplan).",
   "modale.fermer": "Close",
   "aide.titre": "Keyboard shortcuts",
   "aide.note": "Single-key shortcuts do nothing while typing in a field: typing “3” in a dimension does not switch tabs.",
@@ -100,6 +102,14 @@
   "menu.enregistrerSous": "Save as…",
   "menu.catalogue": "Section catalogue",
   "menu.raccourcis": "Keyboard shortcuts",
+  "menu.installer": "Install on this computer…",
   "menu.retour": "Back to project",
+  "horsLigne.pret": "Works offline",
+  "horsLigne.preparation": "Copying to this computer…",
+  "horsLigne.echec": "Could not be copied to this computer: network required",
+  "horsLigne.echec.titre": "Will try again next time it opens",
+  "horsLigne.mettreAJour": "Switch to the new version",
+  "horsLigne.mettreAJour.titre": "A new version of SteelPlan is ready. The page reloads and your work picks up where it was; only the undo history starts over.",
+  "horsLigne.aJour": "SteelPlan is up to date; your work picked up where it was.",
   "entete.theme.autoCourt": "Auto"
 }

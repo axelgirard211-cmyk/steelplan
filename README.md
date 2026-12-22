@@ -150,7 +150,8 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 - **Historique** : annuler / rétablir sans limite.
 - **Raccourcis** : Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Maj+S ; Ctrl+Z / Ctrl+Maj+Z ; 1 à 4 pour les étapes, 5 à 8 pour le modèle 3D, l'édition, le catalogue et les variantes ; `/` pour la recherche ; I, F, C, D et R pour les vues 3D ; F3 et F8 (accrochage, ortho) dans l'éditeur 2D. ⌘ remplace Ctrl sur Mac. Maj+? affiche la liste.
 - **Thème** clair, sombre ou celui du système.
-- **Sauvegarde** dans un fichier `.steelplan`, plus une sauvegarde automatique dans le navigateur ; la restauration est proposée au démarrage.
+- **Sauvegarde** dans un fichier `.steelplan`, plus une sauvegarde automatique dans le navigateur ; la restauration est proposée au démarrage. Un projet glissé sur la fenêtre s'ouvre.
+- **Sans réseau** : à la première visite, l'application se copie en entier sur le poste et s'ouvre ensuite de là, à l'atelier comme sur un chantier. Une nouvelle version se télécharge en arrière-plan et attend un clic : la page se recharge et le travail reprend où il en était. Avec Chrome ou Edge, elle s'installe comme un logiciel depuis le menu ☰, et un double-clic sur un `.steelplan` l'ouvre.
 
 ## Captures
 
@@ -196,12 +197,20 @@ npm run dev        # serveur de développement Vite, http://localhost:5173 par d
 |---|---|
 | `npm run dev` | Serveur de développement (Vite) |
 | `npm run build` | Contrôle des types (`tsc --noEmit`) puis build de production dans `dist/` |
+| `npm run build:fichier` | Toute l'application en une seule page, `dist-fichier/SteelPlan.html` |
 | `npm run preview` | Sert le build de production en local |
 | `npm test` | Lance les tests une fois (`vitest run`) |
 | `npm run test:watch` | Lance les tests en mode surveillance |
 | `npm run typecheck` | Contrôle des types seul (`tsc --noEmit`) |
 
 **Enregistrement** : si le navigateur expose l'API File System Access (navigateurs Chromium), Ctrl+S réenregistre dans le même fichier. Sinon, chaque enregistrement télécharge un nouveau fichier.
+
+### Mettre SteelPlan à disposition
+
+Deux façons, sans serveur d'application ni base de données dans les deux cas :
+
+- **Un site.** Le contenu de `dist/` se pose tel quel sur n'importe quel hébergement de fichiers, à la racine ou dans un dossier. L'usage sans réseau et l'installation demandent une adresse en `https` (ou `localhost`). Chacun reçoit les nouvelles versions de lui-même, et ne retélécharge que ce qui a changé.
+- **Un fichier.** `SteelPlan.html` (2,5 Mo) s'envoie par courriel ou se pose sur une clé, et s'ouvre d'un double-clic, sans réseau. Il ne se met pas à jour : il faut en envoyer un nouveau.
 
 **Pile technique** : TypeScript en mode strict, React 18, Three.js, zustand et immer pour l'état, jsPDF, Vite, Vitest.
 
@@ -242,8 +251,11 @@ src/
 ├── render2d/            traduction d'une planche en SVG pour l'écran
 ├── render3d/            scène Three.js : maillages, cordons de soudure, couleurs, cadrage, pointage
 ├── state/               store zustand avec historique par patches immer, état dérivé, navigation, affichage
+├── horsLigne/           service worker : copie de l'application sur le poste, versions gardées
 └── ui/                  panneaux des étapes, assistant, saisie, vue 3D, édition, éditeur 2D, thème CSS
 ```
+
+`vite.horsLigne.ts` et `vite.unFichier.ts`, à la racine, fabriquent les deux constructions ; `public/` porte les icônes et le manifeste de l'application installée.
 
 `src/core` n'importe ni React, ni Three.js, ni zustand, ni jsPDF, ni aucun module de `ui/`, `state/`, `render2d/`, `render3d/` ou `export/`. Seuls des tests y font exception. Le calcul, la génération du modèle, les plans et les nomenclatures ne dépendent donc d'aucune bibliothèque d'interface. Ce sont des fonctions déterministes, hors temps de calcul mesurés et date du jour, testées sous Node sans navigateur. Cinq modules touchent au navigateur :
 
@@ -270,6 +282,7 @@ Les tests (Vitest) sont rangés dans des dossiers `__tests__` à côté des modu
 - **les variantes et les indices** : bilans égaux à la nomenclature et au chiffrage, solutions proposées qui tiennent toutes, pièces appariées par leur forme quand le repère change, réglages et planches modifiés, copie gardée à chaque diffusion ;
 - **les fichiers** : sérialisation et migrations, relecture de fichiers forgés (valeurs hors liste, clés d'`Object.prototype`, plafonds), sauvegarde automatique, grille de prix, et les exports DSTV (dont l'injection de texte dans l'en-tête), DXF de tôles, IFC (structure STEP, identifiants), contenu PDF et ZIP, ainsi que la tenue en charge de l'export d'un dossier complet ;
 - **le rendu et l'état** : cadrage et maillage 3D, cordons de soudure, historique d'annulation, état dérivé ;
+- **l'usage sans réseau** : ce qui se sert du poste et ce qui reste au réseau, versions gardées et oubliées, copie interrompue, mise à jour qui ne recharge que la fenêtre qui l'a demandée et reprend le travail sans question ;
 - **la logique de l'interface** : raccourcis, commandes de l'éditeur 2D, rubriques, aide, garde-fou. Le rendu des composants n'est pas testé.
 
 ## Limites
@@ -316,7 +329,8 @@ SteelPlan est un outil de **pré-dimensionnement indicatif**. Chaque planche por
 - La grille de prix par défaut donne des ordres de grandeur, pas des prix de marché : un devis établi avec elle reste intitulé « Projet de devis ».
 - Devis : les mentions contrôlées sont celles d'un devis de travaux en France, relevées en décembre 2026. Elles ne remplacent pas l'avis de votre comptable, et les conditions générales de vente ne sont pas jointes.
 - Les tolérances de la fiche de contrôle et la consommation du bon de peinture sont des valeurs usuelles, à confirmer par le plan qualité du fabricant et les fiches techniques du fournisseur.
-- La sauvegarde automatique est un filet de sécurité, pas un substitut au fichier projet. L'historique d'annulation n'est pas conservé d'une session à l'autre.
+- La sauvegarde automatique est un filet de sécurité, pas un substitut au fichier projet : il n'y en a qu'une par navigateur, et deux projets ouverts dans deux fenêtres s'y remplacent. L'historique d'annulation n'est pas conservé d'une session à l'autre.
+- Usage sans réseau : la copie appartient au navigateur. Vider ses données l'efface, avec la sauvegarde automatique ; le fichier `.steelplan`, lui, est à vous.
 
 Les résultats sont une aide à la conception et doivent être validés par un ingénieur structure responsable.
 

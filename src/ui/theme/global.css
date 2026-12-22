@@ -996,6 +996,23 @@ kbd {
   flex: 1;
 }
 
+/* Un projet survole la fenêtre : toute la page l'accepte. Le cadre laisse voir
+   ce qui est ouvert, et `pointer-events` la page recevoir le dépôt. */
+.depot {
+  position: fixed;
+  inset: 10px;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  border-radius: var(--rayon);
+  background: color-mix(in srgb, var(--fond-panneau) 82%, transparent);
+  color: var(--accent);
+  font-size: 18px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
 .ligne-actions {
   display: flex;
   gap: 14px;

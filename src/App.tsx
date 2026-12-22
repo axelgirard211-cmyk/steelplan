@@ -147,7 +147,7 @@ const CLE_THEME = 'steelplan.theme';
  * du projet. Le stockage peut être refusé (navigation privée, données bloquées) :
  * chaque accès est protégé, et l'on retombe alors sur le thème du système.
  */
-export function themeMemorise(): Theme {
+function themeMemorise(): Theme {
   try {
     const v = localStorage.getItem(CLE_THEME);
     return v === 'clair' || v === 'sombre' || v === 'auto' ? v : 'auto';
@@ -187,6 +187,9 @@ export function App(): JSX.Element {
     if (theme === 'auto') el.removeAttribute('data-theme');
     else el.setAttribute('data-theme', theme);
     memoriserTheme(theme);
+    // La barre de titre de l'application installée suit le thème choisi, pas celui du système.
+    const fond = getComputedStyle(el).getPropertyValue('--fond-panneau').trim();
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', fond));
   }, [theme]);
 
   /**
