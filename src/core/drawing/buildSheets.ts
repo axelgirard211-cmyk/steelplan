@@ -17,7 +17,7 @@ import { PAGE_A_NUMEROTER } from './layout';
 import { sheetFabrication, sheetsTolesAPlat } from './sheets/fabrication';
 import { sheetsGammes } from './sheets/gammes';
 import { fileDesDetails, sheetDetail, zoneDeDetail, type DetailKind } from './sheets/detail';
-import { sheetFondations } from './sheets/fondations';
+import { sheetsFondations } from './sheets/fondations';
 import { sheetsMontage } from './sheets/montage';
 import { sheetCoupe, sheetPlan, type CoupeRepere } from './sheets/ensemble';
 import { sheetElevations } from './sheets/elevations';
@@ -156,10 +156,7 @@ export function buildSheets(
    * pas un détail d'ordre : c'est la première planche que le chantier utilise.
    * Les semelles se coulent des semaines avant que l'acier n'arrive.
    */
-  if (checks) {
-    const f = sheetFondations(model, checks, sansNumero);
-    if (f) sheets.push(f);
-  }
+  if (checks) sheets.push(...sheetsFondations(model, p, checks, sansNumero));
 
   // Couverture et bardage : le dernier lot du chantier, souvent confié à un poseur.
   if (bom) sheets.push(...sheetsEnveloppe(bom.enveloppe, p.meta));

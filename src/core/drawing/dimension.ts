@@ -27,6 +27,8 @@ export interface CoteOptions {
   readonly texte?: string;
   /** Trace les lignes d'attache jusqu'à l'objet coté. */
   readonly attaches?: boolean;
+  /** Longueur des pointes (mm) : une chaîne serrée en demande de plus courtes. */
+  readonly pointe?: number;
 }
 
 const norme = (a: Pt, b: Pt): number => Math.hypot(b.x - a.x, b.y - a.y);
@@ -71,19 +73,20 @@ export function coteLineaire(
 
   const texte = opts.texte ?? `${opts.prefixe ?? ''}${roundMm(valeur)}${opts.suffixe ?? ''}`;
   const hauteur = opts.hauteurTexte ?? HAUTEUR_TEXTE;
-  const placeInterieure = l > 2 * FLECHE_L + texte.length * hauteur * 0.6;
+  const pointe = opts.pointe ?? FLECHE_L;
+  const placeInterieure = l > 2 * pointe + texte.length * hauteur * 0.6;
 
   if (placeInterieure) {
     s.ligne(a2, b2, 'cotation');
-    fleche(s, a2, ux, uy);
-    fleche(s, b2, -ux, -uy);
+    fleche(s, a2, ux, uy, pointe);
+    fleche(s, b2, -ux, -uy, pointe);
   } else {
     // Cote serrée : flèches tournées vers l'extérieur et texte reporté à côté.
-    s.ligne(pt(a2.x - ux * FLECHE_L * 2, a2.y - uy * FLECHE_L * 2), a2, 'cotation');
-    s.ligne(b2, pt(b2.x + ux * FLECHE_L * 2, b2.y + uy * FLECHE_L * 2), 'cotation');
+    s.ligne(pt(a2.x - ux * pointe * 2, a2.y - uy * pointe * 2), a2, 'cotation');
+    s.ligne(b2, pt(b2.x + ux * pointe * 2, b2.y + uy * pointe * 2), 'cotation');
     s.ligne(a2, b2, 'cotation');
-    fleche(s, a2, -ux, -uy);
-    fleche(s, b2, ux, uy);
+    fleche(s, a2, -ux, -uy, pointe);
+    fleche(s, b2, ux, uy, pointe);
   }
 
   // Rotation ramenée dans (−90°, 90°] : une cote se lit toujours de gauche à
@@ -96,7 +99,7 @@ export function coteLineaire(
   const rebours = ux < -1e-9 || (Math.abs(ux) <= 1e-9 && uy < 0);
   const milieu = placeInterieure
     ? pt((a2.x + b2.x) / 2, (a2.y + b2.y) / 2)
-    : pt(b2.x + ux * (FLECHE_L * 2 + 1), b2.y + uy * (FLECHE_L * 2 + 1));
+    : pt(b2.x + ux * (pointe * 2 + 1), b2.y + uy * (pointe * 2 + 1));
 
   const dTexte = placeInterieure ? (rebours ? -1 : 1) : 0;
   s.texte(pt(milieu.x + nx * dTexte, milieu.y + ny * dTexte), texte, {
@@ -110,34 +113,35 @@ export function coteLineaire(
 /**
  * Chaîne de cotes : les cotes partielles alignées sur une même ligne, plus la
  * cote totale au-dessus. C'est la présentation attendue sur un plan d'atelier.
+ *
+ * La première se trace à rebours : trop courte pour son nombre, elle l'écrit
+ * alors hors de la chaîne, et non sur la cote suivante.
  */
 export function chaineDeCotes(
   s: DrawScene,
   points: readonly Pt[],
   decalage: number,
   valeurs: readonly number[],
-  opts: { readonly total?: boolean; readonly decalageTotal?: number } = {},
+  opts: CoteOptions & { readonly total?: boolean; readonly decalageTotal?: number } = {},
 ): void {
   if (points.length < 2) return;
+  const { total: avecTotal, decalageTotal, ...cote } = opts;
   for (let i = 0; i < points.length - 1; i++) {
-    coteLineaire(
-      s,
-      points[i] as Pt,
-      points[i + 1] as Pt,
-      decalage,
-      valeurs[i] ?? 0,
-      { attaches: true },
-    );
+    const a = points[i] as Pt;
+    const b = points[i + 1] as Pt;
+    const options = { attaches: true, ...cote };
+    if (i === 0 && points.length > 2) coteLineaire(s, b, a, -decalage, valeurs[i] ?? 0, options);
+    else coteLineaire(s, a, b, decalage, valeurs[i] ?? 0, options);
   }
-  if (opts.total !== false && points.length > 2) {
+  if (avecTotal !== false && points.length > 2) {
     const total = valeurs.reduce((a, b) => a + b, 0);
     coteLineaire(
       s,
       points[0] as Pt,
       points[points.length - 1] as Pt,
-      opts.decalageTotal ?? decalage + 10,
+      decalageTotal ?? decalage + 10,
       total,
-      { attaches: false },
+      { ...cote, attaches: false },
     );
   }
 }
@@ -228,12 +232,13 @@ export function bulleRepere(
   });
 }
 
-/** Pointe de flèche pleine, orientée par (ux, uy). */
-function fleche(s: DrawScene, at: Pt, ux: number, uy: number): void {
-  const bx = at.x + ux * FLECHE_L;
-  const by = at.y + uy * FLECHE_L;
-  const nx = -uy * FLECHE_D;
-  const ny = ux * FLECHE_D;
+/** Pointe de flèche pleine en `at` ; (ux, uy) va de la pointe vers la queue. */
+export function fleche(s: DrawScene, at: Pt, ux: number, uy: number, l = FLECHE_L): void {
+  const bx = at.x + ux * l;
+  const by = at.y + uy * l;
+  const demi = (FLECHE_D * l) / FLECHE_L;
+  const nx = -uy * demi;
+  const ny = ux * demi;
   s.remplissage(
     [pt(at.x, at.y), pt(bx + nx, by + ny), pt(bx - nx, by - ny)],
     [],

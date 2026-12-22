@@ -5,7 +5,7 @@ import { v3 } from '../../math/vec3';
 import { buildingLength, frameStations } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { coteLineaire } from '../dimension';
-import { dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '../layout';
+import { dessinerCadre, fenetreDe, meilleurFormat, type CartoucheData } from '../layout';
 import { choisirEchelle, SANS_ECHELLE } from '../scale';
 import { DrawScene, pt, unionBbox, type Bbox, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
@@ -96,17 +96,6 @@ export function sheetsMontage(
 const VUE_ARRIERE: ViewDir = { origin: v3(0, 0, 0), right: v3(-1, 0, 0), up: v3(0, 0, 1) };
 /** Pignon ouest vu de l'extérieur : vers les x croissants. */
 const VUE_OUEST: ViewDir = { origin: v3(0, 0, 0), right: v3(0, -1, 0), up: v3(0, 0, 1) };
-
-/**
- * Format de la planche : l'A3 du dossier, ou l'A2 quand il permet de passer au
- * 1:100. ⚠ Au 1:200, un plan de repérage d'une halle de 20 m tient dans un
- * tiers de A3, et ses quatre-vingts repères s'y serrent ; le chantier lit un A2.
- */
-function meilleurFormat(echelleSur: (f: SheetFormat) => number): SheetFormat {
-  const a3 = echelleSur('A3');
-  if (a3 <= 100) return 'A3';
-  return echelleSur('A2') < a3 ? 'A2' : 'A3';
-}
 
 /** Marge papier autour d'une vue, pour les étiquettes et les axes (mm). */
 const MARGE_VUE = 18;

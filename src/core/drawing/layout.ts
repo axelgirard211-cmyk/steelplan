@@ -140,6 +140,17 @@ export function fenetreDe(format: SheetFormat): Bbox {
   };
 }
 
+/**
+ * Format d'une vue du bâtiment entier : l'A3 du dossier, ou l'A2 quand il permet
+ * de passer au 1:100. ⚠ Au 1:200, le plan d'une halle de 20 m tient dans un tiers
+ * de A3 et ses repères s'y serrent ; le chantier lit un A2.
+ */
+export function meilleurFormat(echelleSur: (f: SheetFormat) => number): SheetFormat {
+  const a3 = echelleSur('A3');
+  if (a3 <= 100) return 'A3';
+  return echelleSur('A2') < a3 ? 'A2' : 'A3';
+}
+
 function champ(s: DrawScene, at: { x: number; y: number }, libelle: string, valeur: string): void {
   s.texte(pt(at.x, at.y), libelle, { hauteur: 1.8, layer: 'cartouche' });
   s.texte(pt(at.x, at.y - 4.5), valeur, { hauteur: 3, gras: true, layer: 'cartouche' });

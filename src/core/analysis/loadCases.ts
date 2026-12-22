@@ -209,18 +209,20 @@ function libelleDAction(action: ActionId, c: Combination): string {
  * Pannes et lisses reçoivent le vent par une valeur enveloppe, pas par le
  * zonage du portique, et la neige dissymétrique n'aggrave aucune panne — elle
  * en décharge la moitié. Les cas de vent qui ne diffèrent que par leur zonage
- * donneraient donc des calculs identiques : on n'en garde qu'un.
+ * donneraient donc des calculs identiques : on n'en garde qu'un, sans le nom de
+ * sa zone. ⚠ Un potelet de pignon citait « W (→ cpi +0,2) », le vent de travers
+ * d'un portique, qu'il ne reçoit pas.
  */
 export function combinaisonsSecondaires(combs: readonly Combination[]): Combination[] {
   const vues = new Set<string>();
-  return combs.filter((c) => {
-    if (c.neige) return false;
+  return combs.flatMap(({ vent, ...c }) => {
+    if (c.neige) return [];
     const cle = `${c.kind}|${Object.entries(c.factors)
       .map(([a, v]) => `${a}${v}`)
       .join(',')}`;
-    if (vues.has(cle)) return false;
+    if (vues.has(cle)) return [];
     vues.add(cle);
-    return true;
+    return [vent ? { ...c, label: c.label.replace(` (${vent.court})`, '') } : c];
   });
 }
 

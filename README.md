@@ -12,7 +12,7 @@ Les paramètres du projet sont la seule source de vérité. Tout le reste est re
 |---|---|---|
 | 1. Concevoir | Paramètres, Modèle 3D, Édition 3D / 2D, Variantes | La maquette 3D complète : barres coupées, jarrets, tôles percées, boulons, cordons de soudure, repères de débit et d'assemblage. Les erreurs de saisie sont listées et renvoient à la rubrique à corriger. Plusieurs solutions se comparent côte à côte, prix et tonnage compris. |
 | 2. Vérifier | Vérifications | Le verdict, puis le taux de travail de chaque repère et de chaque assemblage avec la combinaison qui le produit, les combinaisons examinées et les hypothèses de calcul. Le dimensionnement automatique se lance depuis cette étape. |
-| 3. Plans | Dossiers par poste | Le dossier d'exécution complet et numéroté, ou le dossier d'un poste d'atelier ou de chantier avec son bordereau d'envoi. Exports PDF et DXF ; le perçage reçoit en plus son lot DSTV et la tôlerie ses DXF de découpe. La descente de charges aux appuis figure sur le plan d'implantation des tiges d'ancrage. |
+| 3. Plans | Dossiers par poste | Le dossier d'exécution complet et numéroté, ou le dossier d'un poste d'atelier ou de chantier avec son bordereau d'envoi. Exports PDF et DXF ; le perçage reçoit en plus son lot DSTV et la tôlerie ses DXF de découpe. Le dossier de fondations réunit l'implantation des tiges d'ancrage, leur scellement et la descente de charges. |
 | 4. Fabriquer | Nomenclatures et chiffrage | Listes de débit, de tôles, de boulonnerie et de soudures, colisage, couverture et bardage à commander, synthèse (tonnage, m² à peindre, kg/m²), chiffrage HT par lot et devis client en PDF, pièces à refaire et planches à remplacer depuis le dernier indice envoyé. Export CSV de chaque liste, lot DSTV et lot de DXF de découpe des tôles. |
 
 La barre des étapes, en haut de l'écran, résume l'avancement : erreurs de saisie, taux maximal ou nombre d'éléments à reprendre, tonnage. Une étape accomplie porte une coche. L'en-tête ne garde que Enregistrer, Annuler et Rétablir ; Nouveau, Ouvrir, Enregistrer sous, le catalogue de profils, le thème, la langue et l'aide sont dans le menu ☰.
@@ -71,7 +71,11 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 
 - **Dossier toujours à jour** : il est recalculé à chaque modification, cotes comprises, et numéroté « n/N » au cartouche.
 - **Plans d'ensemble** : vue en plan avec traits de coupe, élévations, quatre façades vues de l'extérieur, coupes, et détails des nœuds réellement présents dans le modèle.
-- **Chantier** : plans de repérage, ordre de montage en cinq phases, plan d'implantation des tiges d'ancrage avec la descente de charges, pour le génie civil.
+- **Chantier** : plans de repérage, ordre de montage en cinq phases.
+- **Fondations**, pour le maçon et l'étude béton :
+  - implantation des tiges d'ancrage, cotée depuis les axes, avec les diagonales d'équerrage ;
+  - scellement de chaque type de pied : tiges cotées depuis les axes, longueur prise dans le béton, dépassement, calage et niveau du béton ;
+  - descente de charges : chaque action seule et sans coefficient, pied par pied, puis l'enveloppe ELU où les efforts d'une ligne viennent de la même combinaison ; pieds de potelets et palées compris.
 - **Couverture et bardage** : une planche de calepinage par versant et par façade, vue de l'extérieur, avec les ouvertures, les appuis cotés et le repère de chaque élément, puis le bordereau de commande (éléments par longueur, façonnés, fixations, fermetures).
 - **Atelier**, dans l'ordre de fabrication :
   1. commande matière ;
@@ -276,7 +280,7 @@ Les tests (Vitest) sont rangés dans des dossiers `__tests__` à côté des modu
   - comptage des boulons ;
   - invariants géométriques : aucun perçage dans le vide, pinces minimales respectées, aucune pièce enfoncée dans une autre ;
   - gabarits, qui doivent tous sortir vérifiés du calcul ;
-- **les plans** : cartouche, cotation, élévations, façades, plans de fabrication, montage, repérage, diffusion par poste, retouches, géométrie et opérations 2D, translittération des textes ;
+- **les plans** : cartouche, cotation, élévations, façades, plans de fabrication, montage, repérage, dossier de fondations relu contre le modèle et le calcul, diffusion par poste, retouches, géométrie et opérations 2D, translittération des textes ;
 - **les nomenclatures** : listes, calepinage, imbrication, et conservation de la masse entre le modèle, la nomenclature et la livraison ;
 - **la couverture et le bardage** : surface des pans contre un calcul à la main, façades et versants jointifs, éléments qui recouvrent exactement chaque pan, prix par lot dont la somme est le total ;
 - **le devis** : montants recalculés ligne à ligne sur tous les gabarits, sort de chaque lot, régimes de TVA, mentions manquantes, absence du déboursé et de la marge, marges de page et coupures avec des textes démesurés, en-tête relu comme une entrée non fiable ;
@@ -309,7 +313,7 @@ SteelPlan est un outil de **pré-dimensionnement indicatif**. Chaque planche por
 
 - Le genou et le faîtage sont tirés du seul portique courant : un seul détail vaut pour tous.
 - Genou et faîtage : les nœuds sont supposés rigides, leur raideur (§ 5.2) n'est pas calculée ; la pointe du jarret n'est pas vérifiée ; au-delà de deux files de boulons, les files extérieures sont négligées en traction ; les doublures d'âme ne sont pas modélisées. Le poteau n'est vérifié que s'il est en I.
-- Pied de poteau : seul le pied le plus comprimé est vérifié. La bêche n'est pas calculée. L'ancrage dans le béton (EN 1992-4) et la fondation ne sont pas couverts.
+- Pied de poteau : tous les pieds sont vérifiés sous toutes leurs combinaisons ultimes, et le rapport garde le plus chargé. La bêche n'est pas calculée. L'ancrage dans le béton (EN 1992-4) et la fondation ne sont pas couverts ; les efforts en pied des montants d'ouverture ne sont pas calculés, la descente de charges les nomme.
 - Attaches de diagonales : ne sont pas couverts le cisaillement de bloc, le flambement du gousset, le traînage de cisaillement du tube fendu ni l'excentrement du recouvrement simple.
 - Têtes de potelets : ne sont pas couvertes la flexion de l'âme du potelet ni celle du gousset ; les oblongs sont supposés ne transmettre aucun effort vertical.
 - Les goussets de treillis, éclisses, échantignolles et attaches de lisses ne sont pas vérifiés.

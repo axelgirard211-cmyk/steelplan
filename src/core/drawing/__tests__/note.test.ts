@@ -153,16 +153,16 @@ describe('dossier complet avec la note', () => {
   const sansNote = buildSheets(model, P, bom);
   const avecNote = buildSheets(model, P, bom, rapport);
 
-  it('ajoute les planches de note ET la planche de fondations', () => {
+  it('ajoute les planches de note ET le dossier de fondations', () => {
     /*
      * ⚠ Fournir le rapport de vérification ajoute DEUX choses au dossier, pas
-     * une : la note de pré-dimensionnement, et le plan d'implantation des
-     * ancrages — celui-ci vit du même calcul, puisque les réactions d'appui en
-     * sortent. Compter la seule note laisserait passer une planche non paginée.
+     * une : la note de pré-dimensionnement, et les trois planches de fondations
+     * — elles vivent du même calcul, puisque les réactions d'appui en sortent.
+     * Compter la seule note laisserait passer une planche non paginée.
      */
-    expect(avecNote.filter((s) => s.kind === 'fondations')).toHaveLength(1);
+    expect(avecNote.filter((s) => s.kind === 'fondations')).toHaveLength(3);
     expect(sansNote.filter((s) => s.kind === 'fondations')).toHaveLength(0);
-    expect(avecNote.length).toBe(sansNote.length + sheetsNote(rapport, { page: 1, total: 99, meta: P.meta }).length + 1);
+    expect(avecNote.length).toBe(sansNote.length + sheetsNote(rapport, { page: 1, total: 99, meta: P.meta }).length + 3);
   });
 
   it('implante les tiges là où les platines sont percées, potelets compris', () => {
@@ -172,7 +172,8 @@ describe('dossier complet avec la note', () => {
     const f = avecNote.find((s) => s.kind === 'fondations') as Sheet;
     const tiges = model.plates.filter((pl) => pl.kind === 'platine-pied').flatMap((pl) => pl.holes);
     expect(tiges).toHaveLength(60);
-    expect(f.scene.entities.filter((e) => e.kind === 'cercle')).toHaveLength(tiges.length);
+    // Les bulles d'axe sont des cercles aussi, sur un autre calque.
+    expect(f.scene.entities.filter((e) => e.kind === 'cercle' && e.layer === 'contour')).toHaveLength(tiges.length);
     const potelets = [...new Set(model.members.filter((m) => m.role === 'potelet').map((m) => m.assemblage))];
     for (const r of potelets) expect(textes(f)).toContain(r);
   });

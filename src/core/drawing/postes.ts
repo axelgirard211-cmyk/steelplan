@@ -71,7 +71,7 @@ export const POSTES: readonly DefinitionPoste[] = [
   { id: 'expedition', libelle: 'Expédition', objet: 'Colisage et chargement, dans l’ordre du montage' },
   { id: 'montage', libelle: 'Montage (chantier)', objet: 'Levage, assemblage et réglage sur site' },
   { id: 'enveloppe', libelle: 'Couverture et bardage', objet: 'Commande et pose des éléments, des façonnés et des fermetures' },
-  { id: 'genie-civil', libelle: 'Génie civil', objet: 'Implantation des massifs et des tiges d’ancrage' },
+  { id: 'genie-civil', libelle: 'Génie civil', objet: 'Calcul et implantation des massifs, scellement des tiges d’ancrage' },
 ];
 
 /**
@@ -96,6 +96,8 @@ export function regleDe(s: Sheet): readonly Poste[] | null {
     [/^(plan|elevations|facade-|coupe-)/, ['bureau', 'montage', 'enveloppe']],
     [/^detail-/, ['bureau', 'montage', 'assemblage']],
     [/^montage-/, ['montage', 'expedition']],
+    // Le monteur vérifie l'implantation avant de lever ; les charges, il n'en a que faire.
+    [/^fondations-charges/, ['genie-civil', 'bureau']],
     [/^fondations/, ['genie-civil', 'montage', 'bureau']],
     [/^debit-/, ['debit', 'percage']],
     [/^fabrication-/, ['assemblage', 'controle']],

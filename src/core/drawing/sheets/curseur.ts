@@ -65,7 +65,7 @@ export function tableauAuFil(k: Curseur, titre: string, colonnes: readonly Colon
   }
 }
 
-function titrer(k: Curseur, titre: string): void {
+export function titrer(k: Curseur, titre: string): void {
   k.s.texte(pt(k.fenetre.min.x, k.y), titre, { hauteur: 3, gras: true });
   k.y -= 5;
 }

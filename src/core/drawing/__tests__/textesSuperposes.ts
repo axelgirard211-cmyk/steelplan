@@ -32,7 +32,8 @@ export function coinsDe(e: Extract<DrawEntity, { kind: 'texte' }>): Pt[] {
   ].map(([x, y]) => ({ x: e.at.x + (x as number) * c - (y as number) * si, y: e.at.y + (x as number) * si + (y as number) * c }));
 }
 
-function seCroisent(a: readonly Pt[], b: readonly Pt[], jeu: number): boolean {
+/** Deux rectangles, même tournés, se touchent-ils à `jeu` près ? */
+export function seCroisent(a: readonly Pt[], b: readonly Pt[], jeu: number): boolean {
   for (const r of [a, b]) {
     for (const [p, q] of [[r[0], r[1]], [r[1], r[2]]] as [Pt, Pt][]) {
       const l = Math.hypot(q.x - p.x, q.y - p.y) || 1;

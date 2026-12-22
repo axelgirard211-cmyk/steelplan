@@ -44,6 +44,11 @@ export interface Scellement {
 
 const RANG: Partial<Record<Member['role'], number>> = { poteau: 0, potelet: 1, chevetre: 2 };
 
+/** Un point de la platine, au sol, dans les axes du bâtiment (mm). */
+export function surLeSol(pl: Plate, y: number, z: number): Vec2 {
+  return { x: pl.origin.x + pl.u.x * y + pl.v.x * z, y: pl.origin.y + pl.u.y * y + pl.v.y * z };
+}
+
 /** Tous les pieds ancrés : les poteaux file A puis file B, les potelets, les montants d'ouverture. */
 export function piedsDuBatiment(model: StructuralModel, p: ProjectParams): Pied[] {
   const parId = new Map(model.members.map((m) => [m.id, m]));
@@ -75,10 +80,10 @@ export function scellements(model: StructuralModel, p: ProjectParams): Scellemen
   for (const pied of piedsDuBatiment(model, p)) {
     const { platine } = pied;
     const { axe, dehors, leLong } = facadeDe(platine, p);
-    const depuisLAxe = platine.holes.map(({ at }) => ({
-      x: platine.origin.x - axe.x + platine.u.x * at.y + platine.v.x * at.z,
-      y: platine.origin.y - axe.y + platine.u.y * at.y + platine.v.y * at.z,
-    }));
+    const depuisLAxe = platine.holes.map(({ at }) => {
+      const q = surLeSol(platine, at.y, at.z);
+      return { x: q.x - axe.x, y: q.y - axe.y };
+    });
     const deport = (platine.origin.x - axe.x) * dehors.x + (platine.origin.y - axe.y) * dehors.y;
     // Vu depuis sa façade, un pied de la file B se scelle comme celui de la file A.
     const vu = depuisLAxe
