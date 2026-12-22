@@ -275,10 +275,21 @@ describe('potelets de pignon', () => {
     expect(Math.max(...potelets.map((po) => po.end.z))).toBeCloseTo(6722, 6);
   });
 
-  it('donne le même repère aux potelets symétriques', () => {
-    const groupes = groupByMark(parRole('potelet'));
-    // 3 positions distinctes, mais les deux rives sont à la même hauteur.
-    expect(groupes.size).toBe(2);
+  it('distingue le potelet de gauche de celui de droite, et les retrouve sur l’autre pignon', () => {
+    /*
+     * ⚠ De part et d'autre du faîtage, deux potelets de même longueur ont leur
+     * biaise du même angle, mais de l'autre côté de la semelle où se boulonnent
+     * les lisses. L'un est le REFLET de l'autre : sous un seul repère, les deux
+     * sortaient du plan du premier, et l'un des deux montait de travers.
+     */
+    const repere = (x: number, y: number): string | undefined =>
+      parRole('potelet').find((m) => Math.abs(m.start.x - x) < 200 && Math.abs(m.start.y - y) < 1)?.mark;
+    const L = P.grid.nBays * P.grid.baySpacing;
+    const [gauche, axe, droite] = [5000, 10_000, 15_000].map((y) => repere(0, y));
+    expect(new Set([gauche, axe, droite]).size).toBe(3);
+    // Le pignon d'en face est celui-ci retourné : sa gauche est notre droite.
+    expect([5000, 10_000, 15_000].map((y) => repere(L, y))).toEqual([droite, axe, gauche]);
+    expect(groupByMark(parRole('potelet')).size).toBe(3);
   });
 
   it('passe en entraxe imposé quand on le demande', () => {

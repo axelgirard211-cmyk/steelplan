@@ -282,10 +282,16 @@ describe('ferme treillis — double cornière dos à dos', () => {
     expect(lb.min).toBeCloseTo(la.min, 6);
   });
 
-  it('les compte comme deux pièces distinctes au repérage', () => {
+  it('leur donne deux repères si l’une est la gauche de l’autre, un seul si elle se retourne', () => {
+    /*
+     * La membrure basse est percée pareil de ses deux bouts : retournée bout pour
+     * bout, une cornière est l'autre. La membrure haute, coupée d'aplomb au
+     * faîtage et percée en rive, ne l'est pas.
+     */
     const [a, b] = parRole(barres, 'membrure-inf') as [Member, Member];
-    // Deux cornières symétriques ne sont pas interchangeables en atelier.
-    expect(a.mark).not.toBe(b.mark);
+    expect(a.mark).toBe(b.mark);
+    const [c, d] = parRole(barres, 'membrure-sup') as [Member, Member];
+    expect(c.mark).not.toBe(d.mark);
   });
 
   it('n’édite pas de doublon si le profil n’est pas une cornière', () => {

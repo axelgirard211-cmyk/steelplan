@@ -130,7 +130,8 @@ describe('pieds de potelets', () => {
      * de rive (6,32 m), 15,3 kN pour celui du faîtage (6,82 m).
      */
     const M = buildProject(P);
-    expect(R.piedsDeFacade.map((a) => a.mark).sort()).toEqual(['PT1', 'PT2']);
+    // Celui de gauche, celui de droite — son reflet — et celui du faîtage.
+    expect(R.piedsDeFacade.map((a) => a.mark).sort()).toEqual(['PT1', 'PT2', 'PT3']);
     for (const a of R.piedsDeFacade) {
       const po = M.members.find((m) => m.role === 'potelet' && m.mark === a.mark);
       const L = po ? po.end.z - po.start.z : 0;

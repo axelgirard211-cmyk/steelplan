@@ -1,6 +1,6 @@
 import type { BoltLine } from '../bom/boulonnerie';
 import type { Bom } from '../bom/index';
-import type { PieceSoudee } from '../build/marks';
+import type { PieceSoudee } from '../build/signatures';
 import type { StructuralModel } from '../build/types';
 import { decimal } from '../math/nombre';
 import { fiches, type EtatDePiece, type Fiche, type Genre } from './fiches';
