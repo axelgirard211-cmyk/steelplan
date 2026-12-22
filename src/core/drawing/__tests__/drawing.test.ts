@@ -1,3 +1,4 @@
+import { decimal } from '../../math/nombre';
 import { describe, expect, it } from 'vitest';
 import { buildProject } from '../../build/buildProject';
 import { groupByMark } from '../../build/marks';
@@ -119,9 +120,9 @@ describe('cotation — la valeur inscrite vient du modèle', () => {
   });
 
   it('écrit les niveaux en mètres, signés, à trois décimales', () => {
-    expect(formatNiveau(7000)).toBe('+7.000');
-    expect(formatNiveau(0)).toBe('+0.000');
-    expect(formatNiveau(-1250)).toBe('−1.250');
+    expect(formatNiveau(7000)).toBe('+7,000');
+    expect(formatNiveau(0)).toBe('+0,000');
+    expect(formatNiveau(-1250)).toBe('−1,250');
   });
 
   it('redresse le texte des cotes pour qu’il reste lisible', () => {
@@ -314,7 +315,7 @@ describe('plan de débit', () => {
     const surLaScie = 90 - cutAngleDeg(poteau, 'end');
     const t = textes(parRepere('PO1'));
     expect(t).toContain('90°'); // pied scié droit
-    expect(t).toContain(`${surLaScie.toFixed(1)}°`); // 47.9° au genou
+    expect(t).toContain(`${decimal(surLaScie, 1)}°`); // 47,9° au genou
   });
 
   it('note 90° aux deux abouts d’une pièce coupée droite', () => {
@@ -374,17 +375,17 @@ describe('plans d’ensemble', () => {
   it('cote hauteur d’égout et niveaux en élévation', () => {
     const t = textes(elevation);
     expect(t).toContain(`${P.grid.eaveHeight}`);
-    expect(t).toContain('+0.000');
-    expect(t).toContain('+6.000');
+    expect(t).toContain('+0,000');
+    expect(t).toContain('+6,000');
   });
 
   it('cote portée, hauteurs, pente et niveaux en coupe', () => {
     const t = textes(coupe);
     expect(t).toContain(`${P.grid.span}`);
     expect(t).toContain(`${P.grid.eaveHeight}`);
-    expect(t).toContain('+7.000'); // faîtage
+    expect(t).toContain('+7,000'); // faîtage
     expect(t).toContain('pente 10 %');
-    expect(t.some((x) => x === '5.7°')).toBe(true);
+    expect(t.some((x) => x === '5,7°')).toBe(true);
   });
 
   it('hachure les pannes coupées par le plan de coupe', () => {

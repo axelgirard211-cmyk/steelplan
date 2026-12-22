@@ -1,4 +1,5 @@
 import { decimal } from '../../math/nombre';
+import { depasse } from '../../math/tolerance';
 import type { Plate, StructuralModel } from '../../build/types';
 import { getGrade, getProfile } from '../../catalog/index';
 import type { Pt2 } from '../../geometry/section';
@@ -133,7 +134,7 @@ export function verifierAttachesDeContreventement(
         verifs,
         nonCouvert: NON_COUVERT,
       });
-      if (!pire || c.ratio > pire.ratio) pire = c;
+      if (!pire || depasse(c.ratio, pire.ratio)) pire = c;
     }
     if (pire) out.push(pire);
   }

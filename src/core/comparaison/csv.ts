@@ -1,6 +1,6 @@
 import { ecrireCsv, nb } from '../bom/csv';
 import type { Consignes } from './consignes';
-import type { Changements } from './taches';
+import type { Changements } from './changements';
 
 /** Tout ce qui change, une ligne par geste : le fichier se trie et se coche dans un tableur. */
 export function changementsToCsv(c: Changements, k: Consignes): string {

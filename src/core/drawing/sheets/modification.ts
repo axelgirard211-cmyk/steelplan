@@ -1,7 +1,7 @@
 import type { Consigne, Consignes } from '../../comparaison/consignes';
 import { resumer } from '../../comparaison/consignes';
 import { STATUTS_PLANCHE } from '../../comparaison/csv';
-import type { Changements } from '../../comparaison/taches';
+import type { Changements } from '../../comparaison/changements';
 import { decimal } from '../../math/nombre';
 import { fenetreDe, PAGE_A_NUMEROTER, type CartoucheData } from '../layout';
 import { couperEnLignes } from '../metriques';

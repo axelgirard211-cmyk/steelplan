@@ -1,3 +1,4 @@
+import { decimal } from '../../math/nombre';
 import { getProfile } from '../../catalog/index';
 import type { StructuralModel } from '../../build/types';
 import { cutLengths } from '../../geometry/member';
@@ -77,7 +78,7 @@ function pointsDeControle(e: ElementFabrication, f: FinitionParams): string[][] 
   const rep = `${e.repere} ×${e.quantite}`;
   const out: string[][] = [
     // ± (2 + L/5000) : la tolérance de longueur des pièces fabriquées.
-    [rep, 'Longueur hors-tout', `${roundMm(l.max)} mm`, `± ${(2 + l.max / 5000).toFixed(1).replace('.', ',')} mm`, ...vide],
+    [rep, 'Longueur hors-tout', `${roundMm(l.max)} mm`, `± ${decimal(2 + l.max / 5000, 1)} mm`, ...vide],
     ['', 'Rectitude', '—', `L/750 = ${Math.round(l.max / 750)} mm`, ...vide],
   ];
   if (m.holes.length > 0) {

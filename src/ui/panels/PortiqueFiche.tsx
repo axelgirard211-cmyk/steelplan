@@ -11,7 +11,7 @@ import {
   FAMILLES_POTEAU,
   FAMILLES_TRAVERSE,
 } from '../champs';
-import { cm4, kg, mm } from '../format';
+import { cm4, kg, mm, num } from '../format';
 import { ReglagesFins } from '../ReglagesFins';
 
 /**
@@ -100,7 +100,7 @@ export function PortiqueFiche(): JSX.Element {
               </dd>
               <dt>— part du rampant</dt>
               <dd className="derive">
-                {((f.haunch.length / rafterLength(project.grid, 'gauche')) * 100).toFixed(1)} %
+                {num((f.haunch.length / rafterLength(project.grid, 'gauche')) * 100, 1)} %
               </dd>
             </>
           )}

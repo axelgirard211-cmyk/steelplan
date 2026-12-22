@@ -123,21 +123,16 @@ const MARGE = 1.2;
  * essaie d'écrire.
  */
 export function segmentCoupeBoite(a: Pt, b: Pt, r: Boite): boolean {
+  // Les deux bouts du même côté de la boîte : presque tous les traits d'une planche.
+  if ((a.x < r.x0 && b.x < r.x0) || (a.x > r.x1 && b.x > r.x1)) return false;
+  if ((a.y < r.y0 && b.y < r.y0) || (a.y > r.y1 && b.y > r.y1)) return false;
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   let t0 = 0;
   let t1 = 1;
-  const bornes: [number, number][] = [
-    [-dx, a.x - r.x0],
-    [dx, r.x1 - a.x],
-    [-dy, a.y - r.y0],
-    [dy, r.y1 - a.y],
-  ];
-  for (const [p, q] of bornes) {
-    if (p === 0) {
-      if (q < 0) return false; // parallèle et hors de la bande
-      continue;
-    }
+  /** Rogne le segment à une bande ; `false` s'il n'en reste rien. */
+  const rogner = (p: number, q: number): boolean => {
+    if (p === 0) return q >= 0; // parallèle : dans la bande, ou dehors
     const u = q / p;
     if (p < 0) {
       if (u > t1) return false;
@@ -146,8 +141,9 @@ export function segmentCoupeBoite(a: Pt, b: Pt, r: Boite): boolean {
       if (u < t0) return false;
       if (u < t1) t1 = u;
     }
-  }
-  return true;
+    return true;
+  };
+  return rogner(-dx, a.x - r.x0) && rogner(dx, r.x1 - a.x) && rogner(-dy, a.y - r.y0) && rogner(dy, r.y1 - a.y);
 }
 
 /**

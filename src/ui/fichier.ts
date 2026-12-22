@@ -5,6 +5,7 @@ import {
   deserializeProject,
   serializeProject,
 } from '../core/io/serialize';
+import { num } from './format';
 import type { ProjectParams } from '../core/model/project';
 
 /**
@@ -23,7 +24,7 @@ import type { ProjectParams } from '../core/model/project';
  * l'enveloppe, la logique de format vivant dans `core/io`.
  */
 
-interface FileSystemHandleLike {
+export interface FileSystemHandleLike {
   createWritable: () => Promise<{ write: (d: string) => Promise<void>; close: () => Promise<void> }>;
   getFile: () => Promise<File>;
   readonly name: string;
@@ -131,11 +132,7 @@ export async function ouvrir(): Promise<ProjectParams | null> {
   if (open) {
     try {
       const [poignee] = await open({ types: FILTRE });
-      if (!poignee) return null;
-      const texte = await lireProjet(await poignee.getFile());
-      const { project } = deserializeProject(texte);
-      courant = poignee;
-      return project;
+      return poignee ? await ouvrirDepuis(poignee) : null;
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') return null;
       throw e;
@@ -146,6 +143,18 @@ export async function ouvrir(): Promise<ProjectParams | null> {
   if (choisi === null) return null;
   courant = null; // sans poignée, « Enregistrer » redemandera où écrire
   return deserializeProject(choisi.texte).project;
+}
+
+/**
+ * Ouvre un projet qu'on nous tend — déposé sur la fenêtre, ou ouvert d'un
+ * double-clic. Une poignée devient le fichier courant ; un simple contenu, non :
+ * « Enregistrer » redemandera où écrire.
+ */
+export async function ouvrirDepuis(source: FileSystemHandleLike | File): Promise<ProjectParams> {
+  const poignee = 'getFile' in source ? source : null;
+  const { project } = deserializeProject(await lireProjet(poignee ? await poignee.getFile() : (source as File)));
+  courant = poignee;
+  return project;
 }
 
 /**
@@ -169,7 +178,7 @@ export const TAILLE_MAX_PROJET = 5 * 1024 * 1024;
  */
 export function lireProjet(f: Blob): Promise<string> {
   if (f.size > TAILLE_MAX_PROJET) {
-    const mo = (f.size / (1024 * 1024)).toFixed(1).replace('.', ',');
+    const mo = num(f.size / (1024 * 1024), 1);
     return Promise.reject(
       new FormatError(`Fichier trop volumineux (${mo} Mo) : un projet SteelPlan ne dépasse pas 5 Mo. Vérifier le fichier choisi.`),
     );

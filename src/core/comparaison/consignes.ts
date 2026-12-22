@@ -1,4 +1,4 @@
-import type { Changements } from './taches';
+import type { Changements } from './changements';
 import type { ComparaisonPieces, PieceComparee } from './pieces';
 
 /**

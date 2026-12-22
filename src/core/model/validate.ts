@@ -1,3 +1,4 @@
+import { decimal } from '../math/nombre';
 import { findProfile } from '../catalog/index';
 import { rad2deg } from '../math/tolerance';
 import { minEdgeDistance, minGauge, minPitch, positionsDesAncrages, tigeDAncrage, type EndPlateParams } from './connections';
@@ -131,11 +132,11 @@ export function validateProject(p: ProjectParams): Issue[] {
     if (rad <= 0) err(path, 'La pente doit être strictement positive.');
     else if (rad >= Math.PI / 2) err(path, 'La pente doit rester inférieure à 90°.');
     else if (rad > Math.PI / 4) {
-      warn(path, `Pente de ${rad2deg(rad).toFixed(1)}° : inhabituelle en bâtiment industriel.`);
+      warn(path, `Pente de ${decimal(rad2deg(rad), 1)}° : inhabituelle en bâtiment industriel.`);
     }
   }
   if (g.baySpacing > 12000) {
-    warn('grid.baySpacing', `Entraxe de ${(g.baySpacing / 1000).toFixed(1)} m : pannes très sollicitées.`);
+    warn('grid.baySpacing', `Entraxe de ${decimal(g.baySpacing / 1000, 1)} m : pannes très sollicitées.`);
   }
   /*
    * ⚠ Une trame fausse fausse tout ce qu'on en déduit. Une portée négative

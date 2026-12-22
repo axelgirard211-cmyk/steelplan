@@ -42,6 +42,10 @@ export function etapeDe(o: Onglet): Etape | null {
   return ETAPE_PAR_ONGLET[o];
 }
 
+export function estOnglet(v: string): v is Onglet {
+  return Object.prototype.hasOwnProperty.call(ETAPE_PAR_ONGLET, v);
+}
+
 /** Les listes et documents de l'étape Fabriquer. */
 export type VueFabriquer =
   | 'debit'

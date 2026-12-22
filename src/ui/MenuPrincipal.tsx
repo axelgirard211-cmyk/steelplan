@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { LANGUES, useLangue, useT, type Langue } from '../i18n';
-import { IconeMenu } from './icones';
+import { installer, useHorsLigne } from './horsLigne';
+import { IconeCoche, IconeMenu } from './icones';
 
 export type Theme = 'clair' | 'sombre' | 'auto';
 
@@ -27,6 +28,7 @@ export function MenuPrincipal({ theme, onTheme, onNouveau, onCatalogue, onAide }
   const t = useT();
   const langue = useLangue((s) => s.langue);
   const choisirLangue = useLangue((s) => s.choisir);
+  const { etat, installable } = useHorsLigne();
   const [ouvert, setOuvert] = useState(false);
   const racine = useRef<HTMLDivElement>(null);
   const bouton = useRef<HTMLButtonElement>(null);
@@ -90,6 +92,11 @@ export function MenuPrincipal({ theme, onTheme, onNouveau, onCatalogue, onAide }
           <button type="button" className="menu-item" onClick={puis(onAide)}>
             {t('menu.raccourcis')} <kbd>?</kbd>
           </button>
+          {installable && (
+            <button type="button" className="menu-item" onClick={puis(installer)}>
+              {t('menu.installer')}
+            </button>
+          )}
           <hr />
           <div className="menu-reglage">
             <span>{t('entete.theme')}</span>
@@ -119,6 +126,12 @@ export function MenuPrincipal({ theme, onTheme, onNouveau, onCatalogue, onAide }
               ))}
             </div>
           </div>
+          {etat !== 'indisponible' && (
+            <p className={`menu-etat ${etat}`} title={etat === 'echec' ? t('horsLigne.echec.titre') : undefined}>
+              {etat === 'pret' && <IconeCoche />}
+              {t(`horsLigne.${etat}`)}
+            </p>
+          )}
         </div>
       )}
     </div>

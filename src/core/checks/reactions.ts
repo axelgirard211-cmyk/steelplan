@@ -1,4 +1,5 @@
 import type { Node2 } from '../analysis/frame2d';
+import { depasse } from '../math/tolerance';
 
 /**
  * DESCENTE DE CHARGES : ce que la charpente rend aux fondations.
@@ -89,21 +90,39 @@ export class EnveloppeReactions {
     const out: EnveloppeAppui[] = [];
     for (const [repere, e] of this.parAppui) {
       if (e.cas.length === 0) continue;
-      const pire = (choix: (a: Reaction, b: Reaction) => Reaction): Reaction =>
-        e.cas.reduce(choix);
+      const vertical = (r: Reaction): number => r.fz;
+      const poussee = (r: Reaction): number => Math.abs(r.fy);
+      const leger = (r: Reaction): number => -r.fz;
       out.push({
         repere,
         y: e.y,
         x: e.x,
-        compression: pire((a, b) => (b.fz > a.fz ? b : a)),
-        soulevement: pire((a, b) => (b.fz < a.fz ? b : a)),
-        horizontal: pire((a, b) => (Math.abs(b.fy) > Math.abs(a.fy) ? b : a)),
-        moment: pire((a, b) => (Math.abs(b.m) > Math.abs(a.m) ? b : a)),
+        compression: extreme(e.cas, vertical, poussee),
+        soulevement: extreme(e.cas, leger, poussee),
+        horizontal: extreme(e.cas, poussee, leger),
+        moment: extreme(e.cas, (r) => Math.abs(r.m), leger),
         cas: e.cas,
       });
     }
     return out.sort((a, b) => a.x - b.x || a.y - b.y);
   }
+}
+
+/**
+ * La réaction la plus grande selon `mesure` et, à égalité, la plus défavorable
+ * selon `ensuite`.
+ *
+ * ⚠ La demi-neige de gauche et celle de droite poussent autant l'une que l'autre
+ * sur un même pied, mais ne le chargent pas pareil. Départagées par un arrondi,
+ * elles donnaient à deux massifs symétriques deux lignes différentes. À poussée
+ * ou à moment égal, c'est le pied le moins chargé qui glisse et bascule.
+ */
+function extreme(cas: readonly Reaction[], mesure: (r: Reaction) => number, ensuite: (r: Reaction) => number): Reaction {
+  return cas.reduce((a, b) => {
+    if (depasse(mesure(b), mesure(a))) return b;
+    if (depasse(mesure(a), mesure(b))) return a;
+    return depasse(ensuite(b), ensuite(a)) ? b : a;
+  });
 }
 
 /**

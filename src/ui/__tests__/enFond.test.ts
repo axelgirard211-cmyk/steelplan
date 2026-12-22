@@ -67,12 +67,33 @@ describe('calcul sur un autre fil', () => {
     await expect(fil.demander(2)).rejects.toThrow(INTERROMPU);
   });
 
-  it('un module qui ne se charge pas ne laisse personne attendre', async () => {
+  it('un module qui ne se charge pas est relayé sur place, sans perdre une demande', async () => {
+    vi.stubGlobal('Worker', FilFactice);
+    const fil = ouvrirFil<number>(() => new FilFactice() as unknown as Worker, async () => (d) => d * 10);
+    const a = fil.demander(1);
+    FilFactice.dernier.onerror?.({ message: 'réseau coupé' });
+    await expect(a).resolves.toBe(10);
+    await expect(fil.demander(2)).resolves.toBe(20);
+    expect(FilFactice.dernier.recues).toHaveLength(1);
+  });
+
+  it('un fil qui a déjà répondu puis tombe le dit, sans rien refaire sur place', async () => {
     vi.stubGlobal('Worker', FilFactice);
     const fil = ouvrir();
     const a = fil.demander(1);
-    FilFactice.dernier.onerror?.({ message: 'réseau coupé' });
-    await expect(a).rejects.toThrow('réseau coupé');
+    const f = FilFactice.dernier;
+    f.repondre({ rang: f.recues[0]!.rang, type: 'progres', fait: 1, total: 2, libelle: 'poteaux' });
+    f.onerror?.({ message: 'mémoire épuisée' });
+    await expect(a).rejects.toThrow('mémoire épuisée');
+    await expect(fil.demander(2)).rejects.toThrow(INTERROMPU);
+  });
+
+  it('une page à qui le navigateur refuse un fil calcule sur place', async () => {
+    vi.stubGlobal('Worker', FilFactice);
+    const refus = (): never => {
+      throw new DOMException('page ouverte depuis le disque', 'SecurityError');
+    };
+    await expect(ouvrirFil<number>(refus, async () => (d) => d + 1).demander(1)).resolves.toBe(2);
   });
 
   it('sans fil d’exécution, calcule sur place, dans l’ordre', async () => {

@@ -1,4 +1,5 @@
 import { decimal } from '../math/nombre';
+import { depasse } from '../math/tolerance';
 import type { SteelGradeId } from '../catalog/types';
 import type { MemberRole } from '../geometry/member';
 import type { Combination } from '../analysis/loadCases';
@@ -222,8 +223,8 @@ export function fusionner(a: CheckLine, b: CheckLine): CheckLine {
     elancement: Math.max(a.ratios.elancement, b.ratios.elancement),
   };
   const { ratio, gouverne } = pire(ratios);
-  const source = b.ratios[gouverne] > a.ratios[gouverne] ? b : a;
-  const cotéFleche = b.ratios.fleche > a.ratios.fleche ? b : a;
+  const source = depasse(b.ratios[gouverne], a.ratios[gouverne]) ? b : a;
+  const cotéFleche = depasse(b.ratios.fleche, a.ratios.fleche) ? b : a;
   return {
     ...source,
     ratios,

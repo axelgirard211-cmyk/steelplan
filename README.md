@@ -63,7 +63,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
   - attaches des diagonales de contreventement (tube fendu sur gousset) ;
   - têtes de potelets à oblongs, dont la course est comparée à la flèche de la traverse.
 - **Descente de charges** par appui (A1, B3…) : compression, soulèvement, effort horizontal et moment, avec la combinaison qui produit chaque valeur.
-- **Dimensionnement automatique** (étape Vérifier ou assistant) : poste par poste (portique ou ferme, pannes, lisses et contreventements, laminés ou formés à froid), le logiciel cherche le profil le plus léger qui tient. En option, il change de famille et règle les assemblages. Il présente ensuite une proposition, appliquée d'un clic et annulable d'un seul Ctrl+Z. Le calcul tourne en tâche de fond (Web Worker), avec suivi de l'avancement, et peut être interrompu.
+- **Dimensionnement automatique** (étape Vérifier ou assistant) : poste par poste (portique ou ferme, pannes, lisses et contreventements, laminés ou formés à froid), le logiciel cherche le profil le plus léger qui tient. En option, il change de famille et règle les assemblages. Il présente ensuite une proposition, appliquée d'un clic et annulable d'un seul Ctrl+Z. Le calcul tourne en tâche de fond, avec suivi de l'avancement, et peut être interrompu.
 - **Rapport** : une ligne par pièce, qui garde le pire de chaque critère. Les hypothèses sont rédigées avec les valeurs réelles. Les pièces non vérifiées sont nommées avec leur raison.
 
 ### Plans d'atelier par poste
@@ -114,7 +114,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 ### Variantes et indices
 
 - **Variantes côte à côte** : l'état en cours et les solutions mises de côté, une par colonne, aux mêmes prix et sous les mêmes charges. On y lit le prix de vente et ses lots, la masse, le nombre de pièces, de boulons et de mètres de soudure, les profils, la hauteur libre, le pire taux de travail et les efforts rendus aux massifs. La moins chère et la plus légère sont désignées parmi celles qui tiennent.
-- **Sept solutions essayées d'un clic**, chacune dimensionnée en tâche de fond : profils au plus juste, ossature en S355, portique ou ferme treillis, pieds encastrés ou articulés, pannes laminées ou Z, une travée de moins, une travée de plus. Un essai qui supprimerait une ouverture est refusé, avec sa raison. Passer à une variante met l'état quitté à sa place : rien ne se perd.
+- **Sept solutions essayées d'un clic**, dimensionnées en quelques secondes, à plusieurs de front : profils au plus juste, ossature en S355, portique ou ferme treillis, pieds encastrés ou articulés, pannes laminées ou Z, une travée de moins, une travée de plus. Un essai qui supprimerait une ouverture est refusé, avec sa raison. Passer à une variante met l'état quitté à sa place : rien ne se perd.
 - **Diffusion d'un indice** : inscrire l'envoi écrit la ligne du tableau des indices, avec l'objet de la modification rédigé d'après les réglages changés, et garde une copie du projet tel qu'il part.
 - **Ce qui change** depuis un indice, ou depuis un autre fichier `.steelplan`, rangé par geste d'atelier : pièces à fabriquer, à reprendre, étiquettes à changer (même pièce, autre repère), pièces en trop, boulonnerie, réglages modifiés, planches à remplacer. Les pièces se comparent par leur forme, leurs perçages et leurs soudures, pas par leur repère. Le PDF contient une fiche de modification et les seules planches à remplacer ; le tableau s'exporte en CSV.
 - L'écran prévient quand des planches modifiées porteraient encore l'indice déjà envoyé.
@@ -153,7 +153,8 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 - **Historique** : annuler / rétablir sans limite.
 - **Raccourcis** : Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Maj+S ; Ctrl+Z / Ctrl+Maj+Z ; 1 à 4 pour les étapes, 5 à 8 pour le modèle 3D, l'édition, le catalogue et les variantes ; `/` pour la recherche ; I, F, C, D et R pour les vues 3D, P pour ôter la perspective, M pour mesurer ; F3 et F8 (accrochage, ortho) dans l'éditeur 2D. ⌘ remplace Ctrl sur Mac. Maj+? affiche la liste.
 - **Thème** clair, sombre ou celui du système.
-- **Sauvegarde** dans un fichier `.steelplan`, plus une sauvegarde automatique dans le navigateur ; la restauration est proposée au démarrage.
+- **Sauvegarde** dans un fichier `.steelplan`, plus une sauvegarde automatique dans le navigateur ; la restauration est proposée au démarrage. Un projet glissé sur la fenêtre s'ouvre.
+- **Sans réseau** : à la première visite, l'application se copie en entier sur le poste et s'ouvre ensuite de là, à l'atelier comme sur un chantier. Une nouvelle version se télécharge en arrière-plan et attend un clic : la page se recharge et le travail reprend où il en était. Avec Chrome ou Edge, elle s'installe comme un logiciel depuis le menu ☰, et un double-clic sur un `.steelplan` l'ouvre.
 
 ## Captures
 
@@ -203,12 +204,20 @@ npm run dev        # serveur de développement Vite, http://localhost:5173 par d
 |---|---|
 | `npm run dev` | Serveur de développement (Vite) |
 | `npm run build` | Contrôle des types (`tsc --noEmit`) puis build de production dans `dist/` |
+| `npm run build:fichier` | Toute l'application en une seule page, `dist-fichier/SteelPlan.html` |
 | `npm run preview` | Sert le build de production en local |
 | `npm test` | Lance les tests une fois (`vitest run`) |
 | `npm run test:watch` | Lance les tests en mode surveillance |
 | `npm run typecheck` | Contrôle des types seul (`tsc --noEmit`) |
 
 **Enregistrement** : si le navigateur expose l'API File System Access (navigateurs Chromium), Ctrl+S réenregistre dans le même fichier. Sinon, chaque enregistrement télécharge un nouveau fichier.
+
+### Mettre SteelPlan à disposition
+
+Deux façons, sans serveur d'application ni base de données dans les deux cas :
+
+- **Un site.** Le contenu de `dist/` se pose tel quel sur n'importe quel hébergement de fichiers, à la racine ou dans un dossier. L'usage sans réseau et l'installation demandent une adresse en `https` (ou `localhost`). Chacun reçoit les nouvelles versions de lui-même, et ne retélécharge que ce qui a changé.
+- **Un fichier.** `SteelPlan.html` (2,5 Mo) s'envoie par courriel ou se pose sur une clé, et s'ouvre d'un double-clic, sans réseau. Il ne se met pas à jour : il faut en envoyer un nouveau.
 
 **Pile technique** : TypeScript en mode strict, React 18, Three.js, zustand et immer pour l'état, jsPDF, Vite, Vitest.
 
@@ -235,13 +244,13 @@ src/
 │   ├── climat/          neige et vent déduits du site (EN 1991-1-3, EN 1991-1-4 et annexes nationales)
 │   ├── analysis/        combinaisons EN 1990, modèle de portique extrait de la 3D, solveur plan, second ordre
 │   ├── checks/          vérifications EN 1993-1-1, 1-3 et 1-8 (assemblages/), descente de charges,
-│   │                    dimensionnement automatique et son Web Worker
+│   │                    dimensionnement automatique
 │   ├── drawing/         dossier de plans : planches (sheets/), cartouche, échelles, cotation, postes, retouches
 │   ├── bom/             nomenclatures, calepinage, imbrication, colisage, chiffrage, CSV
 │   ├── devis/           devis client : lots au prix de vente, mentions obligatoires, mise en page A4
 │   ├── comparaison/     variantes proposées et bilan de chacune, diffusion d'un indice, pièces, réglages
-│   │                    et planches qui changent d'un état à l'autre, et son Web Worker
-│   ├── fil/             dialogue commun aux Web Workers : demande, avancement, résultat
+│   │                    et planches qui changent d'un état à l'autre
+│   ├── fil/             calculs servis hors du fil de l'interface (Web Worker), et leur dialogue avec la page
 │   ├── io/              fichier .steelplan, migrations, sauvegarde automatique, grille de prix et en-tête
 │   │                    de l'entreprise
 │   └── math/            vecteurs 3D, tolérances, convention d'unités
@@ -250,14 +259,17 @@ src/
 ├── render3d/            vue 3D : navigation, coupe, mesure, couleurs, habillage ; forme des pièces
 │                        (geometrie/) ; dessin par la carte graphique, avec Three.js (gpu/)
 ├── state/               store zustand avec historique par patches immer, état dérivé, navigation, affichage
+├── horsLigne/           service worker : copie de l'application sur le poste, versions gardées
 └── ui/                  panneaux des étapes, assistant, saisie, vue 3D, édition, éditeur 2D, thème CSS
 ```
 
-`src/core` n'importe ni React, ni Three.js, ni zustand, ni jsPDF, ni aucun module de `ui/`, `state/`, `render2d/`, `render3d/` ou `export/`. Seuls des tests y font exception. Le calcul, la génération du modèle, les plans et les nomenclatures ne dépendent donc d'aucune bibliothèque d'interface. Ce sont des fonctions déterministes, hors temps de calcul mesurés et date du jour, testées sous Node sans navigateur. Six modules touchent au navigateur :
+`vite.horsLigne.ts` et `vite.unFichier.ts`, à la racine, fabriquent les deux constructions ; `public/` porte les icônes et le manifeste de l'application installée.
+
+`src/core` n'importe ni React, ni Three.js, ni zustand, ni jsPDF, ni aucun module de `ui/`, `state/`, `render2d/`, `render3d/` ou `export/`. Seuls des tests y font exception. Le calcul, la génération du modèle, les plans et les nomenclatures ne dépendent donc d'aucune bibliothèque d'interface. Ce sont des fonctions déterministes, hors temps de calcul mesurés et date du jour, testées sous Node sans navigateur. Cinq modules touchent au navigateur :
 
 - `core/io/storage.ts` accède au `localStorage`, avec un repli s'il est indisponible ;
 - `core/io/grilleEntreprise.ts` et `core/io/entreprise.ts` gardent la grille de prix et l'en-tête de l'entreprise, en passant par `storage.ts` ;
-- `core/checks/dimensionner.worker.ts` et `core/comparaison/comparaison.worker.ts` sont les points d'entrée des Web Workers, et `core/fil/servir.ts` leur dialogue avec la page.
+- `core/fil/calculs.worker.ts` et `core/fil/servir.ts` servent, hors du fil de l'interface, les calculs qui prennent du temps : l'état du projet affiché dans l'en-tête, le dimensionnement, les variantes et ce qui change entre deux indices. `ui/calculsEnFond.ts` les demande ; sans Web Worker, les mêmes calculs se font sur place.
 
 Chaque planche est décrite une seule fois, en mm papier. Trois moteurs la traduisent : SVG pour l'écran, PDF et DXF. Le solveur et la géométrie travaillent en mm, N et N·mm. Les charges surfaciques, saisies ou déduites du site, sont en kN/m² (arrondies à 0,01 kN/m²) ; la descente de charges est en kN et kN·m. Les autres arrondis sont réservés à l'affichage.
 
@@ -279,6 +291,7 @@ Les tests (Vitest) sont rangés dans des dossiers `__tests__` à côté des modu
 - **les fichiers** : sérialisation et migrations, relecture de fichiers forgés (valeurs hors liste, clés d'`Object.prototype`, plafonds), sauvegarde automatique, grille de prix, et les exports DSTV (dont l'injection de texte dans l'en-tête), DXF de tôles, IFC (structure STEP, identifiants), contenu PDF et ZIP, ainsi que la tenue en charge de l'export d'un dossier complet ;
 - **la vue 3D** : chaque pièce de chaque gabarit est un solide fermé, au volume de sa section moins ses trous ; soudures et boulons contre la nomenclature ; pans et façonnés contre la liste à commander ; cadrage, files, mesure et sélection ;
 - **l'état** : historique d'annulation, état dérivé ;
+- **l'usage sans réseau** : ce qui se sert du poste et ce qui reste au réseau, versions gardées et oubliées, copie interrompue, mise à jour qui ne recharge que la fenêtre qui l'a demandée et reprend le travail sans question ;
 - **la logique de l'interface** : raccourcis, commandes de l'éditeur 2D, rubriques, aide, garde-fou. Le rendu des composants n'est pas testé.
 
 ## Limites
@@ -325,7 +338,8 @@ SteelPlan est un outil de **pré-dimensionnement indicatif**. Chaque planche por
 - La grille de prix par défaut donne des ordres de grandeur, pas des prix de marché : un devis établi avec elle reste intitulé « Projet de devis ».
 - Devis : les mentions contrôlées sont celles d'un devis de travaux en France, relevées en décembre 2026. Elles ne remplacent pas l'avis de votre comptable, et les conditions générales de vente ne sont pas jointes.
 - Les tolérances de la fiche de contrôle et la consommation du bon de peinture sont des valeurs usuelles, à confirmer par le plan qualité du fabricant et les fiches techniques du fournisseur.
-- La sauvegarde automatique est un filet de sécurité, pas un substitut au fichier projet. L'historique d'annulation n'est pas conservé d'une session à l'autre.
+- La sauvegarde automatique est un filet de sécurité, pas un substitut au fichier projet : il n'y en a qu'une par navigateur, et deux projets ouverts dans deux fenêtres s'y remplacent. L'historique d'annulation n'est pas conservé d'une session à l'autre.
+- Usage sans réseau : la copie appartient au navigateur. Vider ses données l'efface, avec la sauvegarde automatique ; le fichier `.steelplan`, lui, est à vous.
 
 Les résultats sont une aide à la conception et doivent être validés par un ingénieur structure responsable.
 

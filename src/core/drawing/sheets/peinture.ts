@@ -1,3 +1,4 @@
+import { decimal } from '../../math/nombre';
 import { formeAFroid, getProfile } from '../../catalog/index';
 import type { StructuralModel } from '../../build/types';
 import { platePaintM2, plateMassKg } from '../../build/buildProject';
@@ -40,7 +41,7 @@ const COLONNES: Colonne[] = [
   { titre: 'Consignes', poids: 4.4 },
 ];
 
-const virgule = (v: number, d = 2): string => v.toFixed(d).replace('.', ',');
+const virgule = (v: number, d = 2): string => decimal(v, d);
 
 export function sheetsPeinture(model: StructuralModel, f: FinitionParams, meta: CartoucheData['meta']): Sheet[] {
   const fenetre = fenetreDe('A3');

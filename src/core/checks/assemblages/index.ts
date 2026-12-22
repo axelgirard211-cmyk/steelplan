@@ -3,6 +3,7 @@ import { dimensionsPlatineDeFaitage, semellesDuFaitage } from '../../build/conne
 import { semellesDerrierePlatine } from '../../geometry/holes';
 import { raidisseurDuPoteau } from '../../geometry/raidisseur';
 import { leftSlopeRad, rightSlopeRad } from '../../model/grid';
+import { depasse } from '../../math/tolerance';
 import type { HaunchParams } from '../../model/frame';
 import type { ProjectParams } from '../../model/project';
 import type { EnveloppeAppui } from '../reactions';
@@ -41,7 +42,7 @@ export function verifierAssemblages(
   const out = new Map<string, AssemblageCheck>();
   const retenir = (c: AssemblageCheck): void => {
     const actuel = out.get(c.id);
-    if (!actuel || c.ratio > actuel.ratio) out.set(c.id, c);
+    if (!actuel || depasse(c.ratio, actuel.ratio)) out.set(c.id, c);
   };
 
   if (p.frame.enabled) {

@@ -1,3 +1,4 @@
+import { decimal } from '../math/nombre';
 import { POSTES } from '../bom/valorisation';
 import { ouverturesRefusees } from '../build/secondaire/ouvertures';
 import { siretValide } from '../model/entreprise';
@@ -56,7 +57,7 @@ export function controlerDevis({ projet: p, valorisation: v, entreprise: e, taux
     if (si) alertes.push(texte);
   };
   alerte(lots.length > 0 && retenus.length === 0, 'Aucun lot n’est compris : le total est nul.');
-  alerte(tauxMax !== undefined && tauxMax > 1, `L’ossature ne tient pas (taux de travail ${(tauxMax ?? 0).toFixed(2).replace('.', ',')}) : dimensionnez-la avant de donner un prix.`);
+  alerte(tauxMax !== undefined && tauxMax > 1, `L’ossature ne tient pas (taux de travail ${decimal(tauxMax ?? 0, 2)}) : dimensionnez-la avant de donner un prix.`);
   for (const { ouverture, raison } of ouverturesRefusees(p)) {
     alerte(true, `Ouverture ${ouverture.id} écartée du bâtiment, donc du prix : ${raison}.`);
   }

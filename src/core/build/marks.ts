@@ -140,9 +140,25 @@ export function assignHaunchMarks(haunches: readonly Haunch[]): Haunch[] {
  * des huit présentations de la tôle — retournée, tournée d'un quart de tour.
  */
 export function signatureDeTole(pl: Plate): string {
-  const forme = presentationsDeTole(pl).map((v) => `${v.contour}|${v.trous.join(';')}`).sort()[0] as string;
-  return `${pl.kind}|${pl.grade}|${pl.thickness}|${forme}`;
+  /*
+   * Un détail répété donne des tôles aux cotes EXACTEMENT égales : deux cents
+   * tôles pour une quinzaine de contours. Les huit présentations ne s'écrivent
+   * qu'au premier de chaque sorte.
+   */
+  let cotes = `${pl.kind}|${pl.grade}|${pl.thickness}`;
+  for (const q of pl.outline) cotes += `|${q.y},${q.z}`;
+  for (const h of pl.holes) cotes += `|${h.at.y},${h.at.z},${h.d},${h.oblong ? `${h.oblong.longueur}${h.oblong.sens}` : ''}`;
+  let signature = SIGNATURES_DE_TOLE.get(cotes);
+  if (signature === undefined) {
+    const forme = presentationsDeTole(pl).map((v) => `${v.contour}|${v.trous.join(';')}`).sort()[0] as string;
+    signature = `${pl.kind}|${pl.grade}|${pl.thickness}|${forme}`;
+    if (SIGNATURES_DE_TOLE.size > 2000) SIGNATURES_DE_TOLE.clear();
+    SIGNATURES_DE_TOLE.set(cotes, signature);
+  }
+  return signature;
 }
+
+const SIGNATURES_DE_TOLE = new Map<string, string>();
 
 export function assignPlateMarks(plates: readonly Plate[]): Plate[] {
   const prefixes: Record<Plate['kind'], string> = {

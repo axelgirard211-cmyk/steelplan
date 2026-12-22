@@ -5,9 +5,9 @@ import { appliquerVariante, ETATS_MAX, mettreDeCote, nomLibre, passerA, sansEtat
 import type { ProjectParams } from '../../core/model/project';
 import { useEtatModele, useProjetEffectif } from '../../state/derived';
 import { useProjectStore } from '../../state/store';
+import { calculerEnFond } from '../calculsEnFond';
 import { INTERROMPU } from '../enFond';
 import { jourLocal } from '../format';
-import { comparerEnFond } from './comparerEnFond';
 import { PropositionsFiche, type Message } from './PropositionsFiche';
 import { EN_COURS, TableVariantes, type ActionsDeVariante, type Colonne } from './TableVariantes';
 import { useBilans } from './useBilans';
@@ -77,7 +77,7 @@ export function VariantesPanel(): JSX.Element {
       if (!v) return;
       redimensionnement.current?.();
       setNote(`Dimensionnement de « ${v.e.nom} »…`);
-      const tache = comparerEnFond('variante', { projet: sansEtats(v.projet), id: 'juste' }, (a) =>
+      const tache = calculerEnFond('variante', { projet: sansEtats(v.projet), id: 'juste' }, (a) =>
         setNote(`Dimensionnement de « ${v.e.nom} » : ${a.libelle}, ${a.fait} sur ${a.total}`),
       );
       redimensionnement.current = tache.interrompre;

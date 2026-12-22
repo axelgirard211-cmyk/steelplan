@@ -1,3 +1,4 @@
+import { decimal } from '../../math/nombre';
 import { getProfile } from '../../catalog/index';
 import { tauxDeChute, type CalepinageProfil } from '../../bom/calepinage';
 import type { ImbricationEpaisseur } from '../../bom/imbrication';
@@ -72,7 +73,7 @@ export function sheetsCommande(
         enBarres,
         aLongueur,
         String(roundMm(c.masseCommandee)),
-        `${(tauxDeChute(c) * 100).toFixed(1).replace('.', ',')} %`,
+        `${decimal(tauxDeChute(c) * 100, 1)} %`,
       ];
     }),
   );
@@ -107,7 +108,7 @@ export function sheetsCommande(
   k.y -= 5;
   k.s.texte(
     pt(fenetre.min.x, k.y),
-    `Chutes et tombées : ${roundMm(achete - masseNette)} kg (${(((achete - masseNette) / Math.max(1, achete)) * 100).toFixed(1).replace('.', ',')} %) — ` +
+    `Chutes et tombées : ${roundMm(achete - masseNette)} kg (${decimal(((achete - masseNette) / Math.max(1, achete)) * 100, 1)} %) — ` +
       `boulonnerie : réserve de ${RESERVE_BOULONS * 100} % incluse`,
     { hauteur: 2.2 },
   );

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { consignes, resumer, type Consigne } from '../../core/comparaison/consignes';
 import { changementsToCsv, STATUTS_PLANCHE } from '../../core/comparaison/csv';
 import { parametresModifies } from '../../core/comparaison/parametres';
-import type { Changements } from '../../core/comparaison/taches';
+import type { Changements } from '../../core/comparaison/changements';
 import { formatDate } from '../../core/drawing/layout';
 import { sheetsModification } from '../../core/drawing/sheets/modification';
 import { indicesDe, type ProjetFige } from '../../core/model/etats';

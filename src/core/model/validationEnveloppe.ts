@@ -1,3 +1,4 @@
+import { decimal } from '../math/nombre';
 import { leftSlopeRad, rightSlopeRad } from './grid';
 import { systemeEnveloppe } from './enveloppe';
 import type { ProjectParams } from './project';
@@ -34,7 +35,7 @@ export function verifierEnveloppe(
     if (trameValide && pente < s.penteMin - 1e-6) {
       warn(
         'enveloppe.couverture.systeme',
-        `Pente de ${pente.toFixed(1).replace('.', ',')} % : ${s.court} se pose couramment à partir de ${s.penteMin} %. À valider sur la fiche du fabricant.`,
+        `Pente de ${decimal(pente, 1)} % : ${s.court} se pose couramment à partir de ${s.penteMin} %. À valider sur la fiche du fabricant.`,
       );
     }
     /*
@@ -63,5 +64,5 @@ export function verifierEnveloppe(
 }
 
 function nombre(v: number): string {
-  return v.toFixed(2).replace('.', ',');
+  return decimal(v, 2);
 }

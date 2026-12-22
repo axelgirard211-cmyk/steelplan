@@ -171,6 +171,9 @@ function laPlusProche(attaches: readonly Member[], point: Vec3, portee: number):
   let mieux: Member | undefined;
   let dMin = portee;
   for (const c of attaches) {
+    // Loin en travers d'un seul axe suffit à l'écarter : le cas de presque toutes.
+    const borne = dMin + longueurAxe(c);
+    if (Math.abs(c.start.x - point.x) > borne || Math.abs(c.start.y - point.y) > borne) continue;
     const d = distanceAuSegment(point, c);
     if (d < dMin) [mieux, dMin] = [c, d];
   }
