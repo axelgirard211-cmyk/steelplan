@@ -1,4 +1,4 @@
-import { getProfile } from '../../catalog/index';
+import { formeAFroid, getProfile } from '../../catalog/index';
 import type { StructuralModel } from '../../build/types';
 import { platePaintM2, plateMassKg } from '../../build/buildProject';
 import { epaisseurParoi } from '../../build/bolts';
@@ -45,7 +45,10 @@ const virgule = (v: number, d = 2): string => v.toFixed(d).replace('.', ',');
 export function sheetsPeinture(model: StructuralModel, f: FinitionParams, meta: CartoucheData['meta']): Sheet[] {
   const fenetre = fenetreDe('A3');
   const k = new Curseur(fenetre);
-  const elements = elementsAFabriquer(model);
+  // Un profil à froid arrive galvanisé : il ne passe pas chez le peintre.
+  const tous = elementsAFabriquer(model);
+  const galvanises = tous.filter((e) => formeAFroid(getProfile(e.membre.profileId)) && e.surfaceUnitaire === 0);
+  const elements = tous.filter((e) => !galvanises.includes(e));
   const libres = tolesLibres(model);
 
   /* --- Le système --- */
@@ -61,6 +64,15 @@ export function sheetsPeinture(model: StructuralModel, f: FinitionParams, meta: 
   }
   if (f.note) {
     k.s.texte(pt(fenetre.min.x, k.y), `Consigne générale : ${f.note}`, { hauteur: 2.4, gras: true });
+    k.y -= 5;
+  }
+  if (galvanises.length > 0) {
+    const n = galvanises.reduce((t, e) => t + e.quantite, 0);
+    k.s.texte(
+      pt(fenetre.min.x, k.y),
+      `Hors traitement, livrées galvanisées par le profileur : ${galvanises.map((e) => e.repere).join(', ')} (${n} pièces).`,
+      { hauteur: 2.4 },
+    );
     k.y -= 5;
   }
   k.y -= 3;
@@ -98,7 +110,7 @@ export function sheetsPeinture(model: StructuralModel, f: FinitionParams, meta: 
   const m2 =
     elements.reduce((t, e) => t + e.surfaceUnitaire * e.quantite, 0) +
     [...parTole.values()].reduce((t, d) => t + d.m2 * d.n, 0);
-  const kg = model.stats.massKg;
+  const kg = model.stats.massKg - galvanises.reduce((t, e) => t + e.masseUnitaire * e.quantite, 0);
   k.reserver(18);
   k.s.texte(pt(fenetre.min.x, k.y), `Total à traiter : ${virgule(m2, 1)} m² — ${Math.round(kg)} kg`, { hauteur: 2.8, gras: true });
   k.y -= 5;

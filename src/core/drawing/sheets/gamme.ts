@@ -1,4 +1,4 @@
-import { getProfile } from '../../catalog/index';
+import { formeAFroid, getProfile } from '../../catalog/index';
 import { designationDeTrou } from '../../geometry/holes';
 import { cutAngleDeg } from '../../geometry/member';
 import { designationSoudure, longueurDeposee } from '../../geometry/weld';
@@ -80,6 +80,22 @@ export function gammeDeFabrication(
         `largeur ${f.largeur} mm, dans le plan du plat d’attache`,
     );
   }
+  const surLaBarre = groupesDeTrous(m.holes.map((h) => h.d)).map(
+    ([diam, n]) => `${n} trou(s) Ø${diam} sur la barre — cotés sur la vue de l’élément`,
+  );
+  /*
+   * Un profil à froid ne passe ni à la scie, ni à la perceuse, ni chez le
+   * peintre : le profileur le livre fini. L'atelier le commande et le contrôle.
+   */
+  if (formeAFroid(getProfile(m.profileId))) {
+    pousser('COMMANDE AU PROFILEUR', [...debit, ...surLaBarre, 'Livré galvanisé, à longueur et percé : aucun traitement à l’atelier']);
+    pousser('CONTRÔLE À RÉCEPTION', [
+      `Longueur hors-tout : ${mm(d.maxi)}`,
+      ...(m.holes.length > 0 ? ['Entraxes de perçage et pinces'] : []),
+      'Galvanisation intacte, ailes non voilées par le transport',
+    ]);
+    return etapes;
+  }
   pousser('DÉBIT', debit);
 
   /*
@@ -89,9 +105,7 @@ export function gammeDeFabrication(
    * les platines hors gamme : une platine d'about porte huit trous Ø22 que rien
    * n'annonçait au poste de perçage, alors que la barre, elle, n'en a aucun.
    */
-  const percage = groupesDeTrous(m.holes.map((h) => h.d)).map(
-    ([diam, n]) => `${n} trou(s) Ø${diam} sur la barre — cotés sur la vue de l’élément`,
-  );
+  const percage = [...surLaBarre];
   for (const { pl, nombre } of tolesDistinctes(e)) {
     const parForme = new Map<string, number>();
     for (const h of pl.holes) parForme.set(designationDeTrou(h), (parForme.get(designationDeTrou(h)) ?? 0) + 1);

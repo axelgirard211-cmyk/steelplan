@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { buildBom } from '../../bom/index';
 import { buildProject } from '../../build/buildProject';
 import { memberMassKg, memberPaintM2 } from '../../geometry/member';
 import { DEFAULT_PROJECT } from '../../model/defaults';
@@ -9,6 +10,7 @@ import { sheetFabrication, sheetsTolesAPlat } from '../sheets/fabrication';
 import { planDeVues, titreDeCoupe } from '../sheets/coupes';
 import { sheetsGammes } from '../sheets/gammes';
 import { gammeDeFabrication } from '../sheets/gamme';
+import { sheetsPeinture } from '../sheets/peinture';
 
 /**
  * PLANS DE FABRICATION D'ÉLÉMENT.
@@ -182,6 +184,30 @@ describe('gamme de fabrication', () => {
     expect(lignes).toContain('ISO 1461');
     expect(lignes).toContain('µm exigibles');
     expect(lignes).not.toContain('Couche 1');
+  });
+});
+
+describe('pannes et lisses à froid', () => {
+  /*
+   * ⚠ Le profileur les plie dans une bande déjà galvanisée et les livre à
+   * longueur, percées. La gamme demandait de les scier et de les peindre, et le
+   * bon du peintre comptait leur surface : cent pannes payées deux fois.
+   */
+  const Pz = { ...P, secondary: { ...P.secondary, purlins: { ...P.secondary.purlins, profile: 'Z 200x2.0', grade: 'S355' as const } } };
+  const Mz = buildProject(Pz);
+  const panne = elementsAFabriquer(Mz).find((e) => e.membre.role === 'panne')!;
+
+  it('ne passent ni à la scie, ni à la peinture', () => {
+    const postes = gammeDeFabrication(panne, Pz.finition).map((x) => x.poste);
+    expect(postes).toEqual(['COMMANDE AU PROFILEUR', 'CONTRÔLE À RÉCEPTION']);
+    expect(panne.surfaceUnitaire).toBe(0);
+  });
+
+  it('sont nommées hors traitement sur le bon du peintre, et n’y sont pas comptées', () => {
+    const t = sheetsPeinture(Mz, Pz.finition, META).flatMap(textes);
+    expect(t.some((x) => x.startsWith('Hors traitement') && x.includes(panne.repere))).toBe(true);
+    const m2 = Number(/Total à traiter : ([\d,]+) m²/.exec(t.join('\n'))?.[1]?.replace(',', '.'));
+    expect(m2).toBeCloseTo(buildBom(Pz, Mz).totals.paintM2, 0);
   });
 });
 

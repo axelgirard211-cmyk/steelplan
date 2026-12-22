@@ -10,6 +10,7 @@ export function verifierChiffrage(p: ProjectParams, warn: (path: string, message
   const px = p.prix;
   const prixNegatifs: [string, number, string][] = [
     ...Object.entries(px.acier).map(([n, v]): [string, number, string] => [`acier.${n}`, v, `acier ${n}`]),
+    ['froid', px.froid, 'profils à froid'],
     ['boulon', px.boulon, 'boulon posé'],
     ['heureAtelier', px.heureAtelier, 'heure d’atelier'],
     ['heureParPiece', px.heureParPiece, 'temps par pièce'],

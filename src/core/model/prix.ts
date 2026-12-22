@@ -15,6 +15,12 @@ import type { SystemeEnveloppeId } from './enveloppe';
 export interface GrillePrix {
   /** Prix de l'acier au kilo, par nuance (€/kg) ; une nuance absente prend celui du S235. */
   readonly acier: Readonly<Record<string, number>>;
+  /**
+   * Pannes et lisses formées à froid, livrées galvanisées, à longueur et percées
+   * (€/kg). ⚠ Ni sciage, ni perçage, ni peinture à l'atelier : au kilo elles
+   * coûtent le double d'un IPE, et reviennent pourtant bien moins cher posées.
+   */
+  readonly froid: number;
   /** Boulonnerie, prix moyen par boulon posé (€). */
   readonly boulon: number;
   /** Coût horaire d'atelier, débit et perçage compris (€/h). */
@@ -66,9 +72,13 @@ export type TableDePrix = (typeof TABLES_DE_PRIX)[number];
  * 40 mm et de 30 à 38 en 100 mm, pose de 30 à 45 ; double peau de 55 à 100 posée ;
  * façonnés de 11 à 32 €/m fournis. Gouttières et fermetures restent à zéro :
  * leur prix dépend trop du modèle pour qu'on en propose un.
+ *
+ * Pannes et lisses à froid : 8,95 à 20 €/m publiés fin 2025 selon le profil, soit
+ * 1,60 à 2,25 €/kg.
  */
 export const GRILLE_PAR_DEFAUT: GrillePrix = {
   acier: { S235: 1.15, S275: 1.2, S355: 1.25, S420: 1.45, S460: 1.55 },
+  froid: 2,
   boulon: 2.4,
   heureAtelier: 55,
   heureParPiece: 0.25,

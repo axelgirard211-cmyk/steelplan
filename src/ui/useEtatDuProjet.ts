@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { buildBom } from '../core/bom/index';
 import { valoriser } from '../core/bom/valorisation';
-import { horsDomaineSecondOrdre, type ChecksReport } from '../core/checks/types';
+import { resumerVerifications } from '../core/checks/types';
 import { checksReport, projetEffectif, structuralModel } from '../state/derived';
 import { useProjectStore } from '../state/store';
 
@@ -35,18 +35,6 @@ export interface EtatDuProjet {
   readonly horsDomaine: boolean;
   readonly masseKg: number;
   readonly prixHT: number;
-}
-
-/** Ce que les onglets retiennent du rapport de vérification. */
-export function resumerVerifications(
-  rapport: ChecksReport,
-): Pick<EtatDuProjet, 'tauxMax' | 'enDefaut' | 'horsDomaine'> {
-  const assemblages = rapport.assemblages.map((a) => a.ratio);
-  return {
-    tauxMax: Math.max(rapport.maxRatio, ...assemblages, 0),
-    enDefaut: rapport.nonVerifies + assemblages.filter((r) => r > 1).length,
-    horsDomaine: horsDomaineSecondOrdre(rapport) !== null,
-  };
 }
 
 const DELAI = 350;

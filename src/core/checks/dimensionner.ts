@@ -1,16 +1,21 @@
 import { buildProject } from '../build/buildProject';
 import type { StructuralModel } from '../build/types';
 import { getProfile, type ProfileFamily } from '../catalog/index';
-import type { SteelGradeId } from '../catalog/types';
-import { cutLengths } from '../geometry/member';
 import type { ProjectParams } from '../model/project';
-import { isValid, validateProject } from '../model/validate';
-import { inertieFaible } from './buckling';
-import { runChecks } from './index';
-import { classer } from './section';
-import { fyDe } from './element';
-import { candidats, postesActifs, type Poste } from './postes';
 import { dimensionnerAssemblages, type PropositionAssemblages } from './dimensionnerAssemblages';
+import { runChecks, type ChecksReport } from './index';
+import { candidats, postesActifs, type Poste } from './postes';
+import {
+  chercher,
+  chercherAutour,
+  classeQuatre,
+  lignesDuPoste,
+  longueurMax,
+  minorant,
+  proposables,
+  tauxDuPoste,
+  triParMasse,
+} from './rechercheProfil';
 
 /**
  * DIMENSIONNEMENT AUTOMATIQUE : le profil le plus léger qui tient.
@@ -22,7 +27,8 @@ import { dimensionnerAssemblages, type PropositionAssemblages } from './dimensio
  *
  * La recherche est GLOUTONNE, poste par poste, dans l'ordre où les postes se
  * portent les uns les autres : l'ossature secondaire d'abord, les poteaux en
- * dernier. Ce n'est pas un optimum global — deux postes couplés peuvent avoir un
+ * dernier ; puis relue et reprise tant qu'un choix tardif en a fait céder un
+ * autre. Ce n'est pas un optimum global — deux postes couplés peuvent avoir un
  * meilleur couple que la somme de leurs meilleurs choix isolés — et c'est
  * assumé : un optimum global demanderait d'explorer le produit des catalogues.
  */
@@ -83,20 +89,6 @@ export interface Proposition {
   readonly assemblages: PropositionAssemblages | null;
 }
 
-/**
- * Élancement au-delà duquel on refuse de PROPOSER un profil.
- *
- * ⚠ Ce n'est pas un critère de vérification — une barre tendue n'a pas de limite
- * d'élancement, et le rapport n'en impose aucune aux contreventements. C'est un
- * critère de PROPOSITION : laissé libre, le dimensionnement automatique
- * remplaçait une palée CHS 60,3×4 par une cornière L 20×20×3, parce qu'un tirant
- * de 8 mètres ne travaille qu'à 12 % de sa résistance. La barre « tient ». Elle
- * flèche sous son propre poids, vibre au vent et se vrille au transport, et
- * aucun atelier ne l'expédierait. Le logiciel n'a pas à conseiller ce qu'un
- * professionnel refuserait de monter.
- */
-const ELANCEMENT_MAX_PROPOSE = 400;
-
 export interface OptionsDimensionnement {
   /** Taux de travail visé, 1,00 par défaut. */
   readonly cible?: number;
@@ -122,6 +114,14 @@ export interface OptionsDimensionnement {
   readonly assemblages?: boolean;
 }
 
+/**
+ * Relectures après la première passe.
+ *
+ * Trois suffisent sur tous les gabarits ; la borne n'est là que pour finir, même
+ * si deux postes se renvoyaient la charge.
+ */
+const REPRISES_MAX = 5;
+
 export function dimensionner(
   depart: ProjectParams,
   opts: OptionsDimensionnement = {},
@@ -132,46 +132,25 @@ export function dimensionner(
 
   let projet = depart;
   let evaluations = 0;
-  const changements: ChangementPoste[] = [];
-  const insuffisants: string[] = [];
+  const changements = new Map<string, ChangementPoste>();
+  const insuffisants = new Set<string>();
 
   /**
    * Taux de travail des pièces d'un poste, pour un projet donné — et le modèle
    * construit pour l'obtenir, que l'appelant réutilise au lieu de le refaire.
-   *
-   * ⚠ Un poste dont les pièces EXISTENT mais dont aucune n'apparaît au rapport
-   * vaut l'infini, jamais zéro. `runChecks` abandonne silencieusement une
-   * combinaison dont le système est insoluble — et un poteau trop faible rend
-   * précisément le portique insoluble. Compter cette absence comme un succès
-   * faisait proposer un IPE 80 en poteau de 6 m « travaillant à 0,00 ». C'est le
-   * même piège que celui des pièces non vérifiées : le silence n'est pas une
-   * réponse acceptable.
    */
-  const evaluer = (p: ProjectParams, poste: Poste): { taux: number; model: StructuralModel } => {
+  const evaluer = (p: ProjectParams, poste: Poste): Evaluation => {
     evaluations += 1;
     const model = buildProject(p);
-    const concernes = new Set(model.members.filter(poste.concerne).map((m) => m.mark));
-    if (concernes.size === 0) return { taux: 0, model };
-
     // Seule la partie du rapport où se lisent les pièces du poste est établie.
     const rapport = runChecks(p, model, poste.perimetre);
-    let max = 0;
-    let vues = 0;
-    for (const l of rapport.lines) {
-      if (poste.partage) max = Math.max(max, poste.partage(l));
-      if (!concernes.has(l.mark)) continue;
-      vues += 1;
-      max = Math.max(max, l.ratio);
-    }
-    return { taux: vues === concernes.size ? max : Infinity, model };
+    return { taux: tauxDuPoste(poste, model, rapport), model, rapport };
   };
 
-  let modeleDepart: StructuralModel | null = null;
-  for (const [i, poste] of postes.entries()) {
+  /** Cherche le profil du poste, le reste du projet étant ce qu'il est à cet instant. */
+  const regler = (poste: Poste, initial: Evaluation): void => {
     const avant = poste.profil(projet);
     const famille = getProfile(avant).family;
-    const initial = evaluer(projet, poste);
-    modeleDepart ??= initial.model;
     const tauxAvant = initial.taux;
     const liste = proposables(
       candidats(poste).filter((id) => !classeQuatre(id, poste.nuance(projet))),
@@ -189,218 +168,120 @@ export function dimensionner(
       return t;
     };
 
+    const lignes = lignesDuPoste(poste, initial.model, initial.rapport);
     const dans = (memeFamille: boolean): string[] =>
-      liste.filter((id) => (getProfile(id).family === famille) === memeFamille);
+      liste.filter(
+        (id) =>
+          (getProfile(id).family === famille) === memeFamille &&
+          (opts.balayageComplet || id === avant || minorant(id, lignes) <= cible),
+      );
     const memeFamille = dans(true);
     // Recherche LOCALE autour du profil actuel quand le taux suit la masse dans
-    // la famille ; balayage complet sinon (treillis, changement de famille).
+    // la famille ; balayage complet sinon (treillis, changement de famille, et
+    // profils à froid : un Z 250×2 pèse moins qu'un Z 200×3 et tient mieux).
+    const suitLaMasse = poste.monotone && famille !== 'Z' && famille !== 'C';
     let choix =
-      opts.changerDeFamille || opts.balayageComplet || !poste.monotone || !memeFamille.includes(avant)
-        ? chercher(projet, poste, opts.changerDeFamille ? liste : memeFamille, cible, taux)
+      opts.changerDeFamille || opts.balayageComplet || !suitLaMasse || !memeFamille.includes(avant)
+        ? chercher(projet, poste, opts.changerDeFamille ? triParMasse([...memeFamille, ...dans(false)]) : memeFamille, cible, taux)
         : chercherAutour(projet, poste, memeFamille, avant, cible, taux);
     // Dernier recours : rien ne tient dans la famille. On cherche ailleurs — et
     // le changement de famille sera écrit sur la ligne.
     if (choix === null && !opts.changerDeFamille) choix = chercher(projet, poste, dans(false), cible, taux);
     if (choix === null) {
-      insuffisants.push(poste.libelle);
-    } else if (choix.profil !== avant) {
-      const ga = getProfile(avant).G;
-      const gb = getProfile(choix.profil).G;
-      projet = poste.poser(projet, choix.profil);
-      changements.push({
-        poste: poste.libelle,
-        avant,
-        apres: choix.profil,
-        tauxAvant,
-        tauxApres: choix.taux,
-        motif:
-          tauxAvant > cible ? 'renfort' : gb > ga ? 'elancement' : 'allegement',
-        deltaKgParM: gb - ga,
-        familleAvant: famille,
-        familleApres: getProfile(choix.profil).family,
-        entraine: poste.entraine?.(projet) ?? null,
-      });
+      insuffisants.add(poste.libelle);
+      return;
     }
+    if (choix.profil === avant) return;
+    projet = poste.poser(projet, choix.profil);
+    // Un poste repris deux fois ne fait qu'une ligne : du départ à l'arrivée.
+    const premiere = changements.get(poste.id);
+    const origine = premiere?.avant ?? avant;
+    const tauxOrigine = premiere?.tauxAvant ?? tauxAvant;
+    if (choix.profil === origine) {
+      changements.delete(poste.id);
+      return;
+    }
+    const ga = getProfile(origine).G;
+    const gb = getProfile(choix.profil).G;
+    changements.set(poste.id, {
+      poste: poste.libelle,
+      avant: origine,
+      apres: choix.profil,
+      tauxAvant: tauxOrigine,
+      tauxApres: choix.taux,
+      motif: tauxOrigine > cible ? 'renfort' : gb > ga ? 'elancement' : 'allegement',
+      deltaKgParM: gb - ga,
+      familleAvant: getProfile(origine).family,
+      familleApres: getProfile(choix.profil).family,
+      entraine: poste.entraine?.(projet) ?? null,
+    });
+  };
+
+  let modeleDepart: StructuralModel | null = null;
+  for (const [i, poste] of postes.entries()) {
+    const initial = evaluer(projet, poste);
+    modeleDepart ??= initial.model;
+    regler(poste, initial);
     opts.onProgres?.(i + 1, postes.length, poste.libelle);
+  }
+
+  /*
+   * ⚠ REPRISES. Un poste réglé plus tard change les efforts de ceux d'avant : un
+   * poteau allégé plie davantage, et c'est l'entrait de la ferme qu'il porte qui
+   * prend le moment. Une seule passe rendait une ferme « dimensionnée » dont
+   * l'entrait travaillait à 1,35. On relit donc le tout, et l'on renforce ce qui
+   * a cédé — jamais l'inverse : c'est ce qui fait converger.
+   */
+  let modeleFinal = buildProject(projet);
+  let final = runChecks(projet, modeleFinal);
+  for (let tour = 0; tour < REPRISES_MAX; tour++) {
+    const [modele, rapport] = [modeleFinal, final];
+    const cedes = postes.filter((x) => !insuffisants.has(x.libelle) && tauxDuPoste(x, modele, rapport) > cible);
+    if (cedes.length === 0) break;
+    for (const poste of cedes) {
+      const initial = evaluer(projet, poste);
+      // Un poste renforcé juste avant a pu suffire à le soulager.
+      if (initial.taux > cible) regler(poste, initial);
+    }
+    modeleFinal = buildProject(projet);
+    final = runChecks(projet, modeleFinal);
+    evaluations += 1;
   }
 
   let assemblages: PropositionAssemblages | null = null;
   if (opts.assemblages) {
     opts.onProgres?.(postes.length, postes.length, 'Assemblages');
     assemblages = dimensionnerAssemblages(projet, cible);
-    projet = assemblages.projet;
     evaluations += assemblages.evaluations;
+    if (assemblages.projet !== projet) {
+      projet = assemblages.projet;
+      modeleFinal = buildProject(projet);
+      final = runChecks(projet, modeleFinal);
+    }
   }
 
-  const modeleFinal = buildProject(projet);
-  const final = runChecks(projet, modeleFinal);
+  const [modele, rapport] = [modeleFinal, final];
+  const parId = new Map(postes.map((x) => [x.id, x]));
   return {
     assemblages,
     projet,
-    changements,
+    // Le taux écrit est celui du projet RENDU, pas celui de l'instant du choix.
+    changements: [...changements].map(([id, c]) => ({
+      ...c,
+      tauxApres: tauxDuPoste(parId.get(id) as Poste, modele, rapport),
+    })),
     masseAvant: (modeleDepart ?? buildProject(depart)).stats.massKg,
     masseApres: modeleFinal.stats.massKg,
     tauxMax: final.maxRatio,
-    insuffisants,
+    insuffisants: [...insuffisants],
     evaluations,
     ms: performance.now() - t0,
   };
 }
 
-/**
- * Recherche LOCALE, pour un poste dont le taux décroît avec la masse dans sa
- * famille : on part du profil actuel au lieu du plus léger du catalogue.
- *
- *  - il tient : on cherche le plus léger qui tient encore, en dessous ;
- *  - il ne tient pas : le premier qui tient, au-dessus.
- *
- * Par BONDS — 1, 1, 2, 4, 8 profils — jusqu'à encadrer la réponse, puis par
- * dichotomie dans l'encadrement : deux évaluations quand la réponse est voisine
- * (le cas courant), quelques-unes quand elle est loin — un poteau de ferme qui
- * passe de HEA 300 à HEA 140 en demandait neuf, un à un.
- *
- * Même réponse que le balayage depuis le bas, puisque le taux suit la masse.
- * Les profils qui rendent le projet INGÉNÉRABLE sont écartés d'abord : la
- * validation ne coûte presque rien, et ce sont eux — comptés comme « trop
- * faibles » — qui avaient fait abandonner autrefois la dichotomie.
- */
-function chercherAutour(
-  projet: ProjectParams,
-  poste: Poste,
-  liste: readonly string[],
-  actuel: string,
-  cible: number,
-  taux: (p: ProjectParams) => number,
-): { profil: string; taux: number } | null {
-  const valides = liste.filter((id) => id === actuel || isValid(validateProject(poste.poser(projet, id))));
-  const c = valides.indexOf(actuel);
-  const t = new Map<number, number>();
-  const tauxDe = (k: number): number => {
-    const connu = t.get(k);
-    if (connu !== undefined) return connu;
-    const v = taux(poste.poser(projet, valides[k] as string));
-    t.set(k, v);
-    return v;
-  };
-  const tient = (k: number): boolean => tauxDe(k) <= cible;
-  const PAS = [1, 1, 2, 4, 8, 16];
-  const pas = (n: number): number => PAS[Math.min(n, PAS.length - 1)] as number;
-
-  // Encadrement : `bas` ne tient pas (ou -1), `haut` tient (ou longueur).
-  let bas: number;
-  let haut: number;
-  if (tient(c)) {
-    haut = c;
-    bas = -1;
-    for (let n = 0, k = c; ; n++) {
-      k -= pas(n);
-      if (k < 0) k = 0;
-      if (tient(k)) {
-        haut = k;
-        if (k === 0) break;
-      } else {
-        bas = k;
-        break;
-      }
-    }
-  } else {
-    bas = c;
-    haut = valides.length;
-    for (let n = 0, k = c; ; n++) {
-      k = Math.min(k + pas(n), valides.length - 1);
-      if (tient(k)) {
-        haut = k;
-        break;
-      }
-      bas = k;
-      if (k === valides.length - 1) return null;
-    }
-  }
-  while (haut - bas > 1) {
-    const m = (bas + haut) >> 1;
-    if (tient(m)) haut = m;
-    else bas = m;
-  }
-  return { profil: valides[haut] as string, taux: tauxDe(haut) };
-}
-
-/**
- * Le plus léger profil de la liste dont le taux reste sous la cible.
- *
- * ⚠ BALAYAGE, et non dichotomie. La dichotomie suppose que « plus lourd » veut
- * dire « moins sollicité », et c'est faux ici pour une raison qui n'a rien de
- * subtil : un profil peut rendre le projet INGÉNÉRABLE — platine de pied plus
- * étroite que la semelle, jarret plus court que la traverse — et compte alors
- * comme un échec. Ces échecs sont dispersés dans le haut de la liste, où les
- * sections sont larges. La dichotomie les lisait comme « trop faible », montait,
- * et rendait un profil PLUS LOURD que celui de départ : sur le projet par
- * défaut elle proposait de remplacer un potelet IPE 240 travaillant à 0,75 par
- * un IPE 300 travaillant à 0,39. Proposer d'alourdir une pièce qui tient déjà
- * discrédite tout le reste de la proposition.
- *
- * Le balayage part du plus léger et s'arrête au premier qui tient. Il coûte
- * autant d'évaluations que le rang de la réponse — une poignée en pratique,
- * puisque la réponse est justement du côté léger.
- */
-function chercher(
-  projet: ProjectParams,
-  poste: Poste,
-  liste: readonly string[],
-  cible: number,
-  taux: (p: ProjectParams) => number,
-): { profil: string; taux: number } | null {
-  for (const profil of liste) {
-    const candidat = poste.poser(projet, profil);
-    // Un projet que le générateur refuse n'est pas un candidat : on passe, sans
-    // en conclure quoi que ce soit sur les profils suivants.
-    if (!isValid(validateProject(candidat))) continue;
-    const t = taux(candidat);
-    if (t <= cible) return { profil, taux: t };
-  }
-  return null;
-}
-
-/** Longueur de la plus longue barre commandée par ce poste (mm). */
-function longueurMax(model: StructuralModel, poste: Poste): number {
-  let max = 0;
-  for (const m of model.members) {
-    if (poste.concerne(m)) max = Math.max(max, cutLengths(m).axis);
-  }
-  return max;
-}
-
-/**
- * Candidats qu'on accepte de proposer, l'élancement écarté.
- *
- * Le rayon de giration minimal est celui qui gouverne : sur une cornière il suit
- * l'axe incliné, pas l'aile. Écarter sur Iz laisserait passer exactement les
- * sections que ce filtre existe pour refuser.
- */
-function proposables(liste: readonly string[], longueur: number): string[] {
-  if (longueur <= 0) return [...liste];
-  return liste.filter((id) => {
-    const p = getProfile(id);
-    if (p.A <= 0) return false;
-    const iMin = Math.sqrt(inertieFaible(p) / p.A);
-    return iMin > 0 && longueur / iMin <= ELANCEMENT_MAX_PROPOSE;
-  });
-}
-
-/**
- * Le profil est-il de classe 4 dans cette nuance ?
- *
- * ⚠ SteelPlan ne calcule PAS les sections efficaces de l'EN 1993-1-5 : une
- * section de classe 4 voile localement avant d'atteindre sa limite d'élasticité,
- * et sa résistance réelle est inférieure à celle qu'on lui calcule. Le rapport
- * l'écrit en toutes lettres quand l'utilisateur en choisit une.
- *
- * Mais le dimensionnement automatique, lui, n'a aucune raison d'en PROPOSER une :
- * ce serait recommander précisément le profil dont on vient de dire qu'on ne sait
- * pas le vérifier. Sur ce catalogue le filtre ne retire d'ailleurs rien en S235 ni
- * en S355 — aucun profil n'y est de classe 4 — et une petite poignée en S460.
- */
-function classeQuatre(profileId: string, nuance: SteelGradeId): boolean {
-  const p = getProfile(profileId);
-  // Classement sous compression pure : le cas le plus défavorable.
-  return classer(p, fyDe(p, nuance), -1).cls === 4;
+/** Ce qu'un essai rend : le taux du poste, et de quoi en tirer davantage. */
+interface Evaluation {
+  readonly taux: number;
+  readonly model: StructuralModel;
+  readonly rapport: ChecksReport;
 }

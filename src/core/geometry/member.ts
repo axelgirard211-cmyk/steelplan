@@ -1,5 +1,5 @@
 import type { SteelGradeId } from '../catalog/types';
-import { getProfile } from '../catalog/index';
+import { formeAFroid, getProfile } from '../catalog/index';
 import { EPS, RHO_ACIER, rad2deg } from '../math/tolerance';
 import {
   add,
@@ -267,9 +267,16 @@ export function memberMassKg(m: Member): number {
   return brut - retire;
 }
 
-/** Surface à peindre d'une barre (m²). */
+/**
+ * Surface à peindre ou à galvaniser d'une barre (m²).
+ *
+ * ⚠ Nulle pour un profil formé à froid : il est plié dans une bande déjà
+ * galvanisée (Z275) et ne passe pas au traitement. Les compter chiffrait la
+ * peinture de deux cents pannes que personne ne peint.
+ */
 export function memberPaintM2(m: Member): number {
-  return (getProfile(m.profileId).perimeter * cutLengths(m).axis) / 1e6;
+  const p = getProfile(m.profileId);
+  return formeAFroid(p) ? 0 : (p.perimeter * cutLengths(m).axis) / 1e6;
 }
 
 /** Milieu de la barre, pour poser une étiquette ou une cote. */

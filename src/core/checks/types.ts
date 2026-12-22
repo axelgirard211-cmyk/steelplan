@@ -183,6 +183,23 @@ export function horsDomaineSecondOrdre(rapport: Pick<ChecksReport, 'secondOrdre'
   );
 }
 
+/** Ce qu'on retient d'un rapport quand il n'y a la place que d'un chiffre. */
+export function resumerVerifications(rapport: ChecksReport): {
+  /** Taux maximal des barres et des assemblages. */
+  readonly tauxMax: number;
+  /** Repères et assemblages au-delà de 1,00. */
+  readonly enDefaut: number;
+  /** Ossature sous αcr = 3 : aucun de ses taux n'est une vérification. */
+  readonly horsDomaine: boolean;
+} {
+  const assemblages = rapport.assemblages.map((a) => a.ratio);
+  return {
+    tauxMax: Math.max(rapport.maxRatio, ...assemblages, 0),
+    enDefaut: rapport.nonVerifies + assemblages.filter((r) => r > 1).length,
+    horsDomaine: horsDomaineSecondOrdre(rapport) !== null,
+  };
+}
+
 /**
  * Fusion de deux lignes portant sur la même pièce, sous deux combinaisons.
  *
