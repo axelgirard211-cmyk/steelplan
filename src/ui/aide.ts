@@ -39,7 +39,7 @@ const ENTREES: readonly Entree[] = [
   // Ossature secondaire
   { cle: 'Pannes — répartition', texte: 'Entraxe imposé : les pannes sont posées au plus à l’entraxe demandé, l’entraxe réel est coté sur les plans. Nombre imposé : l’entraxe en découle.' },
   { cle: 'Pannes — entraxe demandé', texte: 'Distance entre pannes mesurée le long du rampant. Elle se règle sur la portée admissible de la couverture (bac acier, panneau).' },
-  { cle: 'Pannes — débord à l’égout', texte: 'Avancée de la toiture au-delà du nu du poteau, à l’égout.' },
+  { cle: 'Pannes — débord à l’égout', texte: 'Avancée de la panne de rive depuis l’axe du poteau, au plus. Elle se loge derrière le bardage, sauf si le débord est assez grand pour la faire passer devant.' },
   { cle: 'Pannes — panne sablière', texte: 'Panne posée à l’égout, en tête de long-pan : elle reçoit l’égout de la couverture et sert d’appui au bardage.' },
   { cle: 'Pannes — panne faîtière', texte: 'Panne posée au faîtage, de part et d’autre de l’assemblage des traverses.' },
   { cle: 'Pannes — liernes', texte: 'Tirants en rond qui relient les pannes entre elles : ils bloquent leur déversement et reprennent la composante de pente des charges.' },

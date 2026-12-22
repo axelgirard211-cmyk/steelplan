@@ -213,7 +213,8 @@ function niveauDAppui(p: ProjectParams, o: Ouverture): number {
  *
  * ⚠ Le plan est celui des LISSES, débord compris, et non le nu du poteau. Un
  * chevêtre posé sur l'axe du poteau serait en retrait d'une demi-hauteur de
- * profil derrière les lisses qu'il doit recevoir.
+ * profil derrière les lisses qu'il doit recevoir. Une pièce d'un autre `profil`
+ * s'y place par sa propre face d'appui.
  *
  * ⚠⚠ EXPORTÉ, parce que le DESSIN en a besoin autant que la construction : le
  * rectangle de l'ouverture tracé sur la façade doit tomber exactement sur les
@@ -225,9 +226,10 @@ function niveauDAppui(p: ProjectParams, o: Ouverture): number {
 export function repereFacade(
   p: ProjectParams,
   face: FaceOuverture,
+  profil = p.secondary.rails.profile,
 ): { point: (s: number, z: number) => Vec3; up: Vec3 } {
   const g = p.grid;
-  const debord = debordDesLisses(p, face.startsWith('pignon'));
+  const debord = debordDesLisses(p, face, profil);
   switch (face) {
     case 'long-pan-gauche':
       return { point: (s, z) => v3(s, -debord, z), up: EY };
@@ -244,7 +246,7 @@ export function repereFacade(
 export function buildOuvertures(p: ProjectParams, out: Member[]): void {
   const par = p.ouvertures;
   for (const o of ouverturesValides(p)) {
-    const { point, up } = repereFacade(p, o.face);
+    const { point, up } = repereFacade(p, o.face, par.profile);
     const gauche = o.position;
     const droite = o.position + o.largeur;
     const tete = o.allege + o.hauteur;

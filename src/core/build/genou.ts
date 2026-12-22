@@ -174,22 +174,6 @@ export function consoleDeDebord(
 }
 
 /**
- * Débord STRUCTUREL, en projection horizontale depuis l'axe du poteau (mm) :
- * jusqu'où va la pièce qui porte le débord de toiture.
- *
- * ⚠ Plus loin que la panne de rive, de la largeur de son échantignolle. La
- * console s'arrêtait SOUS l'axe de cette panne : la moitié de sa semelle et de
- * son échantignolle étaient en l'air, et l'échantignolle cherchait en vain un
- * acier où être soudée.
- */
-export function debordStructurel(p: ProjectParams): number {
-  const pu = p.secondary.purlins;
-  if (!pu.enabled || pu.eaveOverhang <= 0) return 0;
-  const c = p.connections.purlinCleat;
-  return pu.eaveOverhang + (c.enabled ? getProfile(c.profile).b : 0);
-}
-
-/**
  * Point de rive d'un porte-à-faux : `debord` est mesuré en PROJECTION
  * HORIZONTALE, comme un débord de toiture se lit sur un plan, donc la longueur
  * suivant le rampant est plus grande de 1/cos(pente).

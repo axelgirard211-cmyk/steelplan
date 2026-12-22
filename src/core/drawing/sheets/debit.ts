@@ -249,7 +249,7 @@ export function coterAngle(
   const surLaScie = 90 - ecart;
 
   if (ecart < 0.05) {
-    s.texte(pt(sommet.x + (cote === 'start' ? -5 : 5), sommet.y - 6), '90°', {
+    s.texte(pt(sommet.x + (cote === 'start' ? -3 : 3), sommet.y - 6), '90°', {
       hauteur: 2.2,
       ancrage: cote === 'start' ? 'droite' : 'gauche',
     });
@@ -339,7 +339,10 @@ function dessinerSectionPercee(s: DrawScene, m: Member, zone: Bbox): void {
       const b = P(h.at.y, h.at.z >= 0 ? z1 - 24 : z0 + 24);
       s.ligne(a, b, 'axe');
     } else {
-      s.ligne(P(h.at.y - 24, h.at.z), P(h.at.y + 24, h.at.z), 'axe');
+      // Arrêté avant la colonne des cotes : à grande échelle, l'axe les barrait.
+      const dehors = Math.min(24, 4 * d);
+      const versLeBord = h.at.y <= (y0 + y1) / 2 ? -1 : 1;
+      s.ligne(P(h.at.y + versLeBord * dehors, h.at.z), P(h.at.y - versLeBord * 24, h.at.z), 'axe');
       enHauteur.add(Math.round(h.at.z));
     }
   }

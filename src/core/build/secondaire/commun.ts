@@ -69,3 +69,18 @@ export function dessusDuPorteur(p: ProjectParams): number {
   const id = p.frame.enabled ? p.frame.rafterProfile : p.truss.topChordProfile;
   return Math.max(...sectionOutline(getProfile(id), 1).outer.map((q) => q.z));
 }
+
+/**
+ * Distance de l'axe d'une pièce de façade — lisse, montant, linteau — à la face
+ * contre laquelle elle se plaque (mm), selon que le bâtiment est du côté de son
+ * axe z (`avant`) ou à l'opposé (`arriere`).
+ *
+ * ⚠ Ce n'est la demi-hauteur que pour un profil symétrique : les deux ailes d'un
+ * Z n'ont pas la même largeur, et son centre de gravité est à 101 mm d'une face
+ * et à 99 de l'autre. Calées sur la demi-hauteur, les lisses entraient dans les
+ * poteaux d'un long pan et décollaient de ceux d'en face.
+ */
+export function axeDevantLAppui(profil: string, appui: 'avant' | 'arriere'): number {
+  const zs = sectionOutline(getProfile(profil), 1).outer.map((q) => q.z);
+  return appui === 'avant' ? Math.max(...zs) : -Math.min(...zs);
+}

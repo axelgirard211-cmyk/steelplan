@@ -3,9 +3,10 @@ import { miterCut, squareCut, type CutPlane, type Member } from '../geometry/mem
 import { frameStations, leftSlopeRad, rafterLength, ridgeHeight, ridgeY } from '../model/grid';
 import type { ProjectParams } from '../model/project';
 import { add, cross, dot, normalize, scale, sub, v3, EX, EY, type Vec3 } from '../math/vec3';
-import { consoleDeDebord, debordStructurel, genou, pointDeRive } from './genou';
+import { consoleDeDebord, genou, pointDeRive } from './genou';
 import { tieLevel, tieZ } from './buildTruss';
 import { sousLEntrait } from './connections/platines';
+import { riveDeToiture } from './secondaire/pannes';
 import type { Haunch } from './types';
 
 /**
@@ -343,7 +344,7 @@ function poserConsole(
   profilPoteau: string,
   profilTraverse: string,
 ): void {
-  const debord = debordStructurel(p);
+  const debord = riveDeToiture(p).porteur;
   if (debord <= 0) return;
   const rive = pointDeRive(travail, versLeFaitage, debord);
   const versRive = normalize(sub(rive, travail));
