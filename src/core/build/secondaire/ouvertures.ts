@@ -1,6 +1,6 @@
 import { getProfile } from '../../catalog/index';
 import type { Member } from '../../geometry/member';
-import { EX, EY, v3, type Vec3 } from '../../math/vec3';
+import { cross, dot, EX, EY, EZ, scale, v3, type Vec3 } from '../../math/vec3';
 import { buildingLength, frameStations } from '../../model/grid';
 import {
   longueurFacade,
@@ -11,7 +11,7 @@ import {
 } from '../../model/ouvertures';
 import type { ProjectParams } from '../../model/project';
 import { barre } from './commun';
-import { debordDesLisses, gablePostStations, railLevels } from './facades';
+import { debordDesLisses, gablePostStations, plafondDesLisses, railLevels } from './facades';
 import { sectionOutline } from '../../geometry/section';
 
 /**
@@ -27,8 +27,30 @@ import { sectionOutline } from '../../geometry/section';
  * dans le sol : il reprendrait le vent des lisses coupées sans avoir d'appui en
  * tête. On le prolonge jusqu'à la première lisse CONTINUE au-dessus de
  * l'ouverture — celle-là passe au-dessus du vide, elle est tenue à ses deux
- * bouts par les poteaux, et c'est elle qui tient la tête du montant.
+ * bouts par les poteaux, et c'est elle qui tient la tête du montant. Quand aucune
+ * ne passe au-dessus, on en pose une dans la travée.
+ *
+ * ⚠⚠ L'ACIER BORDE LE VIDE, IL N'Y ENTRE PAS. L'axe des montants se posait sur les
+ * bords demandés : un portail de 4 000 laissait 3 930 de passage, et sa menuiserie,
+ * commandée à la cote du plan, n'entrait pas. La largeur et la hauteur d'une
+ * ouverture sont celles du PASSAGE, entre faces d'acier.
  */
+
+/** Jeu entre l'about d'une lisse et la rive du montant qui la reçoit, ou entre deux pièces posées l'une sur l'autre (mm). */
+const JEU = 10;
+/** Jeu du linteau et de la traverse basse à chaque bout : ils s'engagent entre des montants déjà fixés (mm). */
+const JEU_DE_POSE = 5;
+/** Hauteur de montant laissée au-dessus du linteau au plat de tête : 60 mm à souder, 5 mm de jeu (mm). */
+const PRISE_DE_TETE = 65;
+
+/**
+ * Ce qu'occupe le chevêtre autour du vide (mm) : du centre de gravité de son profil à la
+ * face tournée vers le vide — le dos d'un U —, et en tout.
+ */
+function encombrement(p: ProjectParams): { dos: number; largeur: number } {
+  const ys = sectionOutline(getProfile(p.ouvertures.profile), 1).outer.map((q) => q.y);
+  return { dos: -Math.min(...ys), largeur: Math.max(...ys) - Math.min(...ys) };
+}
 
 /**
  * L'ouverture rencontre-t-elle un poteau ou un potelet ?
@@ -40,7 +62,7 @@ import { sectionOutline } from '../../geometry/section';
  */
 export function obstacleDOuverture(p: ProjectParams, o: Ouverture): string | null {
   const g = p.grid;
-  const m = demiLargeur(p.ouvertures.profile) + JEU + MARGE_D_ATTACHE;
+  const m = encombrement(p).largeur + JEU + MARGE_D_ATTACHE;
   const poteau = getProfile(p.frame.columnProfile);
   const obstacles: { s: number; demi: number; nom: string }[] = o.face.startsWith('pignon')
     ? [
@@ -56,7 +78,10 @@ export function obstacleDOuverture(p: ProjectParams, o: Ouverture): string | nul
       return `rencontre le ${ob.nom} à ${(ob.s / 1000).toFixed(2).replace('.', ',')} m : décaler ou réduire l’ouverture`;
     }
   }
-  return null;
+  const trop = (lisseReclamee(p, o) ?? 0) - plafondDesLisses(p, o.face);
+  return trop > 0
+    ? `n’a pas la place de tenir ses montants en tête sous l’égout : réduire la hauteur de ${Math.ceil(trop / 10) * 10} mm`
+    : null;
 }
 
 /** Place laissée entre un poteau et le montant voisin, pour les attaches de la lisse (mm). */
@@ -69,7 +94,7 @@ const MARGE_D_ATTACHE = 150;
  */
 function tropProches(p: ProjectParams, a: Ouverture, b: Ouverture): boolean {
   if (a.face !== b.face) return false;
-  const ecart = 2 * (demiLargeur(p.ouvertures.profile) + JEU) + MARGE_D_ATTACHE;
+  const ecart = 2 * (encombrement(p).largeur + JEU) + MARGE_D_ATTACHE;
   return a.position < b.position + b.largeur + ecart && b.position < a.position + a.largeur + ecart;
 }
 
@@ -126,10 +151,9 @@ export function ouverturesRefusees(
 /**
  * Intervalles de façade interrompus à une altitude donnée.
  *
- * ⚠ Bornes INCLUSES en haut comme en bas : une lisse tombant exactement au
- * niveau du linteau ou de la traverse basse est remplacée par celui-ci, elle
- * n'est pas conservée en plus. Les garder toutes deux poserait deux barres au
- * même endroit — invisible en 3D, mais comptée deux fois au débit et au camion.
+ * ⚠ Une lisse que le linteau ou la traverse basse TOUCHERAIT est remplacée par
+ * celui-ci, elle n'est pas conservée en plus : à 40 mm au-dessus d'un linteau, les
+ * deux barres se traversaient — invisible en 3D, mais compté deux fois au débit.
  */
 export function intervallesInterrompus(
   p: ProjectParams,
@@ -137,25 +161,24 @@ export function intervallesInterrompus(
   z: number,
 ): [number, number][] {
   /*
-   * ⚠ Les lisses s'arrêtent à la RIVE des montants, avec un jeu — pas sur leur
-   * axe, où elles entraient d'une demi-largeur de profil. Et sous l'allège d'un
-   * châssis, les montants descendent jusqu'au sol : les lisses qui y passent
+   * ⚠ Les lisses s'arrêtent à la RIVE des montants, avec un jeu. Sous l'allège d'un
+   * châssis et au-dessus du linteau, les montants passent : les lisses de ces niveaux
    * sont coupées autour d'eux.
    */
-  const m = demiLargeur(p.ouvertures.profile) + JEU;
+  const { largeur } = encombrement(p);
+  const autour = largeur + demiLargeur(p.secondary.rails.profile) + JEU;
   const out: [number, number][] = [];
   for (const o of ouverturesValides(p)) {
     if (o.face !== face) continue;
     const g = o.position;
     const d = o.position + o.largeur;
-    if (z >= o.allege && z <= o.allege + o.hauteur) out.push([g - m, d + m]);
-    else if (z < niveauDAppui(p, o)) out.push([g - m, g + m], [d - m, d + m]);
+    const [rg, rd] = [g - largeur - JEU, d + largeur + JEU];
+    const bas = o.allege > 0 ? o.allege - autour : -Infinity;
+    if (z > bas && z < o.allege + o.hauteur + autour) out.push([rg, rd]);
+    else if (z < niveauDAppui(p, o)) out.push([rg, g + JEU], [d - JEU, rd]);
   }
   return out;
 }
-
-/** Jeu entre l'about d'une lisse et la rive du montant qui la reçoit (mm). */
-const JEU = 10;
 
 /** Demi-encombrement d'un profil dans le plan de façade (mm), côté le plus large. */
 function demiLargeur(profil: string): number {
@@ -194,17 +217,51 @@ export function soustraire(
 /** En deçà, le morceau de lisse restant ne se fabrique pas. */
 const LONGUEUR_MINIMALE = 100;
 
+/** Altitude la plus basse où une lisse laisse, au-dessus du linteau, de quoi souder un plat de tête (mm). */
+function appuiMinimal(p: ProjectParams, o: Ouverture): number {
+  return o.allege + o.hauteur + encombrement(p).largeur + PRISE_DE_TETE + JEU + demiLargeur(p.secondary.rails.profile);
+}
+
+/** Niveau qu'une ouverture réclame à elle seule : `null` quand une lisse courante lui suffit. */
+function lisseReclamee(p: ProjectParams, o: Ouverture): number | null {
+  const mini = appuiMinimal(p, o);
+  const courantes = p.secondary.rails.enabled ? railLevels(p) : [];
+  return courantes.some((z) => z >= mini) ? null : Math.ceil(mini / 10) * 10;
+}
+
+/** Une lisse, et si elle est posée pour une ouverture. */
+export interface NiveauDeLisse {
+  readonly z: number;
+  readonly deTete: boolean;
+}
+
 /**
- * Altitude à laquelle la tête d'un montant trouve son appui.
+ * Lisses de la travée [a, b] d'une façade, du bas vers le haut : les `courantes`, et au
+ * besoin celle qui tient la tête des montants.
  *
- * La première lisse CONTINUE au-dessus de l'ouverture, à défaut l'égout. Une
- * lisse est continue au-dessus de l'ouverture dès lors qu'elle n'est pas
- * elle-même interrompue par celle-ci.
+ * ⚠ Au-dessus de la dernière lisse, rien ne passait : les montants d'un portail de 5 m,
+ * sous un égout de 6 m, montaient à 5,99 m et s'arrêtaient en l'air. L'ouverture reçoit
+ * alors une lisse à elle ; une courante trop proche au-dessous lui cède la place.
  */
+export function lissesDeTravee(p: ProjectParams, face: FaceOuverture, a: number, b: number, courantes: readonly number[]): NiveauDeLisse[] {
+  const reclamees = ouverturesValides(p)
+    .filter((o) => o.face === face && o.position > a && o.position < b)
+    .flatMap((o) => lisseReclamee(p, o) ?? []);
+  const niveaux = courantes.map((z) => ({ z, deTete: false }));
+  if (reclamees.length === 0) return niveaux;
+  const z = Math.max(...reclamees);
+  const place = 2 * demiLargeur(p.secondary.rails.profile) + JEU;
+  return [...niveaux.filter((n) => n.z <= z - place), { z, deTete: true }];
+}
+
+/** Altitude de la lisse continue qui tient la tête des montants : la première qui en laisse la place. */
 function niveauDAppui(p: ProjectParams, o: Ouverture): number {
-  const tete = o.allege + o.hauteur;
-  const dessus = railLevels(p).filter((z) => z > tete);
-  return dessus.length > 0 ? Math.min(...dessus) : p.grid.eaveHeight;
+  const appuis = o.face.startsWith('long-pan') ? frameStations(p.grid) : [0, ...gablePostStations(p), p.grid.span];
+  const a = Math.max(...appuis.filter((s) => s <= o.position));
+  const b = Math.min(...appuis.filter((s) => s > o.position));
+  const mini = appuiMinimal(p, o);
+  const courantes = p.secondary.rails.enabled ? railLevels(p) : [];
+  return Math.min(...lissesDeTravee(p, o.face, a, b, courantes).map((n) => n.z).filter((z) => z >= mini));
 }
 
 /**
@@ -227,9 +284,10 @@ export function repereFacade(
   p: ProjectParams,
   face: FaceOuverture,
   profil = p.secondary.rails.profile,
+  retourne = false,
 ): { point: (s: number, z: number) => Vec3; up: Vec3 } {
   const g = p.grid;
-  const debord = debordDesLisses(p, face, profil);
+  const debord = debordDesLisses(p, face, profil, retourne);
   switch (face) {
     case 'long-pan-gauche':
       return { point: (s, z) => v3(s, -debord, z), up: EY };
@@ -245,75 +303,41 @@ export function repereFacade(
 /** Montants, linteaux et traverses basses de toutes les ouvertures posables. */
 export function buildOuvertures(p: ProjectParams, out: Member[]): void {
   const par = p.ouvertures;
+  const { dos } = encombrement(p);
   for (const o of ouverturesValides(p)) {
-    const { point, up } = repereFacade(p, o.face, par.profile);
+    const lelong = o.face.startsWith('long-pan') ? EX : EY;
+    /**
+     * Pose une barre de [s0, z0] à [s1, z1], ses ailes vers `dehors` et son dos au vide :
+     * une face plane où fixer la menuiserie et la tôle de tableau.
+     */
+    const poser = (id: string, bouts: readonly [[number, number], [number, number]], axe: Vec3, dehors: Vec3, position: string): void => {
+      const haut = cross(axe, dehors);
+      const droit = repereFacade(p, o.face, par.profile);
+      const { point } = dot(haut, droit.up) > 0 ? droit : repereFacade(p, o.face, par.profile, true);
+      const [a, b] = bouts;
+      out.push(barre(`${o.id}-${id}`, 'chevetre', par.profile, par.grade, point(...a), point(...b), haut, `${position} — ${o.id}`));
+    };
     const gauche = o.position;
     const droite = o.position + o.largeur;
     const tete = o.allege + o.hauteur;
-    // La tête du montant s'arrête sous la lisse continue qui la tient, avec un jeu.
-    const appui = niveauDAppui(p, o);
-    const sommet = appui < p.grid.eaveHeight ? appui - demiLargeur(p.secondary.rails.profile) - JEU : appui - JEU;
-    // Linteau et traverse basse viennent entre les montants, au contact de leurs rives.
-    const rive = demiLargeur(par.profile);
-    const nom = `${o.id}`;
-
     /*
-     * MONTANTS : du sol jusqu'à l'appui de tête.
+     * MONTANTS : du sol jusque sous la lisse continue qui les tient, au jeu près.
      *
      * ⚠ Ils partent du SOL même pour un châssis en allège. Un montant suspendu
      * entre deux lisses tiendrait par ses seules attaches, et c'est le portail
      * de 4 m de large qui décide du dimensionnement, pas la fenêtre.
      */
-    for (const [cote, s] of [
-      ['gauche', gauche],
-      ['droit', droite],
-    ] as const) {
-      out.push(
-        barre(
-          `${nom}-M${cote === 'gauche' ? 'G' : 'D'}`,
-          'chevetre',
-          par.profile,
-          par.grade,
-          point(s, 0),
-          point(s, sommet),
-          up,
-          `montant ${cote} — ${nom}`,
-        ),
-      );
-    }
+    const sommet = Math.floor(niveauDAppui(p, o) - demiLargeur(p.secondary.rails.profile) - JEU);
+    poser('MG', [[gauche - dos, 0], [gauche - dos, sommet]], EZ, scale(lelong, -1), 'montant gauche');
+    poser('MD', [[droite + dos, 0], [droite + dos, sommet]], EZ, lelong, 'montant droit');
 
-    /* LINTEAU : il ferme l'ouverture en tête et porte le bardage au-dessus. */
-    out.push(
-      barre(
-        `${nom}-LT`,
-        'chevetre',
-        par.profile,
-        par.grade,
-        point(gauche + rive, tete),
-        point(droite - rive, tete),
-        up,
-        `linteau — ${nom}`,
-      ),
-    );
+    // LINTEAU : il ferme l'ouverture en tête et porte le bardage au-dessus.
+    const travers = (z: number): [[number, number], [number, number]] => [[gauche + JEU_DE_POSE, z], [droite - JEU_DE_POSE, z]];
+    poser('LT', travers(tete + dos), lelong, EZ, 'linteau');
 
-    /*
-     * TRAVERSE BASSE : seulement s'il y a une allège, c'est-à-dire du bardage
-     * sous l'ouverture à porter. Une porte descend au sol et n'en a pas.
-     */
-    if (o.allege > 0) {
-      out.push(
-        barre(
-          `${nom}-TB`,
-          'chevetre',
-          par.profile,
-          par.grade,
-          point(gauche + rive, o.allege),
-          point(droite - rive, o.allege),
-          up,
-          `traverse basse — ${nom}`,
-        ),
-      );
-    }
+    // TRAVERSE BASSE : seulement s'il y a une allège, c'est-à-dire du bardage sous
+    // l'ouverture à porter. Une porte descend au sol et n'en a pas.
+    if (o.allege > 0) poser('TB', travers(o.allege - dos), lelong, scale(EZ, -1), 'traverse basse');
   }
 }
 

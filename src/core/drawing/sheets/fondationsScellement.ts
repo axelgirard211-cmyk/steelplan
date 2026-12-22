@@ -6,7 +6,7 @@ import { listeDeReperes } from '../../checks/fondations';
 import type { ProjectParams } from '../../model/project';
 import { chaineDeCotes, coteLineaire, coteNiveau, formatNiveau } from '../dimension';
 import { dessinerCadre, fenetreDe, type CartoucheData } from '../layout';
-import { couperEnLignes } from '../metriques';
+import { couperEnLignes, largeurTexte } from '../metriques';
 import { ECHELLES } from '../scale';
 import { DrawScene, pt, type Bbox, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
@@ -139,7 +139,10 @@ function vueEnPlan(s: DrawScene, v: Vue, e: number, zone: Bbox): void {
   s.ligne(pt(ox, bas - 2.5), pt(ox, haut + 3), 'axe');
   s.ligne(pt(gauche - 2.5, oy), pt(droite + 3, oy), 'axe');
   const file = (t.pieds[0] as Pied).porteur.role === 'poteau' ? 'file' : 'axe du pied';
-  s.texte(pt(ox, haut + 4), facadeEnX ? file : 'axe de façade', { hauteur: 1.9, ancrage: 'centre' });
+  const nomDebout = facadeEnX ? file : 'axe de façade';
+  // Un axe au ras de la vue a ses cotes à sa gauche : son nom part alors vers la droite.
+  const auRas = ox - gauche < largeurTexte(nomDebout, 1.9) / 2;
+  s.texte(pt(auRas ? ox - 1 : ox, haut + 4), nomDebout, { hauteur: 1.9, ancrage: auRas ? 'gauche' : 'centre' });
   s.texte(pt(droite + 4, oy), facadeEnX ? 'axe de façade' : file, { hauteur: 1.9, ligneDeBase: 'milieu' });
 
   s.polyligne(v.section.map(P), true, 'contour-fin');

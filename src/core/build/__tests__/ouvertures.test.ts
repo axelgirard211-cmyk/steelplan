@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { getProfile } from '../../catalog/index';
+import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
+import { add, scale, v3, type Vec3 } from '../../math/vec3';
+import { plateFrame } from '../connections/geom';
 import { railLevels } from '../secondaire/facades';
 import {
   ouverturesRefusees,
@@ -157,7 +160,7 @@ describe('ouvertures dans le modèle', () => {
     // Sous cette lisse d'appui, qu'il ne traverse pas : sa demi-largeur, plus 10 mm de jeu.
     const lisse = sectionOutline(getProfile(DEFAULT_PROJECT.secondary.rails.profile), 1).outer;
     const demi = Math.max(...lisse.map((q) => Math.abs(q.y)));
-    expect(montant!.end.z).toBeCloseTo(Math.min(...niveaux) - demi - 10, 6);
+    expect(montant!.end.z).toBe(Math.floor(Math.min(...niveaux) - demi - 10));
   });
 
   it('pose le chevêtre dans le PLAN DES LISSES, pas sur l’axe du poteau', () => {
@@ -175,6 +178,196 @@ describe('ouvertures dans le modèle', () => {
     });
     expect(sans.members.filter((m) => m.role === 'chevetre')).toHaveLength(0);
     expect(sans.stats.massKg).toBeCloseTo(buildProject(DEFAULT_PROJECT).stats.massKg, 6);
+  });
+});
+
+/* ================================================================== */
+/* Le passage                                                          */
+/* ================================================================== */
+
+/** Points d'une façade : abscisse, altitude, pour tout ce qui borde une ouverture. */
+function acierAutourDe(p: ProjectParams, o: Ouverture): { nom: string; s: number[]; z: number[]; tole: boolean }[] {
+  const m = buildProject(p);
+  const longPan = o.face.startsWith('long-pan');
+  const abscisse = (q: Vec3): number => (longPan ? q.x : q.y);
+  const barres = m.members.filter((x) => x.id.startsWith(`${o.id}-`));
+  const siennes = new Set(barres.map((x) => x.id));
+  return [
+    ...barres.map((x) => {
+      const f = memberFrame(x);
+      const pts = sectionOutline(getProfile(x.profileId), 1).outer.flatMap((q) =>
+        [x.start, x.end].map((bout) => add(bout, add(scale(f.ay, q.y), scale(f.az, q.z)))),
+      );
+      return { nom: x.position, s: pts.map(abscisse), z: pts.map((q) => q.z), tole: false };
+    }),
+    // Une platine de pied est noyée sous le sol : ce sont ses tiges qui dépassent.
+    ...m.plates
+      .filter((pl) => pl.porteur !== null && siennes.has(pl.porteur))
+      .map((pl) => {
+        const { u, v } = plateFrame(pl);
+        const pied = pl.kind === 'platine-pied';
+        const pts = pied
+          ? pl.holes.flatMap((h) => [-h.d / 2, h.d / 2].map((r) => add(pl.origin, add(scale(u, h.at.y + r), v3(0, 0, 40)))))
+          : pl.outline.map((q) => add(pl.origin, add(scale(u, q.y), scale(v, q.z))));
+        return { nom: pl.position, s: pts.map(abscisse), z: pts.map((q) => q.z), tole: !pied };
+      }),
+  ];
+}
+
+/** Aire d'un contour plan prise dans le rectangle [s0, s1] × [z0, z1] (mm²). */
+function aireDans(contour: readonly { s: number; z: number }[], s0: number, s1: number, z0: number, z1: number): number {
+  type P = { s: number; z: number };
+  const couper = (l: readonly P[], d: (q: P) => number): P[] =>
+    l.flatMap((q, i) => {
+      const suivant = l[(i + 1) % l.length] as P;
+      const [a, b] = [d(q), d(suivant)];
+      const croise = a * b < 0 ? [{ s: q.s + ((suivant.s - q.s) * a) / (a - b), z: q.z + ((suivant.z - q.z) * a) / (a - b) }] : [];
+      return [...(a >= 0 ? [q] : []), ...croise];
+    });
+  const l = [(q: P) => q.s - s0, (q: P) => s1 - q.s, (q: P) => q.z - z0, (q: P) => z1 - q.z].reduce(couper, contour);
+  return Math.abs(l.reduce((a, q, i) => a + q.s * (l[(i + 1) % l.length] as P).z - (l[(i + 1) % l.length] as P).s * q.z, 0)) / 2;
+}
+
+describe('passage laissé par une ouverture', () => {
+  /*
+   * ⚠ L'axe des montants se posait sur les bords demandés : un portail de 4 000 en laissait
+   * 3 930 entre aciers, et les tiges d'ancrage sortaient du sol dans le passage.
+   */
+  for (const profile of ['UPE 160', 'IPE 160', 'SHS 100x100x5'] as const) {
+    it(`${profile} : la largeur et la hauteur demandées, entre faces d’acier`, () => {
+      const p: ProjectParams = { ...avec([PORTAIL, CHASSIS]), ouvertures: { ...avec([PORTAIL, CHASSIS]).ouvertures, profile } };
+      for (const o of [PORTAIL, CHASSIS]) {
+        const pieces = acierAutourDe(p, o);
+        const dedans = pieces.filter(
+          ({ s, z, tole }) =>
+            (tole
+              ? aireDans(s.map((x, i) => ({ s: x, z: z[i] as number })), o.position, o.position + o.largeur, o.allege, o.allege + o.hauteur)
+              : Math.min(Math.max(...s) - o.position, o.position + o.largeur - Math.min(...s), Math.max(...z) - o.allege, o.allege + o.hauteur - Math.min(...z))) > 0.5,
+        );
+        expect(dedans.map((x) => x.nom), o.id).toEqual([]);
+        // Et rien de plus : l'acier borde le vide, au jeu du linteau près.
+        const montant = (cote: string) => pieces.find((x) => x.nom.startsWith(`montant ${cote}`))!;
+        expect(Math.max(...montant('gauche').s)).toBeCloseTo(o.position, 6);
+        expect(Math.min(...montant('droit').s)).toBeCloseTo(o.position + o.largeur, 6);
+        expect(Math.min(...pieces.find((x) => x.nom.startsWith('linteau'))!.z)).toBeCloseTo(o.allege + o.hauteur, 6);
+      }
+    });
+  }
+
+  it('un U montre son dos au vide, sur les quatre côtés', () => {
+    const p = avec([CHASSIS]);
+    const m = buildProject(p);
+    const u = getProfile('UPE 160');
+    const dos = u.shape === 'U' ? u.cy : 0;
+    const vers = (id: string) => {
+      const x = m.members.find((q) => q.id === id)!;
+      return { origine: x.start, versLesAiles: memberFrame(x).ay, centre: dos };
+    };
+    // Pignon ouest : l'abscisse court selon Y.
+    expect(vers('F1-MG').versLesAiles.y).toBeCloseTo(-1, 9);
+    expect(vers('F1-MD').versLesAiles.y).toBeCloseTo(1, 9);
+    expect(vers('F1-LT').versLesAiles.z).toBeCloseTo(1, 9);
+    expect(vers('F1-TB').versLesAiles.z).toBeCloseTo(-1, 9);
+    expect(vers('F1-MG').origine.y).toBeCloseTo(CHASSIS.position - dos, 6);
+  });
+
+  it('le linteau s’engage entre les montants : 5 mm de jeu à chaque bout', () => {
+    const l = buildProject(avec([PORTAIL])).members.find((x) => x.id === 'P1-LT')!;
+    expect([l.start.x, l.end.x].sort((a, b) => a - b)).toEqual([PORTAIL.position + 5, PORTAIL.position + PORTAIL.largeur - 5]);
+  });
+});
+
+describe('ce qui tient un chevêtre', () => {
+  const G = DEFAULT_PROJECT.grid;
+  const montantEtTete = (p: ProjectParams, id = 'P1') => {
+    const m = buildProject(p);
+    const montant = m.members.find((x) => x.id === `${id}-MG`)!;
+    const tete = m.plates.find((x) => x.porteur === montant.id && x.position.startsWith('plat de tête'));
+    return { m, montant, tete };
+  };
+
+  /*
+   * ⚠ Au-dessus de la dernière lisse, plus rien ne passait : les montants d'un portail de 5 m
+   * sous un égout de 6 m montaient à 5,99 m et s'arrêtaient en l'air.
+   */
+  for (const hauteur of [3000, 3500, 4500, 4700, 5000, 5400]) {
+    it(`un portail de ${hauteur} mm a ses deux montants tenus en tête`, () => {
+      const p = avec([{ ...PORTAIL, hauteur }]);
+      expect(ouverturesValides(p)).toHaveLength(1);
+      const { m, montant, tete } = montantEtTete(p);
+      expect(tete, 'plat de tête').toBeDefined();
+      // Le plat recouvre le montant de 60 mm : de quoi le souder.
+      const basDuPlat = tete!.origin.z + Math.min(...tete!.outline.map((q) => q.z));
+      expect(montant.end.z - basDuPlat).toBeGreaterThan(58);
+      // Il est boulonné à une lisse qui passe d'un poteau à l'autre au-dessus de lui.
+      const lisse = m.members.find((x) => x.role === 'lisse' && x.holes.some((h) => h.from === tete!.id))!;
+      expect(lisse.start.z).toBeGreaterThan(montant.end.z);
+      expect([lisse.start.x, lisse.end.x]).toEqual([G.baySpacing, 2 * G.baySpacing]);
+    });
+  }
+
+  it('sans lisse au-dessus, il en reçoit une : une seule, dans sa travée', () => {
+    const sans = buildProject(avec([]));
+    const { m } = montantEtTete(avec([{ ...PORTAIL, hauteur: 5000 }]));
+    const lisses = (x: typeof m) => x.members.filter((q) => q.role === 'lisse' && q.start.y < 0 && q.start.z > 4800);
+    expect(lisses(sans)).toHaveLength(0);
+    expect(lisses(m)).toHaveLength(1);
+    expect(lisses(m)[0]?.position).toContain('lisse de tête');
+  });
+
+  it('même sur un bâtiment sans lisses', () => {
+    const base = avec([PORTAIL]);
+    const { tete } = montantEtTete({ ...base, secondary: { ...base.secondary, rails: { ...base.secondary.rails, enabled: false } } });
+    expect(tete).toBeDefined();
+  });
+
+  it('refuse l’ouverture qui ne laisse pas la place de les tenir', () => {
+    const p = avec([{ ...PORTAIL, hauteur: 5800 }]);
+    expect(ouverturesValides(p)).toHaveLength(0);
+    expect(ouverturesRefusees(p)[0]?.raison).toMatch(/tenir ses montants en tête.*réduire la hauteur de \d+ mm/);
+  });
+
+  it('une lisse qui toucherait le linteau ou la traverse basse leur laisse la place', () => {
+    // Le jeu de lisses est à 3 500 : linteaux et allèges tombent autour, à tous les écarts.
+    for (let ecart = -160; ecart <= 160; ecart += 10) {
+      for (const o of [
+        { ...PORTAIL, hauteur: 3500 + ecart },
+        { ...PORTAIL, hauteur: 1000, allege: 3500 + ecart, type: 'chassis' as const },
+      ]) {
+        const m = buildProject(avec([o]));
+        const etendue = (x: Member): { s0: number; s1: number; z0: number; z1: number } => {
+          const f = memberFrame(x);
+          const z = sectionOutline(getProfile(x.profileId), 1).outer.map((q) => x.start.z + f.ay.z * q.y);
+          return { s0: Math.min(x.start.x, x.end.x), s1: Math.max(x.start.x, x.end.x), z0: Math.min(...z), z1: Math.max(...z) };
+        };
+        const horizontales = m.members.filter((x) => (x.role === 'lisse' || x.role === 'chevetre') && x.start.y < 0 && Math.abs(x.start.z - x.end.z) < 1);
+        for (const [i, a] of horizontales.entries()) {
+          for (const b of horizontales.slice(i + 1)) {
+            const [ea, eb] = [etendue(a), etendue(b)];
+            const enS = Math.min(ea.s1, eb.s1) - Math.max(ea.s0, eb.s0);
+            const enZ = Math.min(ea.z1, eb.z1) - Math.max(ea.z0, eb.z0);
+            expect(enS > 1 && enZ > 0.01, `${o.hauteur}/${o.allege} : ${a.position} dans ${b.position}`).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  it('sur la semelle d’un montant, deux plats ne se recouvrent pas', () => {
+    for (let ecart = -100; ecart <= 100; ecart += 20) {
+      const m = buildProject(avec([{ ...PORTAIL, hauteur: 3500 + ecart }]));
+      for (const id of ['P1-MG', 'P1-MD']) {
+        const plats = m.plates
+          .filter((x) => x.porteur === id && x.kind === 'attache-lisse')
+          .map((x) => x.outline.map((q) => x.origin.z + q.z))
+          .map((z) => [Math.min(...z), Math.max(...z)] as const)
+          .sort((a, b) => a[0] - b[0]);
+        for (const [i, x] of plats.entries()) {
+          const suivant = plats[i + 1];
+          if (suivant) expect(suivant[0] - x[1], `${id}, portail de ${3500 + ecart}`).toBeGreaterThanOrEqual(4.9);
+        }
+      }
+    }
   });
 });
 

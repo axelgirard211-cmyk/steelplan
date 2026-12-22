@@ -42,7 +42,7 @@ export function buildSecondary(p: ProjectParams): SecondaryResult {
   const s = p.secondary;
 
   const pannes = s.purlins.enabled ? buildPurlins(p, members) : 0;
-  const lisses = s.rails.enabled ? buildRails(p, members) : 0;
+  const lisses = buildRails(p, members);
   if (s.gablePosts.enabled) buildGablePosts(p, members);
   /*
    * ⚠ APRÈS les lisses, jamais avant : le chevêtre borde le vide que les lisses

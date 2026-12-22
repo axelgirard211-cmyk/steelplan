@@ -1,17 +1,20 @@
 import { getProfile } from '../../catalog/index';
 import { squareCut, type Member } from '../../geometry/member';
+import { sectionOutline } from '../../geometry/section';
 import { normalize, sub, v3, EX, EY, type Vec3 } from '../../math/vec3';
-import { buildingLength, frameStations, ridgeHeight, ridgeY, roofNormal, roofZ } from '../../model/grid';
+import { buildingLength, frameStations, leftSlopeRad, ridgeHeight, ridgeY, rightSlopeRad, roofNormal, roofZ } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import type { FaceOuverture } from '../../model/ouvertures';
 import { minEdgeDistance } from '../../model/connections';
-import { ailesBoulonnees } from '../../model/trusquinage';
+import { ailesBoulonnees, ligneDeTrace } from '../../model/trusquinage';
 import { distribute } from '../../model/secondary';
 import { tieLevel, tieZ } from '../buildTruss';
-import { dimensionsPlatineDeFaitage } from '../connections/platines';
+import { dimensionsPlatineDeFaitage, sousLEntrait } from '../connections/platines';
 import { releveDuPortique } from '../buildFrame';
+import { consoleDeDebord } from '../genou';
 import { axeDevantLAppui, barre, hauteurPorteur } from './commun';
-import { intervallesInterrompus, soustraire } from './ouvertures';
+import { intervallesInterrompus, lissesDeTravee, soustraire } from './ouvertures';
+import { riveDeToiture } from './pannes';
 
 /**
  * FAÇADES : lisses de bardage et potelets de pignon.
@@ -38,11 +41,40 @@ export function railLevels(p: ProjectParams): number[] {
   return Array.from({ length: intervals }, (_, k) => r.sillHeight + (utile * k) / intervals);
 }
 
+/**
+ * Altitude la plus haute où l'axe d'une lisse trouve encore où s'attacher : sous la
+ * platine de la console de débord en long pan, sous la tête du poteau sinon (mm).
+ */
+export function plafondDesLisses(p: ProjectParams, face: FaceOuverture): number {
+  const g = p.grid;
+  const demi = Math.max(...sectionOutline(getProfile(p.secondary.rails.profile), 1).outer.map((q) => Math.abs(q.y)));
+  const sous = (z: number): number => z - demi - JEU_SOUS_TETE;
+  if (p.truss.enabled) return sous(Math.min(g.eaveHeight, tieLevel(g, p.truss) - sousLEntrait(p)));
+  if (face.startsWith('pignon') || !p.frame.enabled || riveDeToiture(p).porteur <= 0) return sous(g.eaveHeight);
+  // Seule la rive basse compte : le long pan haut d'une monopente a toute la place voulue.
+  const pente = face === 'long-pan-droit' && g.roofType !== 'monopente' ? rightSlopeRad(g) : leftSlopeRad(g);
+  const versRive = v3(0, -Math.cos(pente), -Math.sin(pente));
+  const { platine } = consoleDeDebord(p, v3(0, 0, g.eaveHeight), versRive, p.frame.columnProfile, p.frame.rafterProfile);
+  return sous(platine.centre.z - platine.hauteur / 2);
+}
+
+/** Jeu entre une lisse et la tête du poteau ou la platine au-dessus d'elle (mm). */
+const JEU_SOUS_TETE = 10;
+
+/**
+ * Lisses de bardage, travée par travée ; rend leur entraxe réel.
+ *
+ * Celles du bâtiment, si elles sont demandées, et celles que les ouvertures réclament
+ * pour tenir la tête de leurs montants (`lissesDeTravee`).
+ */
 export function buildRails(p: ProjectParams, out: Member[]): number {
   const g = p.grid;
   const r = p.secondary.rails;
   const stations = frameStations(g);
-  const niveaux = railLevels(p);
+  const courantes = r.enabled ? railLevels(p) : [];
+  /** Lisses d'une travée de façade, avec leur nom. */
+  const niveaux = (face: FaceOuverture, a: number, b: number, posees = true): { z: number; nom: string }[] =>
+    lissesDeTravee(p, face, a, b, posees ? courantes : []).map(({ z, deTete }, k) => ({ z, nom: deTete ? 'lisse de tête d’ouverture' : `lisse ${k + 1}` }));
 
   /*
    * ⚠ Les ouvertures découpent les lisses ICI, à l'endroit où l'on sait de
@@ -63,9 +95,11 @@ export function buildRails(p: ProjectParams, out: Member[]): number {
     [0, -debordDesLisses(p, 'long-pan-gauche'), 'long-pan-gauche'],
     [1, g.span + debordDesLisses(p, 'long-pan-droit'), 'long-pan-droit'],
   ] as const) {
-    for (const [k, z] of niveaux.entries()) {
-      for (let t = 0; t < stations.length - 1; t++) {
-        const bouts = morceaux(face, z, stations[t] as number, stations[t + 1] as number);
+    for (let t = 0; t < stations.length - 1; t++) {
+      const [debut, fin] = [stations[t] as number, stations[t + 1] as number];
+      for (const [k, { z, nom }] of niveaux(face, debut, fin).entries()) {
+        const bouts = morceaux(face, z, debut, fin);
+        const axe = auTrusquin(r.profile, z, -1);
         for (const [i, [x0, x1]] of bouts.entries()) {
           out.push(
             barre(
@@ -73,10 +107,10 @@ export function buildRails(p: ProjectParams, out: Member[]): number {
               'lisse',
               r.profile,
               r.grade,
-              v3(x0, yMur, z),
-              v3(x1, yMur, z),
+              v3(x0, yMur, axe),
+              v3(x1, yMur, axe),
               EY,
-              `lisse ${k + 1} — long pan ${c === 0 ? 'gauche' : 'droit'}, travée ${t + 1}` +
+              `${nom} — long pan ${c === 0 ? 'gauche' : 'droit'}, travée ${t + 1}` +
                 (bouts.length > 1 ? `, tronçon ${i + 1}` : ''),
             ),
           );
@@ -91,51 +125,62 @@ export function buildRails(p: ProjectParams, out: Member[]): number {
   // pan se découpent sur les portiques. Une lisse d'un seul tenant sur toute la
   // portée ne s'achète pas, ne se monte pas, et surtout ne tient pas : sa portée
   // de calcul serait celle du pignon entier au lieu de l'entraxe des potelets.
-  if (r.onGables) {
-    const L = buildingLength(g);
-    const appuis = [0, ...gablePostStations(p), g.span];
-    /*
-     * ⚠ Au pignon, la lisse se plaque sur la semelle des POTELETS, pas sur la
-     * face d'un poteau de long pan : en travers du pignon, un poteau ne présente
-     * que la demi-largeur de ses semelles. Elle reculait de la demi-hauteur du
-     * poteau, comme en long pan, et flottait à 110 mm des poteaux d'angle et
-     * à 140 mm des potelets, sans rien pour la tenir.
-     */
-    for (const [c, xMur, face] of [
-      [0, -debordDesLisses(p, 'pignon-ouest'), 'pignon-ouest'],
-      [1, L + debordDesLisses(p, 'pignon-est'), 'pignon-est'],
-    ] as const) {
-      for (const [k, z] of niveaux.entries()) {
-        for (let t = 0; t < appuis.length - 1; t++) {
-          const bouts = morceaux(face, z, appuis[t] as number, appuis[t + 1] as number);
-          for (const [i, [y0, y1]] of bouts.entries()) {
-            // Aux angles, la lisse de pignon arrive sur un poteau qui ne lui
-            // présente que les rives de ses semelles : une équerre la reçoit.
-            for (const yAngle of [0, g.span]) {
-              if (Math.abs((yAngle === 0 ? y0 : y1) - yAngle) > 1) continue;
-              out.push(equerreDAngle(p, c === 0 ? 0 : L, yAngle, z, appuiDesLisses(p, face), `ATL-${c}${k}-${yAngle === 0 ? 'g' : 'd'}`));
-            }
-            out.push(
-              barre(
-                `LIP-${c}${k}-${t}${bouts.length > 1 ? `-${i}` : ''}`,
-                'lisse',
-                r.profile,
-                r.grade,
-                v3(xMur, y0, z),
-                v3(xMur, y1, z),
-                EX,
-                `lisse ${k + 1} — pignon ${c === 0 ? 'ouest' : 'est'}, travée ${t + 1}` +
-                  (bouts.length > 1 ? `, tronçon ${i + 1}` : ''),
-              ),
-            );
+  const L = buildingLength(g);
+  const appuis = [0, ...gablePostStations(p), g.span];
+  /*
+   * ⚠ Au pignon, la lisse se plaque sur la semelle des POTELETS, pas sur la
+   * face d'un poteau de long pan : en travers du pignon, un poteau ne présente
+   * que la demi-largeur de ses semelles. Elle reculait de la demi-hauteur du
+   * poteau, comme en long pan, et flottait à 110 mm des poteaux d'angle et
+   * à 140 mm des potelets, sans rien pour la tenir.
+   */
+  for (const [c, xMur, face] of [
+    [0, -debordDesLisses(p, 'pignon-ouest'), 'pignon-ouest'],
+    [1, L + debordDesLisses(p, 'pignon-est'), 'pignon-est'],
+  ] as const) {
+    for (let t = 0; t < appuis.length - 1; t++) {
+      const [debut, fin] = [appuis[t] as number, appuis[t + 1] as number];
+      for (const [k, { z, nom }] of niveaux(face, debut, fin, r.onGables).entries()) {
+        const bouts = morceaux(face, z, debut, fin);
+        const axe = auTrusquin(r.profile, z, 1);
+        for (const [i, [y0, y1]] of bouts.entries()) {
+          // Aux angles, la lisse de pignon arrive sur un poteau qui ne lui
+          // présente que les rives de ses semelles : une équerre la reçoit.
+          for (const yAngle of [0, g.span]) {
+            if (Math.abs((yAngle === 0 ? y0 : y1) - yAngle) > 1) continue;
+            out.push(equerreDAngle(p, c === 0 ? 0 : L, yAngle, axe, appuiDesLisses(p, face), `ATL-${c}${k}-${yAngle === 0 ? 'g' : 'd'}`));
           }
+          out.push(
+            barre(
+              `LIP-${c}${k}-${t}${bouts.length > 1 ? `-${i}` : ''}`,
+              'lisse',
+              r.profile,
+              r.grade,
+              v3(xMur, y0, axe),
+              v3(xMur, y1, axe),
+              EX,
+              `${nom} — pignon ${c === 0 ? 'ouest' : 'est'}, travée ${t + 1}` +
+                (bouts.length > 1 ? `, tronçon ${i + 1}` : ''),
+            ),
+          );
         }
       }
     }
   }
 
+  if (!r.enabled) return 0;
   const utile = g.eaveHeight - r.sillHeight;
   return distribute(utile, r.mode, r.spacing, r.count).actualSpacing;
+}
+
+/**
+ * Altitude de l'axe d'une lisse demandée à `z`, décalée d'un demi-millimètre au plus pour que
+ * le dos de son âme, d'où se tracent ses trous, tombe au millimètre : ceux du poteau y
+ * tombent aussi. `vers` : +1 si ses ailes montent, −1 si elles descendent.
+ */
+function auTrusquin(profil: string, z: number, vers: 1 | -1): number {
+  const dos = vers * ligneDeTrace(getProfile(profil)).y;
+  return Math.round(z + dos) - dos;
 }
 
 /** Cornière des équerres d'angle : assez courte pour dégager le congé du poteau. */
@@ -329,8 +374,8 @@ export function appuiDesLisses(p: ProjectParams, face: FaceOuverture): number {
  * (pignon). ⚠ Une seule écriture : les chevêtres d'ouverture, donnés par leur
  * `profil`, se plaquent sur la même face, et le dessin des façades l'y retrouve.
  */
-export function debordDesLisses(p: ProjectParams, face: FaceOuverture, profil = p.secondary.rails.profile): number {
-  const versZ = face === 'long-pan-gauche' || face === 'pignon-ouest';
+export function debordDesLisses(p: ProjectParams, face: FaceOuverture, profil = p.secondary.rails.profile, retourne = false): number {
+  const versZ = (face === 'long-pan-gauche' || face === 'pignon-ouest') !== retourne;
   return appuiDesLisses(p, face) + axeDevantLAppui(profil, versZ ? 'avant' : 'arriere');
 }
 
