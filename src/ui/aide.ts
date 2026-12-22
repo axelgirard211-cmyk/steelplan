@@ -54,7 +54,7 @@ const ENTREES: readonly Entree[] = [
   { cle: 'Lisses de bardage — lisses sur pignons', texte: 'Poser des lisses aussi sur les façades pignons, en plus des long-pans.' },
   { cle: 'Potelets de pignon', texte: 'Poteaux secondaires des pignons : ils reprennent le vent sur la façade et portent les lisses, entre les poteaux d’angle.' },
   { cle: 'Potelets de pignon — course des oblongs de tête', texte: 'Jeu vertical des trous oblongs de l’attache de tête : le potelet ne doit pas porter la traverse de pignon quand elle fléchit. La vérification compare cette course à la flèche.' },
-  { cle: 'Profil du chevêtre', texte: 'Profil des montants et linteaux qui encadrent une ouverture. Il a la hauteur des lisses : bardage plan, attaches plaquées.' },
+  { cle: 'Profil du chevêtre', texte: 'Profil des montants, des linteaux et de la lisse qui tient la tête des montants. Il a la hauteur des lisses : bardage plan, attaches plaquées.' },
   // Contreventements
   { cle: 'Poutre au vent', texte: 'Contreventement dans le plan de la toiture : il ramène le vent des pignons aux palées de stabilité des long-pans.' },
   { cle: 'Palées de stabilité', texte: 'Contreventement vertical des long-pans : il descend aux fondations les efforts longitudinaux : vent sur les pignons et stabilité d’ensemble.' },
