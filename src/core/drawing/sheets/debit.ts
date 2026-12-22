@@ -338,9 +338,9 @@ function dessinerSectionPercee(s: DrawScene, m: Member, zone: Bbox, d: number): 
   for (const r of creux) s.polyligne(r, true, 'contour');
   // La ligne de trace : l'axe d'un I, le talon d'une cornière — celle que l'on marque.
   const trace = traceEnTravers(m);
-  const { origine } = trace;
-  s.ligne(pt(P(y0, 0).x - 3, P(0, origine.z).y), pt(P(y1, 0).x + 3, P(0, origine.z).y), 'axe');
-  s.ligne(pt(P(origine.y, 0).x, P(0, z0).y - 3), pt(P(origine.y, 0).x, P(0, z1).y + 3), 'axe');
+  const { ligne } = trace;
+  s.ligne(pt(P(y0, 0).x - 3, P(0, ligne.z).y), pt(P(y1, 0).x + 3, P(0, ligne.z).y), 'axe');
+  s.ligne(pt(P(ligne.y, 0).x, P(0, z0).y - 3), pt(P(ligne.y, 0).x, P(0, z1).y + 3), 'axe');
 
   // Axe de chaque position de perçage, à travers sa paroi.
   for (const h of m.holes) {
@@ -353,13 +353,13 @@ function dessinerSectionPercee(s: DrawScene, m: Member, zone: Bbox, d: number): 
       s.ligne(P(h.at.y + versLeBord * dehors, h.at.z), P(h.at.y - versLeBord * 24, h.at.z), 'axe');
     }
   }
-  const o = P(origine.y, origine.z);
+  const o = P(ligne.y, ligne.z);
   // Trous de la semelle haute cotés au-dessus, de la semelle basse au-dessous :
   // une seule ligne mêlait les deux, et l'on ne savait plus quelle cote allait où.
-  ordonnees(s, trace.haut, (v) => P(origine.y + v, z1), o, P(0, z1).y + 7, 'h', 1);
-  ordonnees(s, trace.bas, (v) => P(origine.y + v, z0), o, P(0, z0).y - 7, 'h');
-  ordonnees(s, trace.ame, (v) => P(y0, origine.z + v), o, P(y0, 0).x - 6, 'v');
-  s.texte(pt(zone.min.x, zone.max.y - 3), `SECTION — perçages en travers, depuis ${trace.nom} — 1:${d}`, { hauteur: 2.2, gras: true });
+  ordonnees(s, trace.haut, (v) => P(ligne.y + v, z1), o, P(0, z1).y + 7, 'h', 1);
+  ordonnees(s, trace.bas, (v) => P(ligne.y + v, z0), o, P(0, z0).y - 7, 'h');
+  ordonnees(s, trace.ame, (v) => P(y0, ligne.z + v), o, P(y0, 0).x - 6, 'v');
+  s.texte(pt(zone.min.x, zone.max.y - 3), `SECTION — perçages en travers, depuis ${ligne.nom} — 1:${d}`, { hauteur: 2.2, gras: true });
 }
 
 /** Bloc d'identification de la pièce, en haut à gauche de la feuille. */

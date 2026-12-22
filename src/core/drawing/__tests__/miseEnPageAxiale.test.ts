@@ -6,6 +6,8 @@ import { runChecks } from '../../checks/index';
 import { TEMPLATES } from '../../model/templates';
 import { miseEnPageAxiale } from '../barre/axial';
 import { buildSheets } from '../buildSheets';
+import { segmentCoupeBoite, textesDeLaScene, traitsDeLaScene, type Boite } from '../encombrement';
+import { DrawScene } from '../scene';
 
 /**
  * VUE INTERROMPUE — on coupe la pièce pour la dessiner PLUS GRAND, jamais sans
@@ -72,6 +74,29 @@ describe('échelle des plans de pièce et d’assemblage', () => {
       expect(petites).toEqual([]);
     });
   }
+});
+
+describe('petites pièces d’un plan d’assemblage', () => {
+  const g = TEMPLATES[0] as (typeof TEMPLATES)[number];
+  const p = g.build();
+  const model = buildProject(p);
+  const console_ = buildSheets(model, p, buildBom(p, model), runChecks(p, model)).find((s) => s.id === 'fabrication-CO1');
+
+  it('dessine la console de 11 cm au 1:10', () => {
+    // La planche gardait sous la vue de face la place de cotes qu'elle n'avait pas.
+    expect(console_?.echelle).toBe(10);
+  });
+
+  it('écrit ses longueurs extrêmes à côté des bulles, pas dessous', () => {
+    const entites = console_?.scene.entities ?? [];
+    const note = new DrawScene();
+    for (const e of entites) if (e.kind === 'texte' && e.texte.startsWith('maxi ')) note.entite(e);
+    const [boite] = textesDeLaScene(note);
+    expect(boite).toBeDefined();
+    const traits = new DrawScene();
+    for (const e of entites) if (e.layer === 'reperage' || e.layer === 'cotation') traits.entite(e);
+    expect(traitsDeLaScene(traits).filter(([a, b]) => segmentCoupeBoite(a, b, boite as Boite))).toEqual([]);
+  });
 });
 
 describe('section percée', () => {

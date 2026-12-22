@@ -5,6 +5,7 @@ import { LIBELLE_TOLE } from '../../build/types';
 import { cutLengths, memberMassKg } from '../../geometry/member';
 import { roundMm } from '../../math/tolerance';
 import { designationFinition, teinteFinition, type FinitionParams } from '../../model/finition';
+import { ligneDeTrace } from '../../model/trusquinage';
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import { encombrementTole, tolesDistinctes, type ElementFabrication } from './element';
 import type { EtapeGamme } from './gamme';
@@ -215,7 +216,7 @@ export function dessinerNotes(s: DrawScene, e: ElementFabrication, f: FinitionPa
   y -= 4.2;
   const notes = [
     'Cotes en millimètres. Projection européenne.',
-    'Implantations cotées en cumulé depuis l’about d’origine (repère 0) ; coupes cotées depuis l’axe du profil.',
+    `Implantations cotées en cumulé depuis l’about d’origine (repère 0) ; coupes cotées depuis ${ligneDeTrace(getProfile(e.membre.profileId)).nom}.`,
     'Tolérances : NF EN 1090-2, tolérances essentielles (annexe B), sauf plan qualité du fabricant.',
     'Soudures : symboles EN ISO 2553, gorge a en mm, cordons continus. Mode opératoire et soudeurs qualifiés (EN ISO 15614 / 9606-1).',
     `TRAITEMENT DE SURFACE : ${designationFinition(f)}${f.type === 'peinture' ? ` — teinte ${teinteFinition(f)}` : ''}.`,

@@ -5,7 +5,8 @@ import { contourDeTrou } from '../../geometry/holes';
 import { fibreAbscissa, memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline, type Pt2 } from '../../geometry/section';
 import { add, dot, scale } from '../../math/vec3';
-import { nombreDeTrace } from '../barre/trace';
+import { ligneDeTrace } from '../../model/trusquinage';
+import { aTracer, nombreDeTrace } from '../barre/trace';
 import { dansLaBarre } from '../barre/vue';
 import { bulleRepere } from '../dimension';
 import { etaler } from '../encombrement';
@@ -270,8 +271,10 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
     s.polyligne(ext, true, 'contour');
     for (const r of trous) s.polyligne(r, true, 'contour');
   }
-  // Axes du profil : c'est d'eux que partent les cotes.
-  const o = P({ x: 0, y: 0 });
+  // Lignes de trace du profil : c'est d'elles que partent les cotes.
+  const trace = ligneDeTrace(profil);
+  const [xTrace, yTrace] = [X(trace.y), trace.z];
+  const o = P({ x: xTrace, y: yTrace });
   s.ligne(pt(P({ x: xMin, y: 0 }).x - 3, o.y), pt(P({ x: xMax, y: 0 }).x + 3, o.y), 'axe');
   s.ligne(pt(o.x, P({ x: 0, y: yMin }).y - 3), pt(o.x, P({ x: 0, y: yMax }).y + 3), 'axe');
 
@@ -285,9 +288,9 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
 
   /* --- Perçages : en vraie forme s'ils sont vus de face, par leur axe sinon --- */
   const bornes = (v: (q: { x: number; y: number }) => number): number[] =>
-    [objetPts, ...autresPts].flatMap((pts) => [Math.round(Math.min(...pts.map(v))), Math.round(Math.max(...pts.map(v)))]);
-  const cotesX = new Set<number>(bornes((q) => q.x));
-  const cotesY = new Set<number>(bornes((q) => q.y));
+    [objetPts, ...autresPts].flatMap((pts) => [Math.min(...pts.map(v)), Math.max(...pts.map(v))]).map(aTracer);
+  const cotesX = new Set<number>(bornes((q) => q.x - xTrace));
+  const cotesY = new Set<number>(bornes((q) => q.y - yTrace));
   if (designe.kind === 'tole') {
     const pl = designe.pl;
     const f = memberFrame(m);
@@ -300,8 +303,8 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
         if (h.oblong) s.polyligne(contourDeTrou(h, 16).map((q) => versPapier(local(q))), true, 'contour');
         else s.cercle(centre, Math.max(0.4, h.d / 2 / d), 'contour');
         const q = local(h.at);
-        cotesX.add(Math.round(X(q.y)));
-        cotesY.add(Math.round(q.z));
+        cotesX.add(aTracer(X(q.y) - xTrace));
+        cotesY.add(aTracer(q.z - yTrace));
       } else {
         // L'axe du boulon, à travers la tôle et un peu au-delà.
         const a = versPapier(dansLaBarre(f, m.start, add(add(pl.origin, add(scale(pl.u, h.at.y), scale(pl.v, h.at.z))), scale(n, pl.thickness + 6))));
@@ -311,11 +314,11 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
     }
   }
 
-  /* --- Cotes depuis l'axe : en travers sous le dessin, en hauteur à gauche --- */
+  /* --- Cotes depuis la ligne de trace : en travers sous le dessin, en hauteur à gauche --- */
   const yLigne = P({ x: 0, y: yMin }).y - 6;
   const xLigne = P({ x: xMin, y: 0 }).x - 6;
-  ordonnees(s, [...cotesX].sort((a, b) => a - b), (v) => P({ x: v, y: yMin }), o, yLigne, 'h');
-  ordonnees(s, [...cotesY].sort((a, b) => a - b), (v) => P({ x: xMin, y: v }), o, xLigne, 'v');
+  ordonnees(s, [...cotesX].sort((a, b) => a - b), (v) => P({ x: xTrace + v, y: yMin }), o, yLigne, 'h');
+  ordonnees(s, [...cotesY].sort((a, b) => a - b), (v) => P({ x: xMin, y: yTrace + v }), o, xLigne, 'v');
 
   /* --- Soudure au joint, repère de la pièce --- */
   const id = designe.kind === 'tole' ? designe.pl.id : designe.m.id;
@@ -383,7 +386,7 @@ function aLAbout(e: ElementFabrication, c: Coupe): boolean {
 const ECART_DES_NOMBRES = 2.6;
 
 /**
- * Cotes en ordonnées depuis l'axe du profil : une ligne d'attache par valeur,
+ * Cotes en ordonnées depuis la ligne de trace : une ligne d'attache par valeur,
  * la valeur ABSOLUE écrite près de la ligne de cote — le traceur pointe de part
  * et d'autre de l'axe —, les textes écartés quand ils se toucheraient.
  */

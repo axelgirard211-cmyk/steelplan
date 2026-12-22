@@ -4,9 +4,11 @@ import { plateFrame } from '../../build/connections/geom';
 import { cutLengths, fibreAbscissa, memberFrame, sectionPointAt, type Member } from '../../geometry/member';
 import { add, dot, scale } from '../../math/vec3';
 import { contourDeTrou } from '../../geometry/holes';
+import { ligneDeTrace } from '../../model/trusquinage';
 import { coterBiais } from '../barre/angles';
 import { miseEnPageAxiale } from '../barre/axial';
 import { coteDeLongueur, cotesCumulees, noterExtremes, type CoteCumulee } from '../barre/cotes';
+import { aTracer } from '../barre/trace';
 import {
   dansLaBarre,
   dessinerVue,
@@ -40,8 +42,9 @@ const BANDE_DESSUS = 29.5;
 const SOUS_LA_VUE = 7;
 const SOUS_LES_COUPES = 15;
 const SOUS_LES_PLATS = 20;
-/** Sous la ligne de cotes : ses valeurs écrites debout, et le blanc avant la vue suivante. */
+/** Sous la ligne de cotes : ses valeurs écrites debout, un peu d'air s'il n'y en a pas ; et le blanc avant la vue suivante. */
 const VALEURS = 10;
+const SANS_VALEUR = 2;
 const ENTRE_VUES = 3;
 const MARGE_GAUCHE = 24;
 
@@ -89,11 +92,21 @@ export function dessinerVuesAssemblage(
   const platsDeTube = e.toles.some((x) => x.kind === 'plat-tube');
   const sousLaVue = (face: Face): number =>
     face !== 'v' ? SOUS_LA_VUE : platsDeTube ? SOUS_LES_PLATS : coupes.length > 0 ? SOUS_LES_COUPES : SOUS_LA_VUE;
+  /*
+   * Ce qui se cote sous chaque vue : tôles intermédiaires et pointe de jarret en vue
+   * de face, pièces soudées en vue de dessus quand il y en a une. ⚠ Une console de
+   * onze centimètres, dont rien ne se cote en vue de face, sortait au 1:20 : la
+   * planche y gardait la place des nombres.
+   */
+  const soudees = new Set(e.pieces.map((x) => x.id));
+  const aCoter = (face: Face): AccessoireRepere[] =>
+    accessoires.filter((a) => a.sCote !== null && ((face === 'o') === soudees.has(a.id) || (face === 'v' && !plan.dessus)));
+  const valeurs = (face: Face): number => (aCoter(face).length > 0 || (face === 'v' && platsDeTube) ? VALEURS : SANS_VALEUR);
   const parVue =
     zone.max.y -
     zone.min.y -
     BANDE_DESSUS -
-    faces.reduce((h, face) => h + BANDE_TITRE + sousLaVue(face) + VALEURS + ENTRE_VUES, 0);
+    faces.reduce((h, face) => h + BANDE_TITRE + sousLaVue(face) + valeurs(face) + ENTRE_VUES, 0);
   /*
    * ⚠ L'échelle se règle sur ce qui S'ASSEMBLE — tôles, jarrets, pièces
    * soudées, abouts —, et non sur chaque perçage : les trous des lisses,
@@ -193,19 +206,8 @@ export function dessinerVuesAssemblage(
       noterExtremes(s, v.P(sFin, 0).x, yHaut + 19.9, l, 1.9, zone);
     }
 
-    /*
-     * Cotes cumulées d'implantation, depuis l'about d'origine : tôles
-     * intermédiaires et pointe de jarret en vue de face, pièces soudées en vue
-     * de dessus quand il y en a une.
-     */
-    const points: CoteCumulee[] = [];
-    for (const a of accessoires) {
-      if (a.sCote === null) continue;
-      const estPiece = e.pieces.some((x) => x.id === a.id);
-      if ((face === 'o') === estPiece || (face === 'v' && !faces.includes('o'))) {
-        points.push({ s: a.sCote, vise: v.P(a.sCote, transversale(face, centre(a))) });
-      }
-    }
+    // Cotes cumulées d'implantation, depuis l'about d'origine.
+    const points = aCoter(face).map((a): CoteCumulee => ({ s: a.sCote as number, vise: v.P(a.sCote as number, transversale(face, centre(a))) }));
     const bas = cotesCumulees(
       s,
       { s: sOrigine, x: v.P(sOrigine, 0).x },
@@ -215,10 +217,11 @@ export function dessinerVuesAssemblage(
     );
     if (face === 'o') {
       /*
-       * Position EN TRAVERS, depuis l'axe, de chaque repère qui se voit d'en haut :
-       * une fois par repère, à côté de sa première occurrence.
+       * Position EN TRAVERS, depuis la ligne de trace, de chaque repère qui se voit
+       * d'en haut : une fois par repère, à côté de sa première occurrence.
        */
-      s.ligne(v.P(sOrigine, 0), v.P(sFin, 0), 'axe');
+      const t0 = transversale(face, ligneDeTrace(getProfile(m.profileId)));
+      s.ligne(v.P(sOrigine, t0), v.P(sFin, t0), 'axe');
       const vus = new Set<string>();
       // Les platines d'about ont leur vue de bout : on ne les recote pas ici.
       const deBout = new Set([plan.gauche?.repere, plan.droite?.repere].filter((x): x is string => !!x));
@@ -227,10 +230,10 @@ export function dessinerVuesAssemblage(
         const tt = a.points.map((q) => transversale(face, q));
         if (!tt.some((t) => Math.abs(t) > enc.yMax + 1)) continue;
         vus.add(a.repere);
-        const valeurs = [...new Set([Math.min(...tt), Math.max(...tt)].map((t) => Math.round(t)))];
+        const valeurs = [...new Set([Math.min(...tt), Math.max(...tt)].map((t) => aTracer(t - t0)))];
         const [sG, sD] = [Math.min(...a.points.map((q) => q.s)), Math.max(...a.points.map((q) => q.s))];
         const echelleA = (bord: number, cote: 1 | -1, ecart: number) => (b: DrawScene): void =>
-          ordonnees(b, valeurs, (t) => v.P(bord, t), v.P(bord, 0), v.P(bord, 0).x + cote * ecart, 'v', cote);
+          ordonnees(b, valeurs, (t) => v.P(bord, t0 + t), v.P(bord, t0), v.P(bord, 0).x + cote * ecart, 'v', cote);
         // À droite de la pièce, sinon à gauche, sinon un cran plus loin : deux
         // goussets voisins s'écrivaient leurs cotes l'un sur l'autre.
         poserAuMieux(s, [3, 9, 15].flatMap((ecart) => [echelleA(sD, 1, ecart), echelleA(sG, -1, ecart)]), zone);
@@ -238,7 +241,7 @@ export function dessinerVuesAssemblage(
     }
     for (const essais of lettres) poserAuMieux(s, essais);
     coterBiais(s, m, v, { start: v.P(sOrigine, 0), end: v.P(sFin, 0) }, ax.echelle, zone);
-    y = Math.min(bas, v.cadre.min.y - 9, basPlats) - ENTRE_VUES;
+    y = Math.min(bas, v.cadre.min.y - SOUS_LA_VUE - SANS_VALEUR, basPlats) - ENTRE_VUES;
   }
   // L'abscisse « raccourcie » de la vue de face, en mm de modèle — les vides
   // réduits à la longueur d'une interruption : la vue 3D les resserre comme elle.

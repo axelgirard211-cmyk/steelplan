@@ -1,54 +1,42 @@
 import { getProfile } from '../../catalog/index';
-import type { Pt2 } from '../../geometry/section';
 import type { Member } from '../../geometry/member';
 import { decimal } from '../../math/nombre';
+import { ligneDeTrace, type LigneDeTrace } from '../../model/trusquinage';
 
-/**
- * D'OÙ SE TRACENT LES TROUS EN TRAVERS D'UNE BARRE.
- *
- * ⚠ D'une ligne que l'atelier peut marquer. L'axe d'un I est au milieu de sa
- * hauteur et de sa semelle ; le centre de gravité d'une cornière n'est marqué
- * nulle part : la section d'une membrure cotait « 31 depuis l'axe » un trou que le
- * trusquin prend à 65 du talon.
- */
+/** Positions en travers des trous d'une barre, depuis sa ligne de trace (mm). */
 export interface TraceEnTravers {
-  /** La ligne de trace, dans le repère de la section. */
-  readonly origine: Pt2;
-  /** Son nom, tel qu'on l'écrit après « depuis ». */
-  readonly nom: string;
-  /** Positions des trous depuis elle (mm) : semelle ou aile du haut, du bas, âme ou aile dressée. */
+  readonly ligne: LigneDeTrace;
+  /** Trous de la semelle ou de l'aile du haut, de celle du bas, de l'âme ou de l'aile dressée. */
   readonly haut: readonly number[];
   readonly bas: readonly number[];
   readonly ame: readonly number[];
 }
 
 export function traceEnTravers(m: Pick<Member, 'profileId' | 'holes'>): TraceEnTravers {
-  const pr = getProfile(m.profileId);
-  const [origine, nom]: [Pt2, string] =
-    pr.shape === 'L'
-      ? [{ y: -pr.cy, z: -pr.cz }, 'le talon']
-      : pr.shape === 'U'
-        ? [{ y: -pr.cy, z: 0 }, 'le dos de l’âme']
-        : pr.shape === 'Z' || pr.shape === 'C'
-          ? [{ y: -pr.cy, z: -pr.cz }, 'le dos de l’âme et le dessous']
-          : [{ y: 0, z: 0 }, 'l’axe'];
-  const file = (valeurs: readonly number[]): number[] => [...new Set(valeurs.map((v) => Math.round(v * 10) / 10))].sort((a, b) => a - b);
+  const ligne = ligneDeTrace(getProfile(m.profileId));
+  const file = (valeurs: readonly number[]): number[] => [...new Set(valeurs.map(aTracer))].sort((a, b) => a - b);
   const semelle = (haute: boolean): number[] =>
-    file(m.holes.filter((h) => h.through === 'z' && h.at.z >= 0 === haute).map((h) => h.at.y - origine.y));
+    file(m.holes.filter((h) => h.through === 'z' && h.at.z >= 0 === haute).map((h) => h.at.y - ligne.y));
   return {
-    origine,
-    nom,
+    ligne,
     haut: semelle(true),
     bas: semelle(false),
-    ame: file(m.holes.filter((h) => h.through === 'y').map((h) => h.at.z - origine.z)),
+    ame: file(m.holes.filter((h) => h.through === 'y').map((h) => h.at.z - ligne.z)),
   };
 }
 
 /**
- * Une distance à tracer, sans signe : on pointe de part et d'autre de la ligne. Au
- * demi-millimètre quand elle y tombe — un entraxe impair sur l'axe —, sinon au mm.
+ * Une distance telle qu'on la trace : au millimètre, ou au demi quand elle y tombe.
+ * ⚠ Un entraxe de 75 met ses trous à 37,5 de l'axe : arrondis au millimètre, l'un se
+ * lisait 37 et l'autre 38.
  */
+export function aTracer(v: number): number {
+  const entier = Math.round(v);
+  return Math.abs(v - entier) < 0.45 ? entier : Math.sign(v) * (Math.floor(Math.abs(v)) + 0.5);
+}
+
+/** Le même, écrit sans signe : on pointe de part et d'autre de la ligne. */
 export function nombreDeTrace(v: number): string {
-  const d = Math.abs(v);
-  return decimal(d, Math.abs(d - Math.round(d)) < 0.05 ? 0 : 1);
+  const d = Math.abs(aTracer(v));
+  return decimal(d, Number.isInteger(d) ? 0 : 1);
 }

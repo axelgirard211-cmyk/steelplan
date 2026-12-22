@@ -6,7 +6,7 @@ import { add, dot, normalize, scale, sub, v3, EZ, type Vec3 } from '../../math/v
 import { entraxeDesBoulons, holeDiameter, minEdgeDistance, tigeDAncrage, type BoltSpec } from '../../model/connections';
 import { buildingLength } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
-import { ailesBoulonnees } from '../../model/trusquinage';
+import { ailesBoulonnees, ligneDeTrace } from '../../model/trusquinage';
 import type { Plate } from '../types';
 import { rectangle } from './geom';
 import { EPAISSEUR_PIED_POTELET } from './platines';
@@ -198,7 +198,10 @@ function platLateral(
   const zs = [eh.yMin, eh.yMax].map((y) => e0.z + fh0.ay.z * y);
   const zBas = Math.min(...zs);
   const zHaut = Math.max(...zs);
-  const uMil = (uMin + uMax) / 2;
+  // Compté depuis sa rive, posée sur celle du montant : le plat et ses trous se tracent
+  // au millimètre. Arrondi à 5 mm et recentré, il débordait la semelle de 1,2 mm.
+  const longueur = Math.ceil(uMax - uMin - 1e-6);
+  const uMil = uMin + longueur / 2;
   const zMil = (zBas + zHaut) / 2;
   const plan = add(v3(mo.start.x, mo.start.y, 0), scale(facade.interieur, faceInterieure + c.t / 2));
   const premierRole = premiere.h.role === 'lisse' ? 'lisse' : 'chevêtre';
@@ -208,7 +211,7 @@ function platLateral(
       kind: 'attache-lisse',
       grade: mo.grade,
       thickness: c.t,
-      outline: rectangle(Math.ceil((uMax - uMin) / 5) * 5, zHaut - zBas),
+      outline: rectangle(longueur, zHaut - zBas),
       holes: boulonsDuPlat.map((b) => ({ at: { y: b.u - uMil, z: b.z - zMil }, d: c.d0 })),
       pairedWith: null,
       porteur: mo.id,
@@ -279,7 +282,10 @@ function piedDeMontant(p: ProjectParams, mo: Member): Plate {
   const ext = etendue(mo.profileId);
   const { bolt, dTrou } = tigeDAncrage(p.connections.columnBase);
   const pince = Math.max(1.5 * dTrou, minEdgeDistance(bolt));
-  const ecart = Math.max(-ext.yMin, ext.yMax) + 1.25 * bolt.d + 5;
+  const ecart = Math.ceil(Math.max(-ext.yMin, ext.yMax) + 1.25 * bolt.d + 5);
+  // Au millimètre du dos de l'âme d'un U, d'où l'assembleur la pose.
+  const { y: dos } = ligneDeTrace(getProfile(mo.profileId));
+  const centre = dos - Math.round(dos);
   const arrondi = (v: number): number => Math.ceil(v / 10) * 10;
   const ep = EPAISSEUR_PIED_POTELET;
   return {
@@ -291,7 +297,7 @@ function piedDeMontant(p: ProjectParams, mo: Member): Plate {
     holes: [-1, 1].map((sy) => ({ at: { y: sy * ecart, z: 0 }, d: dTrou })),
     pairedWith: null,
     porteur: mo.id,
-    origin: add(mo.start, scale(f.ax, -ep / 2)),
+    origin: add(add(mo.start, scale(f.ax, -ep / 2)), scale(f.ay, centre)),
     u: f.ay,
     v: f.az,
     mark: '',

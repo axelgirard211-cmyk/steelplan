@@ -67,3 +67,31 @@ export function ailesBoulonnees(pr: Profile, bolt: BoltSpec): readonly AileBoulo
       return [];
   }
 }
+
+/** D'où l'atelier trace les positions en travers d'une barre, dans le repère de sa section. */
+export interface LigneDeTrace {
+  readonly y: number;
+  readonly z: number;
+  /** Son nom, tel qu'on l'écrit après « depuis ». */
+  readonly nom: string;
+}
+
+/**
+ * ⚠ Une ligne que l'on peut MARQUER. L'axe d'un I est au milieu de sa hauteur et de
+ * sa semelle ; le centre de gravité d'une cornière ou d'un U n'est nulle part : la
+ * section d'une membrure cotait « 31 depuis l'axe » un trou que le trusquin prend à
+ * 65 du talon.
+ */
+export function ligneDeTrace(pr: Profile): LigneDeTrace {
+  switch (pr.shape) {
+    case 'L':
+      return { y: -pr.cy, z: -pr.cz, nom: 'le talon' };
+    case 'U':
+      return { y: -pr.cy, z: 0, nom: 'le dos de l’âme' };
+    case 'C':
+    case 'Z':
+      return { y: -pr.cy, z: -pr.cz, nom: 'le dos de l’âme et le dessous' };
+    default:
+      return { y: 0, z: 0, nom: 'l’axe du profil' };
+  }
+}

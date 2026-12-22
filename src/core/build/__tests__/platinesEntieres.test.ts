@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_PROJECT as P } from '../../model/defaults';
+import type { ProjectParams } from '../../model/project';
 import { TEMPLATES } from '../../model/templates';
 import { buildProject } from '../buildProject';
 
@@ -9,16 +11,36 @@ import { buildProject } from '../buildProject';
  * de ceux du poteau.
  */
 
-const PLATINES = new Set(['platine-pied', 'platine-tete', 'platine-about', 'gousset-tete']);
+/** Leurs trous suivent des barres obliques : ils ne tombent pas à des millimètres entiers. */
+const OBLIQUES = new Set(['gousset', 'gousset-cv']);
+
+const CAS: readonly (readonly [string, () => ProjectParams])[] = [
+  ...TEMPLATES.map((g) => [g.id, g.build] as const),
+  [
+    'façades percées',
+    () => ({
+      ...P,
+      ouvertures: {
+        enabled: true,
+        profile: 'UPE 160',
+        grade: 'S235',
+        items: [
+          { id: 'P1', face: 'long-pan-gauche', type: 'portail', position: 7000, largeur: 4000, hauteur: 4500, allege: 0 },
+          { id: 'P2', face: 'pignon-est', type: 'porte', position: 6500, largeur: 1000, hauteur: 2200, allege: 0 },
+        ],
+      },
+    }),
+  ],
+];
 const entier = (v: number): boolean => Math.abs(v - Math.round(v)) < 1e-6;
 
 describe('platines au millimètre', () => {
-  for (const g of TEMPLATES) {
-    it(`${g.id} : bords et trous à des millimètres entiers`, () => {
-      const model = buildProject(g.build());
+  for (const [nom, projet] of CAS) {
+    it(`${nom} : bords et trous à des millimètres entiers`, () => {
+      const model = buildProject(projet());
       const fausses = new Set<string>();
       let vues = 0;
-      for (const pl of model.plates.filter((x) => PLATINES.has(x.kind))) {
+      for (const pl of model.plates.filter((x) => !OBLIQUES.has(x.kind))) {
         vues++;
         const [ys, zs] = [pl.outline.map((q) => q.y), pl.outline.map((q) => q.z)];
         const [y0, z1] = [Math.min(...ys), Math.max(...zs)];

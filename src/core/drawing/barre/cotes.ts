@@ -158,5 +158,6 @@ export function noterExtremes(
   const a = (dx: number, ancrage: 'droite' | 'gauche') => (b: DrawScene): void => {
     b.texte(pt(x + dx, y), `maxi ${roundMm(l.max)} — mini ${roundMm(l.min)}`, { hauteur, ancrage });
   };
-  poserAuMieux(s, [a(-1.2, 'droite'), a(1.2, 'gauche')], fenetre);
+  // Une pièce plus courte que sa note : passé les bulles de repère, et le nombre de sa cote.
+  poserAuMieux(s, [a(-1.2, 'droite'), ...[1.2, 8, 14, 20].map((dx) => a(dx, 'gauche'))], fenetre);
 }
