@@ -72,7 +72,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 
 - **Dossier toujours à jour** : il est recalculé à chaque modification, cotes comprises, et numéroté « n/N » au cartouche.
 - **Plans d'ensemble** : vue en plan avec traits de coupe, élévations, quatre façades vues de l'extérieur, coupes, et détails des nœuds réellement présents dans le modèle.
-- **Chantier** : plans de repérage, ordre de montage en cinq phases.
+- **Chantier** : plans de repérage où chaque pièce porte son repère, puis ordre de montage phase par phase, avec la masse, la longueur et l'emplacement de chaque repère (« A3 à A5 », « travées 1-2, 5-6 »), goussets boulonnés compris.
 - **Fondations**, pour le maçon et l'étude béton :
   - implantation des tiges d'ancrage, cotée depuis les axes, avec les diagonales d'équerrage ;
   - scellement de chaque type de pied : tiges cotées depuis les axes, longueur prise dans le béton, dépassement, calage et niveau du béton ;
@@ -82,7 +82,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
   1. commande matière ;
   2. calepinage de débit ;
   3. plan de pièce (débit et perçage) pour chaque repère ;
-  4. imbrication des tôles et tôles à plat cotées ;
+  4. imbrication des tôles, chaque pièce à sa forme et sous son repère, puis tôles à plat avec tous leurs sommets et leurs trous cotés ;
   5. plans d'assemblage, avec symboles de soudure et cordons donnés pièce par pièce ;
   6. gammes de fabrication ;
   7. bon de traitement de surface ;
@@ -90,7 +90,10 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
   9. bordereaux d'expédition par colis.
 - **Nomenclatures et note de pré-dimensionnement** intégrées au dossier, au même indice que les plans.
 - **12 postes** : bureau d'études, approvisionnement, débit, perçage, tôlerie, assemblage et soudage, traitement de surface, contrôle, expédition, montage, couverture et bardage, génie civil. L’étape Plans demande d’abord quel dossier sortir. Chaque poste reçoit un bordereau d'envoi, puis ses planches avec leur numéro dans le dossier complet. Le perçage reçoit en plus son lot DSTV et la tôlerie ses DXF de découpe, annoncés sur le bordereau.
-- **Mise en page normalisée** : cadre ISO 5457, cartouche avec tableau des indices de révision, échelles ISO 5455, traits ISO 128, symboles de soudure NF EN ISO 2553.
+- **Mise en page normalisée** : cadre ISO 5457, cartouche avec tableau des indices de révision, échelles ISO 5455, traits ISO 128, cotation ISO 129-1, symboles de soudure NF EN ISO 2553.
+  - Chaque vue prend la plus grande échelle normalisée qui tient sur sa feuille, A3 ou A2 pour le bâtiment entier.
+  - Aucun trait ne barre un nombre, et les repères se posent dans les blancs du dessin.
+  - Platines, trous et tracés tombent au millimètre entier ; les cornières se cotent depuis leur talon, les U et les Z depuis le dos de leur âme, là où l'on pose l'équerre.
 - **Retouches manuelles** du dessinateur conservées à chaque régénération. Une retouche dont l'entité d'origine a changé est signalée « à revoir » ; elle n'est ni appliquée ni perdue en silence.
 
 ### Nomenclatures, chiffrage et devis
