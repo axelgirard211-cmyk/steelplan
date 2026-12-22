@@ -1,7 +1,7 @@
 import { decimal } from '../math/nombre';
 import { getProfile } from '../catalog/index';
 import { tetesDePalee } from '../build/buildBracing';
-import { gablePostStations } from '../build/buildSecondary';
+import { entraxePotelets } from '../build/secondaire/facades';
 import type { StructuralModel } from '../build/types';
 import type { SteelGradeId } from '../catalog/types';
 import { cutLengths, type Member, type MemberRole } from '../geometry/member';
@@ -81,7 +81,7 @@ export function checkSecondary(
         const n = Math.abs(ligne.nEd);
         const v = Math.abs(ligne.vEd);
         const sans = (effort: number, gamma: number | undefined): number => (gamma ? effort / gamma : 0);
-        pied = { mark: m.mark, n, v, combinaison: ligne.combinaison, poidsPropre: sans(n, comb.factors.G), ventSeul: sans(v, comb.factors.W) };
+        pied = { mark: m.mark, n, v, combinaison: ligne.combinaison, poids: sans(n, comb.factors.G), ventSeul: sans(v, comb.factors.W) };
       }
       // L'attache d'une diagonale se vérifie sous sa traction MAXIMALE, pas sous
       // la combinaison qui gouverne le taux de la barre.
@@ -180,8 +180,10 @@ function verifier(
       const e = model.spacings.purlins;
       if (e <= 0) return null;
       const alpha = (leftSlopeRad(p.grid) + rightSlopeRad(p.grid)) / 2;
-      // Charges par m² de RAMPANT : la bande reprise vaut l'entraxe.
-      const gv = (g('G') * q.gToit * e) / 1000 + g('G') * poidsPropre;
+      // Charges par m² de RAMPANT : la bande reprise vaut l'entraxe. ⚠ La couverture seule :
+      // `gToit` compte déjà les pannes, dont le poids était pris deux fois — et retenait trop
+      // une panne soulevée.
+      const gv = (g('G') * q.gCouverture * e) / 1000 + g('G') * poidsPropre;
       // Charges par m² de PROJECTION : la bande horizontale vaut e·cos α.
       const sv =
         ((g('Q') * q.qToit + g('S') * q.sToit + g('Sacc') * q.sAccToit) * e * Math.cos(alpha)) /
@@ -207,10 +209,10 @@ function verifier(
     case 'lisse': {
       const e = model.spacings.rails;
       if (e <= 0) return null;
-      // Le vent est la charge dimensionnante d'une lisse ; son poids propre la
-      // fléchit dans l'autre plan.
+      // Le vent est la charge dimensionnante d'une lisse ; son poids et celui du
+      // bardage qu'elle tient la fléchissent dans l'autre plan.
       qFort = (g('W') * Math.max(q.wMur, q.wToit) * e) / 1000;
-      qFaible = g('G') * poidsPropre;
+      qFaible = g('G') * (poidsPropre + (q.gBardage * e) / 1000);
       limiteFleche = els && lim.rail > 0 ? L / lim.rail : 0;
       break;
     }
@@ -219,7 +221,8 @@ function verifier(
       const e = entraxePotelets(p);
       qFort = (g('W') * q.wMur * e) / 1000;
       qFaible = 0;
-      nEd = -g('G') * poidsPropre * L; // compression sous son propre poids
+      // Comprimé par son poids et par le pignon qui s'y accroche.
+      nEd = -g('G') * (poidsPropre + (q.gPignon * e) / 1000) * L;
       limiteFleche = els && lim.rail > 0 ? L / lim.rail : 0;
       break;
     }
@@ -385,17 +388,6 @@ function semelleLibreComprimee(
 }
 
 /**
- * Entraxe réel des potelets de pignon (mm).
- *
- * ⚠ Lu sur les potelets POSÉS, pas sur le seul champ « nombre » : en mode
- * entraxe, ce champ ne sert pas, et le calcul chargeait des potelets fictifs —
- * 3 par défaut — quand le pignon en portait 4 ou 5.
- */
-function entraxePotelets(p: ProjectParams): number {
-  return p.grid.span / (gablePostStations(p).length + 1);
-}
-
-/**
  * Réaction d'une lierne, en fraction de q·L (q parallèle au rampant, L la
  * travée de la panne).
  *
@@ -437,7 +429,8 @@ function effortDeTraction(
     // suspend. Cas le plus chargé : celle qui est proche du faîtage.
     const e = model.spacings.purlins;
     const alpha = (leftSlopeRad(p.grid) + rightSlopeRad(p.grid)) / 2;
-    const gv = ((comb.factors.G ?? 0) * q.gToit * e) / 1000;
+    const panne = p.loads.loads.includeSelfWeight ? (getProfile(p.secondary.purlins.profile).G * 9.81) / 1000 : 0;
+    const gv = (comb.factors.G ?? 0) * ((q.gCouverture * e) / 1000 + panne);
     const sv = (((comb.factors.S ?? 0) * q.sToit) * e * Math.cos(alpha)) / 1000;
     const parallele = (gv + sv) * Math.sin(alpha);
     const nPannes = Math.max(1, Math.round(p.grid.span / 2 / Math.max(e, 1)));

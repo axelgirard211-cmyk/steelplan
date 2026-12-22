@@ -109,8 +109,8 @@ export interface AppuiPotelet {
   readonly n: number;
   readonly v: number;
   readonly combinaison: string;
-  /** Poids propre du potelet, sans coefficient. */
-  readonly poidsPropre: number;
+  /** Poids du potelet et du pignon qu'il porte, sans coefficient. */
+  readonly poids: number;
   /** Réaction du vent de pignon, sans coefficient. */
   readonly ventSeul: number;
 }

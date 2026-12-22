@@ -96,8 +96,9 @@ describe('réglage des assemblages', () => {
   it('pose les raidisseurs qui manquent au genou d’un projet ancien', () => {
     /*
      * ⚠ Un fichier d'avant les raidisseurs s'ouvre sans eux, et son genou sort
-     * à 1,21 sous le vent de soulèvement : la compression arrive en tête d'un
-     * poteau qui s'arrête là. Deux tôles suffisent, sans toucher aux boulons.
+     * à 1,20 sous le vent de soulèvement : la compression arrive en tête d'un
+     * poteau qui s'arrête là. Celle du jarret, sous la neige, dépasse de 1 %
+     * l'âme nue. Des raidisseurs aux deux niveaux suffisent, sans toucher aux boulons.
      */
     const c = DEFAULT_PROJECT.connections;
     const ancien: ProjectParams = { ...DEFAULT_PROJECT, connections: { ...c, raidisseurs: { ...c.raidisseurs, bas: false, haut: false } } };
@@ -107,7 +108,10 @@ describe('réglage des assemblages', () => {
     const r3 = dimensionnerAssemblages(ancien);
     expect(r3.insolubles).toEqual([]);
     expect(r3.tauxMax).toBeLessThanOrEqual(1);
-    expect(r3.reglages.map((x) => [x.reglage, x.avant, x.apres])).toEqual([['raidisseurs du poteau en tête', 'aucun', 'soudés']]);
+    expect(r3.reglages.map((x) => [x.reglage, x.avant, x.apres])).toEqual([
+      ['raidisseurs du poteau en tête', 'aucun', 'soudés'],
+      ['raidisseurs du poteau au droit du jarret', 'aucun', 'soudés'],
+    ]);
     expect(r3.projet.connections.rafterToColumn).toEqual(c.rafterToColumn);
   });
 

@@ -8,9 +8,9 @@ import {
   buildFrameModel,
   chargerModele,
   currentFrameX,
-  secondaryLoadKnM2,
 } from '../../analysis/frameModel';
 import { combinations, intensities } from '../../analysis/loadCases';
+import { poidsMort } from '../../analysis/poidsMort';
 import { chi, chiLT, courbes, inertieGauchissement, inertieTorsion, mcr } from '../buckling';
 import { classer, epsilon, mnRd, nRd, vplRd } from '../section';
 import { runChecks } from '../index';
@@ -127,7 +127,7 @@ describe('application des charges', () => {
   const p = projet();
   const model = buildProject(p);
   const fm = buildFrameModel(p, model);
-  const q = intensities(p.loads, secondaryLoadKnM2(p, model));
+  const q = intensities(p.loads, poidsMort(p, model));
 
   it('distingue les surfaces de référence rampant et projection horizontale', () => {
     // Une seule action à la fois, pour isoler la conversion.

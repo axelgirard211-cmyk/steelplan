@@ -187,7 +187,7 @@ describe('potelets', () => {
   it('donnent leur poids propre et le vent sans coefficient', () => {
     for (const a of R.piedsPotelets) {
       expect(a.v / a.ventSeul).toBeCloseTo(1.5, 6);
-      expect(a.n / a.poidsPropre).toBeCloseTo(1.35, 6);
+      expect(a.n / a.poids).toBeCloseTo(1.35, 6);
     }
   });
 });

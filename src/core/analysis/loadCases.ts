@@ -1,5 +1,6 @@
 import type { CasVent } from '../climat/zonesVent';
 import type { LoadModel } from '../model/loads';
+import type { PoidsMort } from './poidsMort';
 
 /**
  * ACTIONS ET COMBINAISONS (EN 1990).
@@ -231,8 +232,16 @@ export function combinaisonsSecondaires(combs: readonly Combination[]): Combinat
  * neige par m² de PROJECTION HORIZONTALE, le vent perpendiculairement à la paroi.
  */
 export interface ActionIntensities {
-  /** Poids propre de couverture, par m² de rampant. */
+  /** Couverture saisie et ossature de toiture, par m² de rampant : ce que porte un portique. */
   readonly gToit: number;
+  /** Couverture saisie seule : une panne la porte, et son propre poids s'y ajoute UNE fois. */
+  readonly gCouverture: number;
+  /** Bardage, par m² de façade : il pend aux lisses. */
+  readonly gBardage: number;
+  /** Lisses, bardage et palées des long pans A et B, par m² de façade. */
+  readonly gMurs: readonly [fileA: number, fileB: number];
+  /** Lisses, bardage et contreventements de pignon, par m² de pignon. */
+  readonly gPignon: number;
   /** Exploitation, par m² de projection horizontale. */
   readonly qToit: number;
   /** Neige, par m² de projection horizontale. */
@@ -250,12 +259,17 @@ export interface ActionIntensities {
   readonly qp: number;
 }
 
-export function intensities(m: LoadModel, gSecondaire: number, qp = 0): ActionIntensities {
+export function intensities(m: LoadModel, poids: PoidsMort, qp = 0): ActionIntensities {
   const l = m.loads;
+  const pese = l.includeSelfWeight;
   return {
-    // La couverture saisie, plus l'ossature secondaire que le modèle connaît :
-    // l'utilisateur n'a pas à ressaisir un poids que le logiciel a déjà calculé.
-    gToit: l.permanent + (m.loads.includeSelfWeight ? gSecondaire : 0),
+    // La couverture saisie, plus tout ce que le modèle sait peser : l'utilisateur
+    // n'a pas à ressaisir un poids que le logiciel a déjà calculé.
+    gToit: l.permanent + (pese ? poids.toiture : 0),
+    gCouverture: l.permanent,
+    gBardage: pese ? poids.bardage : 0,
+    gMurs: pese ? poids.longPans : [0, 0],
+    gPignon: pese ? poids.pignons : 0,
     qToit: l.exploitation,
     sToit: l.neige,
     sAccToit: l.neigeAccidentelle,

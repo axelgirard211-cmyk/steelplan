@@ -1,4 +1,4 @@
-import { chargerModele, currentFrameX, secondaryLoadKnM2 } from '../analysis/frameModel';
+import { chargerModele, currentFrameX } from '../analysis/frameModel';
 import { buildFrameModel, type FrameAnalysisModel, type Segment } from '../analysis/frameModel';
 import {
   internalForces,
@@ -8,6 +8,7 @@ import {
   type Node2,
 } from '../analysis/frame2d';
 import { actionsElementaires, combinaisonsSecondaires, combinations, intensities, type CasNeige, type Combination } from '../analysis/loadCases';
+import { poidsMort } from '../analysis/poidsMort';
 import { chargesClimatiques, modeleDeCharges } from '../climat/index';
 import { casDeVent } from '../climat/zonesVent';
 import type { StructuralModel } from '../build/types';
@@ -70,7 +71,8 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
   const qp = p.site.mode === 'eurocode' ? chargesClimatiques(p).vent.qp : 0;
   const neiges: CasNeige[] = p.grid.roofType === 'bipente' ? ['uniforme', 'reduitGauche', 'reduitDroite'] : ['uniforme'];
   const combs = combinations(charges, { neiges, ...(qp > 0 ? { vents: casDeVent() } : {}) });
-  const q = intensities(charges, secondaryLoadKnM2(p, model), qp);
+  const poids = poidsMort(p, model);
+  const q = intensities(charges, poids, qp);
 
   /*
    * Portiques à vérifier, et la bande de toiture que chacun reprend.
@@ -230,7 +232,7 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
     nonVerifiables: secondaire.exclus,
     byMark,
     combinations: combs,
-    hypotheses: complet ? hypotheses(p, model, pireSensibilite) : [],
+    hypotheses: complet ? hypotheses(p, model, poids, pireSensibilite) : [],
     secondOrdre: pireSensibilite,
     chargesSaisies: p.site.mode === 'manuel',
     maxRatio: lines.reduce((m, l) => Math.max(m, l.ratio), 0),
