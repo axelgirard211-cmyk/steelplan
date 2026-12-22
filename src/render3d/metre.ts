@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Projeter, Traceur } from './calque';
+import type { Champ } from './champ';
 import type { Touche } from './cueillette';
 import type { PieceVue } from './pieces';
 import { NATURE } from './geometrie/solide';
@@ -110,6 +111,15 @@ export class Metre implements Traceur {
 
   get utile(): boolean {
     return this.faites.length > 0 || this.premier !== null || this.vise !== null;
+  }
+
+  /** Point de mesure sous le pointeur, accroché à ce qui l'entoure. */
+  chercher(champ: Champ, x: number, y: number): PointMesure | null {
+    const t = champ.viser(x, y);
+    const piece = t && champ.pieces[t.rang];
+    if (!piece) return null;
+    this.face = champ.regard.axeDeFace();
+    return accrocher(piece, t, { x, y }, champ.projeter(), (p) => champ.recul(p));
   }
 
   /** Point sous le pointeur, avant le clic. */

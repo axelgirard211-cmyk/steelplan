@@ -50,6 +50,22 @@ describe('regard', () => {
     }
   });
 
+  it.each(FUITES)('projette comme la caméra, et comme l’inverse du rayon (fuite %s)', (fuite) => {
+    const r = regard(fuite);
+    const taille = { l: 1_700, h: 1_000 };
+    const vers = r.projection(taille);
+    for (const p of POINTS) {
+      const [e, c] = [vers(p), voir(r, p)];
+      if (!e) throw new Error('hors de la vue');
+      expect(e.x).toBeCloseTo(((c.x + 1) / 2) * taille.l, 1);
+      expect(e.y).toBeCloseTo(((1 - c.y) / 2) * taille.h, 1);
+      expect(r.tirer(e.x, e.y, taille).distanceToPoint(p)).toBeLessThan(0.01);
+    }
+    // Derrière l'œil, rien ne se voit — sauf sans fuite, où l'œil est à l'infini.
+    const derriere = r.oeil().addScaledVector(r.axes().vers, 1_000);
+    expect(vers(derriere) === null).toBe(!r.parallele);
+  });
+
   it.each(FUITES)('change de cible sans changer l’image (fuite %s)', (fuite) => {
     const r = regard(fuite);
     const avant = POINTS.map((p) => voir(r, p));

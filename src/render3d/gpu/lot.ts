@@ -100,6 +100,32 @@ export class Lot {
     g.setDrawRange(p.index, p.solide.indices.length);
   }
 
+  /**
+   * Fait de `g` les surfaces de plusieurs pièces, leurs indices mis bout à bout.
+   *
+   * ⚠ `g` emprunte les sommets du lot et garde un index à elle, qui ne fait que
+   * grandir. La libérer pour la refaire emporterait aussi les sommets de tout le
+   * bâtiment : la carte ne sait pas qu'ils sont partagés.
+   */
+  extraireTout(g: THREE.BufferGeometry, rangs: readonly number[]): void {
+    const plages = rangs.flatMap((k) => this.plages[k] ?? []);
+    const n = plages.reduce((s, p) => s + p.solide.indices.length, 0);
+    let suite = g.getIndex();
+    if (!suite || suite.array.length < n) suite = tampon(new Uint32Array(Math.ceil(n * MARGE)), 1);
+    let d = 0;
+    for (const { index, solide } of plages) {
+      const l = solide.indices.length;
+      (suite.array as Uint32Array).set((this.index.array as Uint32Array).subarray(index, index + l), d);
+      d += l;
+    }
+    suite.clearUpdateRanges();
+    baliser(suite, 0, n);
+    g.setAttribute('position', this.sommets);
+    g.setAttribute('normale', this.normales);
+    g.setIndex(suite);
+    g.setDrawRange(0, n);
+  }
+
   private memesTailles(solides: readonly Solide[]): boolean {
     return (
       solides.length === this.plages.length &&

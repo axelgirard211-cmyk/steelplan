@@ -33,7 +33,7 @@ function saisir(y: number, z: number, dx: number, dy: number): PointMesure {
   if (!e) throw new Error('hors de la vue');
   const souris = { x: e.x + dx, y: e.y + dy };
   const point = surLaPlatine(y, z).add(new THREE.Vector3(dx / 2, -dy / 2, 0));
-  return accrocher(piece, { rang: 0, t: 0, point }, souris, vers, (p) => 2_000 + o.z - p.z);
+  return accrocher(piece, { rang: 0, t: 0, facette: 0, point }, souris, vers, (p) => 2_000 + o.z - p.z);
 }
 
 const enPlan = (a: THREE.Vector3, b: THREE.Vector3): number => Math.hypot(a.x - b.x, a.y - b.y);
@@ -62,7 +62,7 @@ describe('mètre', () => {
   it('prend le point visé loin de tout repère, et n’accroche pas ce qu’on ne voit pas', () => {
     const e = vers(surLaPlatine(y1, z1));
     const point = surLaPlatine(y1, z1);
-    const cache = accrocher(piece, { rang: 0, t: 0, point }, e as { x: number; y: number }, vers, () => null);
+    const cache = accrocher(piece, { rang: 0, t: 0, facette: 0, point }, e as { x: number; y: number }, vers, () => null);
     expect(cache.accroche).toBe('face');
     expect(cache.p).toBe(point);
   });

@@ -246,7 +246,7 @@ export class Session implements Poste {
       if (d.attend === 'point') this.dernierPoint = v.p;
       return this.repondre({ type: 'point', visee: v });
     }
-    if (v.sous) this.prendre([v.sous.id], geste);
+    if (v.sous) this.prendre([v.sous.id, ...(v.sous.avec ?? [])], geste);
     else if (!d && geste !== 'retirer') this.choisir([]);
   }
 

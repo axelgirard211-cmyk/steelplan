@@ -46,6 +46,8 @@ export interface PieceVue {
    * soude est affichée. Vide pour une pièce du modèle, qui ne suit qu'elle-même.
    */
   readonly suit: readonly string[];
+  /** Ce que l'on désigne en la cliquant : elle-même ; ou, sous un cordon, toutes les soudures qu'il montre. */
+  readonly vaut: readonly string[];
 }
 
 /** Hors du mode réaliste, une teinte mate : la couleur lue est celle de la légende. */
@@ -68,11 +70,11 @@ const CORDON_MAT: Surface = { ...mate(0x7a7f85), motif: MOTIF.cordon };
 /** Boulonnerie zinguée. */
 export const SURFACE_BOULON: Surface = surfaceDe(ACIER_BOULON);
 
-export function piece(id: string, famille: Famille, f: Forme, aspect: Aspect, suit: readonly string[] = []): PieceVue {
+export function piece(id: string, famille: Famille, f: Forme, aspect: Aspect, suit: readonly string[] = [], vaut: readonly string[] = [id]): PieceVue {
   const solide = solideDe(f);
   // x est l'axe d'une barre et l'épaisseur d'une tôle : la largeur est en travers.
   const finesse = Math.min(solide.max[1] - solide.min[1], solide.max[2] - solide.min[2]);
-  return { id, famille, solide, pose: f.pose, aspect, finesse, suit };
+  return { id, famille, solide, pose: f.pose, aspect, finesse, suit, vaut };
 }
 
 /** Barres, jarrets, tôles et cordons du modèle, prêts à dessiner. */
@@ -100,7 +102,7 @@ export function piecesDuModele(model: StructuralModel): PieceVue[] {
   }
   for (const c of cordonsDe(model)) {
     out.push(
-      piece(c.soudures[0] ?? '', 'cordon', c, (mode) => (mode === 'realiste' ? CORDON : CORDON_MAT), c.entre),
+      piece(c.soudures[0] ?? '', 'cordon', c, (mode) => (mode === 'realiste' ? CORDON : CORDON_MAT), c.entre, c.soudures),
     );
   }
   oublierFormes(new Set(out.map((p) => p.solide)).size);

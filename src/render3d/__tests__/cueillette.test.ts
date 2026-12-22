@@ -95,6 +95,35 @@ describe('cueillette', () => {
     expect(comparer({ n: { x: -1, y: 0, z: 0 }, d: -milieu.x })).toBeGreaterThan(15);
   });
 
+  it('rend la normale de la face touchée, sortant du métal', () => {
+    c.couper(null);
+    let vues = 0;
+    for (const r of RAYONS) {
+      const t = c.toucher(r);
+      if (!t) continue;
+      vues += 1;
+      const n = c.normale(t);
+      expect(n.length()).toBeCloseTo(1, 6);
+      // On touche une face par devant, jamais par derrière.
+      expect(n.dot(r.direction)).toBeLessThan(0);
+      // Un pas en arrière de la face, on est hors du métal ; un pas en avant, dedans.
+      const dehors = new THREE.Ray(t.point.clone().addScaledVector(n, 0.5), n.clone().negate());
+      expect(c.toucher(dehors)?.t ?? Infinity).toBeLessThan(0.6);
+    }
+    expect(vues).toBeGreaterThan(50);
+
+    // La section tranchée regarde du côté de ce qu'on a retiré.
+    const milieu = BOITE.getCenter(new THREE.Vector3());
+    c.couper({ n: { x: 0, y: 0, z: 1 }, d: 3_000 });
+    const poteau = PIECES.findIndex((p) => p.id === '1-PG');
+    const o = (PIECES[poteau] as PieceVue).pose.o;
+    const t = c.toucher(new THREE.Ray(new THREE.Vector3(o.x + 1.3, o.y + 0.7, milieu.z + 20_000), new THREE.Vector3(0, 0, -1)));
+    expect(t?.rang).toBe(poteau);
+    expect(t?.facette).toBe(-1);
+    expect(t && c.normale(t).z).toBe(1);
+    c.couper(null);
+  });
+
   it('ignore les pièces masquées, et rattrape une pièce fine à quelques pixels', () => {
     c.couper(null);
     const r = RAYONS.find((x) => c.toucher(x)) as THREE.Ray;

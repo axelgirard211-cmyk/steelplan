@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Projeter } from './calque';
 
 /**
  * REGARD — d'où l'on voit le bâtiment, et ce qu'un geste y change.
@@ -110,6 +111,30 @@ export class Regard {
   /** Rayon qui passe par un pixel de la vue, compté du coin supérieur gauche. */
   tirer(x: number, y: number, { l, h }: { readonly l: number; readonly h: number }): THREE.Ray {
     return this.rayon((2 * x) / l - 1, 1 - (2 * y) / h, l / h);
+  }
+
+  /** Profondeur d'un point devant l'œil (mm) ; négative s'il est derrière. Sans fuite, tout est devant. */
+  profondeur(): (p: THREE.Vector3) => number {
+    if (this.parallele) return () => 1;
+    const [{ vers }, o] = [this.axes(), this.oeil()];
+    const k = vers.dot(o);
+    return (p) => k - vers.dot(p);
+  }
+
+  /**
+   * Où se voit un point, en pixels : l'inverse de `tirer`. Les axes du regard ne sont
+   * calculés qu'une fois ; on y passe ensuite des milliers de points.
+   */
+  projection({ l, h }: { readonly l: number; readonly h: number }): Projeter {
+    const { droite, haut } = this.axes();
+    const [devant, o] = [this.profondeur(), this.parallele ? this.cible.clone() : this.oeil()];
+    const [u0, v0] = [droite.dot(o), haut.dot(o)];
+    const demi = (this.parallele ? this.distance : this.fuite) * DEMI_CHAMP;
+    return (p) => {
+      const w = devant(p) * demi;
+      if (w <= 0) return null;
+      return { x: l / 2 + ((droite.dot(p) - u0) / w) * (h / 2), y: h / 2 - ((haut.dot(p) - v0) / w) * (h / 2) };
+    };
   }
 
   /** Point sous un point de l'écran, à la même profondeur qu'un repère. */

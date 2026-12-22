@@ -190,9 +190,9 @@ export class Moteur {
     this.table.allumer(rang, lueur);
   }
 
-  /** Pièces à entourer d'un contour : la choisie, la survolée. */
-  marquer(choisie: number | null, survolee: number | null): void {
-    this.contour.marquer(this.lot, choisie, survolee);
+  /** Pièces à entourer d'un contour : les choisies, les survolées. */
+  marquer(choisies: readonly number[], survolees: readonly number[]): void {
+    this.contour.marquer(this.lot, choisies, survolees);
   }
 
   /* ---------------- Coupe ---------------- */

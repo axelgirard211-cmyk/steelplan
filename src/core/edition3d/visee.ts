@@ -6,9 +6,10 @@ import { add, cross, distance, dot, EX, EY, EZ, scale, sub, type Vec3 } from '..
  */
 
 export type NatureDePoint =
-  /** Bout, ou milieu, de l'axe d'une barre. */
+  /** Bout, ou milieu, de l'axe d'une barre ; ou un point de cet axe, à une distance ronde du bout. */
   | 'extremite'
   | 'milieu'
+  | 'axe'
   /** Angle d'une pièce ; centre d'un trou ; milieu d'une arête ; point d'une arête. */
   | 'sommet'
   | 'centre'
@@ -26,6 +27,7 @@ export type NatureDePoint =
 export const LIBELLE_NATURE: Readonly<Record<NatureDePoint, string>> = {
   extremite: 'Extrémité',
   milieu: 'Milieu',
+  axe: 'Sur l’axe',
   sommet: 'Angle',
   centre: 'Centre du trou',
   'milieu-arete': 'Milieu de l’arête',
@@ -39,6 +41,8 @@ export const LIBELLE_NATURE: Readonly<Record<NatureDePoint, string>> = {
 /** Pièce sous le pointeur, avec la face qu'il touche. */
 export interface PieceVisee {
   readonly id: string;
+  /** Ce que l'on désigne avec elle : les autres soudures du même cordon. */
+  readonly avec?: readonly string[];
   readonly point: Vec3;
   /** Normale de la face, sortant du métal. */
   readonly normale: Vec3;

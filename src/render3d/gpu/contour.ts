@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { COULEUR_SELECTION } from '../colorMaps';
-import type { Lot } from './lot';
+import type { Lot, Plage } from './lot';
 import { PREMULTIPLIE, teinteEcran, type Matieres } from './matieres';
 import { PIXEL_CONTOUR, SOMMET_ECRAN } from './nuanceurs/decor';
 import { PIXEL_MASQUE, SOMMET_NU } from './nuanceurs/pieces';
@@ -8,7 +8,7 @@ import { dessinerPlein } from './plein';
 import { ETAT } from './table';
 
 /**
- * CONTOUR des pièces choisie et survolée, vu à TRAVERS les autres.
+ * CONTOUR des pièces choisies et de la pièce survolée, vu à TRAVERS les autres.
  *
  * ⚠ Teinter une panne prise entre deux tôles ne montrait rien : on n'en voyait que
  * la tranche. Son contour entier dit où elle passe et jusqu'où elle va. Et le
@@ -22,8 +22,10 @@ export class Contour {
   private readonly masque: THREE.WebGLRenderTarget;
   private readonly scene = new THREE.Scene();
   private readonly trait: THREE.RawShaderMaterial;
-  /** Une pièce par marque : la choisie, puis la survolée. */
-  private readonly marques: { readonly mesh: THREE.Mesh; rang: number | null }[];
+  /** Deux marques : les pièces choisies, puis celles que l'on survole. */
+  private readonly marques: readonly Marque[];
+  /** Pièces choisies dont la marque est à jour. */
+  private choisies: { readonly lot: readonly Plage[]; readonly rangs: readonly number[] } = { lot: [], rangs: [] };
 
   constructor(matieres: Matieres) {
     this.masque = new THREE.WebGLRenderTarget(1, 1, { format: THREE.RGFormat, samples: 4, depthBuffer: false });
@@ -42,7 +44,7 @@ export class Contour {
       mesh.frustumCulled = false;
       mesh.visible = false;
       this.scene.add(mesh);
-      return { mesh, rang: null };
+      return { mesh, seule: mesh.geometry, plusieurs: new THREE.BufferGeometry() };
     });
     this.trait = new THREE.RawShaderMaterial({
       glslVersion: THREE.GLSL3,
@@ -68,17 +70,18 @@ export class Contour {
   }
 
   /** Pièces à entourer, par leur rang dans le lot. */
-  marquer(lot: Lot, choisie: number | null, survolee: number | null): void {
-    [choisie, survolee === choisie ? null : survolee].forEach((rang, k) => {
-      const m = this.marques[k] as { mesh: THREE.Mesh; rang: number | null };
-      m.rang = rang;
-      m.mesh.visible = rang !== null;
-      if (rang !== null) lot.extraire(m.mesh.geometry, rang);
-    });
+  marquer(lot: Lot, choisies: readonly number[], survolees: readonly number[]): void {
+    const [choix, survol] = this.marques as [Marque, Marque];
+    // Le survol change à chaque mouvement, la sélection non : on ne la recompose que pour elle.
+    if (this.choisies.lot !== lot.plages || this.choisies.rangs !== choisies) {
+      this.choisies = { lot: lot.plages, rangs: choisies };
+      extraire(lot, choix, choisies);
+    }
+    extraire(lot, survol, survolees.filter((k) => !choisies.includes(k)));
   }
 
   dessiner(renderer: THREE.WebGLRenderer, camera: THREE.Camera, cible: THREE.WebGLRenderTarget | null): void {
-    if (this.marques.every((m) => m.rang === null)) return;
+    if (this.marques.every((m) => !m.mesh.visible)) return;
     renderer.setRenderTarget(this.masque);
     renderer.clear(true, false, false);
     renderer.render(this.scene, camera);
@@ -88,8 +91,25 @@ export class Contour {
   dispose(): void {
     this.masque.dispose();
     this.trait.dispose();
-    for (const { mesh } of this.marques) mesh.geometry.dispose();
+    for (const { seule, plusieurs } of this.marques) {
+      seule.dispose();
+      plusieurs.dispose();
+    }
   }
+}
+
+/** Une pièce seule se dessine sur l'index du lot ; plusieurs ont le leur. */
+interface Marque {
+  readonly mesh: THREE.Mesh;
+  readonly seule: THREE.BufferGeometry;
+  readonly plusieurs: THREE.BufferGeometry;
+}
+
+function extraire(lot: Lot, { mesh, seule, plusieurs }: Marque, rangs: readonly number[]): void {
+  mesh.visible = rangs.length > 0;
+  mesh.geometry = rangs.length > 1 ? plusieurs : seule;
+  if (rangs.length > 1) lot.extraireTout(plusieurs, rangs);
+  else if (rangs.length === 1) lot.extraire(seule, rangs[0] as number);
 }
 
 function opaque(couleur: number, a: number): THREE.Vector4 {

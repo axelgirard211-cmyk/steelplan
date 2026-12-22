@@ -17,6 +17,8 @@ export interface Touche {
   readonly rang: number;
   readonly point: THREE.Vector3;
   readonly t: number;
+  /** Triangle touché, par la place de son premier indice ; −1 : la section tranchée par la coupe. */
+  readonly facette: number;
 }
 
 interface Cible {
@@ -82,13 +84,31 @@ export class Cueillette {
     });
     enfilees.sort((x, y) => x.t - y.t);
 
-    let mieux: { rang: number; t: number } | null = null;
+    let mieux: Omit<Touche, 'point'> | null = null;
     for (const e of enfilees) {
       if (mieux && e.t > mieux.t) break;
-      const t = percuter((this.cibles[e.rang] as Cible).solide, e.rayon, de, mieux?.t ?? a);
-      if (t !== null) mieux = { rang: e.rang, t };
+      const x = percuter((this.cibles[e.rang] as Cible).solide, e.rayon, de, mieux?.t ?? a);
+      if (x) mieux = { rang: e.rang, ...x };
     }
     return mieux && { ...mieux, point: r.at(mieux.t, new THREE.Vector3()) };
+  }
+
+  /** Normale de la face touchée, sortant du métal. */
+  normale(t: Touche): THREE.Vector3 {
+    const { solide: s, pose } = this.cibles[t.rang] as Cible;
+    if (t.facette < 0) {
+      const { n } = this.plan as Plan;
+      return new THREE.Vector3(n.x, n.y, n.z);
+    }
+    const sommet = (k: number): THREE.Vector3 => new THREE.Vector3().fromArray(s.positions, (s.indices[t.facette + k] as number) * 3);
+    const [a, b, c] = [sommet(0), sommet(1), sommet(2)];
+    // Les faces sont tournées hors du métal : trigonométriques, vues de dehors.
+    const q = b.sub(a).cross(c.sub(a));
+    return new THREE.Vector3()
+      .addScaledVector(pose.x as THREE.Vector3, q.x)
+      .addScaledVector(pose.y as THREE.Vector3, q.y)
+      .addScaledVector(pose.z as THREE.Vector3, q.z)
+      .normalize();
   }
 }
 
@@ -128,10 +148,10 @@ function entree(s: Solide, r: Float64Array, de: number, a: number): number | nul
  * dans le métal : c'est la section tranchée par la coupe, et c'est elle qu'on
  * touche, pas la paroi du fond.
  */
-function percuter(s: Solide, r: Float64Array, de: number, a: number): number | null {
+function percuter(s: Solide, r: Float64Array, de: number, a: number): { readonly t: number; readonly facette: number } | null {
   const { positions: p, indices: idx } = s;
   const [ox, oy, oz, dx, dy, dz] = r as unknown as [number, number, number, number, number, number];
-  let mieux = Infinity;
+  let [mieux, facette] = [Infinity, -1];
   let parois = 0;
   for (let k = 0; k < idx.length; k += 3) {
     const i = (idx[k] as number) * 3, j = (idx[k + 1] as number) * 3, l = (idx[k + 2] as number) * 3;
@@ -150,8 +170,11 @@ function percuter(s: Solide, r: Float64Array, de: number, a: number): number | n
     const t = (vx * qx + vy * qy + vz * qz) / det;
     if (t <= de) continue;
     parois += 1;
-    if (t < mieux) mieux = t;
+    if (t < mieux) {
+      mieux = t;
+      facette = k;
+    }
   }
-  if (de > 0 && parois % 2 === 1) return de < a ? de : null;
-  return mieux < a ? mieux : null;
+  if (de > 0 && parois % 2 === 1) return de < a ? { t: de, facette: -1 } : null;
+  return mieux < a ? { t: mieux, facette } : null;
 }

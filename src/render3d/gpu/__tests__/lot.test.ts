@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Tailleur, type Solide } from '../../geometrie/solide';
 import { Lot } from '../lot';
@@ -35,6 +36,10 @@ function lire(l: Lot): { rang: number; points: number[][] }[] {
   }
   return out;
 }
+
+/** Rangs des pièces que dessine une géométrie tirée du lot, triangle par triangle. */
+const rangsDe = (g: THREE.BufferGeometry): number[] =>
+  Array.from({ length: g.drawRange.count / 3 }, (_, k) => g.getAttribute('position').getW(g.getIndex()?.getX(g.drawRange.start + k * 3) as number));
 
 describe('lot', () => {
   it('range les solides bout à bout, chacun sous son rang', () => {
@@ -97,5 +102,24 @@ describe('table des pièces', () => {
     expect(lue(t, 3).slice(12, 20)).toEqual([1, 1, 1, ETAT.fantome, 0.5, 0.25, MOTIF.zinc, 1]);
     expect(t.reserver(5000)).toBe(true);
     expect(lue(t, 3).slice(12, 20)).toEqual([1, 1, 1, ETAT.fantome, 0.5, 0.25, MOTIF.zinc, 1]);
+  });
+
+  it('extrait une pièce sur l’index du lot, plusieurs sur le leur, sans recopier un sommet', () => {
+    const l = new Lot();
+    l.composer([solide(10), solide(20, 2), solide(30)]);
+    const [une, trois] = [new THREE.BufferGeometry(), new THREE.BufferGeometry()];
+    l.extraire(une, 1);
+    expect(rangsDe(une)).toEqual([1, 1, 1, 1, 1, 1]);
+    expect(une.getIndex()).toBe(l.surfaces.getIndex());
+    l.extraireTout(trois, [2, 0]);
+    expect(rangsDe(trois)).toEqual([2, 2, 2, 2, 0, 0, 0, 0]);
+    expect(trois.getAttribute('position')).toBe(l.surfaces.getAttribute('position'));
+    // Une sélection qui se réduit garde sa place : rien n'est réalloué.
+    const index = trois.getIndex();
+    l.extraireTout(trois, [0, 1]);
+    expect(trois.getIndex()).toBe(index);
+    expect(rangsDe(trois)).toEqual([0, 0, 0, 0, 1, 1, 1, 1, 1, 1]);
+    l.extraireTout(trois, [0, 1, 2]);
+    expect(rangsDe(trois)).toHaveLength(14);
   });
 });

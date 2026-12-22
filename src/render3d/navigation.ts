@@ -9,6 +9,8 @@ import { Regard } from './regard';
  *  - molette ou pincement : zoomer vers le pointeur ;
  *  - flèches, + et − quand la vue a le clavier.
  *
+ * Là où l'on dessine, le bouton gauche est à l'outil : `geste` en décide.
+ *
  * Un geste vif se prolonge un peu et s'éteint ; un changement de vue se parcourt
  * au lieu de sauter — on sait alors d'où l'on vient. L'un et l'autre s'effacent si
  * le système demande moins d'animations.
@@ -23,6 +25,8 @@ export interface Rappels {
   surChangement(): void;
   /** L'utilisateur prend la main, pour tourner ou non. */
   surGeste(tourne: boolean): void;
+  /** Ce que fait à la vue le glissé qui commence ; `null` : rien, il est à un autre. */
+  geste?(e: PointerEvent): Geste | null;
 }
 
 /** Un glissé de moins de quatre pixels est un clic. */
@@ -36,7 +40,10 @@ const TRANSITION = 480;
 /** Temps que met la perspective à paraître ou à s'effacer (ms). */
 const FUITE = 260;
 
-type Geste = 'tourner' | 'glisser';
+export type Geste = 'tourner' | 'glisser';
+
+/** Dans une vue que l'on regarde : le bouton gauche tourne, les autres déplacent. */
+const gesteOrdinaire = (e: PointerEvent): Geste => (e.shiftKey || e.ctrlKey || (e.buttons & 1) === 0 ? 'glisser' : 'tourner');
 
 interface Vol {
   readonly de: Regard;
@@ -51,6 +58,8 @@ export class Navigation {
   private readonly doigts = new Map<number, { x: number; y: number }>();
   private depart = { x: 0, y: 0 };
   private geste: Geste | null = null;
+  /** Le glissé en cours est à un outil : la vue n'y touche pas, quoi qu'il devienne. */
+  private cede = false;
   private pivot = new THREE.Vector3();
   /** Vitesse de rotation (rad/ms) au lâcher. */
   private readonly elan = { azimut: 0, site: 0, t: 0 };
@@ -175,6 +184,7 @@ export class Navigation {
     const p = this.position(e);
     this.doigts.set(e.pointerId, p);
     this.depart = p;
+    this.cede = false;
     this.arreter();
     if (this.doigts.size === 2) {
       const m = this.milieu();
@@ -201,12 +211,16 @@ export class Navigation {
       return;
     }
     if (!this.geste) {
-      if (Math.hypot(p.x - this.depart.x, p.y - this.depart.y) <= GLISSE) return;
-      const deplacer = e.shiftKey || e.ctrlKey || (e.buttons & 1) === 0;
-      this.saisir(this.depart.x, this.depart.y, !deplacer);
-      this.geste = deplacer ? 'glisser' : 'tourner';
+      if (this.cede || Math.hypot(p.x - this.depart.x, p.y - this.depart.y) <= GLISSE) return;
+      const geste = (this.r.geste ?? gesteOrdinaire)(e);
+      if (!geste) {
+        this.cede = true;
+        return;
+      }
+      this.saisir(this.depart.x, this.depart.y, geste === 'tourner');
+      this.geste = geste;
       this.dom.setPointerCapture(e.pointerId);
-      this.dom.style.cursor = deplacer ? 'move' : 'grabbing';
+      this.dom.style.cursor = geste === 'glisser' ? 'move' : 'grabbing';
     }
     const [dx, dy] = [p.x - avant.x, p.y - avant.y];
     this.doigts.set(e.pointerId, p);
