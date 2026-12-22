@@ -32,6 +32,8 @@
 .cadre-3d {
   position: relative;
   flex: 1;
+  /* Les bandeaux se règlent sur la largeur de la vue (`cqw`), pas sur celle de la fenêtre. */
+  container-type: inline-size;
   min-height: 0;
   display: flex;
   --verre: color-mix(in srgb, var(--fond-panneau) 90%, transparent);
@@ -214,13 +216,21 @@
   box-shadow: none;
 }
 
+/* La règle prend ce que les boutons lui laissent, pour que tout tienne sur une ligne. */
 .bandeau-3d input[type='range'] {
-  width: clamp(110px, 18vw, 240px);
+  width: clamp(80px, 100cqw - 680px, 240px);
   accent-color: var(--accent);
 }
 
+/* Fenêtre étroite : ce qui va ensemble passe à la ligne ensemble. */
+.bandeau-3d .d-un-tenant {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* La position change sans cesse sous le curseur : le bandeau ne doit pas bouger. */
-.bandeau-3d [aria-label='Position de la coupe'] ~ output {
+.bandeau-3d .position-de-coupe {
   min-width: 17ch;
 }
 

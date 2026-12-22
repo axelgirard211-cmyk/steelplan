@@ -71,26 +71,30 @@ export function BandeauCoupe({
           </button>
         ))}
       </div>
-      {clip.axis === 'x' && fleche(-1)}
-      <input
-        type="range"
-        aria-label="Position de la coupe"
-        min={min}
-        max={max}
-        step={10}
-        value={clip.position}
-        onChange={(e) => setClip({ ...clip, position: Number(e.target.value) })}
-      />
-      {clip.axis === 'x' && fleche(1)}
-      <output className="chiffres">
+      <span className="d-un-tenant">
+        {clip.axis === 'x' && fleche(-1)}
+        <input
+          type="range"
+          aria-label="Position de la coupe"
+          min={min}
+          max={max}
+          step={10}
+          value={clip.position}
+          onChange={(e) => setClip({ ...clip, position: Number(e.target.value) })}
+        />
+        {clip.axis === 'x' && fleche(1)}
+      </span>
+      <output className="chiffres position-de-coupe">
         {mm(clip.position)} mm{clip.axis === 'x' && portique >= 0 ? ` · portique ${portique + 1}` : ''}
       </output>
-      <button type="button" className="plat" onClick={() => setClip({ ...clip, flipped: !clip.flipped })} title="Garder l’autre côté">
-        Inverser
-      </button>
-      <button type="button" className="fermer" onClick={() => setClip(null)} title="Retirer la coupe" aria-label="Retirer la coupe">
-        ×
-      </button>
+      <span className="d-un-tenant">
+        <button type="button" className="plat" onClick={() => setClip({ ...clip, flipped: !clip.flipped })} title="Garder l’autre côté">
+          Inverser
+        </button>
+        <button type="button" className="fermer" onClick={() => setClip(null)} title="Retirer la coupe" aria-label="Retirer la coupe">
+          ×
+        </button>
+      </span>
     </div>
   );
 }
