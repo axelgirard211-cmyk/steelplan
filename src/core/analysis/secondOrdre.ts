@@ -198,6 +198,12 @@ function descenteEtTetes(
   const tetes: number[] = [];
   let hauteur = 0;
   for (const i of appuis) {
+    const sommet = fm.sommets?.get(i);
+    if (sommet !== undefined) {
+      if (!tetes.includes(sommet)) tetes.push(sommet);
+      hauteur = Math.max(hauteur, (fm.nodes[sommet]?.z ?? 0) - zAppui);
+      continue;
+    }
     const yA = fm.nodes[i]?.y ?? 0;
     let meilleur = i;
     let zMax = fm.nodes[i]?.z ?? 0;

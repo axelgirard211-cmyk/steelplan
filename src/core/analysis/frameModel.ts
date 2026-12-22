@@ -1,12 +1,14 @@
 import { getProfile } from '../catalog/index';
 import type { StructuralModel } from '../build/types';
-import { cutLengths, type MemberRole } from '../geometry/member';
+import { cutLengths, type Member, type MemberRole } from '../geometry/member';
 import { frameStations, roofArea, roofNormal, roofSide } from '../model/grid';
 import { ventSurPortique, type VentSurPortique } from '../climat/zonesVent';
 import type { ProjectParams } from '../model/project';
 import type { Element2, Frame2dInput, Node2, Support } from './frame2d';
 import { APPUI_ENCASTRE, APPUI_ROTULE } from './frame2d';
 import type { ActionId, ActionIntensities, Combination } from './loadCases';
+import { dansLePlan, ROLES_PORTIQUE, ROLES_TOITURE, type PlanDePortique } from './plans';
+import { ramenerAuxNoeuds, sommetsDesPoteaux, type Assemblees } from './retouches';
 import { forcesImperfection } from './secondOrdre';
 
 /**
@@ -27,21 +29,6 @@ import { forcesImperfection } from './secondOrdre';
  */
 
 const E_ACIER = 210_000; // N/mm²
-
-/** Rôles qui appartiennent au plan d'un portique. */
-const ROLES_PORTIQUE: readonly MemberRole[] = [
-  'poteau',
-  'traverse',
-  // Le porte-à-faux de rive : sans lui, le portique perdrait la charge du débord.
-  'console',
-  'membrure-sup',
-  'membrure-inf',
-  'montant',
-  'diagonale',
-];
-
-/** Rôles qui reçoivent directement la charge de toiture. */
-const ROLES_TOITURE: readonly MemberRole[] = ['traverse', 'console', 'membrure-sup'];
 
 /**
  * Rôles articulés à leurs deux abouts : les barres de triangulation.
@@ -102,6 +89,12 @@ export interface FrameAnalysisModel {
    * lire les flèches, ne comptent pas — ils ne tiennent rien.
    */
   readonly memberPanelLength: ReadonlyMap<string, number>;
+  /** Bande du bâtiment reprise, depuis le pignon le plus proche (mm) ; celle d'un portique type sinon. */
+  readonly bande?: readonly [number, number];
+  /** Emprise du portique entier, quand on n'en calcule qu'un morceau (mm). */
+  readonly emprise?: readonly [number, number];
+  /** Appui → tête de son poteau, quand la main a pu le pencher ou le couper. */
+  readonly sommets?: ReadonlyMap<number, number>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -143,25 +136,24 @@ export function secondaryLoadKnM2(p: ProjectParams, model: StructuralModel): num
  * les FLÈCHES, qu'on lit sur les déplacements des nœuds intermédiaires. C'est
  * plus sûr que d'intégrer la déformée à la main.
  */
-export function buildFrameModel(
+export function buildFrameModel(p: ProjectParams, model: StructuralModel, x = currentFrameX(p)): FrameAnalysisModel {
+  return modeleDuPlan(p, { x, barres: model.members.filter((m) => ROLES_PORTIQUE.includes(m.role) && dansLePlan(m, x)) });
+}
+
+/**
+ * Le modèle de calcul d'un plan de portique.
+ *
+ * `assemblees` n'est donné que pour un bâtiment retouché à la main : les abouts y
+ * sont ramenés à leurs nœuds, et les pieds cherchés où ils sont.
+ */
+export function modeleDuPlan(
   p: ProjectParams,
-  model: StructuralModel,
-  x = currentFrameX(p),
+  plan: Pick<PlanDePortique, 'x' | 'barres'> & Partial<Pick<PlanDePortique, 'largeur' | 'bande'>>,
+  assemblees: Assemblees | null = null,
 ): FrameAnalysisModel {
   const tol = 5; // mm : deux abouts plus proches que cela sont le même nœud
-  // ⚠ Les barres d'un treillis en cornières vont par paires dos à dos, décalées
-  // de quelques dizaines de millimètres de part et d'autre du plan du portique.
-  // Exiger x exactement égal les exclurait toutes. On demande donc une barre
-  // PARALLÈLE au plan et proche de lui ; les deux cornières d'une paire se
-  // rabattent alors sur les mêmes nœuds, ce qui est physiquement correct — elles
-  // travaillent ensemble et chacune reçoit sa part de l'effort.
-  const horsPlan = 250; // mm
-  const barres = model.members.filter(
-    (m) =>
-      ROLES_PORTIQUE.includes(m.role) &&
-      Math.abs(m.start.x - m.end.x) < tol &&
-      Math.abs((m.start.x + m.end.x) / 2 - x) < horsPlan,
-  );
+  const { barres, x } = plan;
+  const place = assemblees ? ramenerAuxNoeuds(barres, assemblees) : (m: Member, bout: 'start' | 'end'): Node2 => m[bout];
 
   const nodes: Node2[] = [];
   const trouver = (y: number, z: number): number => {
@@ -175,7 +167,8 @@ export function buildFrameModel(
   // avant toute subdivision, sinon deux barres concourantes ne se voient pas.
   const abouts = new Map<string, readonly [number, number]>();
   for (const m of barres) {
-    abouts.set(m.id, [trouver(m.start.y, m.start.z), trouver(m.end.y, m.end.z)]);
+    const [a, b] = [place(m, 'start'), place(m, 'end')];
+    abouts.set(m.id, [trouver(a.y, a.z), trouver(b.y, b.z)]);
   }
 
   // Nœuds en T. ⚠ Sans cette étape le modèle est FAUX et non simplement
@@ -284,21 +277,35 @@ export function buildFrameModel(
   for (const [i, n] of nodes.entries()) {
     if (Math.abs(n.z) < tol && estPiedDeBarre(i, partages)) supports.set(i, appui);
   }
+  // Un pied relevé ou descendu à la main garde sa platine : il est toujours scellé.
+  if (assemblees) for (const i of piedsDePoteaux(nodes, partages)) supports.set(i, appui);
 
   return {
     nodes,
     segments: partages,
     supports,
     x,
-    tributary: p.grid.baySpacing,
+    tributary: plan.largeur ?? p.grid.baySpacing,
     memberEnds: abouts,
     memberPanelLength: mailles,
+    ...(plan.bande ? { bande: plan.bande } : {}),
+    ...(assemblees ? { sommets: sommetsDesPoteaux(nodes, partages, supports.keys()) } : {}),
   };
 }
 
 /** Un nœud au sol n'est un pied que si une barre y aboutit. */
 function estPiedDeBarre(i: number, segments: readonly Segment[]): boolean {
   return segments.some((s) => s.a === i || s.b === i);
+}
+
+/** Nœuds bas des poteaux où rien d'autre n'arrive. */
+function piedsDePoteaux(nodes: readonly Node2[], segments: readonly Segment[]): number[] {
+  return nodes.flatMap((n, i) => {
+    const la = segments.filter((s) => s.a === i || s.b === i);
+    const [s] = la;
+    if (la.length !== 1 || s?.role !== 'poteau') return [];
+    return (nodes[s.a === i ? s.b : s.a] as Node2).z > n.z ? [i] : [];
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -415,7 +422,8 @@ export function chargerModele(
  * le portique COURANT représente toutes les files intérieures, on lui donne la
  * plus exposée — la première, que touchent encore les zones de rive.
  */
-function bandeReprise(fm: FrameAnalysisModel, p: ProjectParams): [number, number] {
+function bandeReprise(fm: FrameAnalysisModel, p: ProjectParams): readonly [number, number] {
+  if (fm.bande) return fm.bande;
   const t = p.grid.baySpacing;
   return fm.tributary < t - 1 ? [0, fm.tributary] : [t / 2, (3 * t) / 2];
 }
@@ -442,7 +450,6 @@ function milieuY(fm: FrameAnalysisModel, seg: Segment): number {
 
 /** Le poteau est-il du côté des y faibles ? */
 function estPoteauGauche(fm: FrameAnalysisModel, seg: Segment): boolean {
-  const yMax = Math.max(...fm.nodes.map((n) => n.y));
-  const yMin = Math.min(...fm.nodes.map((n) => n.y));
+  const [yMin, yMax] = fm.emprise ?? [Math.min(...fm.nodes.map((n) => n.y)), Math.max(...fm.nodes.map((n) => n.y))];
   return milieuY(fm, seg) < (yMin + yMax) / 2;
 }

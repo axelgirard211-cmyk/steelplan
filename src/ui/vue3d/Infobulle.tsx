@@ -4,7 +4,7 @@ import type { PanneauEnveloppe } from '../../core/build/enveloppe';
 import { LIBELLE_TOLE, type StructuralModel } from '../../core/build/types';
 import { getProfile } from '../../core/catalog/index';
 import type { ChecksReport } from '../../core/checks/types';
-import { RATIO_LABELS } from '../../core/checks/types';
+import { RATIO_LABELS, resultatDe } from '../../core/checks/types';
 import { cutLengths, memberMassKg } from '../../core/geometry/member';
 import { systemeEnveloppe, type EnveloppeParams } from '../../core/model/enveloppe';
 import { ratioColor } from '../../render3d/colorMaps';
@@ -35,10 +35,10 @@ export interface Resume {
 }
 
 /** Ce que dit l'infobulle d'une pièce, tiré des mêmes fonctions que sa fiche. */
-export function resumer(model: StructuralModel, rapport: Pick<ChecksReport, 'lines'>, id: string): Resume | null {
+export function resumer(model: StructuralModel, rapport: Pick<ChecksReport, 'lines' | 'nonVerifiables' | 'parPiece'>, id: string): Resume | null {
   const m = model.members.find((x) => x.id === id);
   if (m) {
-    const l = rapport.lines.find((x) => x.mark === m.mark);
+    const { ligne: l } = resultatDe(rapport, m);
     return {
       repere: m.assemblage || m.mark,
       nom: getProfile(m.profileId).id,

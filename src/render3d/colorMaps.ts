@@ -154,11 +154,10 @@ export function couleurDeBarre(
   mode: ColorMode,
   role: MemberRole,
   profileId: string,
-  mark: string,
-  taux: ReadonlyMap<string, number> | null,
+  taux: number | undefined,
 ): number {
   if (mode === 'uniforme') return COULEUR_UNIFORME;
   if (mode === 'profil') return profileColor(profileId);
-  if (mode === 'taux') return ratioColor(taux?.get(mark));
+  if (mode === 'taux') return ratioColor(taux);
   return ROLE_COLORS[role];
 }

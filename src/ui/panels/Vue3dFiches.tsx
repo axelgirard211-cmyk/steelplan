@@ -10,7 +10,7 @@ import {
   memberPaintM2,
   type Member,
 } from '../../core/geometry/member';
-import { RATIO_LABELS } from '../../core/checks/types';
+import { RATIO_LABELS, resultatDe } from '../../core/checks/types';
 import { systemeEnveloppe, type EnveloppeParams } from '../../core/model/enveloppe';
 import { ratioColor, ROLE_LABELS } from '../../render3d/colorMaps';
 import { useChecksReport } from '../../state/derived';
@@ -69,7 +69,7 @@ export function FicheBarre({ m }: { m: Member }): JSX.Element {
         <dt>Inertie Iy</dt>
         <dd>{cm4(p.Iy)} cm⁴</dd>
       </dl>
-      <TauxDeLaPiece mark={m.mark} />
+      <TauxDeLaPiece m={m} />
       {m.holes.length > 0 && (
         <>
           <h3 style={{ marginTop: 14 }}>Perçages ({m.holes.length})</h3>
@@ -139,10 +139,8 @@ export function FicheBarre({ m }: { m: Member }): JSX.Element {
  * et c'est le chiffre, avec le critère qui gouverne, qui décide si l'on garde
  * le profil. Une pièce sans ligne est dite non vérifiée — jamais laissée muette.
  */
-function TauxDeLaPiece({ mark }: { mark: string }): JSX.Element {
-  const rapport = useChecksReport();
-  const ligne = rapport.lines.find((l) => l.mark === mark);
-  const exclue = rapport.nonVerifiables.find((n) => n.mark === mark);
+function TauxDeLaPiece({ m }: { m: Member }): JSX.Element {
+  const { ligne, raison } = resultatDe(useChecksReport(), m);
   return (
     <>
       <h3 style={{ marginTop: 14 }}>Vérification</h3>
@@ -166,7 +164,7 @@ function TauxDeLaPiece({ mark }: { mark: string }): JSX.Element {
       </dl>
       {!ligne && (
         <p className="note" style={{ margin: '4px 0 0' }}>
-          {exclue?.raison ?? 'SteelPlan ne vérifie pas cette pièce.'}
+          {raison ?? 'SteelPlan ne vérifie pas cette pièce.'}
         </p>
       )}
     </>

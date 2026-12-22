@@ -48,7 +48,9 @@ export function tauxDuPoste(poste: Poste, model: StructuralModel, rapport: Check
   const concernes = reperesDuPoste(poste, model);
   if (concernes.size === 0) return 0;
   const lignes = lignesDuPoste(poste, model, rapport);
-  if (lignes.length !== concernes.size) return Infinity;
+  // Une pièce que la main a mise hors du calcul n'empêche pas de régler les autres.
+  const horsCalcul = rapport.nonVerifiables.filter((x) => x.retouche && concernes.has(x.mark)).length;
+  if (lignes.length === 0 || lignes.length + horsCalcul !== concernes.size) return Infinity;
   const partage = poste.partage ? rapport.lines.map(poste.partage) : [];
   return Math.max(0, ...partage, ...lignes.map((l) => l.ratio));
 }

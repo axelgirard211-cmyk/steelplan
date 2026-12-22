@@ -1,0 +1,233 @@
+import { describe, expect, it } from 'vitest';
+import { buildProject } from '../../build/buildProject';
+import { avecRetouches, projetsDEpreuve } from '../../build/retouches/__tests__/outils';
+import type { StructuralModel } from '../../build/types';
+import { copier } from '../../edition3d/copier';
+import { couper } from '../../edition3d/couper';
+import { deplacer } from '../../edition3d/mouvoir';
+import { translation } from '../../edition3d/mouvement';
+import { effacer } from '../../edition3d/effacer';
+import { changer } from '../../edition3d/proprietes';
+import { tracerBarre } from '../../edition3d/tracer';
+import type { Retouche } from '../../edition3d/carnet';
+import { v3 } from '../../math/vec3';
+import { DEFAULT_PROJECT } from '../../model/defaults';
+import type { ProjectParams } from '../../model/project';
+import { TEMPLATES } from '../../model/templates';
+import { dimensionner } from '../dimensionner';
+import { runChecks } from '../index';
+import type { CheckLine, ChecksReport } from '../types';
+
+const D = DEFAULT_PROJECT;
+const M = buildProject(D);
+const R = runChecks(D, M);
+const avec = (p: ProjectParams, r: Retouche | string | null): ProjectParams => {
+  if (r === null || typeof r === 'string') throw new Error(`refus : ${r}`);
+  return { ...p, freeMembers: r.freeMembers, retouches3d: r.retouches3d };
+};
+interface Lu {
+  readonly m: StructuralModel;
+  readonly r: ChecksReport;
+  readonly de: (id: string) => CheckLine | undefined;
+}
+const lire = (p: ProjectParams): Lu => {
+  const m = buildProject(p);
+  const r = runChecks(p, m);
+  return { m, r, de: (id) => r.parPiece.get(id)?.ligne ?? r.lines.find((l) => l.mark === m.members.find((b) => b.id === id)?.mark && !r.parPiece.has(id)) };
+};
+/** Le projet d'origine, une retouche sans effet mise à part : le rapport y est tenu pièce par pièce. */
+const N = lire(avecRetouches(D, { barres: { 'LI-inconnue': { efface: true } } }));
+
+/** Toute pièce du modèle est soit vérifiée, soit nommée avec sa raison. */
+const sansTrou = ({ m, r }: Lu): void => {
+  const connus = new Set([...r.lines, ...r.nonVerifiables].map((x) => x.mark));
+  expect([...new Set(m.members.filter((b) => !connus.has(b.mark)).map((b) => b.id))]).toEqual([]);
+  // Et pièce par pièce : jamais le résultat d'une autre, de même repère, à la place du sien.
+  const PORTIQUE = ['poteau', 'traverse', 'console', 'membrure-sup', 'membrure-inf', 'montant', 'diagonale'];
+  expect(m.members.filter((b) => PORTIQUE.includes(b.role) && !r.parPiece.has(b.id)).map((b) => b.id)).toEqual([]);
+  for (const [id, x] of r.parPiece) if (x.ligne) expect(x.ligne.ratio, id).toBeLessThanOrEqual((r.byMark.get(x.ligne.mark) ?? 0) + 1e-9);
+};
+
+describe('portique retouché', () => {
+  it('se calcule pour lui-même : un poteau allégé ne change pas les autres', () => {
+    const x = lire(avec(D, changer(D, M, ['1-PG'], { profil: 'IPE 300' })));
+    sansTrou(x);
+    expect(x.de('1-PG')?.ratio).toBeGreaterThan((N.de('1-PG')?.ratio ?? 0) * 1.2);
+    // Le portique du milieu, lui, n'a pas bougé d'un cheveu.
+    for (const id of ['3-PG', '3-TG', '0-PG', '0-TG']) expect(x.de(id)?.ratio).toBeCloseTo(N.de(id)?.ratio ?? 0, 9);
+    // Et la traverse qu'il porte prend plus.
+    expect(x.de('1-TG')?.mark).not.toBe(x.de('3-TG')?.mark);
+  });
+
+  it('retoucher celui du milieu ne fait pas passer sa pièce pour celle des autres', () => {
+    const x = lire(avec(D, changer(D, M, ['2-PG', '3-PG'], { profil: 'HEB 300' })));
+    for (const id of ['1-PG', '4-PG']) expect(x.de(id)?.ratio).toBeCloseTo(N.de(id)?.ratio ?? 0, 9);
+    expect(x.de('2-PG')?.profileId).toBe('HEB 300');
+  });
+
+  it('deux traverses de profils différents restent assemblées au faîtage', () => {
+    const x = lire(avec(D, changer(D, M, ['1-TG'], { profil: 'IPE 450' })));
+    sansTrou(x);
+    expect(x.r.nonVerifiables.filter((n) => n.retouche)).toEqual([]);
+    // Le portique tient : ses moments restent du même ordre.
+    expect(Math.abs(x.de('1-TD')?.myEd ?? 0)).toBeGreaterThan(0.4 * Math.abs(N.de('1-TD')?.myEd ?? 0));
+    expect(Math.abs(x.de('1-TD')?.myEd ?? 0)).toBeLessThan(2 * Math.abs(N.de('1-TD')?.myEd ?? 0));
+  });
+
+  it('écarté de ses voisins, il reprend moins, et l’un d’eux davantage', () => {
+    const r = deplacer(D, M, ['2-PG', '2-PD', '2-TG', '2-TD', '2-CG', '2-CD'], translation(v3(2000, 0, 0)));
+    const x = lire(avec(D, r));
+    // De 6 et 6 mètres à 8 et 4 : le portique déplacé reprend toujours six mètres, le deuxième sept, le quatrième cinq.
+    const rapport = (repere: string): number => (x.r.reactions.find((a) => a.repere === repere)?.compression.fz ?? 0) / (R.reactions.find((a) => a.repere === repere)?.compression.fz ?? 1);
+    const deplace = x.r.reactions.find((a) => a.repere === 'A3′');
+    expect(deplace?.x).toBe(14000);
+    expect((deplace?.compression.fz ?? 0) / (R.reactions.find((a) => a.repere === 'A3')?.compression.fz ?? 1)).toBeCloseTo(1, 2);
+    expect(rapport('A2')).toBeGreaterThan(1.1);
+    expect(rapport('A4')).toBeLessThan(0.9);
+    expect(rapport('A5')).toBeCloseTo(1, 2);
+  });
+
+  it('un portique recopié entre deux files est vérifié, et a ses réactions', () => {
+    const r = copier(D, M, ['2-PG', '2-PD', '2-TG', '2-TD', '2-CG', '2-CD'], [translation(v3(3000, 0, 0))]);
+    const x = lire(avec(D, r));
+    sansTrou(x);
+    expect(x.r.reactions.map((a) => a.repere).filter((a) => a.includes('′'))).toEqual(['A3′', 'B3′']);
+    expect(x.r.reactions.filter((a) => !a.repere.includes('′')).map((a) => a.compression.fz)).toEqual(R.reactions.map((a) => a.compression.fz));
+    // Il prend la moitié de la travée.
+    const [neuf, voisin] = ['A3′', 'A3'].map((q) => x.r.reactions.find((a) => a.repere === q)?.compression.fz ?? 0);
+    expect(neuf).toBeGreaterThan(0.4 * (voisin ?? 0));
+    expect(neuf).toBeLessThan(0.7 * (voisin ?? 0));
+  });
+
+  it('nomme ses pièces quand il ne tient plus', () => {
+    // Pieds articulés, un poteau en moins : plus rien ne porte le versant.
+    const p: ProjectParams = { ...D, frame: { ...D.frame, baseFixity: 'articule' } };
+    const x = lire(avec(p, effacer(p, buildProject(p), ['2-PD'])));
+    sansTrou(x);
+    // Leurs repères sont vérifiés ailleurs : c'est la pièce, et la tête du rapport, qui le disent.
+    for (const id of ['2-TG', '2-TD', '2-CD', '2-PG']) expect(x.r.parPiece.get(id)).toMatchObject({ ligne: null, raison: expect.stringContaining('portique 3 ne tient pas') as string });
+    expect(x.r.hypotheses.some((t) => t.startsWith('⚠ Hors du calcul') && t.includes('portique 3'))).toBe(true);
+    expect(x.de('1-PG')?.ratio).toBeGreaterThan(0);
+  });
+
+  it('une pièce sortie de son plan met le portique hors du calcul, et le dit', () => {
+    const f = avecRetouches(D, { barres: { '2-TG': { debut: v3(0, 0, 0), fin: v3(700, 0, 0) } } });
+    const x = lire(f);
+    sansTrou(x);
+    expect(x.r.parPiece.get('2-TG')?.ligne).toBeNull();
+    expect(x.r.parPiece.get('3-TG')?.ligne).not.toBeNull();
+  });
+
+  it('une barre dessinée sans attache ne fait pas tomber le portique', () => {
+    const r = tracerBarre(D, { profil: 'HEA 200', nuance: 'S235', start: v3(12000, 6000, 0), end: v3(12000, 6000, 5000), role: 'poteau' });
+    const x = lire(avec(D, r));
+    sansTrou(x);
+    expect(x.de('2-PG')?.ratio).toBeCloseTo(N.de('2-PG')?.ratio ?? 0, 9);
+    // Les deux façades gardent leur lettre.
+    expect(x.r.reactions.filter((a) => a.repere.startsWith('A3')).map((a) => a.y)).toEqual(R.reactions.filter((a) => a.repere.startsWith('A3')).map((a) => a.y));
+  });
+
+  it('un poteau penché garde son défaut d’aplomb et son second ordre', () => {
+    const x = lire(avecRetouches(D, { barres: { '2-PG': { debut: v3(0, -400, 0) } } }));
+    sansTrou(x);
+    expect(x.de('2-PG')?.ratio).toBeGreaterThan(0);
+    expect(x.r.reactions.some((a) => a.repere === 'A3' && Math.abs(a.y + 400) < 1)).toBe(true);
+  });
+});
+
+describe('barre en plusieurs tronçons', () => {
+  it('flambe et fléchit sur sa longueur entière', () => {
+    const r = couper(D, M, '2-TG', 5000);
+    const x = lire(avec(D, r as Retouche));
+    sansTrou(x);
+    const [a, b] = (r as { crees: readonly string[] }).crees.map((id) => x.de(id));
+    const entiere = N.de('2-TG');
+    expect(a?.lcrY).toBeCloseTo(entiere?.lcrY ?? 0, 0);
+    expect(b?.lcrY).toBeCloseTo(entiere?.lcrY ?? 0, 0);
+    expect(a?.fleche?.limite).toBeCloseTo(entiere?.fleche?.limite ?? 0, 2);
+    // Rien n'assemble les deux moitiés : le rapport le dit, sur la ligne et en tête.
+    expect(a?.avertissements.some((t) => t.includes('reste à dessiner'))).toBe(true);
+    expect(x.r.hypotheses.some((t) => t.includes('sans être assemblées'))).toBe(true);
+  });
+
+  it('éclissée, elle ne reçoit pas cet avertissement', () => {
+    const p: ProjectParams = { ...D, connections: { ...D.connections, splice: { ...D.connections.splice, enabled: true } } };
+    const x = lire(avec(p, changer(p, buildProject(p), ['2-PG'], { nuance: 'S355' })));
+    expect(x.r.hypotheses.some((t) => t.includes('sans être assemblées'))).toBe(false);
+  });
+});
+
+describe('ossature secondaire retouchée', () => {
+  it('effacer une panne charge ses voisines, et elles seules', () => {
+    const x = lire(avec(D, effacer(D, M, ['PA-g4-1'])));
+    sansTrou(x);
+    // Une bande et demie au lieu d'une ; le poids propre, lui, ne change pas. Les autres ne
+    // varient que d'un millième : le poids des pannes, réparti au m² de toiture, a baissé d'une panne.
+    const plein = N.de('PA-g4-1')?.ratios.section ?? 0;
+    for (const id of ['PA-g3-1', 'PA-g5-1']) expect((x.de(id)?.ratios.section ?? 0) / plein).toBeCloseTo(1.46, 1);
+    for (const id of ['PA-g2-1', 'PA-g6-1', 'PA-g3-2', 'PA-g5-0']) expect(x.de(id)?.ratios.section).toBeCloseTo(N.de(id)?.ratios.section ?? 0, 2);
+  });
+
+  it('en ajouter une entre deux les soulage', () => {
+    const [a, b] = ['PA-g3-1', 'PA-g4-1'].map((id) => M.members.find((m) => m.id === id));
+    const d = v3(0, ((b?.start.y ?? 0) - (a?.start.y ?? 0)) / 2, ((b?.start.z ?? 0) - (a?.start.z ?? 0)) / 2);
+    const r = copier(D, M, ['PA-g3-1'], [translation(d)]);
+    const x = lire(avec(D, r));
+    sansTrou(x);
+    const id = r.crees.find((c) => x.m.members.find((m) => m.id === c)?.role === 'panne') ?? '';
+    const plein = N.de('PA-g3-1')?.ratios.section ?? 0;
+    // Demi-bande : la moitié de la charge de toiture, pas du poids propre ; trois quarts pour ses voisines.
+    expect((x.de(id)?.ratios.section ?? 0) / plein).toBeCloseTo(0.54, 1);
+    expect((x.de('PA-g3-1')?.ratios.section ?? 0) / plein).toBeCloseTo(0.77, 1);
+    expect(x.de('PA-g3-2')?.ratios.section).toBeCloseTo(N.de('PA-g3-2')?.ratios.section ?? 0, 2);
+    // Même repère : la ligne du rapport reste celle de la plus chargée.
+    expect(x.r.byMark.get(x.m.members.find((m) => m.id === id)?.mark ?? '')).toBeCloseTo(N.de('PA-g3-1')?.ratio ?? 0, 2);
+  });
+
+  it('effacer les liernes rend sa portée d’axe faible à la panne', () => {
+    const l = M.members.filter((m) => m.role === 'lierne').map((m) => m.id);
+    const x = lire(avec(D, effacer(D, M, l)));
+    expect(x.de('PA-g3-1')?.lcrZ).toBeCloseTo(6000, 0);
+    expect(N.de('PA-g3-1')?.lcrZ).toBeCloseTo(3000, 0);
+  });
+
+  it('une palée en moins : l’autre reprend tout', () => {
+    const l = M.members.filter((m) => m.id.startsWith('CVP-0-0')).map((m) => m.id);
+    const x = lire(avec(D, effacer(D, M, l)));
+    const reste = M.members.find((m) => m.id.startsWith('CVP-4-0'))?.id ?? '';
+    const autre = M.members.find((m) => m.id.startsWith('CVP-4-1'))?.id ?? '';
+    expect(Math.abs(x.de(reste)?.nEd ?? 0)).toBeCloseTo(2 * Math.abs(N.de(reste)?.nEd ?? 0), 3);
+    expect(x.de(autre)?.mark).toBeDefined();
+    expect(x.r.hypotheses.some((t) => t.includes('palée de long-pan sur 2'))).toBe(true);
+    const plus = lire(avec(D, effacer(D, M, M.members.filter((m) => /^CVP-\d-0/.test(m.id)).map((m) => m.id))));
+    expect(plus.r.hypotheses.some((t) => t.includes('Plus aucune palée de long-pan'))).toBe(true);
+  });
+});
+
+describe('dimensionnement automatique d’un projet retouché', () => {
+  it('ne cherche pas à régler le profil que la main a choisi', () => {
+    const p = avec(D, changer(D, M, ['2-PG'], { profil: 'IPE 200' }));
+    const x = dimensionner(p);
+    expect(x.insuffisants).toEqual([]);
+    expect(x.projet.frame.columnProfile).toBe(dimensionner(D).projet.frame.columnProfile);
+    expect(x.projet.retouches3d.barres['2-PG']?.profil).toBe('IPE 200');
+  }, 30_000);
+});
+
+describe('tout projet, après une retouche quelconque', () => {
+  it.each(projetsDEpreuve())('%s : aucune pièce ne sort du rapport en silence', (_, p) => {
+    const m = buildProject(p);
+    const cible = m.members.find((b) => b.id.startsWith('2-') && b.role === 'poteau');
+    const x = lire(avec(p, changer(p, m, [cible?.id ?? ''], { nuance: 'S355' })));
+    sansTrou(x);
+    expect(x.r.nonVerifiables.filter((n) => n.retouche)).toEqual([]);
+  });
+
+  it('les modèles fournis n’ont aucune barre qui se touche sans être assemblée', () => {
+    for (const t of TEMPLATES) {
+      const p = t.build();
+      const x = lire(avec(p, changer(p, buildProject(p), [buildProject(p).members[0]?.id ?? ''], { nuance: 'S355' })));
+      expect([t.id, x.r.hypotheses.filter((h) => h.includes('sans être assemblées'))]).toEqual([t.id, []]);
+    }
+  });
+});

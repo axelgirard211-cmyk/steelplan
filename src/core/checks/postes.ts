@@ -2,6 +2,7 @@ import { PROFILES, type ProfileFamily } from '../catalog/index';
 import type { SteelGradeId } from '../catalog/types';
 import type { Member } from '../geometry/member';
 import type { ProjectParams } from '../model/project';
+import { estAjoutee } from '../model/retouches3d';
 import type { CheckLine } from './types';
 
 /**
@@ -224,7 +225,14 @@ export function postesActifs(p: ProjectParams): Poste[] {
     perimetre: 'portique',
   });
 
-  return out;
+  /*
+   * ⚠ Une pièce dont la MAIN a choisi le profil n'obéit plus au projet : changer
+   * le profil des poteaux ne l'allège ni ne la renforce. La garder dans le poste
+   * faisait parcourir tout le catalogue pour un taux qui ne bouge pas, et
+   * conclure qu'aucun poteau ne tient.
+   */
+  const choisie = (id: string): boolean => estAjoutee(id) || p.retouches3d.barres[id]?.profil !== undefined;
+  return out.map((x) => ({ ...x, concerne: (m) => x.concerne(m) && !choisie(m.id) }));
 }
 
 /**

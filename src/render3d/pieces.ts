@@ -1,4 +1,5 @@
 import type { StructuralModel } from '../core/build/types';
+import type { TauxDUnePiece } from '../core/checks/types';
 import {
   ACIER_BOULON,
   ACIER_GALVANISE,
@@ -30,7 +31,7 @@ import { MOTIF, type Surface } from './gpu/table';
 
 export type Famille = 'barre' | 'jarret' | 'tole' | 'cordon' | 'enveloppe';
 
-export type Aspect = (mode: ColorMode, taux: ReadonlyMap<string, number> | null) => Surface;
+export type Aspect = (mode: ColorMode, taux: TauxDUnePiece | null) => Surface;
 
 export interface PieceVue {
   readonly id: string;
@@ -83,7 +84,7 @@ export function piecesDuModele(model: StructuralModel): PieceVue[] {
       piece(m.id, 'barre', formeDeBarre(m, fentes.get(m.id)), (mode, taux) =>
         mode === 'realiste'
           ? surfaceDe(matiereDeRole(m.role))
-          : mate(couleurDeBarre(mode, m.role, m.profileId, m.mark, taux)),
+          : mate(couleurDeBarre(mode, m.role, m.profileId, taux?.(m.id, m.mark))),
       ),
     );
   }

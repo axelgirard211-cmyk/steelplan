@@ -1,4 +1,5 @@
 import type { Node2 } from '../analysis/frame2d';
+import type { Member } from '../geometry/member';
 import { depasse } from '../math/tolerance';
 
 /**
@@ -58,13 +59,15 @@ export interface EnveloppeAppui {
    * des efforts qui ne coexistent jamais.
    */
   readonly cas?: readonly Reaction[];
+  /** Le poteau posé là : un portique de pignon, ou une retouche, n'a pas le profil courant. */
+  readonly poteau?: Pick<Member, 'profileId' | 'grade'>;
 }
 
 /** Accumulateur : on lui donne les réactions cas par cas, il garde les extrêmes. */
 export class EnveloppeReactions {
   private readonly parAppui = new Map<
     string,
-    { y: number; x: number; cas: Reaction[] }
+    { y: number; x: number; cas: Reaction[]; poteau: EnveloppeAppui['poteau'] }
   >();
 
   ajouter(
@@ -73,8 +76,9 @@ export class EnveloppeReactions {
     x: number,
     r: readonly [number, number, number],
     combinaison: string,
+    poteau?: EnveloppeAppui['poteau'],
   ): void {
-    const entree = this.parAppui.get(repere) ?? { y: noeud.y, x, cas: [] };
+    const entree = this.parAppui.get(repere) ?? { y: noeud.y, x, cas: [], poteau };
     // Le solveur rend des newtons et des N·mm ; le rapport se lit en kN et kN·m.
     entree.cas.push({
       fy: (r[0] as number) / 1000,
@@ -102,6 +106,7 @@ export class EnveloppeReactions {
         horizontal: extreme(e.cas, poussee, leger),
         moment: extreme(e.cas, (r) => Math.abs(r.m), leger),
         cas: e.cas,
+        ...(e.poteau ? { poteau: { profileId: e.poteau.profileId, grade: e.poteau.grade } } : {}),
       });
     }
     return out.sort((a, b) => a.x - b.x || a.y - b.y);

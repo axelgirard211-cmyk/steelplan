@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { StructuralModel } from '../core/build/types';
+import type { TauxDUnePiece } from '../core/checks/types';
 import { etatDePiece, etatQuiSuit, TOUT_VOIR, type Affichage } from './affichage';
 import { changeDEchelle } from './cadrage';
 import { Calque, projection, tracerTous, type Traceur } from './calque';
@@ -66,8 +67,8 @@ export class SteelScene {
   /** Rang d'une pièce du modèle dans la liste, par son identifiant. */
   private rangs = new Map<string, number>();
   private colorMode: ColorMode = 'realiste';
-  /** Taux de travail par repère, pour le mode de coloration « taux ». */
-  private taux: ReadonlyMap<string, number> | null = null;
+  /** Taux de travail des pièces, pour le mode de coloration « taux ». */
+  private taux: TauxDUnePiece | null = null;
   private selection: string | null = null;
   private survol: string | null = null;
   private affichage: Affichage = TOUT_VOIR;
@@ -211,7 +212,7 @@ export class SteelScene {
    * Change le mode de lecture des couleurs. On REteint, on ne rebâtit pas : les
    * géométries ne dépendent pas de la couleur.
    */
-  setColorMode(mode: ColorMode, taux: ReadonlyMap<string, number> | null = null): void {
+  setColorMode(mode: ColorMode, taux: TauxDUnePiece | null = null): void {
     this.colorMode = mode;
     this.taux = taux;
     this.reteindre();

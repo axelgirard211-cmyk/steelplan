@@ -14,6 +14,8 @@ import type { ActionId, ActionIntensities, Combination } from '../analysis/loadC
 import { fyDe, verifierElement } from './element';
 import { maintienDeLaPeau, verifierSemelleLibre, type Aile } from './semelleLibre';
 import type { TractionDiagonale } from './assemblages/contreventement';
+import type { Reprise, Reprises } from './reprises';
+import type { SuiviDesPieces } from './retouches';
 import { fusionner, pire, type AppuiPotelet, type CheckLine, type NonVerifie } from './types';
 
 /**
@@ -31,26 +33,39 @@ import { fusionner, pire, type AppuiPotelet, type CheckLine, type NonVerifie } f
  */
 
 const E = 210_000;
+const SANS_RETOUCHE: Reprises = new Map();
 
 export function checkSecondary(
   p: ProjectParams,
   model: StructuralModel,
   q: ActionIntensities,
   combs: readonly Combination[],
+  retouches: { readonly parts: Reprises; readonly suivi: SuiviDesPieces } | null = null,
 ): { lines: CheckLine[]; exclus: NonVerifie[]; piedsPotelets: AppuiPotelet[]; tractions: TractionDiagonale[] } {
   // Un représentant par repère : deux pièces interchangeables ont, par
-  // construction, la même vérification.
-  const representants = new Map<string, Member>();
+  // construction, la même vérification. ⚠ Sauf si la main a changé ce qui les
+  // entoure : de deux pannes identiques, celle dont la voisine est effacée porte
+  // davantage. Il y a alors un représentant par charge reprise.
+  const parts = retouches?.parts ?? SANS_RETOUCHE;
+  const representants = new Map<string, Member[][]>();
+  const empreinte = (m: Member | undefined): string => JSON.stringify(parts.get(m?.id ?? '') ?? null);
   for (const m of model.members) {
     if (PORTIQUE.includes(m.role)) continue;
-    if (!representants.has(m.mark)) representants.set(m.mark, m);
+    const l = representants.get(m.mark);
+    if (!l) representants.set(m.mark, [[m]]);
+    else if (retouches) {
+      const pareilles = l.find((x) => empreinte(x[0]) === empreinte(m));
+      if (pareilles) pareilles.push(m);
+      else l.push([m]);
+    }
   }
 
   const lines: CheckLine[] = [];
   const exclus: NonVerifie[] = [];
   const piedsPotelets: AppuiPotelet[] = [];
   const tractions: TractionDiagonale[] = [];
-  for (const m of representants.values()) {
+  for (const semblables of representants.values()) {
+    const m = semblables[0]?.[0] as Member;
     const raison = RAISONS[m.role];
     if (raison) {
       exclus.push({ mark: m.mark, role: m.role, raison });
@@ -70,9 +85,14 @@ export function checkSecondary(
        */
       const sens: readonly SensVent[] = m.role === 'panne' && (comb.factors.W ?? 0) !== 0 ? ['souleve', 'pousse'] : ['souleve'];
       let ligne: CheckLine | null = null;
-      for (const sv of sens) {
-        const l = verifier(p, model, q, comb, m, sv);
-        if (l) ligne = ligne ? fusionner(ligne, l) : l;
+      for (const pareilles of semblables) {
+        const x = pareilles[0] as Member;
+        for (const sv of sens) {
+          const l = verifier(p, model, q, comb, x, sv, parts.get(x.id));
+          if (!l) continue;
+          ligne = ligne ? fusionner(ligne, l) : l;
+          if (retouches) for (const y of pareilles) retouches.suivi.noter(y, l);
+        }
       }
       if (ligne) meilleure = meilleure ? fusionner(meilleure, ligne) : ligne;
       // Le pied d'un potelet sur deux appuis rend la moitié du vent : V = qL/2.
@@ -157,6 +177,7 @@ function verifier(
   comb: Combination,
   m: Member,
   sensVent: SensVent = 'souleve',
+  part: Reprise = {},
 ): CheckLine | null {
   const g = (a: ActionId): number => comb.factors[a] ?? 0;
   const profil = getProfile(m.profileId);
@@ -173,7 +194,7 @@ function verifier(
 
   switch (m.role) {
     case 'panne': {
-      const e = model.spacings.purlins;
+      const e = part.entraxe ?? model.spacings.purlins;
       if (e <= 0) return null;
       const alpha = (leftSlopeRad(p.grid) + rightSlopeRad(p.grid)) / 2;
       // Charges par m² de RAMPANT : la bande reprise vaut l'entraxe.
@@ -195,13 +216,13 @@ function verifier(
       // Les liernes réduisent la portée de flexion d'axe faible : c'est toute
       // leur raison d'être, et l'ignorer condamnerait des pannes correctes.
       const rangs = p.secondary.purlins.sagBars.enabled ? p.secondary.purlins.sagBars.rows : 0;
-      lFaible = L / (rangs + 1);
+      lFaible = part.entreLiernes ?? L / (rangs + 1);
       limiteFleche = els && lim.purlin > 0 ? L / lim.purlin : 0;
       break;
     }
 
     case 'lisse': {
-      const e = model.spacings.rails;
+      const e = part.entraxe ?? model.spacings.rails;
       if (e <= 0) return null;
       // Le vent est la charge dimensionnante d'une lisse ; son poids propre la
       // fléchit dans l'autre plan.
@@ -212,7 +233,7 @@ function verifier(
     }
 
     case 'potelet': {
-      const e = entraxePotelets(p);
+      const e = part.entraxe ?? entraxePotelets(p);
       qFort = (g('W') * q.wMur * e) / 1000;
       qFaible = 0;
       nEd = -g('G') * poidsPropre * L; // compression sous son propre poids
@@ -224,7 +245,7 @@ function verifier(
     case 'lierne': {
       // Barres tendues : pas de flexion, pas de flèche à vérifier.
       if (comb.kind === 'ELS') return null;
-      nEd = effortDeTraction(p, model, q, comb, m, L);
+      nEd = effortDeTraction(p, model, q, comb, m, L) * (part.part ?? 1);
       break;
     }
 

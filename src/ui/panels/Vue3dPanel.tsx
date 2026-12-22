@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildEnveloppe } from '../../core/build/enveloppe';
+import { tauxParPiece } from '../../core/checks/types';
 import { useChecksReport, useEtatModele, useProjetEffectif, useStructuralModel } from '../../state/derived';
 import { maquetteIfc } from '../../export/ifc/index';
 import type { ColorMode } from '../../render3d/colorMaps';
@@ -93,7 +94,7 @@ export function Vue3dPanel(): JSX.Element {
 
   // Mode de couleur ou nouveau rapport : on reteint les pièces en place, sans
   // rien reconstruire — chaque modification du projet change aussi le rapport.
-  useEffect(() => scene.current?.setColorMode(colorMode, rapport.byMark), [colorMode, rapport]);
+  useEffect(() => scene.current?.setColorMode(colorMode, tauxParPiece(rapport)), [colorMode, rapport]);
 
   useThemeDeScene(scene);
 

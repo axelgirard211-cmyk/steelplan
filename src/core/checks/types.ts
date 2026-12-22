@@ -101,7 +101,12 @@ export interface NonVerifie {
   readonly mark: string;
   readonly role: MemberRole;
   readonly raison: string;
+  /** C'est une retouche à la main qui la met hors du calcul, pas sa nature. */
+  readonly retouche?: true;
 }
+
+/** Résultat d'une pièce désignée par son identifiant : sa ligne, ou pourquoi elle n'en a pas. */
+export type TauxDePiece = { readonly ligne: CheckLine } | { readonly ligne: null; readonly raison: string };
 
 /** Réaction d'un pied de potelet (kN). */
 export interface AppuiPotelet {
@@ -140,6 +145,15 @@ export interface ChecksReport {
   readonly nonVerifiables: readonly NonVerifie[];
   /** Taux de travail par repère : la vue 3D s'en sert pour colorer les pièces. */
   readonly byMark: ReadonlyMap<string, number>;
+  /**
+   * Pièce par pièce, dans un modèle retouché à la main ; vide sinon.
+   *
+   * ⚠ Deux pièces de même repère sont interchangeables à l'atelier, plus au
+   * calcul : le poteau d'en face d'un poteau allégé porte davantage que ses
+   * jumeaux des autres files. La ligne du rapport garde la plus chargée ; la vue
+   * 3D et la fiche disent celle que l'on regarde.
+   */
+  readonly parPiece: ReadonlyMap<string, TauxDePiece>;
   readonly combinations: readonly Combination[];
   /** Hypothèses de calcul, imprimées avec le rapport. */
   readonly hypotheses: readonly string[];
@@ -246,4 +260,25 @@ export function pire(r: Ratios): { ratio: number; gouverne: keyof Ratios } {
     }
   }
   return { ratio: Math.max(0, ratio), gouverne };
+}
+
+/**
+ * Le résultat d'une pièce : le sien quand le modèle est retouché, celui de son
+ * repère sinon. `raison` dit pourquoi il n'y en a pas.
+ */
+export function resultatDe(r: Pick<ChecksReport, 'lines' | 'nonVerifiables' | 'parPiece'>, m: { readonly id: string; readonly mark: string }): { readonly ligne: CheckLine | null; readonly raison: string | null } {
+  const sien = r.parPiece.get(m.id);
+  if (sien) return { ligne: sien.ligne, raison: sien.ligne ? null : sien.raison };
+  const ligne = r.lines.find((l) => l.mark === m.mark) ?? null;
+  return { ligne, raison: ligne ? null : (r.nonVerifiables.find((n) => n.mark === m.mark)?.raison ?? null) };
+}
+
+/** Taux d'une pièce, pour la colorer ; `undefined` si elle n'est pas vérifiée. */
+export type TauxDUnePiece = (id: string, mark: string) => number | undefined;
+
+export function tauxParPiece(r: Pick<ChecksReport, 'byMark' | 'parPiece'>): TauxDUnePiece {
+  return (id, mark) => {
+    const sien = r.parPiece.get(id);
+    return sien ? sien.ligne?.ratio : r.byMark.get(mark);
+  };
 }
