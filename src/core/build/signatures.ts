@@ -1,9 +1,9 @@
 import { getProfile } from '../catalog/index';
 import type { Profile } from '../catalog/types';
-import { fibreAbscissa, memberFrame, type CutPlane, type Member } from '../geometry/member';
+import { cutLengths, fibreAbscissa, memberFrame, type Member } from '../geometry/member';
 import type { NotchSide } from '../geometry/notches';
 import { aLEndroit, retourner, retournementsDe, type Retournement } from '../geometry/retournements';
-import { sectionOutline, type Pt2 } from '../geometry/section';
+import type { Pt2 } from '../geometry/section';
 import { rad2deg } from '../math/tolerance';
 import { add, dot, scale, sub, type Vec3 } from '../math/vec3';
 import { contourJarret, longueurSemelleJarret } from './jarret';
@@ -33,6 +33,24 @@ import type { Haunch, Plate } from './types';
  */
 const auPas = (v: number, parUnite = 1): number => Math.round(v * parUnite + 1e-4) / parUnite;
 
+/**
+ * Un bâtiment répète ses pièces : trois cents pannes pour trois repères. Toutes
+ * les écritures d'une pièce ne se font qu'au premier exemplaire ; les suivants,
+ * aux cotes égales au micron près, reprennent la sienne.
+ */
+function uneSeuleFois(cotes: string, signature: () => string): string {
+  let s = DEJA_ECRITES.get(cotes);
+  if (s === undefined) {
+    s = signature();
+    if (DEJA_ECRITES.size > 4000) DEJA_ECRITES.clear();
+    DEJA_ECRITES.set(cotes, s);
+  }
+  return s;
+}
+
+const DEJA_ECRITES = new Map<string, string>();
+const microns = (v: number): number => Math.round(v * 1000);
+
 /* ------------------------------------------------------------------ */
 /* Barres                                                              */
 /* ------------------------------------------------------------------ */
@@ -52,14 +70,8 @@ function barreNue(brute: Member): BarreNue {
   let b = BARRES_NUES.get(brute);
   if (!b) {
     const m = aLEndroit(brute);
-    const profil = getProfile(m.profileId);
-    const f = memberFrame(m);
-    const contour = sectionOutline(profil).outer;
-    const extreme = (c: CutPlane, sens: 1 | -1): number =>
-      sens * Math.max(...contour.map((q) => sens * fibreAbscissa(f, m.start, c, q)));
-    const s0 = extreme(m.cutStart, -1);
-    const pente = ({ normal: n }: CutPlane): Pt2 => ({ y: -dot(n, f.ay) / dot(n, f.ax), z: -dot(n, f.az) / dot(n, f.ax) });
-    b = { m, profil, s0, longueur: extreme(m.cutEnd, 1) - s0, coupes: [pente(m.cutStart), pente(m.cutEnd)] };
+    const { s0, horsTout, pentes } = cutLengths(m);
+    b = { m, profil: getProfile(m.profileId), s0, longueur: horsTout, coupes: pentes };
     BARRES_NUES.set(brute, b);
   }
   return b;
@@ -119,7 +131,19 @@ export function presentationsDeBarre(m: Member): Presentation[] {
 
 export function signatureDeBarre(m: Member): string {
   const b = barreNue(m);
-  return [m.role, m.profileId, m.grade, auPas(b.longueur), plusPetite(presentationsDeBarre(m).map(ecrire))].join('|');
+  return uneSeuleFois(`${m.role}|${cotesDeBarre(b)}`, () =>
+    [m.role, m.profileId, m.grade, auPas(b.longueur), plusPetite(presentationsDeBarre(m).map(ecrire))].join('|'),
+  );
+}
+
+/** La barre telle que le modèle la donne, sans la retourner. */
+function cotesDeBarre({ m, s0, longueur, coupes }: BarreNue): string {
+  let cotes = `${m.profileId}|${m.grade}|${microns(longueur)}`;
+  for (const { y, z } of coupes) cotes += `|${microns(1000 * y)},${microns(1000 * z)}`;
+  for (const h of m.holes) cotes += `|${microns(h.s - s0)},${microns(h.at.y)},${microns(h.at.z)},${h.d}${h.through}`;
+  for (const n of m.notches) cotes += `|${microns(n.s0 - s0)}-${microns(n.s1 - s0)},${microns(n.depth)}${n.side}`;
+  for (const f of m.fentes ?? []) cotes += `|${f.about}${microns(f.longueur)}x${f.largeur}`;
+  return cotes;
 }
 
 /* ------------------------------------------------------------------ */
@@ -154,25 +178,12 @@ export function signatureDeJarret(h: Haunch): string {
  * des huit présentations de la tôle — retournée, tournée d'un quart de tour.
  */
 export function signatureDeTole(pl: Plate): string {
-  /*
-   * Un détail répété donne des tôles aux cotes EXACTEMENT égales : deux cents
-   * tôles pour une quinzaine de contours. Les huit présentations ne s'écrivent
-   * qu'au premier de chaque sorte.
-   */
-  let cotes = `${pl.kind}|${pl.grade}|${pl.thickness}`;
-  for (const q of pl.outline) cotes += `|${q.y},${q.z}`;
-  for (const h of pl.holes) cotes += `|${h.at.y},${h.at.z},${h.d},${h.oblong ? `${h.oblong.longueur}${h.oblong.sens}` : ''}`;
-  let signature = SIGNATURES_DE_TOLE.get(cotes);
-  if (signature === undefined) {
-    const forme = presentationsDeTole(pl).map((v) => `${v.contour}|${v.trous.join(';')}`).sort()[0] as string;
-    signature = `${pl.kind}|${pl.grade}|${pl.thickness}|${forme}`;
-    if (SIGNATURES_DE_TOLE.size > 2000) SIGNATURES_DE_TOLE.clear();
-    SIGNATURES_DE_TOLE.set(cotes, signature);
-  }
-  return signature;
+  const nature = `${pl.kind}|${pl.grade}|${pl.thickness}`;
+  let cotes = nature;
+  for (const q of pl.outline) cotes += `|${microns(q.y)},${microns(q.z)}`;
+  for (const h of pl.holes) cotes += `|${microns(h.at.y)},${microns(h.at.z)},${h.d}${h.oblong ? `,${h.oblong.longueur}${h.oblong.sens}` : ''}`;
+  return uneSeuleFois(cotes, () => `${nature}|${plusPetite(presentationsDeTole(pl).map(ecrire))}`);
 }
-
-const SIGNATURES_DE_TOLE = new Map<string, string>();
 
 /** Les huit présentations d'une tôle : retournée, et tournée d'un quart de tour. */
 export function presentationsDeTole(pl: Plate): Presentation[] {
@@ -308,16 +319,20 @@ export function ecrireAssemblage(
 ): string {
   const b = barreNue(m);
   const cles = pieces.map(cle);
-  return plusPetite(
-    retournementsDe(b.profil).map((g) => {
-      const soudees = pieces.map((x, i) => {
-        const points = x.points.map(({ nom, s, at }) => {
-          const q = retourner(g, at);
-          return `${nom}${auPas(g.sens > 0 ? s : b.longueur - s)},${auPas(q.y)},${auPas(q.z)}`;
-        });
-        return `${cles[i]}@${points.sort().join(' ')}`;
+  let cotes = cotesDeBarre(b);
+  for (const [i, x] of pieces.entries()) {
+    cotes += `#${cles[i]}`;
+    for (const { nom, s, at } of x.points) cotes += `|${nom}${microns(s)},${microns(at.y)},${microns(at.z)}`;
+  }
+  const retournee = (g: Retournement): string => {
+    const soudees = pieces.map((x, i) => {
+      const points = x.points.map(({ nom, s, at }) => {
+        const q = retourner(g, at);
+        return `${nom}${auPas(g.sens > 0 ? s : b.longueur - s)},${auPas(q.y)},${auPas(q.z)}`;
       });
-      return `${ecrire(presenter(b, g))}#${soudees.sort().join(';')}`;
-    }),
-  );
+      return `${cles[i]}@${points.sort().join(' ')}`;
+    });
+    return `${ecrire(presenter(b, g))}#${soudees.sort().join(';')}`;
+  };
+  return uneSeuleFois(cotes, () => plusPetite(retournementsDe(b.profil).map(retournee)));
 }

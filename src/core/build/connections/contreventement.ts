@@ -5,7 +5,7 @@ import { add, cross, dot, normalize, scale, sub, type Vec3 } from '../../math/ve
 import { entraxeDesBoulons, holeDiameter, minEdgeDistance, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import type { Plate } from '../types';
-import { enveloppe, rectangle } from './geom';
+import { contourAutourDesTrous, couperDemiPlan, rectangle } from './geom';
 import { dispositionSurCorniere } from './contreventementFerme';
 import { hole, type Hole } from '../../geometry/holes';
 
@@ -312,27 +312,12 @@ function goussetDuNoeud(ds: readonly Disposition[], suffixe: string, grade: Plat
   const trous = ds.flatMap((x) =>
     x.boulons.map((l) => ({ y: l * dot(x.a, d.e1), z: l * dot(x.a, d.e2) - d.face })),
   );
-  const r = pince / Math.cos(Math.PI / 8);
-  const points: Pt2[] = trous.flatMap((h) =>
-    Array.from({ length: 8 }, (_, i) => ({
-      y: h.y + r * Math.cos(((i + 0.5) * Math.PI) / 4),
-      z: h.z + r * Math.sin(((i + 0.5) * Math.PI) / 4),
-    })),
-  );
   const ys = trous.map((h) => h.y);
   const appuis = d.boulonsDAppui ?? [];
   // Soudé : il s'appuie sur la pièce par son bord ; boulonné : il entoure ses boulons d'appui.
-  if (appuis.length === 0) points.push({ y: Math.min(...ys) - pince, z: 0 }, { y: Math.max(...ys) + pince, z: 0 });
-  points.push(
-    ...appuis.flatMap((h) =>
-      Array.from({ length: 8 }, (_, i) => ({
-        y: h.y + r * Math.cos(((i + 0.5) * Math.PI) / 4),
-        z: h.z + r * Math.sin(((i + 0.5) * Math.PI) / 4),
-      })),
-    ),
-  );
+  const bord = appuis.length === 0 ? [{ y: Math.min(...ys) - pince, z: 0 }, { y: Math.max(...ys) + pince, z: 0 }] : [];
   const [bas, haut] = d.limites;
-  const contour = decouper(enveloppe(points), bas, haut).map((q) => ({
+  const contour = decouper(contourAutourDesTrous([...trous, ...appuis], pince, bord), bas, haut).map((q) => ({
     y: Math.round(q.y * 10) / 10,
     z: Math.max(0, Math.round(q.z * 10) / 10),
   }));
@@ -390,20 +375,7 @@ export function fenteDuPlat(
 
 /* ------------------------------------------------------------------ */
 
-/** Découpe d'un polygone convexe entre deux droites y = bas et y = haut. */
+/** Polygone convexe rogné entre les deux droites y = bas et y = haut. */
 function decouper(poly: readonly Pt2[], bas: number, haut: number): Pt2[] {
-  const coupe = (pts: readonly Pt2[], dedans: (q: Pt2) => boolean, y0: number): Pt2[] => {
-    const out: Pt2[] = [];
-    for (let i = 0; i < pts.length; i++) {
-      const a = pts[i] as Pt2;
-      const b = pts[(i + 1) % pts.length] as Pt2;
-      if (dedans(a)) out.push(a);
-      if (dedans(a) !== dedans(b)) {
-        const t = (y0 - a.y) / (b.y - a.y);
-        out.push({ y: y0, z: a.z + t * (b.z - a.z) });
-      }
-    }
-    return out;
-  };
-  return coupe(coupe(poly, (q) => q.y >= bas, bas), (q) => q.y <= haut, haut);
+  return couperDemiPlan(couperDemiPlan(poly, { y: -1, z: 0 }, -bas), { y: 1, z: 0 }, haut);
 }

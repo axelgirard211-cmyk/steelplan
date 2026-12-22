@@ -14,6 +14,11 @@ import { add, normalize, scale, sub } from '../math/vec3';
  * tant que deux bandes d'un même nœud se recouvrent, on recule la diagonale par
  * pas de 5 mm — le montant, plus court et d'aplomb, garde sa coupe.
  *
+ * De part et d'autre du faîtage, deux abouts qui se répondent reculent d'autant :
+ * le poinçon tourne son talon d'un côté, et la diagonale qui l'aborde par là
+ * s'arrêtait 55 mm plus tôt que l'autre. Deux longueurs, deux goussets, pour une
+ * ferme que rien n'empêche d'être symétrique.
+ *
  * Seuls les plans de coupe bougent : les points de travail, et donc le modèle
  * de calcul, restent ceux de l'épure.
  */
@@ -36,7 +41,7 @@ const PAS = 5;
 /** Longueur de bande examinée depuis la coupe (mm) : au-delà, les barres divergent. */
 const PORTEE = 400;
 
-export function degagerLesNoeuds(barres: Member[], depuis: number, jeu: number): void {
+export function degagerLesNoeuds(barres: Member[], depuis: number, jeu: number, faitage: number | null): void {
   const treillis = barres
     .map((m, i) => ({ m, i }))
     .filter(({ m, i }) => i >= depuis && (m.role === 'montant' || m.role === 'diagonale'));
@@ -103,6 +108,8 @@ export function degagerLesNoeuds(barres: Member[], depuis: number, jeu: number):
     }
   }
 
+  if (faitage !== null) accorderLesVersants([...bouts.values()], faitage);
+
   for (const { m, i } of treillis) {
     const base = baseDe(m.id);
     const debut = (bouts.get(`${base}|debut`) as Bout).recul;
@@ -113,6 +120,24 @@ export function degagerLesNoeuds(barres: Member[], depuis: number, jeu: number):
       cutStart: squareCut(add(m.start, scale(axe, debut)), axe, -1),
       cutEnd: squareCut(sub(m.end, scale(axe, fin)), axe, 1),
     };
+  }
+}
+
+/** Donne à deux abouts symétriques par rapport au faîtage le plus grand de leurs deux reculs. */
+function accorderLesVersants(bouts: readonly Bout[], faitage: number): void {
+  const jumeaux = new Map<string, Bout[]>();
+  for (const b of bouts) {
+    const d = b.noeud.y - faitage;
+    // Direction comptée vers le faîtage ; sur le faîtage même, les deux versants se valent.
+    const vers = Math.abs(d) < 1 ? Math.abs(b.u.y) : -Math.sign(d) * b.u.y;
+    const cle = [Math.abs(d), b.noeud.z, 1000 * vers, 1000 * b.u.z].map((v) => Math.round(v)).join('|');
+    const l = jumeaux.get(cle);
+    if (l) l.push(b);
+    else jumeaux.set(cle, [b]);
+  }
+  for (const l of jumeaux.values()) {
+    const recul = Math.max(...l.map((b) => b.recul));
+    for (const b of l) b.recul = recul;
   }
 }
 
