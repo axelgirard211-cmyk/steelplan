@@ -8,11 +8,11 @@ import { bracedBays } from '../model/bracing';
 import { leftSlopeRad, ridgeHeight, rightSlopeRad } from '../model/grid';
 import { coefficientsToiture, CPI_NEGATIF } from '../climat/vent';
 import { rad2deg } from '../math/tolerance';
+import { systemeEnveloppe } from '../model/enveloppe';
 import type { ProjectParams } from '../model/project';
 import type { ActionId, ActionIntensities, Combination } from '../analysis/loadCases';
-import { GAMMA_M1 } from './coefficients';
 import { fyDe, verifierElement } from './element';
-import { sectionEfficace, semelleLibre } from './froid';
+import { maintienDeLaPeau, verifierSemelleLibre, type Aile } from './semelleLibre';
 import type { TractionDiagonale } from './assemblages/contreventement';
 import { fusionner, pire, type AppuiPotelet, type CheckLine, type NonVerifie } from './types';
 
@@ -264,9 +264,9 @@ function verifier(
 
   /*
    * Semelle libre des profils FORMÉS À FROID : le contrôle que le calcul de
-   * barre ne fait pas pour eux (voir `semelleLibre`).
+   * barre ne fait pas pour eux (voir `semelleLibre.ts`).
    */
-  const libre = semelleLibreComprimee(p, m, profil, myEd, L, lFaible);
+  const libre = semelleLibreComprimee(p, m, profil, qFort, myEd, L);
   const ratios = libre
     ? { ...check.ratios, stabilite: Math.max(check.ratios.stabilite, libre.ratio) }
     : check.ratios;
@@ -326,39 +326,57 @@ function semelleLibreComprimee(
   p: ProjectParams,
   m: Member,
   profil: ReturnType<typeof getProfile>,
+  qFort: number,
   myEd: number,
   L: number,
-  lFaible: number,
 ): { ratio: number; message: string } | null {
   if (profil.shape !== 'Z' && profil.shape !== 'C') return null;
-  if (m.role === 'panne' && myEd >= 0) return null;
   if (m.role !== 'panne' && m.role !== 'lisse') return null;
+  const panne = m.role === 'panne';
+  if (panne ? myEd >= 0 : myEd === 0) return null;
 
-  const fy = fyDe(profil, m.grade);
-  const lfz = m.role === 'panne' ? lFaible : L;
+  const { purlins, rails } = p.secondary;
+  const liernes = panne && purlins.sagBars.enabled ? purlins.sagBars.rows : 0;
+  const peau = panne ? p.enveloppe.couverture : p.enveloppe.bardage;
+  const systeme = peau.enabled ? systemeEnveloppe(peau.systeme) : null;
   // Lisse : la semelle libre peut être l'une ou l'autre, on retient la pire.
-  const ailes: ('haute' | 'basse')[] = m.role === 'panne' ? ['basse'] : ['haute', 'basse'];
-  let pire: { ratio: number; chi: number; lambda: number } | null = null;
-  for (const aile of ailes) {
-    const sl = semelleLibre(profil, fy, lfz, aile);
-    const weff = sectionEfficace(profil, fy, aile).Weff;
-    const ratio = Math.abs(myEd) / ((sl.chiLT * weff * fy) / GAMMA_M1);
-    if (!pire || ratio > pire.ratio) pire = { ratio, chi: sl.chiLT, lambda: sl.lambdaFz };
-  }
-  if (!pire) return null;
+  const ailes: Aile[] = panne ? ['basse'] : ['haute', 'basse'];
+  const cas = ailes.map((libre) => {
+    const maintien = maintienDeLaPeau(
+      panne ? purlins.raideurPeau : rails.raideurPeau,
+      systeme,
+      libre === 'basse' ? profil.aile2 : profil.aile,
+    );
+    const v = verifierSemelleLibre({
+      profil,
+      fy: fyDe(profil, m.grade),
+      libre,
+      portee: L,
+      liernes,
+      q: Math.abs(qFort),
+      my: Math.abs(myEd),
+      cd: maintien.cd,
+    });
+    return { v, maintien };
+  });
+  const { v, maintien } = cas.reduce((a, b) => (b.v.ratio > a.v.ratio ? b : a));
 
-  const liernes =
-    m.role === 'panne' && p.secondary.purlins.sagBars.enabled
+  const tenue =
+    maintien.cd > 0
+      ? `maintien par la peau ${decimal(maintien.cd, 0)} N·m/m/rad (${maintien.origine})`
+      : `aucun maintien attribué à la peau (${maintien.origine})`;
+  const conseil =
+    liernes > 0
       ? ' Les liernes sont comptées comme maintiens de cette semelle : elles doivent lui être attachées.'
       : '';
   return {
-    ratio: pire.ratio,
+    ratio: v.ratio,
     message:
-      `Semelle libre comprimée (EN 1993-1-3 § 10.1.4) : λfz = ${decimal(pire.lambda, 2)}, ` +
-      `χLT = ${decimal(pire.chi, 2)} sur ${decimal(lfz / 1000, 2)} m entre maintiens, sans ` +
-      'maintien attribué au bac (conservatif). La flexion latérale de la semelle libre n’est PAS ' +
-      'calculée : à vérifier sur les tables du fabricant.' +
-      liernes,
+      `Semelle libre comprimée sous dépression (EN 1993-1-3 § 10.1.4) : ${decimal(v.la / 1000, 2)} m entre ` +
+      `maintiens, lfz = ${decimal(v.lfz / 1000, 2)} m, λfz = ${decimal(v.lambda, 2)}, χLT = ${decimal(v.chi, 2)} ; ` +
+      `flexion latérale Mfz = ${decimal(v.mfz / 1e6, 2)} kN·m (kh = ${decimal(v.kh, 2)}), soit ` +
+      `${decimal(100 * v.partLaterale, 0)} % de la résistance ; ${tenue}.` +
+      conseil,
   };
 }
 

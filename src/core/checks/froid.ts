@@ -22,14 +22,13 @@ import { GAMMA_M0 } from './coefficients';
  * profils :
  *  — l'effort NORMAL combiné à la flexion (§ 6.1.9) : une panne qui sert aussi
  *    de barre de contreventement n'est pas vérifiée ici ;
- *  — la FLEXION LATÉRALE de la semelle libre sous soulèvement (terme Mfz du
- *    § 10.1.4.2). Sa STABILITÉ, elle, est vérifiée (`semelleLibre`), sans
- *    maintien attribué au bac — ce qui est du côté de la sécurité ;
  *  — la résistance aux charges locales sur appui (§ 6.1.7, « web crippling »),
  *    dimensionnante sur les appuis courts ;
  *  — la continuité par emboîtement des Z sur appui, qui change tout le schéma
  *    statique.
- * Ces points relèvent des tables du fabricant, qui les couvrent par essais.
+ * Ces points relèvent des tables du fabricant, qui les couvrent par essais. La
+ * SEMELLE LIBRE comprimée sous dépression (§ 10.1.4), elle, est vérifiée à part :
+ * voir `semelleLibre.ts`.
  *
  * ⚠ FLEXION D'AXE FORT SEULEMENT, et les ailes d'un Z y sont replacées du même
  * côté que celles d'un C. Ce n'est pas une approximation : l'inertie d'axe fort
@@ -343,97 +342,6 @@ function rectsEfficaces(
   return out.filter((r) => r.y1 > r.y0 && r.z1 > r.z0);
 }
 
-/* ------------------------------------------------------------------ */
-/* Semelle libre comprimée — EN 1993-1-3 § 10.1.4                      */
-/* ------------------------------------------------------------------ */
-
-export interface SemelleLibre {
-  /** Rayon de giration latéral de la semelle libre (mm). */
-  readonly ifz: number;
-  /** Élancement réduit de la semelle libre. */
-  readonly lambdaFz: number;
-  /** Coefficient de réduction, courbe b. */
-  readonly chiLT: number;
-}
-
-/**
- * Stabilité de la SEMELLE LIBRE comprimée, sous soulèvement.
- *
- * ⚠⚠ LE CAS QUI DIMENSIONNE SOUVENT UNE PANNE FORMÉE À FROID, et que le calcul
- * ignorait entièrement : un profil Z ou C n'était « pas sujet au déversement »,
- * son χLT valait 1, et une panne pouvait sortir vérifiée sous vent ascendant
- * sans que rien n'ait regardé l'aile basse. Or sous dépression, c'est elle qui
- * est comprimée — et elle n'est tenue par RIEN : le bac est fixé sur l'autre.
- *
- * Modèle du § 10.1.4 : la semelle libre, sa lèvre et le CINQUIÈME de la hauteur
- * d'âme qui la borde forment une barre comprimée, qui flambe latéralement entre
- * ses maintiens. On en tire λfz, puis χLT sur la courbe b.
- *
- * ⚠ DEUX SIMPLIFICATIONS, d'effet opposé, qu'il faut connaître :
- *  — AUCUN maintien n'est attribué au bac (le ressort K du § 10.1.4.1 est pris
- *    nul) et la longueur de flambement est la distance ENTIÈRE entre maintiens.
- *    C'est conservatif : la norme réduit cette longueur selon la raideur du bac.
- *  — la FLEXION LATÉRALE de la semelle libre (le terme Mfz du § 10.1.4.2), due à
- *    l'excentrement de la charge par rapport au centre de cisaillement, n'est
- *    PAS calculée. Cette omission-là n'est pas conservative : le rapport le dit
- *    sur chaque panne concernée, et renvoie aux tables du fabricant.
- */
-export function semelleLibre(
-  p: ColdProfile,
-  fy: number,
-  /** Distance entre maintiens latéraux de la semelle libre (mm). */
-  lfz: number,
-  aile: 'haute' | 'basse',
-): SemelleLibre {
-  const { t, c, h } = p;
-  const b = aile === 'haute' ? p.aile2 : p.aile;
-  const hAme = h / 5;
-  // Repère local de la semelle : âme en y ∈ [0, t], semelle vers les y positifs.
-  const rects = [
-    rect(0, t, 0, hAme), // cinquième d'âme contigu à la semelle
-    rect(t, b, 0, t), // semelle
-    rect(b - t, b, t, c), // lèvre
-  ];
-  const { A, I } = inertieLaterale(rects);
-  const ifz = Math.sqrt(I / A);
-
-  const lambda1 = Math.PI * Math.sqrt(E / fy);
-  const lambdaFz = lfz / ifz / lambda1;
-  return { ifz, lambdaFz, chiLT: chiCourbeB(lambdaFz) };
-}
-
-/**
- * Coefficient de réduction sur la courbe b (α = 0,34).
- *
- * C'est la courbe que l'EN 1993-1-3 prescrit pour la semelle libre, quelle que
- * soit la forme : elle ne dépend pas, comme pour les laminés, du rapport h/b.
- */
-function chiCourbeB(lambda: number): number {
-  if (lambda <= 0.2) return 1;
-  const phi = 0.5 * (1 + 0.34 * (lambda - 0.2) + lambda * lambda);
-  return Math.min(1, 1 / (phi + Math.sqrt(phi * phi - lambda * lambda)));
-}
-
-/** Aire et inertie autour de l'axe parallèle à l'âme, pour un jeu de rectangles. */
-function inertieLaterale(rects: readonly Rect[]): { A: number; I: number } {
-  let A = 0;
-  let sy = 0;
-  for (const r of rects) {
-    const a = (r.y1 - r.y0) * (r.z1 - r.z0);
-    A += a;
-    sy += a * ((r.y0 + r.y1) / 2);
-  }
-  const cy = sy / A;
-  let I = 0;
-  for (const r of rects) {
-    const w = r.y1 - r.y0;
-    const hh = r.z1 - r.z0;
-    const dy = (r.y0 + r.y1) / 2 - cy;
-    I += (hh * w ** 3) / 12 + w * hh * dy * dy;
-  }
-  return { A, I };
-}
-
 /**
  * Hypothèses à porter dans la note de calcul dès qu'un profil formé à froid
  * figure dans l'ouvrage.
@@ -450,10 +358,11 @@ export function hypothesesFroid(profils: readonly string[]): string[] {
       'reprendre sur le catalogue du fabricant retenu. Résistance en flexion par la section ' +
       'efficace de l’EN 1993-1-3 § 5.5 (largeurs efficaces et flambement par distorsion des ' +
       'lèvres), jamais par la section brute.',
-    'Sous soulèvement, stabilité de la semelle libre comprimée selon l’EN 1993-1-3 § 10.1.4 : ' +
-      'semelle, lèvre et cinquième d’âme, courbe b, longueur entre liernes, SANS maintien attribué ' +
-      'au bac (hypothèse prudente). Ne sont PAS vérifiés : la flexion latérale de la semelle libre, ' +
-      'la résistance locale sur appui et la continuité par emboîtement — à justifier sur les ' +
-      'tables du fabricant.',
+    'Sous dépression, semelle libre comprimée selon l’EN 1993-1-3 § 10.1.4 : flambement latéral ' +
+      '(semelle, lèvre et cinquième d’âme, courbe b) et flexion latérale due à l’excentrement des vis, ' +
+      'supposées au milieu de l’aile. Liernes comptées comme maintiens. Le maintien en rotation par ' +
+      'la peau n’est retenu que s’il est connu : règle 130·p du § 10.1.5.2 pour un bac d’au moins ' +
+      '0,66 mm, ou valeur saisie ; sinon aucun. Ne sont PAS vérifiées : la résistance locale sur ' +
+      'appui et la continuité par emboîtement — à justifier sur les tables du fabricant.',
   ];
 }
