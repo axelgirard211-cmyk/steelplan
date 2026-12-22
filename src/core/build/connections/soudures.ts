@@ -87,10 +87,10 @@ export function souduresDesToles(p: ProjectParams, plates: readonly Plate[], par
         ['SS', 'semelle supérieure', haute],
         ['SI', 'semelle inférieure', basse],
       ] as const) {
-        out.push(weld(`${pl.id}-${suffixe}`, c.semelle.type, c.semelle.gorge, profil.b, [piece.id, pl.id], at, `${quoi} de ${profil.id} sur sa platine — ${nature}`));
+        out.push(weld(`${pl.id}-${suffixe}`, c.semelle.type, c.semelle.gorge, profil.b, [piece.id, pl.id], at, `${quoi} de ${profil.id} sur sa platine — ${nature}`, { lieu: 'semelle' }));
       }
       const hAme = Math.max(0, profil.h - 2 * profil.tf - 2 * (profil.r ?? 0));
-      out.push(weld(`${pl.id}-SA`, c.ame.type, c.ame.gorge, hAme, [piece.id, pl.id], surLAbout(piece, pl, 0), `âme de ${profil.id} sur sa platine`));
+      out.push(weld(`${pl.id}-SA`, c.ame.type, c.ame.gorge, hAme, [piece.id, pl.id], surLAbout(piece, pl, 0), `âme de ${profil.id} sur sa platine`, { lieu: 'ame' }));
       continue;
     }
     out.push(
@@ -146,7 +146,9 @@ function souduresDeRaidisseur(p: ProjectParams, pl: Plate, poteau: Member): Weld
     const milieux = bords.map((b) => milieu(pointDeLaTole(pl, b.a), pointDeLaTole(pl, b.b)));
     const versTravee = poteau.start.y < p.grid.span / 2 ? 1 : -1;
     const at = milieux.reduce((x, q) => (versTravee * (q.y - x.y) > 0 ? q : x));
-    return weld(`${pl.id}-${cle}`, 'angle-double', gorgeUsuelle(pl.thickness, paroi), longueur, pieces, at, libelle);
+    return weld(`${pl.id}-${cle}`, 'angle-double', gorgeUsuelle(pl.thickness, paroi), longueur, pieces, at, libelle, {
+      lieu: sur === 'ame' ? 'ame' : 'semelles',
+    });
   };
   return [
     cordon('SS', 'semelle', profil.tf, `raidisseur soudé sur les deux semelles de ${profil.id}`),
@@ -197,6 +199,7 @@ function souduresDeContreventement(pl: Plate, piece: Member): Weld[] {
       [piece.id, pl.id],
       at,
       `plat soudé dans la fente de ${profil.id} — lèvre ${k}`,
+      { lieu: 'levre' },
     ),
   );
 }
@@ -274,8 +277,8 @@ export function souduresDesJarrets(
       const pieces = [h.id, platine.pl.id] as const;
       const ame = Math.max(0, length(sub(c.bas, c.haut)) - profilJ.tf);
       out.push(
-        weld(`${h.id}-SPS`, cordons.semelle.type, cordons.semelle.gorge, profilJ.b, pieces, c.bas, `semelle du jarret sur la platine d’about — ${nature}`),
-        weld(`${h.id}-SPA`, cordons.ame.type, cordons.ame.gorge, ame, pieces, milieu(c.haut, c.bas), 'âme du jarret sur la platine d’about'),
+        weld(`${h.id}-SPS`, cordons.semelle.type, cordons.semelle.gorge, profilJ.b, pieces, c.bas, `semelle du jarret sur la platine d’about — ${nature}`, { lieu: 'semelle' }),
+        weld(`${h.id}-SPA`, cordons.ame.type, cordons.ame.gorge, ame, pieces, milieu(c.haut, c.bas), 'âme du jarret sur la platine d’about', { lieu: 'ame' }),
       );
     }
   }

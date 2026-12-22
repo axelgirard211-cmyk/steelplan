@@ -36,6 +36,16 @@ describe('coupure en lignes', () => {
     expect(couperEnLignes('ligne 1\n\nligne 3', 80, 2.35)).toEqual(['ligne 1', '', 'ligne 3']);
   });
 
+  it('ne commence pas une ligne par une ponctuation, ni n’isole un guillemet ouvrant', () => {
+    // ⚠ Les notes d'une planche se coupaient en « … planches « Tôles à plat » puis « ». Ordre… ».
+    const note = 'Tôles : planches « Tôles à plat ». Ordre : gamme PO1A ; plats de 200 × 190 × 15.';
+    for (let l = 24; l < 90; l += 0.5) {
+      const lignes = couperEnLignes(note, l, 2);
+      expect(lignes.join(' ')).toBe(note);
+      for (const x of lignes) expect(x, `${l} mm`).not.toMatch(/^[»:;?!%×]|[«×]$/);
+    }
+  });
+
   it('coupe un mot plus long que la ligne au lieu de déborder', () => {
     const mot = 'x'.repeat(200);
     const lignes = couperEnLignes(mot, 30, 2.35);

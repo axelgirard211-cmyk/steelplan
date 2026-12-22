@@ -5,7 +5,8 @@ import { runChecks } from '../../checks/index';
 import { AVERTISSEMENT } from '../../checks/types';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { buildSheets } from '../buildSheets';
-import { LARGEUR_CARACTERE, sheetsNote } from '../sheets/note';
+import { largeurTexte } from '../metriques';
+import { sheetsNote } from '../sheets/note';
 import { lignesParPage } from '../sheets/nomenclature';
 import { fenetreDe } from '../layout';
 import type { Sheet } from '../sheet';
@@ -128,14 +129,13 @@ describe('note de pré-dimensionnement', () => {
   it('ne laisse aucun texte sortir du cadre de dessin', () => {
     // ⚠ Un texte qui dépasse le cadre est perdu à l'impression. Sur cette planche
     // ce sont les hypothèses de calcul : une note tronquée n'est pas seulement
-    // laide, elle devient trompeuse. La largeur est estimée avec le même facteur
-    // que celui qui sert à la découpe, mesuré sur le rendu réel.
+    // laide, elle devient trompeuse.
     const fenetre = fenetreDe('A3');
     const droite = fenetre.max.x;
     for (const s of planches) {
       for (const e of s.scene.entities) {
         if (e.kind !== 'texte' || e.ancrage === 'droite') continue;
-        const largeur = e.texte.length * e.hauteur * LARGEUR_CARACTERE;
+        const largeur = largeurTexte(e.texte, e.hauteur, e.gras);
         expect(e.at.x + largeur).toBeLessThanOrEqual(droite + 0.5);
       }
     }
