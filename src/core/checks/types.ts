@@ -1,3 +1,4 @@
+import { decimal } from '../math/nombre';
 import type { SteelGradeId } from '../catalog/types';
 import type { MemberRole } from '../geometry/member';
 import type { Combination } from '../analysis/loadCases';
@@ -173,7 +174,7 @@ export const AVERTISSEMENT =
 export function horsDomaineSecondOrdre(rapport: Pick<ChecksReport, 'secondOrdre'>): string | null {
   const s = rapport.secondOrdre;
   if (s?.classe !== 'instable') return null;
-  const alpha = s.alphaCr > 0 ? `αcr = ${s.alphaCr.toFixed(1).replace('.', ',')}` : 'αcr non calculable';
+  const alpha = s.alphaCr > 0 ? `αcr = ${decimal(s.alphaCr, 1)}` : 'αcr non calculable';
   return (
     `Ossature hors domaine (${alpha}, sous le seuil de 3) : l’EN 1993-1-1 exige une analyse au ` +
     'second ordre, que SteelPlan ne fait pas. Les taux du portique sont ceux du premier ordre, ' +

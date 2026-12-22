@@ -377,6 +377,26 @@ describe('retouches des planches dans le fichier', () => {
     expect(v.nonChiffres).toEqual(expect.arrayContaining(['couverture', 'bardage']));
   });
 
+  it('ouvre un fichier du format 5 SANS lui ajouter de raidisseurs de poteau', () => {
+    // Ses plans ne les montraient pas, et ses poteaux sont peut-être déjà débités.
+    const ancien = JSON.parse(serializeProject(DEFAULT_PROJECT)) as { version: number; connections: Record<string, unknown> };
+    delete ancien.connections['raidisseurs'];
+    ancien.version = 5;
+    const { project, issues } = deserializeProject(JSON.stringify(ancien));
+    expect(project.connections.raidisseurs).toEqual({ ...DEFAULT_PROJECT.connections.raidisseurs, bas: false, haut: false });
+    expect(project.connections.rafterToColumn).toEqual(DEFAULT_PROJECT.connections.rafterToColumn);
+    expect(issues).toEqual([]);
+    const model = buildProject(project);
+    expect(model.plates.some((pl) => pl.kind === 'raidisseur')).toBe(false);
+    // Au format courant, un projet neuf les porte, et les garde à la relecture.
+    expect(deserializeProject(serializeProject(DEFAULT_PROJECT)).project.connections.raidisseurs).toEqual({ bas: true, haut: true, epaisseur: 15 });
+  });
+
+  it('nomme encore les assemblages illisibles d’un fichier du format 5', () => {
+    const ancien = { ...(JSON.parse(serializeProject(DEFAULT_PROJECT)) as Record<string, unknown>), version: 5, connections: 'boulons' };
+    expect(() => deserializeProject(JSON.stringify(ancien))).toThrow(/connections/);
+  });
+
   it('relit la couverture et le bardage sans perte, et refuse un système inconnu', () => {
     const p: ProjectParams = {
       ...DEFAULT_PROJECT,

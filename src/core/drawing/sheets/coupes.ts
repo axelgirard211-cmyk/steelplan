@@ -40,6 +40,12 @@ export interface Coupe {
   readonly idem: readonly string[];
   /** Première occurrence : c'est elle qui est dessinée. */
   readonly objet: { readonly kind: 'tole'; readonly pl: Plate } | { readonly kind: 'piece'; readonly m: Member };
+  /**
+   * Autres pièces du même repère, au MÊME endroit de la barre : la seconde tôle
+   * d'une paire de raidisseurs, de l'autre côté de l'âme. ⚠ La coupe n'en
+   * montrait qu'une, et la nomenclature en annonçait deux.
+   */
+  readonly jumelles: readonly Coupe['objet'][];
 }
 
 /** Lettres de coupe, sans I ni O : on les confondrait avec 1 et 0. */
@@ -98,12 +104,14 @@ export function coupesDe(e: ElementFabrication): Coupe[] {
   const brutes = [...groupes.entries()].map(([repere, g]) => {
     const premier = g.objets[0] as Coupe['objet'];
     const abscisses = g.objets.map((o) => abscisse(e, o)).sort((a, b) => a - b);
+    const ici = abscisse(e, premier);
     const perpendiculaire = premier.kind === 'tole' && Math.abs(dot(plateFrame(premier.pl).n, f.ax)) > 0.9;
     const auBout = (abscisses[0] as number) > (s0 + s1) / 2;
     return {
       repere,
       idem: [] as string[],
       objet: premier,
+      jumelles: g.objets.slice(1).filter((o) => Math.abs(abscisse(e, o) - ici) < 1),
       abscisses,
       mode: perpendiculaire ? ('vue' as const) : ('coupe' as const),
       // Une platine se regarde depuis l'extérieur de son about.
@@ -221,13 +229,16 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
   const profil = getProfile(m.profileId);
   const section = sectionOutline(profil, 8);
   const X = (y: number): number => -c.sens * y;
-  const objet = coins(e, c.objet);
   const pts2 = (l: readonly Pt2[]): { x: number; y: number }[] => l.map((q) => ({ x: X(q.y), y: q.z }));
   const profilPts = pts2(section.outer);
-  const objetPts = enveloppe(objet.map((q) => ({ x: X(q.y), y: q.z })));
+  const silhouette = (o: Coupe['objet']): { x: number; y: number }[] => enveloppe(coins(e, o).map((q) => ({ x: X(q.y), y: q.z })));
+  // La pièce désignée est celle de DROITE : la bulle et les soudures y sont.
+  const paire = [c.objet, ...c.jumelles].map((o) => ({ o, pts: silhouette(o) })).sort((a, b) => milieuX(b.pts) - milieuX(a.pts));
+  const { o: designe, pts: objetPts } = paire[0] as (typeof paire)[number];
+  const autresPts = paire.slice(1).map((x) => x.pts);
 
   // Échelle : la plus grande qui loge profil et pièce dans la case, cotes comprises.
-  const tous = [...profilPts, ...objetPts];
+  const tous = [...profilPts, ...objetPts, ...autresPts.flat()];
   const xMin = Math.min(...tous.map((q) => q.x));
   const xMax = Math.max(...tous.map((q) => q.x));
   const yMin = Math.min(...tous.map((q) => q.y));
@@ -264,16 +275,19 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
 
   /* --- La pièce à sa place --- */
   const contour = objetPts.map(P);
+  for (const pts of autresPts) s.polyligne(pts.map(P), true, 'contour');
   // Une tôle tranchée se hachure ; une pièce soudée — cornière, échantignolle —
   // se montre par sa silhouette : la hachurer en bloc la ferait croire pleine.
   if (c.mode === 'coupe' && c.objet.kind === 'tole') s.hachure(contour, [], 0.9, 135);
   s.polyligne(contour, true, 'contour');
 
   /* --- Perçages : en vraie forme s'ils sont vus de face, par leur axe sinon --- */
-  const cotesX = new Set<number>([Math.round(Math.min(...objetPts.map((q) => q.x))), Math.round(Math.max(...objetPts.map((q) => q.x)))]);
-  const cotesY = new Set<number>([Math.round(Math.min(...objetPts.map((q) => q.y))), Math.round(Math.max(...objetPts.map((q) => q.y)))]);
-  if (c.objet.kind === 'tole') {
-    const pl = c.objet.pl;
+  const bornes = (v: (q: { x: number; y: number }) => number): number[] =>
+    [objetPts, ...autresPts].flatMap((pts) => [Math.round(Math.min(...pts.map(v))), Math.round(Math.max(...pts.map(v)))]);
+  const cotesX = new Set<number>(bornes((q) => q.x));
+  const cotesY = new Set<number>(bornes((q) => q.y));
+  if (designe.kind === 'tole') {
+    const pl = designe.pl;
     const f = memberFrame(m);
     const { n } = plateFrame(pl);
     const local = (q: Pt2): PointBarre => dansLaBarre(f, m.start, add(pl.origin, add(scale(pl.u, q.y), scale(pl.v, q.z))));
@@ -302,7 +316,7 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
   ordonnees(s, [...cotesY].sort((a, b) => a - b), (v) => P({ x: xMin, y: v }), o, xLigne, 'v');
 
   /* --- Soudure au joint, repère de la pièce --- */
-  const id = c.objet.kind === 'tole' ? c.objet.pl.id : c.objet.m.id;
+  const id = designe.kind === 'tole' ? designe.pl.id : designe.m.id;
   // Une platine d'about porte DEUX cordons — semelles et âme, à des gorges
   // différentes : un symbole chacun, empilés. Un seul aurait laissé l'âme au
   // jugement du soudeur.
@@ -326,9 +340,12 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
     const joint = w.pourtour
       ? P({ x: Math.max(...profilPts.map((q) => q.x)), y: Math.max(...profilPts.map((q) => q.y)) })
       : contour.reduce((a, q) => (Math.hypot(q.x - o.x, q.y - o.y) < Math.hypot(a.x - o.x, a.y - o.y) ? q : a), contour[0] as Pt);
+    // Un raidisseur a ses cordons sur trois bords : chaque symbole vise le sien.
+    const auCordon = designe.kind === 'tole' && designe.pl.kind === 'raidisseur';
+    const vise = (x: (typeof cordons)[number]): Pt => (auCordon ? versPapier(dansLaBarre(memberFrame(m), m.start, x.at)) : joint);
     const haut = Math.max(yMaxC, ...ext.map((q) => q.y)) + 4;
     const coude = pt(Math.min(zone.max.x - 28, Math.max(joint.x, o.x) + 8), Math.min(zone.max.y - MARGE_H - 1, Math.max(haut, bulle.y + 7)));
-    for (const [k, x] of cordons.entries()) symboleSoudure(s, joint, pt(coude.x, coude.y - 7 * k), x);
+    for (const [k, x] of cordons.entries()) symboleSoudure(s, vise(x), pt(coude.x, coude.y - 7 * k), x);
   }
 
   s.texte(pt((zone.min.x + zone.max.x) / 2, zone.max.y - 4), `${opts.titre ?? titreDeCoupe(c)} — ${c.repere}${c.idem.length > 0 ? ` (idem ${c.idem.join(', ')})` : c.abscisses.length > 1 ? ` (×${c.abscisses.length})` : ''} — 1:${d}`, {
@@ -412,6 +429,8 @@ export function ordonnees(
     dernier = t;
   }
 }
+
+const milieuX = (pts: readonly { x: number }[]): number => pts.reduce((t, q) => t + q.x, 0) / Math.max(1, pts.length);
 
 /** Enveloppe convexe, sens trigonométrique. */
 function enveloppe(points: readonly { x: number; y: number }[]): { x: number; y: number }[] {

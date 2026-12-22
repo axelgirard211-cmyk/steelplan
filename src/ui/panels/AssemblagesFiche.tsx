@@ -1,5 +1,7 @@
+import { getProfile } from '../../core/catalog/index';
 import {
   BOLT_DIAMETERS,
+  entraxeSurSemelle,
   holeDiameter,
   minEdgeDistance,
   minGauge,
@@ -35,12 +37,49 @@ export function AssemblagesFiche(): JSX.Element {
   const edit = useProjectStore((s) => s.edit);
   const c = project.connections;
   const cb = c.columnBase;
+  const traverse = getProfile(project.frame.rafterProfile);
+  const tfTraverse = 'tf' in traverse ? traverse.tf : 0;
 
   return (
     <div className="fiche">
       <h3>Assemblages</h3>
       <dl className="paires">
         <Platine titre="Platine traverse–poteau" cle="rafterToColumn" />
+
+        {/* ---------------- Raidisseurs du poteau ---------------- */}
+        <dt>
+          <strong>Raidisseurs du poteau</strong>
+        </dt>
+        <dd />
+        <dt>— en tête</dt>
+        <dd>
+          <Bascule
+            valeur={c.raidisseurs.haut}
+            onChange={(v) => edit('Raidisseurs en tête', (d) => void (d.connections.raidisseurs.haut = v))}
+          />
+        </dd>
+        <dt>— au pied du jarret</dt>
+        <dd>
+          <Bascule
+            valeur={c.raidisseurs.bas}
+            onChange={(v) => edit('Raidisseurs au pied du jarret', (d) => void (d.connections.raidisseurs.bas = v))}
+          />
+        </dd>
+        {(c.raidisseurs.haut || c.raidisseurs.bas) && (
+          <>
+            <dt>— épaisseur</dt>
+            <dd>
+              <ChampNombre
+                valeur={c.raidisseurs.epaisseur}
+                pas={1}
+                min={5}
+                unite="mm"
+                onChange={(v) => edit('Épaisseur des raidisseurs', (d) => void (d.connections.raidisseurs.epaisseur = v))}
+              />
+              <span className="derive"> (semelle de la traverse : {dim(tfTraverse)})</span>
+            </dd>
+          </>
+        )}
         <Platine titre="Platine de faîtage" cle="ridge" />
 
         {/* ---------------- Pied de poteau ---------------- */}
@@ -263,6 +302,11 @@ function Platine({ titre, cle }: { titre: string; cle: 'rafterToColumn' | 'ridge
   const project = useProjectStore((s) => s.project);
   const edit = useProjectStore((s) => s.edit);
   const e = project.connections[cle];
+  // Au genou, les boulons serrent aussi la semelle du poteau : leur rondelle doit
+  // y trouver le plat, hors du congé de l'âme.
+  const poteau = getProfile(project.frame.columnProfile);
+  const surSemelle = cle === 'rafterToColumn' && poteau.shape === 'I' ? entraxeSurSemelle(poteau, e.bolt) : 0;
+  const entraxeMini = Math.max(Math.ceil(minGauge(e.bolt)), surSemelle);
 
   return (
     <>
@@ -312,8 +356,8 @@ function Platine({ titre, cle }: { titre: string; cle: 'rafterToColumn' | 'ridge
         {' × '}
         <ChampNombre
           valeur={e.cols}
-          pas={1}
-          min={1}
+          pas={2}
+          min={2}
           largeur={56}
           onChange={(v) =>
             edit(`Files ${titre}`, (d) => void (d.connections[cle].cols = Math.round(v)))
@@ -340,7 +384,7 @@ function Platine({ titre, cle }: { titre: string; cle: 'rafterToColumn' | 'ridge
           unite="mm"
           onChange={(v) => edit(`Entraxe ${titre}`, (d) => void (d.connections[cle].gauge = v))}
         />
-        <span className="derive"> (mini {dim(Math.ceil(minGauge(e.bolt)))})</span>
+        <span className="derive"> (mini {dim(entraxeMini)})</span>
       </dd>
       <dt>— débord</dt>
       <dd>

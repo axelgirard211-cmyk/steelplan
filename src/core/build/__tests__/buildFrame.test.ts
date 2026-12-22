@@ -160,9 +160,9 @@ describe('repérage automatique', () => {
     const assemblages = new Set(m.members.filter((x) => x.role === 'traverse').map((x) => x.assemblage));
     expect(assemblages).toEqual(new Set(['TR1A', 'TR1B']));
     // Repères du modèle : 2 barres + le jarret JA1 + les 3 tôles d'assemblage
-    // (platine de pied, platine de genou, platine de faîtage).
-    expect(m.stats.markCount).toBe(6);
-    expect(new Set(m.plates.map((pl) => pl.mark))).toEqual(new Set(['PP1', 'PL1', 'PL2']));
+    // (platine de pied, platine de genou, platine de faîtage) + le raidisseur.
+    expect(m.stats.markCount).toBe(7);
+    expect(new Set(m.plates.map((pl) => pl.mark))).toEqual(new Set(['PP1', 'PL1', 'PL2', 'RD1']));
   });
 
   it('distingue les portiques de pignon quand ils changent de profil', () => {

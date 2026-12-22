@@ -1,0 +1,76 @@
+import type { IProfile, SteelGradeId } from '../catalog/types';
+import type { Pt2 } from './section';
+
+/**
+ * RAIDISSEUR D'ÂME D'UN POTEAU EN I : une tôle de chaque côté de l'âme, entre
+ * les deux semelles.
+ *
+ * ⚠ La SEULE écriture de ses dimensions. La tôle découpée en atelier et celle que
+ * compte la vérification du genou sortent d'ici : une largeur recalculée à part
+ * ferait tenir sur le papier un raidisseur plus large que celui qu'on soude.
+ */
+export interface RaidisseurDeNiveau {
+  readonly epaisseur: number;
+  /** Largeur d'UNE tôle, de l'âme à son bord libre (mm). */
+  readonly largeur: number;
+  /** Coin abattu au droit du congé âme-semelle (mm). */
+  readonly coin: number;
+  readonly nuance: SteelGradeId;
+}
+
+/** Arrondi au plat commercial inférieur : une largeur au millimètre ne se débite pas en plat. */
+const PAS_LARGEUR = 5;
+
+export function raidisseurDuPoteau(po: IProfile, epaisseur: number, nuance: SteelGradeId): RaidisseurDeNiveau {
+  // En retrait du bord de semelle, pour loger le cordon sans mordre l'arête.
+  const largeur = Math.floor(((po.b - po.tw) / 2 - 2) / PAS_LARGEUR) * PAS_LARGEUR;
+  // Le coin dégage le congé du profil, plus le cordon qui passe devant.
+  const coin = Math.ceil((po.r + 3) / PAS_LARGEUR) * PAS_LARGEUR;
+  return { epaisseur, largeur, coin, nuance };
+}
+
+/** Hauteur à garnir entre les semelles du poteau (mm). */
+export const profondeurDeRaidissage = (po: IProfile): number => po.h - 2 * po.tf;
+
+/**
+ * Contour d'une tôle, son origine au centre : `y` s'éloigne de l'âme, `z` va d'une
+ * semelle à l'autre. Les deux coins abattus sont du côté de l'âme.
+ */
+export function contourDuRaidisseur(r: RaidisseurDeNiveau, profondeur: number): Pt2[] {
+  const l = r.largeur / 2;
+  const d = profondeur / 2;
+  const c = Math.min(r.coin, r.largeur - 1, d - 1);
+  return [
+    { y: -l + c, z: -d },
+    { y: l, z: -d },
+    { y: l, z: d },
+    { y: -l + c, z: d },
+    { y: -l, z: d - c },
+    { y: -l, z: -d + c },
+  ];
+}
+
+/** Une ligne de soudure du raidisseur, dans le repère de sa tôle. */
+export interface BordSoude {
+  readonly sur: 'semelle' | 'ame';
+  readonly a: Pt2;
+  readonly b: Pt2;
+}
+
+/**
+ * Les trois bords soudés d'un contour rendu par `contourDuRaidisseur` : un sur
+ * chaque semelle, un sur l'âme, entre les coins abattus. Chacun reçoit deux
+ * cordons, un sur chaque face de la tôle.
+ *
+ * La gamme en compte la longueur, le plan y pointe ses symboles et la vue 3D y
+ * pose ses cordons : trois lectures d'une même ligne.
+ */
+export function bordsSoudes(contour: readonly Pt2[]): readonly BordSoude[] {
+  const [piedCoin, piedLibre, teteLibre, teteCoin, ameHaut, ameBas] = contour;
+  if (!piedCoin || !piedLibre || !teteLibre || !teteCoin || !ameHaut || !ameBas) return [];
+  return [
+    { sur: 'semelle', a: piedCoin, b: piedLibre },
+    { sur: 'semelle', a: teteCoin, b: teteLibre },
+    { sur: 'ame', a: ameBas, b: ameHaut },
+  ];
+}

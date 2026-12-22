@@ -51,6 +51,17 @@ export function minGauge(b: BoltSpec): number {
   return 2.4 * holeDiameter(b);
 }
 
+/** Diamètre extérieur des rondelles plates, ISO 7089 (mm). */
+const RONDELLE: Readonly<Record<BoltDiameter, number>> = { 12: 24, 14: 28, 16: 30, 20: 37, 22: 39, 24: 44, 27: 50, 30: 56 };
+
+/**
+ * Entraxe minimal de deux files de boulons de part et d'autre de l'âme d'un
+ * laminé (mm) : la rondelle s'assoit sur le plat de la semelle, hors du congé.
+ */
+export function entraxeSurSemelle(profil: { readonly tw: number; readonly r: number }, b: BoltSpec): number {
+  return Math.ceil((profil.tw + 2 * profil.r + RONDELLE[b.d]) / 5) * 5;
+}
+
 /** Platine d'about (traverse–poteau, faîtage). */
 export interface EndPlateParams {
   readonly thickness: number;
@@ -71,6 +82,21 @@ export interface EndPlateParams {
    * pas à transmettre l'effort.
    */
   readonly soudureSemelles: SoudureSemelles;
+}
+
+/**
+ * Raidisseurs de l'âme du poteau au genou : une tôle de chaque côté de l'âme,
+ * entre les semelles.
+ *
+ * ⚠ Repérés par leur NIVEAU, non par leur rôle : sous la neige le bas est
+ * comprimé et le haut tendu, sous un vent de soulèvement c'est l'inverse.
+ */
+export interface RaidisseursParams {
+  /** Au droit de la semelle du jarret — de la semelle basse de la traverse sans jarret. */
+  readonly bas: boolean;
+  /** En tête de poteau, dans le prolongement de la semelle haute de la traverse. */
+  readonly haut: boolean;
+  readonly epaisseur: number;
 }
 
 /**
@@ -183,6 +209,8 @@ export interface CleatParams {
 export interface ConnectionParams {
   /** Assemblage traverse–poteau. */
   readonly rafterToColumn: EndPlateParams;
+  /** Raidisseurs du poteau au genou. */
+  readonly raidisseurs: RaidisseursParams;
   /** Assemblage de faîtage. */
   readonly ridge: EndPlateParams;
   readonly columnBase: BasePlateParams;

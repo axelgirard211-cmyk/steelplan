@@ -1,121 +1,26 @@
-import type { Frame2dResult } from '../../analysis/frame2d';
-import type { FrameAnalysisModel } from '../../analysis/frameModel';
-import type { Combination } from '../../analysis/loadCases';
 import { getProfile } from '../../catalog/index';
-import { semellesDuFaitage } from '../../build/connections/platines';
+import { dimensionsPlatineDeFaitage, semellesDuFaitage } from '../../build/connections/platines';
 import { semellesDerrierePlatine } from '../../geometry/holes';
-import { leftSlopeRad } from '../../model/grid';
+import { raidisseurDuPoteau } from '../../geometry/raidisseur';
+import { leftSlopeRad, rightSlopeRad } from '../../model/grid';
+import type { HaunchParams } from '../../model/frame';
 import type { ProjectParams } from '../../model/project';
 import type { EnveloppeAppui } from '../reactions';
+import type { EffortsDeGenou, EffortsDuPortique } from './efforts';
 import { verifierPiedPoteau } from './piedPoteau';
-import { verifierPlatineAbout, type EffortsAssemblage } from './platineAbout';
+import { platineAbout, type ContextePlatine, type PoteauDuGenou, type VerificateurDePlatine } from './platineAbout';
 import type { AssemblageCheck } from './types';
 
 /**
  * ORCHESTRATION DES VÉRIFICATIONS D'ASSEMBLAGE.
  *
- * ⚠ Les efforts sont lus AUX NŒUDS, pas au milieu des barres. C'est toute la
- * différence : le moment d'un genou est le moment à l'about de la traverse, et
- * il n'a rien à voir avec le moment maximal de la barre, qui tombe en travée.
- * Vérifier un assemblage sur le moment maximal de la pièce qu'il tient reviendrait
- * à le surdimensionner sans savoir de combien.
+ * Les efforts viennent des nœuds du portique (voir `efforts.ts`), la géométrie du
+ * générateur qui pose les tôles ; ce module met l'un en face de l'autre et garde,
+ * pour chaque détail, le cas le plus défavorable.
  */
 
 export type { AssemblageCheck, VerifAssemblage } from './types';
-
-/** Efforts relevés aux nœuds d'assemblage d'un portique, pour une combinaison. */
-export function effortsAuxNoeuds(
-  fm: FrameAnalysisModel,
-  res: Frame2dResult,
-  comb: Combination,
-): { genou: EffortsAssemblage | null; faitage: EffortsAssemblage | null } {
-  const libelle = `${comb.id} — ${comb.label}`;
-  const genou = trouverNoeud(fm, 'genou');
-  const faitage = trouverNoeud(fm, 'faitage');
-  return {
-    genou: genou === null ? null : effortsA(fm, res, genou, libelle),
-    faitage: faitage === null ? null : effortsA(fm, res, faitage, libelle),
-  };
-}
-
-/**
- * Nœud de genou ou de faîtage.
- *
- * Le GENOU est le nœud que partagent un poteau et une traverse — la définition
- * ne suppose rien sur la géométrie et tient donc aussi bien en monopente qu'en
- * bipente, avec ou sans débord.
- *
- * Le FAÎTAGE est le nœud le plus haut partagé par DEUX traverses. Un bâtiment
- * monopente n'en a pas, et c'est correct : il n'y a rien à y assembler.
- */
-function trouverNoeud(fm: FrameAnalysisModel, quoi: 'genou' | 'faitage'): number | null {
-  const roles = new Map<number, Set<string>>();
-  for (const seg of fm.segments) {
-    for (const n of [seg.a, seg.b]) {
-      const s = roles.get(n) ?? new Set<string>();
-      s.add(seg.role);
-      roles.set(n, s);
-    }
-  }
-
-  if (quoi === 'genou') {
-    for (const [n, s] of roles) {
-      if (s.has('poteau') && s.has('traverse')) return n;
-    }
-    return null;
-  }
-
-  // Faîtage : deux traverses distinctes s'y rejoignent.
-  let meilleur: number | null = null;
-  let zMax = -Infinity;
-  for (const [n, s] of roles) {
-    if (!s.has('traverse') || s.size !== 1) continue;
-    const barres = new Set(
-      fm.segments.filter((x) => x.a === n || x.b === n).map((x) => x.memberId),
-    );
-    if (barres.size < 2) continue;
-    const z = fm.nodes[n]?.z ?? -Infinity;
-    if (z > zMax) {
-      zMax = z;
-      meilleur = n;
-    }
-  }
-  return meilleur;
-}
-
-/**
- * Efforts de la traverse à un nœud donné (N, N·mm).
- *
- * ⚠ On retient le tronçon LE PLUS FLÉCHI parmi ceux qui aboutissent au nœud, et
- * non le premier rencontré. Dès qu'il y a un débord de toiture, le genou est un
- * point INTÉRIEUR de la traverse : deux tronçons y arrivent, celui de la portée
- * et le petit porte-à-faux d'égout. Le porte-à-faux, presque déchargé, y présente
- * un moment quasi nul — et c'est lui que rencontrait la première boucle venue.
- * Le genou d'un portique de 20 m ressortait à 0,3 kN·m quand le faîtage, moins
- * sollicité par nature, en annonçait 128. L'assemblage le plus chargé du
- * bâtiment était vérifié sous un moment de rien du tout.
- */
-function effortsA(
-  fm: FrameAnalysisModel,
-  res: Frame2dResult,
-  noeud: number,
-  combinaison: string,
-): EffortsAssemblage | null {
-  let meilleur: EffortsAssemblage | null = null;
-  for (const [i, seg] of fm.segments.entries()) {
-    if (seg.role !== 'traverse') continue;
-    const cote: 'a' | 'b' | null = seg.a === noeud ? 'a' : seg.b === noeud ? 'b' : null;
-    if (!cote) continue;
-    const f = res.endForces[i];
-    if (!f) continue;
-    const e: EffortsAssemblage =
-      cote === 'a'
-        ? { m: f.M1, v: f.V1, n: f.N1, combinaison }
-        : { m: f.M2, v: f.V2, n: f.N2, combinaison };
-    if (!meilleur || Math.abs(e.m) > Math.abs(meilleur.m)) meilleur = e;
-  }
-  return meilleur;
-}
+export { effortsAuxNoeuds, type EffortsDuPortique } from './efforts';
 
 /**
  * Toutes les vérifications d'assemblage du projet.
@@ -124,10 +29,13 @@ function effortsA(
  * élevé — et non celle qui donne le moment le plus élevé. Un assemblage peut
  * être gouverné par le tranchant sous une combinaison et par le moment sous une
  * autre ; ne garder que la plus fléchie ferait disparaître le cas critique.
+ *
+ * De même pour les genoux d'un bâtiment : un seul détail part en atelier pour
+ * tous, une seule ligne au rapport, celle du genou le plus sollicité — nommé.
  */
 export function verifierAssemblages(
   p: ProjectParams,
-  efforts: readonly { genou: EffortsAssemblage | null; faitage: EffortsAssemblage | null }[],
+  efforts: readonly EffortsDuPortique[],
   reactions: readonly EnveloppeAppui[],
 ): AssemblageCheck[] {
   const out = new Map<string, AssemblageCheck>();
@@ -136,53 +44,24 @@ export function verifierAssemblages(
     if (!actuel || c.ratio > actuel.ratio) out.set(c.id, c);
   };
 
-  const hauteurGenou = p.frame.haunch.enabled
-    ? p.frame.haunch.depth
-    : getProfile(p.frame.rafterProfile).h;
-  const hauteurFaitage = p.frame.ridgeHaunch.enabled
-    ? p.frame.ridgeHaunch.depth
-    : getProfile(p.frame.rafterProfile).h;
-
-  const traverse = getProfile(p.frame.rafterProfile);
-  const semellesGenou =
-    traverse.shape === 'I'
-      ? semellesDerrierePlatine(traverse.h, traverse.tf, Math.cos(leftSlopeRad(p.grid)), hauteurGenou)
-      : [];
-
-  for (const e of efforts) {
-    if (e.genou && p.frame.enabled) {
-      retenir(
-        verifierPlatineAbout(
-          {
-            id: 'genou',
-            libelle: 'Platine d’about traverse–poteau (genou)',
-            ep: p.connections.rafterToColumn,
-            hauteurAssemblage: hauteurGenou,
-            profilPorteur: p.frame.columnProfile,
-            profilBarre: p.frame.rafterProfile,
-            nuance: p.frame.grade,
-            semelles: semellesGenou,
-          },
-          e.genou,
-        ),
-      );
-    }
-    if (e.faitage && p.frame.enabled) {
-      retenir(
-        verifierPlatineAbout(
-          {
-            id: 'faitage',
-            libelle: 'Platine d’about de faîtage',
-            ep: p.connections.ridge,
-            hauteurAssemblage: hauteurFaitage,
-            profilPorteur: p.frame.rafterProfile,
-            profilBarre: p.frame.rafterProfile,
-            nuance: p.frame.grade,
-            semelles: semellesDuFaitage(p, hauteurFaitage),
-          },
-          e.faitage,
-        ),
-      );
+  if (p.frame.enabled) {
+    // Les résistances ne dépendent que des profils et de la pente : établies une
+    // fois, elles servent à toutes les combinaisons.
+    const platines = new Map<string, VerificateurDePlatine>();
+    const platine = (cle: string, contexte: () => ContextePlatine): VerificateurDePlatine => {
+      const connue = platines.get(cle);
+      if (connue) return connue;
+      const v = platineAbout(contexte());
+      platines.set(cle, v);
+      return v;
+    };
+    for (const e of efforts) {
+      for (const g of e.genoux) {
+        const cle = `genou|${g.profilPoteau}|${g.profilTraverse}|${g.cosinus.toFixed(4)}`;
+        retenir(platine(cle, () => contexteDuGenou(p, g)).verifier(g));
+      }
+      const f = e.faitage;
+      if (f) retenir(platine(`faitage|${f.profilTraverse}`, () => contexteDuFaitage(p, f.profilTraverse)).verifier(f));
     }
   }
 
@@ -218,4 +97,76 @@ export function verifierAssemblages(
   }
 
   return [...out.values()].sort((a, b) => b.ratio - a.ratio);
+}
+
+/**
+ * Inclinaison de la semelle d'un jarret : celle du jarret sur la traverse, plus
+ * la pente. Sa poussée arrive de biais ; seule sa projection horizontale est
+ * utile, et c'est la plus inclinée des deux positions possibles qu'on retient.
+ */
+function cosinusDuJarret(h: HaunchParams, hTraverse: number, pente: number): number {
+  return Math.cos(Math.atan2(Math.max(0, h.depth - hTraverse), Math.max(1, h.length)) + pente);
+}
+
+function contexteDuGenou(p: ProjectParams, g: EffortsDeGenou): ContextePlatine {
+  const tr = getProfile(g.profilTraverse);
+  const po = getProfile(g.profilPoteau);
+  const pente = Math.acos(Math.min(1, g.cosinus));
+  const jarret = p.frame.haunch;
+  // Les hauteurs mêmes de `genou` : la coupe est d'aplomb, la section y est haute de h / cos α.
+  const hTraverse = tr.h / g.cosinus;
+  const sousJarret = jarret.enabled ? Math.max(0, jarret.depth - tr.h) : 0;
+  const hauteurAssemblage = hTraverse + sousJarret;
+  const semelles = tr.shape === 'I' ? semellesDerrierePlatine(tr.h, tr.tf, g.cosinus, hauteurAssemblage) : [];
+  const avecJarret = semelles.length > 2;
+
+  const r = p.connections.raidisseurs;
+  const poteau: PoteauDuGenou | undefined =
+    po.shape === 'I'
+      ? {
+          profil: po,
+          nuance: p.frame.grade,
+          ...(r.haut ? { haut: raidisseurDuPoteau(po, r.epaisseur, p.frame.grade) } : {}),
+          ...(r.bas ? { bas: raidisseurDuPoteau(po, r.epaisseur, p.frame.grade) } : {}),
+        }
+      : undefined;
+
+  return {
+    id: 'genou',
+    libelle: 'Platine d’about traverse–poteau (genou)',
+    ep: p.connections.rafterToColumn,
+    hauteurAssemblage,
+    largeurPorteur: po.b,
+    profilBarre: g.profilTraverse,
+    nuance: p.frame.grade,
+    semelles,
+    axe: hTraverse / 2,
+    cosinus: { haut: g.cosinus, bas: avecJarret ? cosinusDuJarret(jarret, tr.h, pente) : g.cosinus },
+    jarret: avecJarret,
+    ...(poteau ? { poteau } : {}),
+  };
+}
+
+function contexteDuFaitage(p: ProjectParams, profilTraverse: string): ContextePlatine {
+  const tr = getProfile(profilTraverse);
+  const pente = Math.max(leftSlopeRad(p.grid), rightSlopeRad(p.grid));
+  const { hauteurUtile } = dimensionsPlatineDeFaitage(p, profilTraverse);
+  const semelles = semellesDuFaitage(p, hauteurUtile, profilTraverse);
+  const avecJarret = semelles.length > 2;
+  return {
+    id: 'faitage',
+    libelle: 'Platine d’about de faîtage',
+    ep: p.connections.ridge,
+    hauteurAssemblage: hauteurUtile,
+    largeurPorteur: tr.b,
+    profilBarre: profilTraverse,
+    nuance: p.frame.grade,
+    semelles,
+    axe: tr.h / Math.cos(pente) / 2,
+    cosinus: {
+      haut: Math.cos(pente),
+      bas: avecJarret ? cosinusDuJarret(p.frame.ridgeHaunch, tr.h, pente) : Math.cos(pente),
+    },
+    jarret: avecJarret,
+  };
 }

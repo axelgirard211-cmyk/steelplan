@@ -68,6 +68,7 @@ export function DimensionnementFiche(): JSX.Element {
       // Les réglages d'assemblage : seulement les sous-objets qu'ils touchent.
       if (p.assemblages && p.assemblages.reglages.length > 0) {
         d.connections.rafterToColumn = p.projet.connections.rafterToColumn;
+        d.connections.raidisseurs = p.projet.connections.raidisseurs;
         d.connections.ridge = p.projet.connections.ridge;
         d.connections.columnBase = p.projet.connections.columnBase;
         d.connections.gusset = p.projet.connections.gusset;
@@ -105,7 +106,7 @@ export function DimensionnementFiche(): JSX.Element {
             setProp(null);
           }}
         />{' '}
-        Régler aussi les assemblages (platines, tiges d’ancrage, goussets, boulons, oblongs)
+        Régler aussi les assemblages (platines, raidisseurs, tiges d’ancrage, goussets, boulons, oblongs)
       </label>
 
       <button type="button" className="primaire" onClick={lancer} disabled={calcul}>

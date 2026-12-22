@@ -26,6 +26,9 @@ describe('gabarits de départ', () => {
     for (const t of TEMPLATES) {
       const erreurs = validateProject(t.build()).filter((i) => i.level === 'erreur');
       expect(erreurs, `${t.id} : ${erreurs.map((e) => e.message).join(' ; ')}`).toEqual([]);
+      // Ni avertissement d'assemblage : un gabarit montre des pinces correctes.
+      const pinces = validateProject(t.build()).filter((i) => i.path.startsWith('connections.'));
+      expect(pinces.map((i) => i.message), t.id).toEqual([]);
     }
   });
 
@@ -46,6 +49,10 @@ describe('gabarits de départ', () => {
         .filter((l) => l.ratio > 1)
         .map((l) => `${l.mark} (${l.profileId}) = ${l.ratio.toFixed(2)} / ${l.gouverne}`);
       expect(dépassements, `${t.id} — ${t.nom}`).toEqual([]);
+      // ⚠ Les assemblages aussi : ce test ne lisait que les barres, et le bâtiment
+      // industriel s'ouvrait sur des pieds à 2,06, l'auvent sur un genou à 1,45.
+      const assemblages = rapport.assemblages.filter((a) => a.ratio > 1).map((a) => `${a.libelle} = ${a.ratio.toFixed(2)} / ${a.gouverne}`);
+      expect(assemblages, `${t.id} — ${t.nom}`).toEqual([]);
       // Et pas grossièrement surdimensionnés non plus : un gabarit doit montrer
       // un dimensionnement crédible, pas une marge de dix.
       expect(rapport.maxRatio, `${t.id} : taux maximal ${rapport.maxRatio.toFixed(2)}`)

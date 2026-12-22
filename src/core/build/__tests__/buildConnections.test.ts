@@ -327,8 +327,12 @@ describe('attaches de pannes', () => {
 describe('repérage et masses des assemblages', () => {
   it('regroupe les tôles identiques et sépare les perçages différents', () => {
     const marques = new Set(M.plates.map((pl) => pl.mark));
-    // Trois tôles distinctes seulement : pied, genou, faîtage.
-    expect(marques).toEqual(new Set(['PP1', 'PL1', 'PL2']));
+    // Trois tôles d'assemblage distinctes seulement : pied, genou, faîtage.
+    const assemblage = M.plates.filter((pl) => pl.kind !== 'raidisseur').map((pl) => pl.mark);
+    expect(new Set(assemblage)).toEqual(new Set(['PP1', 'PL1', 'PL2']));
+    // Et UN raidisseur : à 10 %, celui de tête, incliné, ne fait qu'un tiers de
+    // millimètre de plus que celui du jarret. C'est la même tôle à découper.
+    expect(marques).toEqual(new Set(['PP1', 'PL1', 'PL2', 'RD1']));
   });
 
   it('donne le même repère aux poteaux gauche et droit', () => {
@@ -362,7 +366,8 @@ describe('repérage et masses des assemblages', () => {
   });
 
   it('compte la boulonnerie du projet sans doubler le faîtage', () => {
-    expect(M.stats.plateCount).toBe(36); // 12 pieds + 12 genoux + 12 faîtages
+    // 12 pieds + 12 genoux + 12 faîtages, et 4 raidisseurs par poteau.
+    expect(M.stats.plateCount).toBe(36 + 12 * 4);
     // 12 × 4 tiges + 12 × 12 boulons de genou + 6 × 8 boulons de faîtage.
     // ⚠ Six jeux de faîtage et non douze : les DEUX platines d'un faîtage
     // portent chacune la totalité des trous, pour un seul jeu de boulons.

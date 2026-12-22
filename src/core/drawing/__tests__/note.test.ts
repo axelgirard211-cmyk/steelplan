@@ -25,7 +25,40 @@ describe('note de pré-dimensionnement', () => {
 
   it('pagine les taux de travail, puis assemblages et hypothèses', () => {
     const taux = Math.max(1, Math.ceil(rapport.lines.length / lignesParPage()));
-    expect(planches).toHaveLength(taux + (rapport.assemblages.length > 0 ? 1 : 0) + 1);
+    const sortes = planches.map((s) => s.id.replace(/-\d+$/, ''));
+    expect(sortes.slice(0, taux)).toEqual(Array(taux).fill('note-taux'));
+    expect([...new Set(sortes)]).toEqual(['note-taux', 'note-assemblages', 'note-hypotheses']);
+  });
+
+  it('imprime CHAQUE assemblage, toutes ses vérifications et ce qui n’est pas couvert', () => {
+    /*
+     * ⚠ La planche s'arrêtait au bas de la feuille sans le dire : le genou et le
+     * pied de poteau — les deux assemblages qui comptent — n'y étaient pas.
+     */
+    for (const p of [P, { ...P, site: { ...P.site, mode: 'eurocode' as const } }]) {
+      const r = runChecks(p, buildProject(p));
+      const pl = sheetsNote(r, { page: 1, total: 99, meta: p.meta }).filter((s) => s.id.startsWith('note-assemblages'));
+      const tous = pl.flatMap(textes);
+      expect(r.assemblages.some((a) => a.id === 'genou')).toBe(true);
+      for (const a of r.assemblages) {
+        expect(tous.some((t) => t.startsWith(a.libelle.slice(0, 40))), a.libelle).toBe(true);
+        for (const v of a.verifs) expect(tous, `${a.libelle} / ${v.nom}`).toContain(v.nom);
+      }
+      const manques = r.assemblages.reduce((t, a) => t + a.nonCouvert.length, 0);
+      expect(tous.filter((t) => t.startsWith('⚠ non couvert')).length).toBe(manques);
+    }
+  });
+
+  it('n’écrit rien sous le bas de la fenêtre, là où est le cartouche', () => {
+    // Le mode Eurocode examine deux fois plus de combinaisons : elles couvraient
+    // le nom du projet et le numéro d'indice.
+    const bas = fenetreDe('A3').min.y;
+    for (const p of [P, { ...P, site: { ...P.site, mode: 'eurocode' as const } }]) {
+      for (const s of sheetsNote(runChecks(p, buildProject(p)), { page: 1, total: 99, meta: p.meta })) {
+        const dessous = s.scene.entities.filter((e) => e.kind === 'texte' && e.layer !== 'cartouche' && e.at.y < bas - 0.01);
+        expect(dessous.map((e) => (e.kind === 'texte' ? e.texte : '')), s.id).toEqual([]);
+      }
+    }
   });
 
   it('porte l’avertissement sur CHAQUE planche, pas seulement la première', () => {
@@ -42,9 +75,8 @@ describe('note de pré-dimensionnement', () => {
   });
 
   it('imprime les hypothèses et les combinaisons', () => {
-    const derniere = planches[planches.length - 1];
-    expect(derniere?.titre).toContain('hypothèses');
-    const t = textes(derniere!).join(' ');
+    expect(planches[planches.length - 1]?.titre).toContain('hypothèses');
+    const t = planches.filter((s) => s.id.startsWith('note-hypotheses')).flatMap(textes).join(' ');
     expect(t).toContain('Hypothèses de calcul');
     expect(t).toContain('Combinaisons examinées');
     // Le contenu, et non seulement les titres.
@@ -54,14 +86,14 @@ describe('note de pré-dimensionnement', () => {
 
   it('déclare une ossature sous αcr = 3 hors domaine dès la synthèse', () => {
     // ⚠ Juste sous les taux qu'il invalide, et non noyé dans les hypothèses.
-    const derniere = (p: typeof P): string => {
+    const hypotheses = (p: typeof P): string => {
       const s = sheetsNote(runChecks(p, buildProject(p)), { page: 1, total: 99, meta: p.meta });
-      return textes(s[s.length - 1]!).join(' ');
+      return s.filter((x) => x.id.startsWith('note-hypotheses')).flatMap(textes).join(' ');
     };
-    const ferme = derniere({ ...P, truss: { ...P.truss, enabled: true } });
+    const ferme = hypotheses({ ...P, truss: { ...P.truss, enabled: true } });
     expect(ferme).toContain('Ossature hors domaine');
     expect(ferme.indexOf('Ossature hors domaine')).toBeLessThan(ferme.indexOf('Hypothèses de calcul'));
-    expect(derniere(P)).not.toContain('Ossature hors domaine');
+    expect(hypotheses(P)).not.toContain('Ossature hors domaine');
   });
 
   it('ne dit les charges climatiques saisies à la main que si elles le sont', () => {
@@ -73,7 +105,7 @@ describe('note de pré-dimensionnement', () => {
      */
     const note = (p: typeof P): string => {
       const pl = sheetsNote(runChecks(p, buildProject(p)), { page: 1, total: 99, meta: p.meta });
-      return textes(pl[pl.length - 1]!).join(' ');
+      return pl.filter((s) => s.id.startsWith('note-hypotheses')).flatMap(textes).join(' ');
     };
     const manuel = note(P);
     expect(manuel).toContain('saisies par l’utilisateur');
@@ -175,7 +207,7 @@ describe('dossier complet avec la note', () => {
     const iNote = avecNote.findIndex((s) => s.id.startsWith('note-'));
     const iNom = avecNote.findIndex((s) => s.id.startsWith('nomenclature-'));
     expect(iNote).toBeGreaterThan(iNom);
-    expect(avecNote[avecNote.length - 1]?.id).toBe('note-hypotheses');
+    expect(avecNote[avecNote.length - 1]?.id).toMatch(/^note-hypotheses/);
   });
 });
 
