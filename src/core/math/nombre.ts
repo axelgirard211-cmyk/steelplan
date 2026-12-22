@@ -10,3 +10,15 @@ export const decimal = (v: number, decimales: number): string => {
   const signe = Number(texte) === 0 ? '' : '−';
   return texte.replace('.', ',').replace(/^-/, signe);
 };
+
+/**
+ * Au millimètre, les demis toujours arrondis vers le haut de leur valeur absolue.
+ *
+ * ⚠ Une platine de 25 a son milieu à 12,5 mm de l'about : au dernier chiffre du
+ * calcul près, il tombait à 12 ou à 13, et deux poteaux identiques prenaient
+ * deux repères — à l'œil, rien ne les distinguait.
+ */
+export function auMillimetre(v: number): number {
+  const a = Math.round(Math.abs(v) + 0.01);
+  return v < 0 ? -a + 0 : a;
+}

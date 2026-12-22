@@ -1,5 +1,6 @@
 import type { BoltSpec } from '../model/connections';
 import { holeDiameter } from '../model/connections';
+import { auMillimetre } from '../math/nombre';
 import type { Pt2 } from './section';
 
 /**
@@ -185,7 +186,7 @@ function clef(holes: readonly Hole[], signe: 1 | -1): string {
   return [...holes]
     .map(
       (h) =>
-        `${Math.round(h.s)}:${Math.round(signe * h.at.y)}:${Math.round(signe * h.at.z)}:${h.d}${h.through}`,
+        `${auMillimetre(h.s)}:${auMillimetre(signe * h.at.y)}:${auMillimetre(signe * h.at.z)}:${h.d}${h.through}`,
     )
     .sort()
     .join(',');

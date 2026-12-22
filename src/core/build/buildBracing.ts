@@ -1,6 +1,6 @@
 import { getProfile } from '../catalog/index';
 import { fibreAbscissa, memberFrame, squareCut, type Member } from '../geometry/member';
-import { EX, EY, add, cross, defaultUp, dot, normalize, scale, sub, v3, type Vec3 } from '../math/vec3';
+import { EX, EY, add, cross, defaultUp, distance, dot, length, normalize, scale, sub, v3, type Vec3 } from '../math/vec3';
 import { bracedBays, type BracingSet } from '../model/bracing';
 import { frameStations, ridgeHeight, ridgeY, roofNormal, roofZ } from '../model/grid';
 import type { ProjectParams } from '../model/project';
@@ -481,6 +481,9 @@ const SOUPLE: Pose = 'souple';
  * la première qui peut la recevoir. Au faîtage, les deux traverses y passent ;
  * seule celle dont le métal est du côté du tube convient.
  *
+ * Menée à la main, une diagonale passe souvent à portée de plusieurs pièces — le
+ * potelet et la traverse qui le coiffe : c'est la plus proche du bout tracé.
+ *
  * @param n normale au plan de la maille, ou `null` si la diagonale n'en a pas
  */
 function attacher(
@@ -492,13 +495,17 @@ function attacher(
   diametre: number,
   pose: Pose,
 ): Disposition | null {
+  let mieux: Disposition | null = null;
+  let dMin = Infinity;
   for (const m of ctx.porteurs) {
     if (!APPUIS.includes(m.role)) continue;
     const f = memberFrame(m);
     const n = planDeLAttache(f.ax, dir, n0);
     if (!n) continue;
-    const w = pose === SOUPLE ? auDroitDeLAxe(w0, dir, n, m) : w0;
+    const w = pose === SOUPLE ? auDroitDeLAxe(ctx, w0, dir, n, m) : w0;
     if (!w) continue;
+    const loin = distance(w, w0);
+    if (loin > dMin - 0.01) continue;
     const r = sub(w, m.start);
     /*
      * ⚠ Le nœud doit être SUR la pièce, pas sur le prolongement de son axe : le
@@ -522,9 +529,12 @@ function attacher(
        */
       const pr = getProfile(m.profileId);
       if (pr.shape !== 'L') continue;
-      const decale = pr.cy + ctx.p.connections.gusset.thickness / 2;
-      if (Math.abs(ecart - decale) > 1 || dot(horsAxe, dir) > 0) continue;
+      // Tracé à la main, le tube est déjà à son niveau : au-dessus ou au-dessous de l'axe.
+      const selonN = pose === SOUPLE ? dot(horsAxe, n) : 0;
+      const enLargeur = length(sub(horsAxe, scale(n, selonN)));
+      if (Math.abs(enLargeur - horsDuPlan(ctx, pr.cy)) > 1 || Math.abs(selonN) > pr.h || dot(horsAxe, dir) > 0) continue;
       travail = sub(w, horsAxe);
+      decalageEffectif = decalage + selonN;
     } else if (ecart > 1) {
       /*
        * Traverse d'un portique de pignon RELEVÉ pour aligner son dessus : le nœud
@@ -533,16 +543,21 @@ function attacher(
        */
       const selonN = dot(horsAxe, n);
       const reste = sub(horsAxe, scale(n, selonN));
-      const admis = pose === SOUPLE ? entreSemelles(m, n) : m.role === 'traverse' ? ECART_DE_PIGNON : 0;
+      const pignon = m.role === 'traverse' ? ECART_DE_PIGNON : 0;
+      const admis = pose === SOUPLE ? Math.max(entreSemelles(m, n), pignon && pignon + diametre / 2 + 5) : pignon;
       if (Math.hypot(reste.x, reste.y, reste.z) > 1 || Math.abs(selonN) > admis) continue;
       travail = sub(w, horsAxe);
       decalageEffectif = decalage + selonN;
     }
     const d = dispositionDAttache(ctx.p, m, travail, dir, n, decalageEffectif, diametre, plafondDe(ctx, m), pose === SOUPLE ? BIAIS_SOUPLE : undefined);
-    if (d) return d;
+    if (d && pose === EXACTE) return d;
+    if (d) [mieux, dMin] = [d, loin];
   }
-  return null;
+  return mieux;
 }
+
+/** De l'axe d'une cornière d'arbalétrier au plan de sa ferme (mm). */
+const horsDuPlan = ({ p }: Contexte, cy: number): number => cy + p.connections.gusset.thickness / 2;
 
 /** Biais admis entre le gousset et les semelles (ou l'âme) de sa pièce, quand la main a mené la diagonale : 10°. */
 const BIAIS_SOUPLE = Math.cos((10 * Math.PI) / 180);
@@ -562,12 +577,18 @@ function planDeLAttache(axeAppui: Vec3, dir: Vec3, n: Vec3 | null): Vec3 | null 
   return scale(c, (signe >= 0 ? 1 : -1) / l);
 }
 
-/** Où la diagonale passe au droit de l'axe de la pièce, si c'est près du bout que la main lui a donné. */
-function auDroitDeLAxe(w: Vec3, dir: Vec3, n: Vec3, m: Member): Vec3 | null {
-  const { ax } = memberFrame(m);
-  const e2 = cross(n, ax);
-  const k = -dot(sub(w, m.start), e2) / dot(dir, e2);
-  return Number.isFinite(k) && Math.abs(k) <= getProfile(m.profileId).h + 50 ? add(w, scale(dir, k)) : null;
+/**
+ * Où la diagonale passe au droit de l'axe de la pièce — du plan de la ferme pour
+ * un arbalétrier —, si c'est près du bout que la main lui a donné.
+ */
+function auDroitDeLAxe(ctx: Contexte, w: Vec3, dir: Vec3, n: Vec3, m: Member): Vec3 | null {
+  const { ax, ay } = memberFrame(m);
+  const pr = getProfile(m.profileId);
+  const ferme = m.role === 'membrure-sup' && pr.shape === 'L';
+  const ecart = ferme ? horsDuPlan(ctx, pr.cy) : 0;
+  const e2 = ferme ? ay : cross(n, ax);
+  const k = -(dot(sub(w, m.start), e2) + ecart) / dot(dir, e2);
+  return Number.isFinite(k) && Math.abs(k) <= pr.h + 50 + ecart ? add(w, scale(dir, k)) : null;
 }
 
 /** Jusqu'où un gousset peut s'écarter de l'axe de sa pièce sans toucher une semelle, ou en dépasser (mm). */

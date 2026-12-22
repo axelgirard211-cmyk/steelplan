@@ -1,4 +1,5 @@
 import type { Profile } from '../catalog/types';
+import { auMillimetre } from '../math/nombre';
 
 /**
  * Grugeages et becquets.
@@ -72,7 +73,7 @@ export function notchedVolume(profile: Profile, notches: readonly Notch[]): numb
 /** Signature d'un jeu de grugeages, pour le repérage des pièces. */
 export function notchSignature(notches: readonly Notch[]): string {
   return [...notches]
-    .map((n) => `${Math.round(n.s0)}-${Math.round(n.s1)}:${Math.round(n.depth)}:${n.side}`)
+    .map((n) => `${auMillimetre(n.s0)}-${auMillimetre(n.s1)}:${auMillimetre(n.depth)}:${n.side}`)
     .sort()
     .join(',');
 }

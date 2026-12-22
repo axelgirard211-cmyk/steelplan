@@ -8,7 +8,7 @@ import type { ProjectParams } from '../../model/project';
 import type { Plate, PlateHole } from '../types';
 import { consoleDeDebord, genou, type Genou } from '../genou';
 import { leftSlopeRad, rightSlopeRad } from '../../model/grid';
-import { ecartALAxe, rectangle, surLAxe } from './geom';
+import { ecartALAxe, longueurAxe, rectangle, surLAxe } from './geom';
 import { trusquinage } from './eclisses';
 import { axeDuPoteau, epaisseurDeTole, lelongDe, sousJarretAuBout, traverseDEnFace, traverseDuPoteau, type JarretsParTraverse } from './liaisons';
 
@@ -115,7 +115,8 @@ export function tetesDePoteauxSousFerme(
       const q = sub(add(po.end, scale(f.ay, dot(sub(c.start, po.end), f.ay))), c.start);
       const sNoeud = dot(q, fc.ax);
       const ecart = sub(q, scale(fc.ax, sNoeud));
-      if (Math.hypot(ecart.x, ecart.y, ecart.z) > 1) continue;
+      // Sur la cornière, et non sur le prolongement de son axe : une ferme voisine peut y être.
+      if (Math.hypot(ecart.x, ecart.y, ecart.z) > 1 || sNoeud < -pr.h || sNoeud > longueurAxe(c) + pr.h) continue;
       // Ligne de trusquinage de l'aile couchée, comptée depuis le dos de la grande aile.
       const fibre = { y: -prc.cy + trusquinage({ a: prc.a2, t: prc.t, r: prc.r }, bolt), z: -prc.cz + prc.t / 2 };
       const pas = yb / Math.abs(dot(fc.ax, f.az) || 1);

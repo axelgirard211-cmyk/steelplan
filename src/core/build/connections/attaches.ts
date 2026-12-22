@@ -4,6 +4,7 @@ import { memberFrame, type Member } from '../../geometry/member';
 import { add, dot, scale, sub, type Vec3 } from '../../math/vec3';
 import { holeDiameter, minEdgeDistance } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
+import { estAjoutee } from '../../model/retouches3d';
 import { distanceAuSegment, longueurAxe, pointSurLAxe } from './geom';
 
 /**
@@ -88,6 +89,9 @@ export function attachesDePannes(
       // Sans une cornière dessous alors que les autres pannes en ont, la panne a été
       // emmenée ailleurs : elle reste percée, mais aucun boulon ne la tient.
       const provenance = cleat ? cleat.id : attaches.length > 0 ? EN_ATTENTE : 'échantignole';
+      // Une panne ajoutée n'est percée que là où elle pose : coupée en deux à la main,
+      // ses moitiés n'ont rien à boulonner à l'endroit de la coupe.
+      if (!cleat && attaches.length > 0 && estAjoutee(pa.id)) continue;
 
       const trousPanne: Hole[] = [];
       const trousCleat: Hole[] = [];

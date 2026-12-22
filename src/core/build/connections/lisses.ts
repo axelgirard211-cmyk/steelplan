@@ -1,10 +1,11 @@
 import { getProfile } from '../../catalog/index';
 import { EN_ATTENTE, hole, type Hole } from '../../geometry/holes';
 import { memberFrame, sectionPointAt, type Member } from '../../geometry/member';
-import { dot, sub, type Vec3 } from '../../math/vec3';
+import { add, dot, scale, sub, type Vec3 } from '../../math/vec3';
 import { holeDiameter, minEdgeDistance, rayonDeRondelle, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import { ailesBoulonnees, type AileBoulonnee } from '../../model/trusquinage';
+import { distanceAuSegment, longueurAxe } from './geom';
 
 /**
  * ATTACHES DE LISSES — chaque lisse boulonnée sur ce qui la porte.
@@ -28,11 +29,15 @@ export function attachesDeLisses(
   ajouter: (memberId: string, h: Hole[]) => void,
 ): Map<string, string> {
   const porteurs = new Map<string, string>();
-  if (!p.secondary.rails.enabled) return porteurs;
-  const bolt = p.connections.secondaryBolt;
-
   const appuis = members.filter((m) => m.role === 'poteau' || m.role === 'potelet');
   const equerres = members.filter((m) => m.role === 'equerre');
+  // Soudée sur son poteau, qu'une lisse s'y boulonne ou non : recopié seul, il part avec elle.
+  for (const e of equerres) {
+    const po = poteauDe(e, appuis);
+    if (po) porteurs.set(e.id, po.id);
+  }
+  if (!p.secondary.rails.enabled) return porteurs;
+  const bolt = p.connections.secondaryBolt;
 
   for (const li of members.filter((m) => m.role === 'lisse')) {
     const pr = getProfile(li.profileId);
@@ -46,7 +51,8 @@ export function attachesDeLisses(
 
       /*
        * L'appui à cet about : un poteau ou un potelet dont l'axe vertical est au
-       * droit de l'about — ou, aux angles de pignon, l'équerre qui y est posée.
+       * droit de l'about, et qui monte jusqu'à elle — ou, aux angles de pignon,
+       * l'équerre qui y est posée.
        */
       const equerre = equerres.find(
         (e) => Math.abs(e.start.z - extremite.z) < 400 && horizontale(e.start, extremite) < 260,
@@ -56,7 +62,8 @@ export function attachesDeLisses(
         appuis.find(
           (a) =>
             Math.abs(dot(sub(a.start, extremite), f.ax)) < 1 &&
-            horizontale(a.start, extremite) < getProfile(a.profileId).h / 2 + pr.h + 1,
+            horizontale(a.start, extremite) < getProfile(a.profileId).h / 2 + pr.h + 1 &&
+            auNiveauDe(a, extremite),
         );
       if (!support) continue;
 
@@ -88,10 +95,8 @@ export function attachesDeLisses(
       }
       ajouter(li.id, trousLisse);
       ajouter(support.id, trousAppui);
-      if (equerre) porteurs.set(equerre.id, poteauDe(equerre, appuis)?.id ?? '');
     }
   }
-  for (const [k, v] of porteurs) if (!v) porteurs.delete(k);
   return porteurs;
 }
 
@@ -115,6 +120,15 @@ export function percerPoteauxEnSymetrie(members: readonly Member[], trous: Map<s
     l.push(...manquants);
   }
 }
+
+/** Ce point est-il entre le pied et la tête de cette pièce ? */
+function auNiveauDe(a: Member, q: Vec3): boolean {
+  const s = dot(sub(q, a.start), memberFrame(a).ax);
+  return s > -MARGE && s < longueurAxe(a) + MARGE;
+}
+
+/** Une lisse peut passer un peu sous un pied ou au-dessus d'une tête de poteau (mm). */
+const MARGE = 200;
 
 /** Distance horizontale entre deux points. */
 function horizontale(a: Vec3, b: Vec3): number {
@@ -175,9 +189,12 @@ function rayonDeCle(bolt: BoltSpec): number {
   return 0.87 * bolt.d;
 }
 
-/** Le poteau d'angle sur lequel une équerre est soudée : le plus proche. */
+/** Le poteau d'angle sur lequel une équerre est soudée : le plus proche, s'il est à sa portée. */
 function poteauDe(e: Member, appuis: readonly Member[]): Member | undefined {
+  const milieu = scale(add(e.start, e.end), 0.5);
   return appuis
     .filter((a) => a.role === 'poteau')
-    .sort((a, b) => horizontale(a.start, e.start) - horizontale(b.start, e.start))[0];
+    .map((a) => ({ a, d: distanceAuSegment(milieu, a) }))
+    .filter(({ a, d }) => d < getProfile(a.profileId).h + getProfile(e.profileId).h)
+    .sort((x, y) => x.d - y.d)[0]?.a;
 }

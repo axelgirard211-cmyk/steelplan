@@ -2,6 +2,7 @@ import { getProfile } from '../catalog/index';
 import { holeSignature } from '../geometry/holes';
 import { notchSignature } from '../geometry/notches';
 import { cutAngleDeg, cutLengths, memberFrame, type Member, type MemberRole } from '../geometry/member';
+import { auMillimetre } from '../math/nombre';
 import { dot, scale, add, sub, type Vec3 } from '../math/vec3';
 import { longueurSemelleJarret } from './jarret';
 import type { Haunch, Plate } from './types';
@@ -63,8 +64,8 @@ export function signatureDeBarre(m: Member): string {
     m.role,
     m.profileId + miroir,
     m.grade,
-    Math.round(l.max),
-    Math.round(l.min),
+    auMillimetre(l.max),
+    auMillimetre(l.min),
     cutAngleDeg(m, 'start').toFixed(1),
     cutAngleDeg(m, 'end').toFixed(1),
     // Deux pièces percées différemment ne sont pas interchangeables, même si
@@ -73,7 +74,7 @@ export function signatureDeBarre(m: Member): string {
     // Deux pièces grugées différemment ne sont pas non plus interchangeables.
     notchSignature(m.notches),
     // Ni deux tubes fendus différemment.
-    (m.fentes ?? []).map((f) => `${f.about}:${Math.round(f.longueur)}x${f.largeur}`).join(','),
+    (m.fentes ?? []).map((f) => `${f.about}:${auMillimetre(f.longueur)}x${f.largeur}`).join(','),
   ].join('|');
 }
 
@@ -110,8 +111,8 @@ export function assignMarks(members: readonly Member[]): Member[] {
  * repère, donc un seul plan de découpe, faux pour l'un des deux.
  */
 export function signatureDeJarret(h: Haunch): string {
-  const l = Math.round(Math.hypot(h.tip.x - h.root.x, h.tip.y - h.root.y, h.tip.z - h.root.z));
-  return `${h.profileId}|${h.grade}|${l}|${Math.round(h.rootDepth)}|${Math.round(longueurSemelleJarret(h))}`;
+  const l = auMillimetre(Math.hypot(h.tip.x - h.root.x, h.tip.y - h.root.y, h.tip.z - h.root.z));
+  return `${h.profileId}|${h.grade}|${l}|${auMillimetre(h.rootDepth)}|${auMillimetre(longueurSemelleJarret(h))}`;
 }
 
 export function assignHaunchMarks(haunches: readonly Haunch[]): Haunch[] {
@@ -212,12 +213,12 @@ export function presentationsDeTole(pl: Plate): PresentationDeTole[] {
     const c = pl.outline.map((q) => t(q.y, q.z));
     const y0 = Math.min(...c.map((q) => q[0]));
     const z0 = Math.min(...c.map((q) => q[1]));
-    const cle = (y: number, z: number): string => `${Math.round(y - y0)},${Math.round(z - z0)}`;
+    const cle = (y: number, z: number): string => `${auMillimetre(y - y0)},${auMillimetre(z - z0)}`;
     // Un oblong tourne avec la tôle : un quart de tour change son axe.
     const tourne = t(1, 0)[0] === 0;
     const trous = pl.holes.map((h) => {
       const [y, z] = t(h.at.y, h.at.z);
-      const o = h.oblong ? `,${Math.round(h.oblong.longueur)}${(h.oblong.sens === 'y') !== tourne ? 'y' : 'z'}` : '';
+      const o = h.oblong ? `,${auMillimetre(h.oblong.longueur)}${(h.oblong.sens === 'y') !== tourne ? 'y' : 'z'}` : '';
       return `${cle(y, z)},${h.d}${o}`;
     });
     return { contour: c.map(([y, z]) => cle(y, z)).sort().join(';'), trous: trous.sort() };
@@ -316,7 +317,7 @@ export function piecesSoudees(
     const b = porteur ? porteuses.get(porteur) : undefined;
     if (!b) return;
     const d = sub(q, b.m.start);
-    const at = [dot(d, b.f.ax), dot(d, b.f.ay), dot(d, b.f.az)].map((v) => Math.round(v)) as [number, number, number];
+    const at = [dot(d, b.f.ax), dot(d, b.f.ay), dot(d, b.f.az)].map(auMillimetre) as [number, number, number];
     const l = out.get(b.m.id);
     const piece = { mark, get signature() { return signature(); }, at };
     if (l) l.push(piece);
