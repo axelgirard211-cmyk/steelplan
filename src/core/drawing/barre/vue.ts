@@ -119,6 +119,15 @@ export function dessinerVue(
     } else if (profil.shape === 'I') {
       lignesInterieures.push({ t: -profil.tw / 2, layer: 'cachee' }, { t: profil.tw / 2, layer: 'cachee' });
     }
+  } else if (profil.shape === 'Z') {
+    // Ses deux ailes partent à l'opposé : sans la ligne d'âme, la vue de dessus
+    // montrait une seule aile de 140 mm. En élévation, le bord tombé du haut.
+    if (face === 'v') lignesInterieures.push({ t: tMax - profil.c, layer: 'contour-fin' });
+    else lignesInterieures.push({ t: transversale(face, { y: (face === 'o' ? profil.t : 0) - profil.cy, z: 0 }), layer: 'contour-fin' });
+  } else if (profil.shape === 'L') {
+    // L'autre aile, vue par sa tranche : derrière celle qu'on regarde, sauf de dessus.
+    const t = face === 'v' ? tMin + profil.t : transversale(face, { y: profil.t - profil.cy, z: 0 });
+    lignesInterieures.push({ t, layer: face === 'o' ? 'contour-fin' : 'cachee' });
   }
   for (const { t, layer } of lignesInterieures) {
     for (const z of zones) {

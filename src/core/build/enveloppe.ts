@@ -4,10 +4,10 @@ import { systemeEnveloppe, type EmploiEnveloppe } from '../model/enveloppe';
 import { buildingLength, leftSlopeRad, rightSlopeRad, roofNormal, roofZ } from '../model/grid';
 import type { FaceOuverture, Ouverture } from '../model/ouvertures';
 import type { ProjectParams } from '../model/project';
-import { purlinLines } from './buildSecondary';
 import { dessusDuPorteur } from './secondaire/commun';
-import { debordDesLisses, railLevels } from './secondaire/facades';
+import { appuiDesLisses, railLevels } from './secondaire/facades';
 import { ouverturesValides } from './secondaire/ouvertures';
+import { purlinLines, riveDeToiture } from './secondaire/pannes';
 
 /**
  * GÉOMÉTRIE DE L'ENVELOPPE — les pans de couverture et de bardage.
@@ -97,7 +97,7 @@ export function nuDeFacade(p: ProjectParams, face: FaceOuverture): number {
   const pignon = face.startsWith('pignon');
   const r = p.secondary.rails;
   const poteau = getProfile(p.frame.columnProfile);
-  if (r.enabled && (!pignon || r.onGables)) return debordDesLisses(p, pignon) + getProfile(r.profile).h / 2;
+  if (r.enabled && (!pignon || r.onGables)) return appuiDesLisses(p, face) + getProfile(r.profile).h;
   return (pignon ? poteau.b : poteau.h) / 2;
 }
 
@@ -149,9 +149,10 @@ function pansDeCouverture(p: ProjectParams): PanneauEnveloppe[] {
   // La couverture recouvre les pignons, bardage compris.
   const x0 = -(nuDeFacade(p, 'pignon-ouest') + epaisseurBardage(p, 'pignon-ouest'));
   const x1 = L + nuDeFacade(p, 'pignon-est') + epaisseurBardage(p, 'pignon-est');
-  const debordPannes = p.secondary.purlins.enabled ? p.secondary.purlins.eaveOverhang : 0;
+  // La panne de rive est couverte en entier, semelle comprise.
+  const rive = riveDeToiture(p).bord;
   const bas = (face: 'long-pan-gauche' | 'long-pan-droit'): number =>
-    Math.max(debordPannes, nuDeFacade(p, face) + epaisseurBardage(p, face)) + c.saillieEgout;
+    Math.max(rive, nuDeFacade(p, face) + epaisseurBardage(p, face)) + c.saillieEgout;
   const { yFaitage } = sousFaceDeCouverture(p);
   const lignes = purlinLines(p);
 

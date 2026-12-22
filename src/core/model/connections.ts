@@ -54,6 +54,8 @@ export function minGauge(b: BoltSpec): number {
 /** Diamètre extérieur des rondelles plates, ISO 7089 (mm). */
 const RONDELLE: Readonly<Record<BoltDiameter, number>> = { 12: 24, 14: 28, 16: 30, 20: 37, 22: 39, 24: 44, 27: 50, 30: 56 };
 
+export const rayonDeRondelle = (b: BoltSpec): number => RONDELLE[b.d] / 2;
+
 /**
  * Entraxe minimal de deux files de boulons de part et d'autre de l'âme d'un
  * laminé (mm) : la rondelle s'assoit sur le plat de la semelle, hors du congé.

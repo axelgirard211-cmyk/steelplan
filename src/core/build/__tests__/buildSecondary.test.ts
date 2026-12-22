@@ -7,6 +7,7 @@ import type { ProjectParams } from '../../model/project';
 import { buildProject } from '../buildProject';
 import { gablePostStations, purlinSpacing, purlinStations, railLevels, saillieDeLierne } from '../buildSecondary';
 import { groupByMark } from '../marks';
+import { riveDeToiture } from '../secondaire/pannes';
 
 /** Projet par défaut, contreventements coupés : on teste l'ossature secondaire. */
 const P: ProjectParams = {
@@ -37,9 +38,9 @@ describe('pannes', () => {
 
   it('pose une panne à l’égout, une au faîtage et une en rive de débord', () => {
     const ys = purlinStations(P, 'gauche');
-    // 6 intervalles + 1, plus la panne de rive au débord de 300 mm.
+    // 6 intervalles + 1, plus la panne de rive, logée derrière le bardage.
     expect(ys).toHaveLength(8);
-    expect(ys[0]).toBeCloseTo(-P.secondary.purlins.eaveOverhang, 6);
+    expect(ys[0]).toBeCloseTo(-riveDeToiture(P).panne, 6);
     expect(ys[1]).toBeCloseTo(0, 6);
     expect(ys[ys.length - 1]).toBeCloseTo(ridgeY(G), 6);
   });

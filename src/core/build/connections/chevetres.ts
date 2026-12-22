@@ -3,9 +3,10 @@ import { hole, type Hole } from '../../geometry/holes';
 import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { add, dot, normalize, scale, sub, v3, EZ, type Vec3 } from '../../math/vec3';
-import { holeDiameter, minEdgeDistance, tigeDAncrage } from '../../model/connections';
+import { holeDiameter, minEdgeDistance, tigeDAncrage, type BoltSpec } from '../../model/connections';
 import { buildingLength } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
+import { ailesBoulonnees } from '../../model/trusquinage';
 import type { Plate } from '../types';
 import { rectangle } from './geom';
 import { EPAISSEUR_PIED_POTELET } from './platines';
@@ -51,6 +52,9 @@ export function attachesDeChevetres(
     (m) => (m.role === 'lisse' || m.role === 'chevetre') && Math.abs(memberFrame(m).ax.z) < 0.01,
   );
   const centre = v3(buildingLength(p.grid) / 2, p.grid.span / 2, 0);
+  // Même façade : leurs axes sont dans le même plan, à l'écart près entre les
+  // centres de gravité d'un Z et d'un U de même hauteur.
+  const memePlan = (h: Member, mo: Member, interieur: Vec3): boolean => Math.abs(dot(sub(h.start, mo.start), interieur)) <= 10;
   const bolt = p.connections.secondaryBolt;
   const d0 = holeDiameter(bolt);
   const pince = Math.max(2 * d0, minEdgeDistance(bolt));
@@ -69,7 +73,7 @@ export function attachesDeChevetres(
     // Abouts de lisses, de linteau et de traverse basse arrivant sur ce montant.
     const arrivees = new Map<number, Arrivee[]>();
     for (const h of horizontales) {
-      if (Math.abs(dot(sub(h.start, mo.start), facade.interieur)) > 1) continue;
+      if (!memePlan(h, mo, facade.interieur)) continue;
       for (const bout of ['start', 'end'] as const) {
         const e = bout === 'start' ? h.start : h.end;
         if (e.z < mo.start.z || e.z > mo.end.z) continue;
@@ -96,7 +100,7 @@ export function attachesDeChevetres(
     // Tête : la lisse continue juste au-dessus, qui passe au droit du montant.
     const tete = mo.end.z;
     for (const r of horizontales.filter((x) => x.role === 'lisse')) {
-      if (Math.abs(dot(sub(r.start, mo.start), facade.interieur)) > 1) continue;
+      if (!memePlan(r, mo, facade.interieur)) continue;
       const fr = memberFrame(r);
       const er = etendue(r.profileId);
       const vert = (y: number): number => r.start.z + fr.ay.z * y;
@@ -129,13 +133,13 @@ function etendue(profil: string): { yMin: number; yMax: number; zMin: number; zM
   };
 }
 
-/** Milieu de la semelle intérieure d'un U, dans sa section : là où passe le boulon. */
-function aileInterieure(m: Member, facade: Facade): { y: number; z: number } {
+/** Milieu de l'aile tournée vers l'intérieur, dans sa section : là où passe le boulon. */
+function aileInterieure(m: Member, facade: Facade, bolt: BoltSpec): { y: number; z: number } {
   const pr = getProfile(m.profileId);
   const f = memberFrame(m);
   const s = Math.sign(dot(f.az, facade.interieur)) || 1;
-  const yAile = pr.shape === 'U' ? pr.b / 2 - pr.cy : 0;
-  return { y: yAile, z: (s * pr.h) / 2 };
+  const aile = ailesBoulonnees(pr, bolt)[s > 0 ? 0 : 1];
+  return aile ? { y: aile.ys[0] as number, z: aile.z } : { y: 0, z: (s * pr.h) / 2 };
 }
 
 /** Un about de pièce horizontale qui arrive sur le montant. */
@@ -181,7 +185,7 @@ function platLateral(
       uMin = Math.min(uMin, ub - c.pince);
       uMax = Math.max(uMax, ub + c.pince);
     }
-    const aile = aileInterieure(a.h, facade);
+    const aile = aileInterieure(a.h, facade, c.bolt);
     const zBoulon = e.z + fh.ay.z * aile.y;
     const versInterieur = a.bout === 'start' ? 1 : -1;
     trous.set(
@@ -238,7 +242,7 @@ function platDeTete(
   const largeur = Math.ceil(Math.max(ext.yMax - ext.yMin, c.entraxe + 2 * c.pince) / 10) * 10;
   const zs = [er.yMin, er.yMax].map((y) => r.start.z + fr.ay.z * y);
   const zHaut = Math.max(...zs);
-  const aile = aileInterieure(r, facade);
+  const aile = aileInterieure(r, facade, c.bolt);
   const zBoulon = r.start.z + fr.ay.z * aile.y;
   const plan = add(v3(mo.start.x, mo.start.y, 0), scale(facade.interieur, faceInterieure + c.t / 2));
   const origine = add(add(plan, scale(f.ay, milieu)), scale(EZ, (zBas + zHaut) / 2));

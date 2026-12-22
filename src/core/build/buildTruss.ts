@@ -4,7 +4,8 @@ import { add, cross, dot, normalize, scale, sub, v3, EX, type Vec3 } from '../ma
 import { sectionOutline } from '../geometry/section';
 import { frameStations, ridgeHeight, ridgeY, roofZ, type GridParams } from '../model/grid';
 import type { ProjectParams } from '../model/project';
-import { debordStructurel, pointDeRive } from './genou';
+import { pointDeRive } from './genou';
+import { riveDeToiture } from './secondaire/pannes';
 import { degagerLesNoeuds } from './degagementTreillis';
 import { reserveSousArbaletrier } from './connections/contreventementFerme';
 import type { TrussParams } from '../model/truss';
@@ -210,7 +211,7 @@ function ferme(out: Member[], p: ProjectParams, x: number, i: number, file: stri
    * d'appui devient un point intérieur de la membrure, ce que le modèle de
    * calcul sait traiter.
    */
-  const debord = debordStructurel(p);
+  const debord = riveDeToiture(p).porteur;
   const rive = (appui: Vec3, versLeHaut: Vec3): Vec3 => pointDeRive(appui, normalize(versLeHaut), debord);
   const T0 = T[0] as Vec3;
   const TN = noeud(T, N);

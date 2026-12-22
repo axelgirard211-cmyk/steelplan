@@ -1,8 +1,9 @@
+import { riveDeToiture } from '../../core/build/secondaire/pannes';
 import { getProfile } from '../../core/catalog/index';
 import { maintienDeLaPeau } from '../../core/checks/semelleLibre';
 import { systemeEnveloppe, type EnveloppeParams } from '../../core/model/enveloppe';
 import type { SpacingMode } from '../../core/model/secondary';
-import { useStructuralModel } from '../../state/derived';
+import { useProjetEffectif, useStructuralModel } from '../../state/derived';
 import { useProjectStore } from '../../state/store';
 import {
   Bascule,
@@ -133,6 +134,7 @@ export function SecondaireFiche(): JSX.Element {
                   }
                 />
               </dd>
+              <PanneDeRive />
               <dt>— panne sablière</dt>
               <dd>
                 <Bascule
@@ -384,6 +386,33 @@ function MaintienParLaPeau(props: {
       <dt>— maintien retenu</dt>
       <dd className="derive">
         {cd > 0 ? `${mm(cd)} N·m/m/rad` : 'aucun'} ({origine})
+      </dd>
+    </>
+  );
+}
+
+/** Où se pose la panne de rive : le débord demandé est un maximum, le bardage décide du reste. */
+function PanneDeRive(): JSX.Element | null {
+  const { panne, place, devantDes } = riveDeToiture(useProjetEffectif());
+  if (place === 'aucune') return null;
+  const ou = {
+    demandee: `à ${mm(panne)} mm de l’axe du poteau`,
+    logee: `à ${mm(panne)} mm, derrière le bardage`,
+    devant: `à ${mm(panne)} mm, devant le bardage`,
+    serree: 'aucune, la place manque',
+  }[place];
+  const suite =
+    place === 'logee' && devantDes !== null
+      ? ` ; devant lui dès ${mm(devantDes)} mm de débord`
+      : place === 'devant'
+        ? ', à découper au droit de chaque console'
+        : '';
+  return (
+    <>
+      <dt>— panne de rive</dt>
+      <dd className="derive">
+        {ou}
+        {suite}
       </dd>
     </>
   );

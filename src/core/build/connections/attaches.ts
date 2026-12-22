@@ -1,7 +1,7 @@
 import { getProfile } from '../../catalog/index';
 import { EN_ATTENTE, hole, type Hole } from '../../geometry/holes';
 import { memberFrame, type Member } from '../../geometry/member';
-import { add, dot, scale, sub } from '../../math/vec3';
+import { add, dot, scale, sub, type Vec3 } from '../../math/vec3';
 import { holeDiameter, minEdgeDistance } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import { distanceAuSegment, longueurAxe, pointSurLAxe } from './geom';
@@ -84,7 +84,7 @@ export function attachesDePannes(
       );
       // Tolérance déduite de l'empilage réel des pièces, pas choisie au hasard.
       const portee = -semelle.z + getProfile(p.connections.purlinCleat.profile).h + 20;
-      const cleat = attaches.find((c) => distanceAuSegment(point, c) < portee);
+      const cleat = laPlusProche(attaches, point, portee);
       const provenance = cleat ? cleat.id : 'échantignole';
 
       const trousPanne: Hole[] = [];
@@ -156,4 +156,21 @@ export function percerEnSymetrie(
       .map((h) => ({ ...h, s: longueur - h.s, from: EN_ATTENTE }));
     l.push(...manquants);
   }
+}
+
+/**
+ * La cornière la plus proche d'un point, à moins de `portee`.
+ *
+ * ⚠ La plus proche, pas la première : près de l'égout, la panne de rive et celle
+ * du poteau peuvent n'être qu'à vingt centimètres l'une de l'autre, et la
+ * première trouvée recevait alors les trous de sa voisine.
+ */
+function laPlusProche(attaches: readonly Member[], point: Vec3, portee: number): Member | undefined {
+  let mieux: Member | undefined;
+  let dMin = portee;
+  for (const c of attaches) {
+    const d = distanceAuSegment(point, c);
+    if (d < dMin) [mieux, dMin] = [c, d];
+  }
+  return mieux;
 }

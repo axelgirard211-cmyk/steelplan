@@ -26,9 +26,9 @@ La barre des étapes, en haut de l'écran, résume l'avancement : erreurs de sai
   - portique à âme pleine : jarret de genou, renfort de faîtage en option, pieds articulés ou encastrés, portique de pignon distinct possible ;
   - ferme treillis Warren, Pratt, Howe ou Polonceau : entrait droit ou retroussé, doubles cornières dos à dos possibles.
 - **Ossature secondaire** :
-  - pannes, réparties par entraxe ou par nombre, avec sablière, faîtière, et débord d'égout porté par une console ;
+  - pannes, réparties par entraxe ou par nombre, avec sablière, faîtière, et débord d'égout porté par une console. La panne de rive et sa console restent derrière le bardage, ou passent devant si le débord demandé le permet ;
   - liernes ;
-  - lisses de long pan et de pignon ;
+  - lisses de long pan et de pignon en C, Z, UPE, UPN ou IPE, percées et boulonnées par l'aile sur les poteaux, les potelets et les équerres d'angle ;
   - potelets de pignon à trous oblongs en tête.
 - **Contreventements** : poutre au vent, palées de stabilité et contreventement de pignon. Chacun peut être en croix de Saint-André, en diagonale simple ou en K, sur les travées choisies.
 - **Ouvertures de façade** (portail, porte, châssis), encadrées automatiquement par un chevêtre. Une ouverture impossible est refusée avec sa raison.

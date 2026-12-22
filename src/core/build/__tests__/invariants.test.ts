@@ -69,6 +69,11 @@ const CONFIGURATIONS: [string, ProjectParams][] = [
       },
     },
   ],
+  // Les deux ailes d'un Z partent à l'opposé, un IPE se boulonne des deux côtés de l'âme.
+  ...(['Z 200x2.0', 'IPE 140'] as const).map((profile): [string, ProjectParams] => [
+    `lisses en ${profile}`,
+    { ...DEFAULT_PROJECT, secondary: { ...DEFAULT_PROJECT.secondary, rails: { ...DEFAULT_PROJECT.secondary.rails, profile } } },
+  ]),
 ];
 
 const modeles: [string, StructuralModel, ProjectParams][] = CONFIGURATIONS.map(([nom, p]) => [

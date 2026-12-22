@@ -1,21 +1,21 @@
 import { createRound, getProfile } from '../catalog/index';
 import type { Member } from '../geometry/member';
-import { v3, type Vec3 } from '../math/vec3';
-import { frameStations, rafterLength, ridgeY, roofNormal, roofZ } from '../model/grid';
+import { add, cross, normalize, scale, sub, v3, EX } from '../math/vec3';
+import { frameStations } from '../model/grid';
 import type { ProjectParams } from '../model/project';
-import { distribute } from '../model/secondary';
-import { barre, dessusDuPorteur } from './secondaire/commun';
-import { semelleInferieure } from './connections/attaches';
-import { add, cross, normalize, scale, sub, EX } from '../math/vec3';
+import { barre } from './secondaire/commun';
 import { buildGablePosts, buildRails } from './secondaire/facades';
 import { buildOuvertures } from './secondaire/ouvertures';
+import { corniereSousPanne, passageDesLiernes, purlinLines, purlinSpacing, saillieDeLierne, type PurlinAxis } from './secondaire/pannes';
 
 /*
- * ⚠ Les lisses et les potelets vivent dans `secondaire/facades`, et leurs
- * fonctions publiques sont RÉEXPORTÉES ici : le point d'entrée de l'ossature
- * secondaire reste unique, quel que soit le découpage interne.
+ * ⚠ Les lisses et les potelets vivent dans `secondaire/facades`, les lignes de
+ * pannes dans `secondaire/pannes`, et leurs fonctions publiques sont RÉEXPORTÉES
+ * ici : le point d'entrée de l'ossature secondaire reste unique, quel que soit
+ * le découpage interne.
  */
 export { gablePostStations, railLevels } from './secondaire/facades';
+export { purlinSpacing, purlinStations, saillieDeLierne } from './secondaire/pannes';
 
 /**
  * Ossature secondaire : pannes et liernes, lisses de bardage, potelets.
@@ -58,120 +58,6 @@ export function buildSecondary(p: ProjectParams): SecondaryResult {
 /* Pannes et liernes                                                   */
 /* ------------------------------------------------------------------ */
 
-/**
- * Abscisses transversales des pannes sur un versant, de l'égout au faîtage.
- * Le calcul se fait sur la longueur DÉVELOPPÉE du rampant : c'est l'entraxe
- * suivant la pente qui est imposé par la portée admissible du bac, pas sa
- * projection horizontale.
- */
-export function purlinStations(p: ProjectParams, cote: 'gauche' | 'droite'): number[] {
-  const g = p.grid;
-  const pu = p.secondary.purlins;
-  const dev = rafterLength(g, cote);
-  const { intervals } = distribute(dev, pu.mode, pu.spacing, pu.count);
-
-  const yEgout = cote === 'gauche' ? 0 : g.span;
-  const ySommet = g.roofType === 'monopente' ? g.span : ridgeY(g);
-  const yHaut = cote === 'gauche' ? ySommet : ySommet;
-
-  const out: number[] = [];
-  // PANNE DE RIVE : quand la toiture déborde, la traverse est prolongée en
-  // porte-à-faux et porte une panne à son extrémité, sinon le débord n'aurait
-  // rien pour tenir.
-  if (pu.eaveOverhang > 0 && pu.eavePurlin) {
-    out.push(yEgout + (yEgout < yHaut ? -pu.eaveOverhang : pu.eaveOverhang));
-  }
-  const premier = pu.eavePurlin ? 0 : 1;
-  const dernier = pu.ridgePurlin ? intervals : intervals - 1;
-  for (let k = premier; k <= dernier; k++) {
-    out.push(yEgout + ((yHaut - yEgout) * k) / intervals);
-  }
-  return out;
-}
-
-/** Entraxe réel des pannes suivant le rampant (mm). */
-export function purlinSpacing(p: ProjectParams): number {
-  const g = p.grid;
-  const pu = p.secondary.purlins;
-  const dev = rafterLength(g, 'gauche');
-  return distribute(dev, pu.mode, pu.spacing, pu.count).actualSpacing;
-}
-
-/** Axe d'une panne : sa position transversale et son orientation de section. */
-export interface PurlinAxis {
-  /** Abscisse transversale du point de toiture correspondant (mm). */
-  readonly station: number;
-  /** Position de l'axe de la panne (mm). */
-  readonly y: number;
-  readonly z: number;
-  /** Direction « haut de section » (normale au versant). */
-  readonly up: Vec3;
-  /** Vrai pour la panne faîtière, partagée par les deux versants. */
-  readonly faitiere: boolean;
-}
-
-/**
- * Positions des axes de pannes, versant par versant. UNIQUE source de vérité :
- * les pannes et les liernes la consomment toutes les deux, ce qui garantit
- * qu'une lierne aboutit exactement sur l'axe de la panne qu'elle relie.
- *
- * La panne faîtière est décalée suivant la BISSECTRICE des deux versants — donc
- * à l'aplomb du faîtage sur une toiture symétrique — et non suivant la normale
- * d'un seul versant : sinon les dernières liernes des deux rampants ne feraient
- * pas la même longueur alors que la toiture est symétrique.
- */
-export function purlinLines(p: ProjectParams): Map<'gauche' | 'droite', PurlinAxis[]> {
-  const g = p.grid;
-  /*
-   * ⚠ L'ÉCHANTIGNOLLE occupe sa propre hauteur entre la traverse et la panne.
-   * L'oublier posait la panne à même la semelle supérieure de la traverse, et la
-   * cornière d'attache — calée sous la panne — se retrouvait entièrement NOYÉE
-   * dans la traverse. Rien ne le signalait : les longueurs, les perçages et les
-   * masses restaient justes, seule la vue 3D montrait deux aciers occupant le
-   * même volume.
-   */
-  /*
-   * ⚠ L'axe d'une panne est son CENTRE DE GRAVITÉ, qui n'est à mi-hauteur que
-   * pour une section symétrique. On empile donc depuis la face inférieure de sa
-   * semelle — celle qui repose sur l'échantignolle —, et non depuis h/2.
-   */
-  const profilPanne = getProfile(p.secondary.purlins.profile);
-  const dessous = -(semelleInferieure(profilPanne)?.z ?? -profilPanne.h / 2);
-  const recul = dessusDuPorteur(p) + getProfile(p.connections.purlinCleat.profile).h + dessous;
-  const yFaitage = g.roofType === 'monopente' ? g.span : ridgeY(g);
-  const cotes: ('gauche' | 'droite')[] =
-    g.roofType === 'monopente' ? ['gauche'] : ['gauche', 'droite'];
-
-  const out = new Map<'gauche' | 'droite', PurlinAxis[]>();
-  for (const cote of cotes) {
-    const lignes: PurlinAxis[] = [];
-    for (const station of purlinStations(p, cote)) {
-      const faitiere = g.roofType === 'bipente' && Math.abs(station - yFaitage) < 1;
-      const nrm = faitiere ? normaleFaitage(p) : roofNormal(g, station);
-      lignes.push({
-        station,
-        y: station + nrm.y * recul,
-        z: roofZ(g, station) + nrm.z * recul,
-        up: v3(0, nrm.y, nrm.z),
-        faitiere,
-      });
-    }
-    out.set(cote, lignes);
-  }
-  return out;
-}
-
-/** Bissectrice des normales des deux versants, au faîtage. */
-function normaleFaitage(p: ProjectParams): { y: number; z: number } {
-  const g = p.grid;
-  const yr = ridgeY(g);
-  const a = roofNormal(g, yr - 1);
-  const b = roofNormal(g, yr + 1);
-  const s = { y: a.y + b.y, z: a.z + b.z };
-  const n = Math.hypot(s.y, s.z);
-  return { y: s.y / n, z: s.z / n };
-}
-
 function buildPurlins(p: ProjectParams, out: Member[]): number {
   const g = p.grid;
   const pu = p.secondary.purlins;
@@ -207,11 +93,6 @@ function buildPurlins(p: ProjectParams, out: Member[]): number {
   return purlinSpacing(p);
 }
 
-/** Saillie d'une lierne au-delà de l'âme : écrou, rondelle et deux filets (mm). */
-export function saillieDeLierne(diametre: number): number {
-  return 2.5 * diametre;
-}
-
 /**
  * Liernes : ronds tendus entre pannes voisines, qui bloquent le déversement des
  * pannes sous le poids de la couverture.
@@ -240,10 +121,7 @@ function buildSagBars(
    * sans un millimètre de filetage pour serrer.
    */
   const saillie = saillieDeLierne(sb.diameter);
-  // Plan de l'âme de la panne dans sa section : au centre pour un I, décalé
-  // pour un Z ou un C dont l'âme n'est pas sur le centre de gravité.
-  const yAme = panne.shape === 'Z' || panne.shape === 'C' ? -panne.cy + panne.t / 2 : 0;
-  const zPassage = panne.h / 5;
+  const { yAme, z: zPassage } = passageDesLiernes(panne);
 
   for (const [cote, axes] of lignes) {
     for (let k = 0; k < axes.length - 1; k++) {
@@ -309,43 +187,15 @@ function buildCleats(
   lignes: Map<'gauche' | 'droite', PurlinAxis[]>,
 ): void {
   const cleat = p.connections.purlinCleat;
-  const profil = getProfile(cleat.profile);
-  const profilPanne = getProfile(p.secondary.purlins.profile);
-  const semelle = semelleInferieure(profilPanne) ?? { z: -profilPanne.h / 2, yCentre: 0 };
   const stations = frameStations(p.grid);
-
-  // Section de la cornière : centre de gravité et milieu de la partie plate de
-  // l'aile couchée, là où passent les boulons.
-  const cz = profil.shape === 'L' ? profil.cz : profil.h / 2;
-  const yBoulons =
-    profil.shape === 'L' ? (-profil.cy + profil.t + profil.r + (profil.a2 - profil.cy)) / 2 : 0;
 
   for (const [cote, axes] of lignes) {
     for (const [k, axe] of axes.entries()) {
       if (cote === 'droite' && axe.faitiere) continue;
       const n = axe.up;
-      // Largeur de section de la panne (axe y de son repère : n × x).
-      const largeur = cross(n, EX);
-      /*
-       * ⚠ TALON VERS L'AMONT des deux côtés du faîtage. La cornière n'est pas
-       * symétrique : posée dans le même sens sur les deux versants, elle avait
-       * son aile dressée vers l'amont à gauche et vers l'aval à droite — et le
-       * poteau de gauche, sa sablière soudée en tête, n'était plus celui de
-       * droite. Côté droit, elle est donc posée TÊTE-BÊCHE : même pièce, axe
-       * inversé.
-       */
-      const sens = cote === 'droite' ? -1 : 1;
+      const { centre: place, sens } = corniereSousPanne(p, cote, n);
+      const centre = add(v3(0, axe.y, axe.z), place);
       for (const [t, x] of stations.entries()) {
-        /*
-         * Hauteur : le dos de l'aile couchée au contact du dessous de panne.
-         * Latéralement : le milieu de la partie plate de l'aile à l'aplomb des
-         * deux boulons, qui encadrent l'âme de la panne. Le repère de la cornière
-         * est retourné (son « haut » vers la traverse), d'où le signe.
-         */
-        const centre = add(
-          add(v3(x, axe.y, axe.z), scale(n, semelle.z - cz)),
-          scale(largeur, semelle.yCentre + sens * yBoulons),
-        );
         out.push(
           barre(
             `AT-${cote[0]}${k}-${t}`,
