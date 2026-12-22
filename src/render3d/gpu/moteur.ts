@@ -38,6 +38,9 @@ const PASSES_MIN = 12;
 /** Ordre de dessin. Le fond d'abord, ce qui est transparent en dernier. */
 const RANG = { fond: 0, pieces: 1, boulons: 2, pochoir: 3, capuchon: 5, sol: 6, aretes: 7, tranche: 8, fantomes: 9 };
 
+/** Le navigateur ne donne pas accès à la carte graphique : aucune vue 3D ne peut s'ouvrir. */
+export class CarteRefusee extends Error {}
+
 export class Moteur {
   readonly renderer: THREE.WebGLRenderer;
   /** Emprise des pièces posées. */
@@ -68,13 +71,11 @@ export class Moteur {
   private affinage: Affinage | null = null;
   private readonly grille = { majeure: new THREE.Color(), mineure: new THREE.Color(), visible: true };
 
-  constructor() {
-    /*
-     * ⚠ `stencil` est demandé pour la coupe : c'est le pochoir qui compte les parois
-     * traversées et dit où la matière est tranchée. Sans lui, on verrait des pièces
-     * creuses, comme des coques.
-     */
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, stencil: true });
+  constructor(
+    /** La carte est revenue après une coupure : l'image est à refaire. */
+    surRetour: () => void,
+  ) {
+    this.renderer = ouvrirCarte();
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.autoClear = false;
     const { extensions } = this.renderer;
@@ -104,6 +105,18 @@ export class Moteur {
 
     this.ajouter(this.ombres.scene, new THREE.Mesh(lot.surfaces, m.ombrePieces), 0);
     for (const g of boulonnerie.ombres) this.ajouter(this.ombres.scene, new THREE.Mesh(g, m.ombreBoulons), 0);
+
+    /*
+     * ⚠ La carte se coupe quand son pilote redémarre ou que le poste sort de veille,
+     * et revient VIDE. three y renvoie la géométrie de lui-même, pas nos images
+     * intermédiaires : la vue restait blanche jusqu'au premier geste, puis sans ombres.
+     */
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => {
+      this.ombres.perimer();
+      // Lâché sans être libéré : ce qu'il tenait est parti avec la carte.
+      this.affinage = null;
+      surRetour();
+    });
 
     this.u.uGainCiel.value = gainDuCiel(this.u.uCiel.value.g, this.u.uSol.value.g);
     this.u.uFixations.value = boulonnerie.texture;
@@ -396,6 +409,19 @@ export function emprise({ solide: s, pose: { x, y, z, o } }: Pick<PieceVue, 'sol
     demi.z += (Math.abs(axe.z) * (b - a)) / 2;
   });
   return new THREE.Box3(milieu.clone().sub(demi), milieu.clone().add(demi));
+}
+
+function ouvrirCarte(): THREE.WebGLRenderer {
+  try {
+    /*
+     * ⚠ `stencil` est demandé pour la coupe : c'est le pochoir qui compte les parois
+     * traversées et dit où la matière est tranchée. Sans lui, on verrait des pièces
+     * creuses, comme des coques.
+     */
+    return new THREE.WebGLRenderer({ antialias: true, alpha: true, stencil: true });
+  } catch (e) {
+    throw new CarteRefusee(e instanceof Error ? e.message : String(e));
+  }
 }
 
 /** Le navigateur dessine-t-il sans carte graphique — machine virtuelle, bureau à distance ? */

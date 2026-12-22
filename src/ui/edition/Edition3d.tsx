@@ -5,7 +5,8 @@ import { prochainId } from '../../core/model/freeMembers';
 import { filesDe } from '../../render3d/files';
 import { Pointage, type PointCible } from '../../render3d/pointage';
 import { useThemeDeScene } from '../useThemeDeScene';
-import { SteelScene } from '../../render3d/scene';
+import { ouvrirScene } from '../../render3d/ouverture';
+import type { SteelScene } from '../../render3d/scene';
 import { useProjetEffectif, useStructuralModel } from '../../state/derived';
 import { useProjectStore } from '../../state/store';
 import { ChampNombre, ChampNuance, ChampProfil } from '../champs';
@@ -76,13 +77,14 @@ export function Edition3d(): JSX.Element {
 
   useEffect(() => {
     if (!conteneur.current) return undefined;
-    const s = new SteelScene(conteneur.current, {
+    const s = ouvrirScene(conteneur.current, {
       onSelect: (id) => {
         if (outilRef.current === 'selection') setSelection(id);
       },
       onRegard: (axes, sansFuite) => surRegard.current?.(axes, sansFuite),
       coin: PLACE_DU_CUBE,
     });
+    if (!s) return undefined;
     scene.current = s;
     const p = new Pointage(s, { onSurvol: setSurvol, onPoint: (c) => surPoint.current(c) });
     pointage.current = p;

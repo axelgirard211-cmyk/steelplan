@@ -14,7 +14,8 @@ import { useThemeDeScene } from '../useThemeDeScene';
 import type { Mesure } from '../../render3d/metre';
 import type { ClipConfig } from '../../render3d/coupe';
 import type { StandardView } from '../../render3d/ensemble';
-import { SteelScene } from '../../render3d/scene';
+import { ouvrirScene } from '../../render3d/ouverture';
+import type { SteelScene } from '../../render3d/scene';
 import { num } from '../format';
 import { IconeCoupe, IconeImage, IconeMesure } from '../icones';
 import { BandeauCoupe, BandeauFiltre, BandeauMesure } from '../vue3d/Bandeaux';
@@ -65,7 +66,7 @@ export function Vue3dPanel(): JSX.Element {
   // --- Création / destruction de la scène ---
   useEffect(() => {
     if (!conteneur.current) return undefined;
-    const s = new SteelScene(conteneur.current, {
+    const s = ouvrirScene(conteneur.current, {
       onSelect: setSelection,
       onMeasure: setMesure,
       onHover: (id, x, y) => surSurvol.current?.(id === null ? null : { id, x, y }),
@@ -75,9 +76,9 @@ export function Vue3dPanel(): JSX.Element {
     scene.current = s;
     // Accès de mise au point, en développement seulement : piloter la caméra
     // depuis la console pour inspecter un nœud. Absent de l'application construite.
-    if (import.meta.env.DEV) (window as unknown as { __scene3d?: SteelScene }).__scene3d = s;
+    if (import.meta.env.DEV) (window as unknown as { __scene3d?: SteelScene | null }).__scene3d = s;
     return () => {
-      s.dispose();
+      s?.dispose();
       scene.current = null;
     };
   }, []);

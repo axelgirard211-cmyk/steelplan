@@ -3,7 +3,8 @@ import { buildEnveloppe } from '../../core/build/enveloppe';
 import { useThemeDeScene } from '../useThemeDeScene';
 import type { StandardView } from '../../render3d/ensemble';
 import { piecesDHabillage, SANS_HABILLAGE } from '../../render3d/habillage';
-import { SteelScene } from '../../render3d/scene';
+import { ouvrirScene } from '../../render3d/ouverture';
+import type { SteelScene } from '../../render3d/scene';
 import { useEtatModele, useProjetEffectif, useStructuralModel } from '../../state/derived';
 
 /**
@@ -32,10 +33,10 @@ export function Apercu3d(): JSX.Element {
 
   useEffect(() => {
     if (!conteneur.current) return undefined;
-    const s = new SteelScene(conteneur.current);
+    const s = ouvrirScene(conteneur.current);
     scene.current = s;
     return () => {
-      s.dispose();
+      s?.dispose();
       scene.current = null;
     };
   }, []);

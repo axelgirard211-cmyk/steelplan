@@ -46,7 +46,7 @@ const souffler = (): Promise<void> => new Promise((r) => setTimeout(r));
  * déplace l'œil et la cueillette qui désigne les pièces ; chacun ignore les autres.
  */
 export class SteelScene {
-  private readonly moteur = new Moteur();
+  private readonly moteur = new Moteur(() => this.rythme.demander());
   private readonly nav: Navigation;
   private readonly cueillette = new Cueillette();
   private readonly calque = new Calque();

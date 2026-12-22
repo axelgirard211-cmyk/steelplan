@@ -27,6 +27,26 @@
   pointer-events: none;
 }
 
+/* Poste sans carte graphique : l'avis prend la place de la vue, et ses commandes s'effacent. */
+.sans-3d {
+  max-width: 46ch;
+  margin: 0 auto;
+  padding: 56px 24px;
+  text-align: center;
+  line-height: 1.55;
+  color: var(--texte-doux);
+}
+
+.sans-3d strong {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--texte);
+}
+
+.cadre-3d:has(.sans-3d) .orientation-3d {
+  display: none;
+}
+
 /* ---- Cadre : la vue, et ses commandes posées dessus ---- */
 
 .cadre-3d {
