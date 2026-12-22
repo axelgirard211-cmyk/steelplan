@@ -10,7 +10,7 @@ import {
   profilesByFamily,
 } from '../index';
 import { sectionOutline } from '../../geometry/section';
-import { chsProps, rect, rectSetProps, roundedRectProps } from '../geom';
+import { angleGeometry, chsProps, rect, rectSetProps, roundedRectProps } from '../geom';
 import { L_EQUAL_ROWS } from '../angles';
 import { UPE_ROWS } from '../upe';
 import { UPN_ROWS } from '../upn';
@@ -199,6 +199,85 @@ describe('catalogue — recoupement des cornières tabulées par le calcul', () 
       expect(rel(g.A, Acm2 * 100), `${id} aire`).toBeLessThan(0.04);
       expect(rel(g.Iy, Iycm4 * 1e4), `${id} Iy`).toBeLessThan(0.04);
       expect(rel(g.Imin, Ietacm4 * 1e4), `${id} Ieta`).toBeLessThan(0.04);
+    }
+  });
+});
+
+/*
+ * RELECTURE PAR LA GÉOMÉTRIE. Un I et un U à ailes parallèles sont entièrement décrits
+ * par h, b, tw, tf et r : leurs caractéristiques s'en déduisent, congés compris, et une
+ * table qui s'en écarte est mal recopiée. ⚠ Les UPE avaient tous un centre de gravité
+ * trop près de l'âme (21,0 mm au lieu de 22,7 pour l'UPE 160), un module plastique
+ * faible de 8 à 16 % sous le leur, et l'UPE 360 une semelle de 17,5 mm au lieu de 17.
+ */
+describe('catalogue — chaque profil laminé redonne sa table par sa géométrie', () => {
+  /** Aire, centre, inertie et module plastique d'une section décrite par sa largeur le long d'un axe. */
+  const integrer = (largeur: (t: number) => number, t0: number, t1: number) => {
+    const N = 4000;
+    const pas = (t1 - t0) / N;
+    const bandes = Array.from({ length: N }, (_, i) => ({ t: t0 + (i + 0.5) * pas, a: largeur(t0 + (i + 0.5) * pas) * pas }));
+    const A = bandes.reduce((s, x) => s + x.a, 0);
+    const c = bandes.reduce((s, x) => s + x.a * x.t, 0) / A;
+    let cumul = 0;
+    const neutre = bandes.find((x) => (cumul += x.a) >= A / 2)?.t ?? c;
+    return {
+      A,
+      c,
+      I: bandes.reduce((s, x) => s + x.a * (x.t - c) ** 2, 0),
+      Wpl: bandes.reduce((s, x) => s + x.a * Math.abs(x.t - neutre), 0),
+    };
+  };
+  const conge = (x: number, r: number): number => (x < 0 || x > r ? 0 : r - Math.sqrt(r * r - (r - x) ** 2));
+
+  for (const famille of ['IPE', 'HEA', 'HEB', 'HEM', 'UPE'] as const) {
+    it(`${famille} : aire, inerties, modules et centre de gravité à 1 % près`, () => {
+      const ecarts: string[] = [];
+      for (const p of profilesByFamily(famille)) {
+        if (p.shape !== 'I' && p.shape !== 'U') continue;
+        const { h, b, tw, tf, r } = p;
+        const cotes = p.shape === 'I' ? 2 : 1;
+        const debout = integrer((z) => {
+          const d = h / 2 - tf - Math.abs(z);
+          return d < 0 ? b : tw + cotes * conge(d, r);
+        }, -h / 2, h / 2);
+        const aPlat =
+          p.shape === 'I'
+            ? integrer((y) => (Math.abs(y) < tw / 2 ? h : 2 * tf + 2 * conge(Math.abs(y) - tw / 2, r)), -b / 2, b / 2)
+            : integrer((y) => (y < tw ? h : 2 * tf + 2 * conge(y - tw, r)), 0, b);
+        const releve = (quoi: string, table: number, calcul: number, tolerance = 0.01): void => {
+          if (rel(table, calcul) > tolerance) ecarts.push(`${p.id} ${quoi} : ${table.toPrecision(4)} au lieu de ${calcul.toPrecision(4)}`);
+        };
+        releve('A', p.A, debout.A);
+        releve('Iy', p.Iy, debout.I);
+        releve('Wply', p.Wply, debout.Wpl);
+        releve('Iz', p.Iz, aPlat.I);
+        if (p.shape === 'U') releve('cy', p.cy, aPlat.c);
+        // ⚠ Au-delà de l'UPE 300 l'âme pèse plus de la moitié de la section : la table
+        // publiée descend alors sous la valeur géométrique, du côté de la sécurité.
+        if (p.shape === 'I') releve('Wplz', p.Wplz, aPlat.Wpl);
+        else if (p.h <= 300) releve('Wplz', p.Wplz, aPlat.Wpl, 0.03);
+        else expect(p.Wplz, `${p.id} Wplz`).toBeLessThan(aPlat.Wpl);
+      }
+      expect(ecarts, ecarts.join('\n')).toEqual([]);
+    });
+  }
+
+  it('UPE : le centre de gravité publié, au dixième de millimètre', () => {
+    // ArcelorMittal, « Fers U à ailes parallèles », colonne ys.
+    const publie = { 'UPE 80': 18.2, 'UPE 120': 19.8, 'UPE 160': 22.7, 'UPE 180': 24.7, 'UPE 200': 25.6, 'UPE 240': 27.9, 'UPE 300': 28.9, 'UPE 360': 29.7, 'UPE 400': 29.8 };
+    for (const [id, ys] of Object.entries(publie)) {
+      const p = getProfile(id);
+      expect(p.shape === 'U' ? p.cy : 0, id).toBeCloseTo(ys, 1);
+    }
+  });
+
+  it('cornière : congé au talon et bouts d’ailes arrondis, à 1 % de la table', () => {
+    for (const [id, a, a2, t, r, Acm2, , Iycm4, , , , Ietacm4, , , cz] of L_EQUAL_ROWS) {
+      const g = angleGeometry(a, a2, t, r);
+      expect(rel(g.A, Acm2 * 100), `${id} aire`).toBeLessThan(0.01);
+      expect(rel(g.Iy, Iycm4 * 1e4), `${id} Iy`).toBeLessThan(0.01);
+      expect(rel(g.Imin, Ietacm4 * 1e4), `${id} Ieta`).toBeLessThan(0.01);
+      expect(rel(g.cz, cz * 10), `${id} cz`).toBeLessThan(0.01);
     }
   });
 });
