@@ -27,6 +27,7 @@ export type Poste =
   | 'controle'
   | 'expedition'
   | 'montage'
+  | 'enveloppe'
   | 'genie-civil';
 
 export interface DefinitionPoste {
@@ -68,6 +69,7 @@ export const POSTES: readonly DefinitionPoste[] = [
   { id: 'controle', libelle: 'Contrôle', objet: 'Contrôle dimensionnel et visuel avant expédition (EN 1090-2)' },
   { id: 'expedition', libelle: 'Expédition', objet: 'Colisage et chargement, dans l’ordre du montage' },
   { id: 'montage', libelle: 'Montage (chantier)', objet: 'Levage, assemblage et réglage sur site' },
+  { id: 'enveloppe', libelle: 'Couverture et bardage', objet: 'Commande et pose des éléments, des façonnés et des fermetures' },
   { id: 'genie-civil', libelle: 'Génie civil', objet: 'Implantation des massifs et des tiges d’ancrage' },
 ];
 
@@ -88,7 +90,9 @@ export function regleDe(s: Sheet): readonly Poste[] | null {
   if (s.postes && s.postes.length > 0) return s.postes;
   const id = s.id;
   const regle: [RegExp, Poste[]][] = [
-    [/^(plan|elevations|facade-|coupe-)/, ['bureau', 'montage']],
+    [/^enveloppe-commande/, ['enveloppe', 'approvisionnement', 'bureau']],
+    [/^enveloppe-/, ['enveloppe', 'bureau']],
+    [/^(plan|elevations|facade-|coupe-)/, ['bureau', 'montage', 'enveloppe']],
     [/^detail-/, ['bureau', 'montage', 'assemblage']],
     [/^montage-/, ['montage', 'expedition']],
     [/^fondations/, ['genie-civil', 'montage', 'bureau']],

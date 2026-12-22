@@ -48,7 +48,7 @@ export function BandeauModele(): JSX.Element | null {
           Annuler la dernière modification
         </button>
       ) : (
-        <p>Corrigez la valeur signalée dans l’onglet Projet.</p>
+        <p>Corrigez la valeur signalée dans Concevoir → Paramètres.</p>
       )}
     </div>
   );

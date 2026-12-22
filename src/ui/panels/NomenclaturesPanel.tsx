@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import {
   boulonnerieToCsv,
   buildBom,
   chiffrageToCsv,
   colisageToCsv,
   debitToCsv,
+  enveloppeToCsv,
   souduresToCsv,
   tolesToCsv,
   totauxToCsv,
@@ -15,6 +16,9 @@ import { archiveDstv, archiveDxfToles, lotDstvDuModele } from '../fichiersMachin
 import { SAISIE_INVALIDE, useEtatModele, useProjetEffectif, useStructuralModel } from '../../state/derived';
 import { useProjectStore } from '../../state/store';
 import { ChiffrageFiche } from './ChiffrageFiche';
+import { ChiffrageTableau } from './ChiffrageTableau';
+import { EnveloppeTableau } from './EnveloppeTableau';
+import { Tableau } from './Tableau';
 import { kg, mm, num } from '../format';
 
 type Onglet =
@@ -23,7 +27,9 @@ type Onglet =
   | 'boulons'
   | 'soudures'
   | 'colisage'
+  | 'enveloppe'
   | 'chiffrage'
+  | 'devis'
   | 'synthese';
 
 const TITRES: Record<Onglet, string> = {
@@ -32,9 +38,14 @@ const TITRES: Record<Onglet, string> = {
   boulons: 'Boulonnerie',
   soudures: 'Soudures',
   colisage: 'Colisage',
+  enveloppe: 'Couverture et bardage',
   chiffrage: 'Chiffrage',
+  devis: 'Devis client',
   synthese: 'Synthèse',
 };
+
+/** Le devis a son moteur de mise en page : il ne se charge que si on l'ouvre. */
+const DevisOnglet = lazy(() => import('../devis/DevisOnglet').then((m) => ({ default: m.DevisOnglet })));
 
 /**
  * Consultation et export des nomenclatures.
@@ -62,7 +73,9 @@ export function NomenclaturesPanel(): JSX.Element {
     boulons: bom.bolts.length,
     soudures: bom.welds.length,
     colisage: col.colis.length,
+    enveloppe: bom.enveloppe.elements.length,
     chiffrage: 0,
+    devis: 0,
     synthese: 0,
   };
 
@@ -78,12 +91,14 @@ export function NomenclaturesPanel(): JSX.Element {
   };
 
   const exporter = (): void => {
-    const contenus: Record<Onglet, () => string> = {
+    if (onglet === 'devis') return;
+    const contenus: Record<Exclude<Onglet, 'devis'>, () => string> = {
       debit: () => debitToCsv(bom.debit),
       toles: () => tolesToCsv(bom.toles),
       boulons: () => boulonnerieToCsv(bom.bolts),
       soudures: () => souduresToCsv(bom.welds),
       colisage: () => colisageToCsv(col),
+      enveloppe: () => enveloppeToCsv(bom.enveloppe),
       chiffrage: () => chiffrageToCsv(val),
       synthese: () => totauxToCsv(bom.totals),
     };
@@ -108,20 +123,38 @@ export function NomenclaturesPanel(): JSX.Element {
     enregistrer(a.blob, a.nom);
   };
 
+  const navigation = (
+    <nav className="laterale">
+      <ul className="familles">
+        {(Object.keys(TITRES) as Onglet[]).map((k) => (
+          <li key={k}>
+            <button type="button" aria-current={k === onglet} onClick={() => setOnglet(k)}>
+              <span>{TITRES[k]}</span>
+              {compte[k] > 0 && <span className="compte">{compte[k]}</span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+
+  // Le devis a sa propre barre d'outils : ni CSV ni DSTV n'ont de sens pour lui.
+  if (onglet === 'devis') {
+    return (
+      <>
+        {navigation}
+        <section className="principal">
+          <Suspense fallback={<p className="note">Ouverture du devis…</p>}>
+            <DevisOnglet bom={bom} val={val} model={model} enregistrer={enregistrer} ouvrirChiffrage={() => setOnglet('chiffrage')} />
+          </Suspense>
+        </section>
+      </>
+    );
+  }
+
   return (
     <>
-      <nav className="laterale">
-        <ul className="familles">
-          {(Object.keys(TITRES) as Onglet[]).map((k) => (
-            <li key={k}>
-              <button type="button" aria-current={k === onglet} onClick={() => setOnglet(k)}>
-                <span>{TITRES[k]}</span>
-                {compte[k] > 0 && <span className="compte">{compte[k]}</span>}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </nav>
+      {navigation}
 
       <section className="principal">
         <div className="barre-outils">
@@ -154,7 +187,7 @@ export function NomenclaturesPanel(): JSX.Element {
         </div>
 
         {onglet === 'debit' && (
-          <Table
+          <Tableau
             entetes={['Rep.', 'Désignation', 'Profil', 'Nuance', 'Qté', 'Long.', 'Maxi', 'Coupes', 'Perç.', 'Grug.', 'kg/u', 'kg total']}
             lignes={bom.debit.map((l) => [
               l.mark,
@@ -175,7 +208,7 @@ export function NomenclaturesPanel(): JSX.Element {
         )}
 
         {onglet === 'toles' && (
-          <Table
+          <Tableau
             entetes={['Rep.', 'Désignation', 'Nuance', 'Dimensions', 'Perçages', 'Qté', 'kg/u', 'kg total']}
             lignes={bom.toles.map((l) => [
               l.mark,
@@ -192,7 +225,7 @@ export function NomenclaturesPanel(): JSX.Element {
         )}
 
         {onglet === 'boulons' && (
-          <Table
+          <Tableau
             entetes={['Désignation', 'Classe', 'Serrage', 'Qté', 'Emploi', 'kg/u', 'kg total']}
             lignes={bom.bolts.map((l) => [
               l.designation,
@@ -208,7 +241,7 @@ export function NomenclaturesPanel(): JSX.Element {
         )}
 
         {onglet === 'soudures' && (
-          <Table
+          <Tableau
             entetes={['Désignation', 'Cordons', 'Longueur (m)', 'Emploi']}
             lignes={bom.welds.map((l) => [l.designation, String(l.count), num(l.metres, 2), l.note])}
             total={['', '', num(bom.totals.weldMetres, 1), '']}
@@ -217,7 +250,7 @@ export function NomenclaturesPanel(): JSX.Element {
 
         {onglet === 'colisage' && (
           <>
-            <Table
+            <Tableau
               entetes={['Colis', 'Phase de montage', 'Repères', 'Pièces', 'Long. maxi', 'Pièce la + lourde', 'Masse']}
               lignes={col.colis.map((c) => [
                 String(c.numero),
@@ -252,38 +285,11 @@ export function NomenclaturesPanel(): JSX.Element {
           </>
         )}
 
+        {onglet === 'enveloppe' && <EnveloppeTableau e={bom.enveloppe} />}
+
         {onglet === 'chiffrage' && (
           <>
-            <Table
-              entetes={['Poste', 'Quantité', 'Unité', 'Prix unitaire', 'Montant']}
-              lignes={val.lignes.flatMap((l, i) => [
-                // Le déboursé sec s'affiche avant le premier pourcentage, qui le prend pour base.
-                ...(l.taux && !val.lignes[i - 1]?.taux ? [['Déboursé sec', '', '', '', `${num(val.deboursSec, 0)} €`]] : []),
-                [
-                  l.poste,
-                  num(l.quantite, l.unite === 'kg' || l.taux ? 0 : 1),
-                  l.unite,
-                  l.taux ? `${num(l.prixUnitaire, 1)} %` : `${num(l.prixUnitaire, 2)} €`,
-                  `${num(l.montant, 0)} €`,
-                ],
-              ])}
-              total={['Total HT', '', '', '', `${num(val.total, 0)} €`]}
-            />
-            <p className="note">
-              Soit <strong>{num(val.parKg, 2)} €/kg</strong> sur {kg(val.masseKg)} kg d’acier.
-            </p>
-            {val.nonChiffres.length > 0 ? (
-              <p className="note alerte">
-                <strong>Ce n’est pas un devis.</strong> Non chiffrés : {val.nonChiffres.join(', ')}. Renseignez-les
-                dans la grille ci-dessous pour obtenir un prix de vente ; les prix par défaut sont indicatifs et
-                doivent être remplacés par ceux de l’entreprise avant tout engagement.
-              </p>
-            ) : (
-              <p className="note">
-                Prix de vente établi avec la grille du projet : fourniture, atelier, traitement, transport, montage,
-                frais généraux, aléas et marge. À contrôler avant tout engagement.
-              </p>
-            )}
+            <ChiffrageTableau val={val} />
             <ChiffrageFiche />
           </>
         )}
@@ -306,64 +312,6 @@ export function NomenclaturesPanel(): JSX.Element {
       </section>
     </>
   );
-}
-
-function Table({
-  entetes,
-  lignes,
-  total,
-}: {
-  entetes: readonly string[];
-  lignes: readonly (readonly string[])[];
-  total?: readonly string[];
-}): JSX.Element {
-  /*
-   * Les nombres s'alignent à droite, les MOTS à gauche : une désignation
-   * calée à droite se lisait en zigzag, d'une longueur de mot à l'autre.
-   * Une colonne est textuelle dès qu'une de ses cellules n'est pas un nombre.
-   */
-  const classe = (j: number): string | undefined =>
-    j === 0 ? 'designation' : lignes.some((l) => !estNombre(l[j] ?? '')) ? 'texte' : undefined;
-  return (
-    <div className="tableau-enveloppe">
-      <table className="profils">
-        <thead>
-          <tr>
-            {entetes.map((e, i) => (
-              <th key={i} className={classe(i)}>
-                {e}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {lignes.map((l, i) => (
-            <tr key={i}>
-              {l.map((v, j) => (
-                <td key={j} className={classe(j)}>
-                  {v}
-                </td>
-              ))}
-            </tr>
-          ))}
-          {total && (
-            <tr className="total">
-              {total.map((v, j) => (
-                <td key={j} className={j === 0 ? 'designation' : undefined}>
-                  <strong>{v}</strong>
-                </td>
-              ))}
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-/** Un nombre, une plage ou une absence (« — ») : tout ce qui s'aligne à droite. */
-function estNombre(v: string): boolean {
-  return /^[\d\s\u202f\u00a0,.\-−—/×]*$/.test(v);
 }
 
 function Synthese({ bom }: { bom: ReturnType<typeof buildBom> }): JSX.Element {
@@ -398,6 +346,9 @@ function Synthese({ bom }: { bom: ReturnType<typeof buildBom> }): JSX.Element {
         ['Emprise au sol', `${num(t.footprintM2, 1)} m²`],
         ['Toiture développée', `${num(t.roofM2, 1)} m²`],
         ['À peindre ou galvaniser', `${num(t.paintM2, 1)} m²`],
+        ...bom.enveloppe.lots.map(
+          (l) => [l.nature === 'couverture' ? 'Couverture posée' : 'Bardage posé', `${num(l.surfacePosee, 1)} m²`] as [string, string],
+        ),
         ['Ratio de charpente', `${num(t.kgPerM2, 1)} kg/m²`],
       ],
     ],

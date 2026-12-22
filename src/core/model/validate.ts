@@ -7,6 +7,8 @@ import { leftSlopeRad, rafterLength, ridgeHeight, ridgeY, rightSlopeRad } from '
 import { barresEstimees, PLAFONDS } from './plafonds';
 import type { ProjectParams } from './project';
 import { CLASSES_EXECUTION } from './atelier';
+import { verifierChiffrage } from './validationChiffrage';
+import { verifierEnveloppe } from './validationEnveloppe';
 
 export type IssueLevel = 'erreur' | 'avertissement';
 
@@ -36,6 +38,7 @@ const RUBRIQUES: Partial<Record<keyof ProjectParams, string>> = {
   frame: 'Portique',
   secondary: 'Ossature secondaire',
   ouvertures: 'Ouvertures',
+  enveloppe: 'Couverture et bardage',
   bracing: 'Contreventements',
   connections: 'Assemblages',
   site: 'Site et charges climatiques',
@@ -43,6 +46,7 @@ const RUBRIQUES: Partial<Record<keyof ProjectParams, string>> = {
   finition: 'Traitement de surface',
   atelier: 'Atelier',
   prix: 'Chiffrage',
+  devis: 'Devis client',
   freeMembers: 'Barres libres',
 };
 
@@ -92,27 +96,7 @@ export function validateProject(p: ProjectParams): Issue[] {
     warn('atelier.barreLaminee', `Barres de ${at.barreLaminee} mm : les laminés se livrent couramment en 12 m.`);
   }
 
-  /* --- Chiffrage --------------------------------------------------- */
-  // ⚠ Des avertissements seulement : un prix faux fausse le chiffre, jamais le
-  // bâtiment, et ne doit pas suspendre les plans.
-  const px = p.prix;
-  const prixNegatifs: [string, number, string][] = [
-    ...Object.entries(px.acier).map(([n, v]): [string, number, string] => [`acier.${n}`, v, `acier ${n}`]),
-    ['boulon', px.boulon, 'boulon posé'],
-    ['heureAtelier', px.heureAtelier, 'heure d’atelier'],
-    ['heureParPiece', px.heureParPiece, 'temps par pièce'],
-    ['peinture', px.peinture, 'peinture'],
-    ['galvanisation', px.galvanisation, 'galvanisation'],
-    ['transport', px.transport, 'transport'],
-    ['montage', px.montage, 'montage'],
-  ];
-  for (const [cle, v, libelle] of prixNegatifs) {
-    if (!(v >= 0)) warn(`prix.${cle}`, `Prix négatif dans la grille (${libelle}) : le chiffrage est faux.`);
-  }
-  if (!(px.cadenceSoudure > 0)) warn('prix.cadenceSoudure', 'La cadence de soudure doit être positive, en mètres de cordon par heure.');
-  for (const [cle, libelle] of [['fraisGeneraux', 'frais généraux'], ['aleas', 'aléas'], ['marge', 'marge']] as const) {
-    if (!(px[cle] >= 0 && px[cle] <= 100)) warn(`prix.${cle}`, `Taux de ${libelle} hors de 0 à 100 % : à vérifier.`);
-  }
+  verifierChiffrage(p, warn);
 
   /* --- Trame ------------------------------------------------------- */
   const g = p.grid;
@@ -409,6 +393,8 @@ export function validateProject(p: ProjectParams): Issue[] {
       );
     }
   }
+
+  verifierEnveloppe(p, trameValide, err, warn);
 
   /* --- Charges ------------------------------------------------------ */
   const l = p.loads;
