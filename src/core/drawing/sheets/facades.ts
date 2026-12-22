@@ -156,7 +156,9 @@ export function sheetFacade(
         { x: P(0, g.span, 0).x, v: g.span, file: 'B' },
       ];
   trameSousLaVue(s, files, Math.min(ySol, ...bulles.map((b) => b.y0 + 5), ...cercles.map(({ c, r }) => appliquer(t, pt(c.x, c.y - r)).y + 6)));
-  const niveaux = [0, g.eaveHeight, ridgeHeight(g)].filter((z, i, l) => i === 0 || z - (l[i - 1] as number) > 1);
+  // À une pente, le long pan haut monte d'un trait jusqu'à son égout : celui d'en face ne s'y voit pas.
+  const egout = g.roofType === 'monopente' && face === 'arriere' ? [] : [g.eaveHeight];
+  const niveaux = [0, ...egout, ridgeHeight(g)].filter((z, i, l) => i === 0 || z - (l[i - 1] as number) > 1);
   niveauxACote(s, niveaux.map((z) => ({ y: P(0, 0, z).y, altitude: z })), dessin.min.x, -1);
 
   /*

@@ -11,6 +11,7 @@ import { cadrerSurFeuille, type Marges } from '../cadrage';
 import { coteLineaire } from '../dimension';
 import { dessinerCadre, type CartoucheData, type SheetFormat } from '../layout';
 import { renvoiDeDetail } from '../coupeRepere';
+import { poserAuMieux } from '../encombrement';
 import { DrawScene, pt, unionBbox, type Bbox, type Pt } from '../scene';
 import { etiqueterPieces } from '../reperage';
 import type { Sheet } from '../sheet';
@@ -206,7 +207,11 @@ function coterCoupe(
   for (const [i, x] of versants.entries()) {
     const angle = i === 0 ? leftSlopeRad(g) : rightSlopeRad(g);
     const z = g.eaveHeight + (i === 0 ? x.y : g.span - x.y) * Math.tan(angle);
-    s.texte(pt(P(x.y, 0).x, P(0, z).y + 9), libelleDePente(g, x.pente, angle), { hauteur: 2.5, ancrage: 'centre' });
+    // Aussi près du versant que les pannes le permettent.
+    const ecrire = (h: number) => (b: DrawScene): void => {
+      b.texte(pt(P(x.y, 0).x, P(0, z).y + h), libelleDePente(g, x.pente, angle), { hauteur: 2.5, ancrage: 'centre' });
+    };
+    poserAuMieux(s, [9, 11, 13, 15, 18, 22].map(ecrire));
   }
 }
 

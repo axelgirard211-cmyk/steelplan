@@ -12,6 +12,7 @@ import { chaineDeCotes, coteLineaire } from '../dimension';
 import { poserAuMieux } from '../encombrement';
 import { dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '../layout';
 import { DrawScene, pt, type Bbox, type Pt } from '../scene';
+import { libelleEchelle } from '../scale';
 import type { Sheet } from '../sheet';
 import { appliquer, project, viewNormal, VUE_LONG_PAN, VUE_TRANSVERSALE, type Transform2D, type ViewDir } from '../view';
 import { dessinerElevationDuNoeud, reperesEnMarge, rupture } from './detailVues';
@@ -125,13 +126,16 @@ export function sheetDetail(
   const P3 = (q: Vec3): Pt => appliquer(vue.t, project(q, v));
 
   const principale = platinePrincipale(kind, toles, noeud, p.grid.roofType);
-  // Les rangées de boulons se cotent sur la platine en vraie grandeur ; ici, le jarret.
+  // Les rangées de boulons se cotent sur la platine vue de face ; ici, le jarret.
   for (const j of jarrets) coterJarret(s, vue.t, j, v);
   // Place prise par les cotes sous le dessin : les bulles du bas se posent au-delà.
   let occupe = vue.dessin;
   if (principale && kind === 'pied') {
     coterAncrages(s, vue.t, principale, v, p, zoneVue);
     occupe = { min: pt(vue.dessin.min.x, vue.dessin.min.y - 28), max: vue.dessin.max };
+  } else if (jarrets.length > 0) {
+    const sousLesCotes = Math.min(...jarrets.map((j) => P3(contourJarret(j).bas).y)) - COTE_DU_JARRET - 3;
+    occupe = { min: pt(vue.dessin.min.x, Math.min(vue.dessin.min.y, sousLesCotes)), max: vue.dessin.max };
   }
 
   // Repères : une bulle par repère, en marge, reliée à la partie VISIBLE de la pièce.
@@ -181,20 +185,20 @@ export function sheetDetail(
     cordons: cordons.filter((w) => dansLeCadre(w.at)),
   });
 
-  /* --- Platine principale en vraie grandeur, en haut à droite --- */
+  /* --- Platine principale vue de face, en haut à droite --- */
   // ⚠ Elle cède la place que le tableau demande : au nœud d'un auvent, seize
   // lignes descendaient sur le cartouche.
   const haut = fenetre.max.y - fenetre.min.y;
   const hauteurPlatine = Math.max(70, Math.min(130, haut * 0.56, haut - 14 - hauteurDeLaNomenclature(lignes)));
   if (principale) {
     const nombre = model.plates.filter((x) => x.mark === principale.mark).length;
-    s.texte(pt(xDroite, fenetre.max.y - 3), `${LIBELLE_TOLE[principale.kind].toUpperCase()} ${principale.mark} — VRAIE GRANDEUR`, {
+    const echelle = dessinerToleAPlat(s, principale, nombre, {
+      min: pt(xDroite + 4, fenetre.max.y - hauteurPlatine - 7),
+      max: pt(fenetre.max.x - 2, fenetre.max.y - 7),
+    });
+    s.texte(pt(xDroite, fenetre.max.y - 3), `${LIBELLE_TOLE[principale.kind].toUpperCase()} ${principale.mark} — ${libelleEchelle(echelle)}`, {
       hauteur: 2.6,
       gras: true,
-    });
-    dessinerToleAPlat(s, principale, nombre, {
-      min: pt(xDroite + 4, fenetre.max.y - hauteurPlatine),
-      max: pt(fenetre.max.x - 2, fenetre.max.y - 10),
     });
   }
   s.ligne(pt(xDroite - 2, fenetre.min.y), pt(xDroite - 2, fenetre.max.y), 'cotation');
@@ -205,7 +209,7 @@ export function sheetDetail(
   return { id: `detail-${kind}`, kind: 'detail', titre, format, echelle: vue.echelle, scene: s };
 }
 
-/** Largeur de la colonne de droite : platine en vraie grandeur et nomenclature (mm). */
+/** Largeur de la colonne de droite : platine vue de face et nomenclature (mm). */
 const LARGEUR_COLONNE = 140;
 
 /** La tôle qui fait l'objet du détail : platine d'about, de faîtage, de pied, gousset. */
@@ -266,6 +270,9 @@ function coterAncrages(s: DrawScene, t: Transform2D, pl: Plate, v: ViewDir, p: P
   poserAuMieux(s, [ecrire(x1 + 5, fond, scellement, 'gauche', 'milieu'), ecrire(x0 - 5, fond, scellement, 'droite', 'milieu')], zone);
 }
 
+/** Écart des cotes d'un jarret à sa tôle (mm papier). */
+const COTE_DU_JARRET = 8;
+
 /** Jarret : sa longueur le long de la traverse et sa hauteur à la racine. */
 function coterJarret(s: DrawScene, t: Transform2D, j: Haunch, v: ViewDir): void {
   const k = contourJarret(j);
@@ -275,8 +282,9 @@ function coterJarret(s: DrawScene, t: Transform2D, j: Haunch, v: ViewDir): void 
   // De gauche à droite, pour que la cote tombe SOUS le dessin : au poteau haut
   // d'un auvent, prise à l'envers, elle traversait la traverse.
   const [x0, x1] = [Math.min(bas.x, pointe.x), Math.max(bas.x, pointe.x)];
-  coteLineaire(s, pt(x0, bas.y), pt(x1, bas.y), -8, Math.round((x1 - x0) / t.facteur));
-  coteLineaire(s, haut, bas, sens * 8, Math.round(Math.abs(haut.y - bas.y) / t.facteur));
+  coteLineaire(s, pt(x0, bas.y), pt(x1, bas.y), -COTE_DU_JARRET, Math.round((x1 - x0) / t.facteur));
+  // De bas en haut : trop courte pour son nombre, elle l'écrit dans la traverse et non sur la longueur.
+  coteLineaire(s, bas, haut, -sens * COTE_DU_JARRET, Math.round(Math.abs(haut.y - bas.y) / t.facteur));
 }
 
 function sommetDe(pl: Plate, q: Pt2): Vec3 {

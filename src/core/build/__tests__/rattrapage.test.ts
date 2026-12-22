@@ -355,10 +355,12 @@ describe('planches de détail d’assemblage', () => {
     expect(t.some((x) => /^2 × \d+$/.test(x)), 'longueur de pourtour écrite à tort').toBe(false);
   });
 
-  it('cote les perçages du nœud sur la platine en vraie grandeur, avec leur diamètre', () => {
+  it('cote les perçages du nœud sur la platine vue de face, avec leur diamètre et l’échelle', () => {
     const t = textes('detail-genou');
-    expect(t.some((x) => /VRAIE GRANDEUR$/.test(x))).toBe(true);
-    expect(t.some((x) => /^\d+ × Ø\d+$/.test(x))).toBe(true);
+    // ⚠ « Vraie grandeur » se lit 1:1 à l'atelier ; la platine est au 1:10.
+    expect(t.some((x) => /GRANDEUR/.test(x))).toBe(false);
+    expect(t.some((x) => /^PLATINE D’ABOUT PL\d+ — 1:\d+$/.test(x))).toBe(true);
+    expect(t.some((x) => /^\d+ × Ø\d+ — éch\. 1:\d+$/.test(x))).toBe(true);
     // Les ordonnées cumulées des rangées, depuis le bord bas : 742 − 45 − 5 × 122.
     expect(t).toEqual(expect.arrayContaining(['0', '87', '209', '331', '453', '575', '697']));
   });

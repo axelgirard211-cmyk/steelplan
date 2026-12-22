@@ -1,5 +1,6 @@
 import type { Weld } from '../../geometry/weld';
 import { chevauche, seCroisent, segmentCoupeBoite, textesDeLaScene, traitsDeLaScene, type Boite, type Segment } from '../encombrement';
+import { distanceAuSegment } from '../geometrie2d';
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import { empriseDuSymbole, symboleSoudure } from '../weldSymbol';
 
@@ -20,13 +21,18 @@ interface Pose {
   readonly coude: Pt;
 }
 
+interface Bulle {
+  readonly c: Pt;
+  readonly r: number;
+}
+
 /** Longueurs et inclinaisons de ligne de repère essayées. */
 const LONGUEURS = [9, 13, 18, 24, 30, 37, 45, 54, 64, 75, 88, 102];
 const ANGLES = Array.from({ length: 24 }, (_, k) => (k + 0.5) * 15 * (Math.PI / 180));
 const DIRECTIONS = ANGLES.map((a) => pt(Math.cos(a), Math.sin(a)));
 
 /** Ce que coûte, en millimètres de ligne de repère, chaque gêne à la lecture. */
-const COUT = { traitSousLeSymbole: 60, symbolesSuperposes: 400, flechesCroisees: 45, flecheSurUnTexte: 45, flecheSurUnTrait: 0.6 };
+const COUT = { traitSousLeSymbole: 60, symbolesSuperposes: 400, flechesCroisees: 45, flecheSurUnTexte: 45, flecheSurUneBulle: 45, flecheSurUnTrait: 0.6 };
 
 export function poserSoudures(s: DrawScene, zone: Bbox, cordons: readonly { w: Weld; at: Pt }[]): void {
   // Rien de ce qui se pose ici ne sort de la vue : le reste de la planche ne gêne pas.
@@ -38,13 +44,14 @@ export function poserSoudures(s: DrawScene, zone: Bbox, cordons: readonly { w: W
   };
   const traits = traitsDeLaScene(s).filter(([a, b]) => segmentCoupeBoite(a, b, portee));
   const textes = textesDeLaScene(s).filter((t) => chevauche(t, portee, 0.8));
+  const bulles = s.entities.flatMap((e) => (e.kind === 'cercle' && e.layer === 'reperage' ? [{ c: e.c, r: e.r }] : []));
   const poses: (Pose | undefined)[] = cordons.map(() => undefined);
   // Le premier posé ne sait rien des suivants : un second tour lui rend sa chance.
   for (let tour = 0; tour < 3; tour++) {
     let bouge = false;
     for (const [i, c] of cordons.entries()) {
       const autres = poses.filter((x, j): x is Pose => x !== undefined && j !== i);
-      const coude = meilleurCoude(c.at, zone, traits, textes, autres);
+      const coude = meilleurCoude(c.at, zone, traits, textes, bulles, autres);
       const avant = poses[i]?.coude;
       if (!avant || avant.x !== coude.x || avant.y !== coude.y) bouge = true;
       poses[i] = { at: c.at, coude };
@@ -54,7 +61,7 @@ export function poserSoudures(s: DrawScene, zone: Bbox, cordons: readonly { w: W
   for (const [i, c] of cordons.entries()) symboleSoudure(s, c.at, (poses[i] as Pose).coude, c.w);
 }
 
-function meilleurCoude(at: Pt, zone: Bbox, traits: readonly Segment[], textes: readonly Boite[], autres: readonly Pose[]): Pt {
+function meilleurCoude(at: Pt, zone: Bbox, traits: readonly Segment[], textes: readonly Boite[], bulles: readonly Bulle[], autres: readonly Pose[]): Pt {
   let meilleur = pt(at.x + 14, at.y + 12);
   let cout = Infinity;
   for (const l of LONGUEURS) {
@@ -69,6 +76,10 @@ function meilleurCoude(at: Pt, zone: Bbox, traits: readonly Segment[], textes: r
       for (const t of textes) {
         if (chevauche(b, t, 0.8)) c += COUT.symbolesSuperposes;
         else if (segmentCoupeBoite(at, coude, t)) c += COUT.flecheSurUnTexte;
+      }
+      // La flèche contourne une bulle, son cercle compris, et pas seulement le repère qu'il porte.
+      for (const o of bulles) {
+        if (distanceAuSegment(o.c, at, coude) < o.r + 0.5) c += COUT.flecheSurUneBulle;
       }
       for (const o of autres) {
         const bo = empriseDuSymbole(o.coude, o.coude.x >= o.at.x);
