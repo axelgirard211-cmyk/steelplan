@@ -1,7 +1,6 @@
 import { ratioColor } from '../../../render3d/colorMaps';
-import { num } from '../../format';
+import { enPhrase, num } from '../../format';
 import type { SuiviDesTaux } from '../useTaux';
-import { enTete } from '../session';
 import { Rubrique } from './Champs';
 
 /**
@@ -24,7 +23,7 @@ export function Taux({ ids, suivi: { taux, aJour } }: { ids: readonly string[]; 
             {ids.length > 1 && ', pour la plus chargée'}
           </>
         ) : lus.length > 0 ? (
-          `Non vérifiée. ${enTete(lus[0]?.note ?? '')}`
+          `Non vérifiée. ${enPhrase(lus[0]?.note ?? '')}`
         ) : (
           'Calcul en cours…'
         )}

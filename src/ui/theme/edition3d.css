@@ -229,6 +229,10 @@
   outline-offset: -1px;
 }
 
+.options3d {
+  display: contents;
+}
+
 /* Un mot que l'on peut taper, et que l'on peut aussi cliquer. */
 .mot3d {
   padding: 3px 7px;
@@ -307,7 +311,10 @@
 
 .etat3d .ou {
   /* Les chiffres changent sans cesse : la place ne bouge pas. */
+  flex: 0 1 auto;
   min-width: 34ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: pre;
   font-variant-numeric: tabular-nums;
 }
@@ -655,7 +662,16 @@
 @container edition (max-width: 860px) {
   .edition3d {
     overflow-y: auto;
-    grid-template: auto minmax(300px, 1fr) auto auto auto / minmax(0, 1fr);
+    /* ⚠ La palette a sa part, et défile : si elle suivait ce que l'on choisit, la vue sauterait à chaque clic. */
+    grid-template: max-content minmax(220px, 1fr) max-content max-content minmax(190px, 36%) / minmax(0, 1fr);
+  }
+
+  .commande3d {
+    height: 62px;
+  }
+
+  .journal3d:not(.ouvert) p:not(:last-child) {
+    display: none;
   }
 
   .outils3d {
@@ -692,5 +708,32 @@
 
   .suggestions3d .aide {
     display: none;
+  }
+}
+
+/* Un téléphone : la question, ses réponses, puis la ligne, chacune à sa place. */
+@container edition (max-width: 560px) {
+  .commande3d {
+    height: 92px;
+  }
+
+  .commande3d.occupee .journal3d:not(.ouvert) {
+    display: none;
+  }
+
+  .invite3d,
+  .options3d {
+    flex: 1 0 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .options3d {
+    display: flex;
+    margin-inline: -7px;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 }

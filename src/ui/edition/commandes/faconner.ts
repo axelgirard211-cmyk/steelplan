@@ -257,7 +257,7 @@ export function* percer(poste: Poste): Commande {
     const { percage: d, traversant } = poste.reglages();
     const avant = perces.at(-1);
     const x: Point | Choisie | Fin = yield* point(poste, {
-      invite: `Percer Ø${ecrire(d)}${traversant ? ' à travers tout ce qui est serré' : ' dans la seule pièce visée'} — emplacement sur une face${avant ? ', ou décalage depuis le dernier trou' : ''} [Entrée pour finir]`,
+      invite: `Percer Ø${ecrire(d)}${traversant ? ' à travers tout' : ' dans la seule pièce visée'} — emplacement sur une face${avant ? ', ou décalage depuis le dernier trou' : ''} [Entrée pour finir]`,
       plan: avant ? avant.plan : 'face',
       ...(avant ? { base: avant.p } : {}),
       options: [

@@ -89,6 +89,15 @@ describe('boulons à l’écran', () => {
     expect(dans.length).toBeLessThan(40);
   });
 
+  it('de loin, un boulon que l’on ne voit pas laisse prendre la pièce qui le porte', () => {
+    const v = vueDEssai();
+    // Tout le bâtiment à l'écran : une tête de boulon y fait moins d'un pixel.
+    for (const b of [...boulonsDe(v.m).values()].slice(0, 60)) {
+      const e = v.ou(b.at);
+      expect(boulonSous(v.champ, v.m, e.x, e.y)).toBeNull();
+    }
+  });
+
   it('un boulon dont toutes les pièces sont cachées ne se prend plus', () => {
     const v = vueDEssai();
     const [id, b] = [...boulonsDe(v.m)][0] as [string, BoltPlacement];

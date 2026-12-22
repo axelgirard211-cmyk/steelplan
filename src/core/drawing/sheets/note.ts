@@ -250,6 +250,8 @@ function planchesHypotheses(rapport: ChecksReport, opts: NoteOptions): Sheet[] {
   // ⚠ Juste sous les taux, qu'il invalide : plus bas, dans les hypothèses, il passait inaperçu.
   const horsDomaine = horsDomaineSecondOrdre(rapport);
   if (horsDomaine) paragraphe(horsDomaine, '⚠');
+  const sansTaux = rapport.horsCalcul.length;
+  if (sansTaux > 0) paragraphe(`${sansTaux} portique(s) retouché(s) à la main sans aucun taux : la raison est en tête des hypothèses.`, '⚠');
 
   section('Hypothèses de calcul');
   for (const h of rapport.hypotheses) paragraphe(h);

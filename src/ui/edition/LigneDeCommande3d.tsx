@@ -3,6 +3,7 @@ import { suggerer } from './commandes/index';
 import { IconeCommande } from './icones';
 import { lireInvite } from './invite';
 import type { Session } from './session';
+import { auClavier } from './useClavier';
 
 /**
  * LIGNE DE COMMANDE — ce que la commande demande, ce que l'on peut y répondre, et
@@ -70,7 +71,7 @@ export const LigneDeCommande3d = forwardRef<Ligne, Props>(function LigneDeComman
 
   const { nom, question, entree } = lireInvite(demande?.invite ?? '');
   return (
-    <div className="commande3d">
+    <div className={demande ? 'commande3d occupee' : 'commande3d'}>
       <Journal lignes={journal} ouvert={ouvert} fermer={() => setOuvert(false)} />
       {suggestions.length > 0 && (
         <ul className="suggestions3d" role="listbox" id="suggestions3d" aria-label="Commandes">
@@ -103,17 +104,21 @@ export const LigneDeCommande3d = forwardRef<Ligne, Props>(function LigneDeComman
             {question !== '' && ` ${question}`}
           </p>
         )}
-        {demande?.options?.map((o) => (
-          <button key={o.mot} type="button" className="mot3d" onClick={() => session.taper(o.mot)}>
-            <b>{o.mot}</b> {o.libelle}
-          </button>
-        ))}
+        {demande?.options && (
+          <div className="options3d">
+            {demande.options.map((o) => (
+              <button key={o.mot} type="button" className="mot3d" onClick={() => session.taper(o.mot)}>
+                <b>{o.mot}</b> {o.libelle}
+              </button>
+            ))}
+          </div>
+        )}
         <input
           ref={champ}
           type="text"
           value={texte}
           onChange={(e) => ecrire(e.target.value)}
-          placeholder={demande ? (demande.defaut === undefined ? '' : `Entrée : ${demande.defaut}`) : 'Tapez une commande, ou cliquez une pièce'}
+          placeholder={demande ? (demande.defaut === undefined ? '' : `Entrée : ${demande.defaut}`) : auClavier() ? 'Tapez une commande, ou cliquez une pièce' : 'Tapez une commande'}
           role="combobox"
           aria-label="Ligne de commande"
           aria-expanded={suggestions.length > 0}
@@ -147,7 +152,7 @@ function Journal({ lignes, ouvert, fermer }: { lignes: readonly string[]; ouvert
   }, [lignes, ouvert]);
   return (
     <div ref={bas} className={ouvert ? 'journal3d ouvert' : 'journal3d'} role="log" aria-label="Journal des commandes">
-      {lignes.length === 0 && <p>{ouvert ? 'Rien ne s’est encore dit.' : 'D déplace, CO copie, B trace une barre, U annule. Tapez ? pour toutes les commandes ; le clic droit ouvre le menu.'}</p>}
+      {lignes.length === 0 && <p>{ouvert ? 'Rien ne s’est encore dit.' : auClavier() ? 'D déplace, CO copie, B trace une barre, U annule. Tapez ? pour toutes les commandes ; le clic droit ouvre le menu.' : 'Touchez une pièce, puis un outil.'}</p>}
       {(ouvert ? lignes : lignes.slice(-3)).map((l, k) => (
         <p key={k} className={/^⚠|impossible|refusé|inconnu|interrompu/i.test(l) ? 'attention' : undefined}>
           {l}

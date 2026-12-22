@@ -3,7 +3,7 @@ import { v3 } from '../../../core/math/vec3';
 import { RANGEES } from '../BarreDOutils';
 import { COMMANDES, suggerer } from '../commandes/index';
 import { AVEC_ICONE } from '../icones';
-import { enTete } from '../session';
+import { enPhrase } from '../../format';
 import { essai } from './essai';
 import { ajoutees, auRepos, avecUneBarre } from './relire';
 
@@ -79,6 +79,17 @@ describe('session', () => {
     expect(ajoutees(e)).toHaveLength(0);
   });
 
+  it('note chaque modification au journal, même faite d’un clic', () => {
+    const e = essai();
+    e.tape('B');
+    e.clic(v3(0, -5000, 0));
+    e.clic(v3(4000, -5000, 0));
+    e.tape('');
+    expect(e.s.lire().journal).toEqual(['✓ Tracer IPE 200']);
+    e.s.annuler();
+    expect(e.s.lire().journal.at(-1)).toBe('Annulé : Tracer IPE 200.');
+  });
+
   it('dit ce qu’une modification a défait, sans noyer le journal', () => {
     const remarques = (...ids: string[]): string[] => {
       const e = essai();
@@ -96,10 +107,10 @@ describe('session', () => {
     expect(quatre[2]).toBe('⚠ Et 6 autres remarques, dans la liste des retouches.');
   });
 
-  it('une remarque commence par une majuscule, sans toucher aux repères', () => {
-    expect(enTete('la pièce 2-PG n’existe plus.')).toBe('La pièce 2-PG n’existe plus.');
-    expect(enTete('éclisse seule')).toBe('Éclisse seule');
-    expect(enTete('2-PG : barre retirée')).toBe('2-PG : barre retirée');
+  it('une remarque se lit comme une phrase, sans toucher aux repères', () => {
+    expect(enPhrase('la pièce 2-PG n’existe plus.')).toBe('La pièce 2-PG n’existe plus.');
+    expect(enPhrase('éclisse seule')).toBe('Éclisse seule.');
+    expect(enPhrase('2-PG : barre retirée')).toBe('2-PG : barre retirée.');
   });
 
   it('la vue ne se redessine qu’une fois par commande, si riche soit-elle', () => {

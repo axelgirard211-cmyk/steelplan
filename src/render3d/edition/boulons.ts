@@ -18,8 +18,10 @@ import { enVec3 } from './accrochage';
 const RAYON = 0.87;
 const TETE = 0.65;
 const ECROU = 1.1;
-/** Un boulon de seize se saisit encore de loin (px). */
+/** Portée d'un boulon que l'on voit à peine (px). */
 const PX_MINI = 4;
+/** ⚠ Tête plus petite que cela (px de rayon) : on ne la voit pas, et viser le poteau prenait le boulon de sa lisse. */
+const PX_VISIBLE = 1.6;
 /** Plus loin du rayon, on n'y regarde pas (mm) : c'est le cas de presque tous. */
 const A_COTE = 2_000;
 
@@ -34,8 +36,10 @@ export function boulonSous(champ: Champ, m: StructuralModel, x: number, y: numbe
   for (const [id, b] of boulonsDe(m)) {
     if (r.distanceSqToPoint(P.set(b.at.x, b.at.y, b.at.z)) > A_COTE * A_COTE || !b.pieces.some((q) => champ.montree(q))) continue;
     const n = diametreNominal(b);
+    const px = champ.maille(P);
+    if (RAYON * n < PX_VISIBLE * px) continue;
     const axe = normalize(b.axis);
-    const rayon = Math.max(RAYON * n, PX_MINI * champ.maille(P));
+    const rayon = Math.max(RAYON * n, PX_MINI * px);
     const t = percerLeCylindre(o, d, sub(b.at, scale(axe, TETE * n)), axe, b.grip + (TETE + ECROU) * n, rayon);
     if (t !== null && (!mieux || t < mieux.t)) mieux = { t, id, b };
   }

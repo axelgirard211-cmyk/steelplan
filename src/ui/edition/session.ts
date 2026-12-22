@@ -7,6 +7,7 @@ import type { PlanDeTravail } from '../../core/edition3d/plan';
 import type { Visee } from '../../core/edition3d/visee';
 import type { Vec3 } from '../../core/math/vec3';
 import type { ProjectParams } from '../../core/model/project';
+import { enPhrase } from '../format';
 import { Conversation, commande, COMMANDES, trouverCommande, type Commande3d, type Demande, type Faire, type Poste, type Reglages, type Reponse } from './commandes/index';
 import { tirer, type Poignee } from './commandes/poignees';
 
@@ -177,6 +178,7 @@ export class Session implements Poste {
       return null;
     }
     this.depot.ecrire(libelle, r);
+    this.dire(`✓ ${libelle}`);
     this.vue.accueillir(m, this.modele());
     this.signaler(m, this.modele());
     return r;
@@ -188,7 +190,7 @@ export class Session implements Poste {
     const connus = new Set(avant.constats.map((c) => `${c.piece}|${c.message}`));
     const neufs = [...new Set(apres.constats.filter((c) => !connus.has(`${c.piece}|${c.message}`)).map((c) => c.message))];
     const montres = neufs.length > 3 ? 2 : 3;
-    for (const x of neufs.slice(0, montres)) this.dire(`⚠ ${enTete(x)}`);
+    for (const x of neufs.slice(0, montres)) this.dire(`⚠ ${enPhrase(x)}`);
     if (neufs.length > montres) this.dire(`⚠ Et ${neufs.length - montres} autres remarques, dans la liste des retouches.`);
   }
 
@@ -394,9 +396,6 @@ export class Session implements Poste {
     for (const c of COMMANDES) if (!c.discrete) this.dire(`${c.alias[0] as string} — ${c.libelle} : ${c.aide}`);
   }
 }
-
-/** Une phrase commence par une majuscule, même quand un autre l'a écrite pour la citer. */
-export const enTete = (x: string): string => x.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
 
 /** « Déplacer — point de base » plutôt que toute l'invite et ses exemples. */
 const court = (invite: string): string => invite.replace(/ \[.*\]$/, '').replace(/ \(.*\)/, '').replace(/, ou .*$/, '');

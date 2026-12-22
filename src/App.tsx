@@ -75,7 +75,7 @@ const VUES_CONCEVOIR: readonly { readonly id: Onglet; readonly libelle: Cle; rea
 function etapeFaite(e: Etape, etat: EtatDuProjet | null): boolean {
   if (!etat) return false;
   if (e === 'concevoir') return etat.erreurs === 0;
-  if (e === 'verifier') return !etat.horsDomaine && etat.enDefaut === 0;
+  if (e === 'verifier') return !etat.horsDomaine && etat.enDefaut + etat.tombent + etat.horsCalcul === 0;
   return false;
 }
 
@@ -91,6 +91,14 @@ function Pastille({ onglet, etat }: { onglet: Onglet; etat: EtatDuProjet | null 
     );
   }
   if (onglet === 'verifications') {
+    // ⚠ Avant tout taux : ces portiques n'en ont pas, et les autres paraîtraient suffire.
+    if (etat.tombent > 0) {
+      return (
+        <span className="pastille-onglet erreur" title={t('pastille.tombent.titre', { n: etat.tombent })}>
+          {t('pastille.tombent')}
+        </span>
+      );
+    }
     if (etat.horsDomaine) {
       return (
         <span
@@ -107,6 +115,10 @@ function Pastille({ onglet, etat }: { onglet: Onglet; etat: EtatDuProjet | null 
     return etat.enDefaut > 0 ? (
       <span className="pastille-onglet erreur" title={t('pastille.enDefaut.titre', { n: etat.enDefaut })}>
         {t('pastille.enDefaut', { n: etat.enDefaut })}
+      </span>
+    ) : etat.horsCalcul > 0 ? (
+      <span className="pastille-onglet erreur" title={t('pastille.horsCalcul.titre', { n: etat.horsCalcul })}>
+        {t('pastille.horsCalcul')}
       </span>
     ) : (
       <span className="pastille-onglet ok" title={t('pastille.taux.titre')}>

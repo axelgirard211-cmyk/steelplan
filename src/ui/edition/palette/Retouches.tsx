@@ -9,7 +9,8 @@ import { SANS_RETOUCHE_3D } from '../../../core/model/retouches3d';
 import type { ProjectParams } from '../../../core/model/project';
 import { nomDuGenre } from '../nommer';
 import { vueDuProjet } from '../seance';
-import { enTete, type Session } from '../session';
+import { enPhrase } from '../../format';
+import type { Session } from '../session';
 import { Rubrique } from './Champs';
 import { enNombre } from './tri';
 
@@ -61,7 +62,7 @@ export function Retouches({ session, m, articles }: { session: Session; m: Struc
               return (
                 <li key={message}>
                   <p>
-                    {enTete(message)}
+                    {enPhrase(message)}
                     {pieces.length > 1 && ` (${pieces.length} pièces)`}
                   </p>
                   {la.length > 0 && (

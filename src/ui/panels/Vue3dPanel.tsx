@@ -17,6 +17,7 @@ import type { ClipConfig } from '../../render3d/coupe';
 import type { StandardView } from '../../render3d/ensemble';
 import { ouvrirScene } from '../../render3d/ouverture';
 import type { SteelScene } from '../../render3d/scene';
+import { modifierEn3d } from '../edition/modifier';
 import { num } from '../format';
 import { IconeCoupe, IconeImage, IconeMesure } from '../icones';
 import { BandeauCoupe, BandeauFiltre, BandeauMesure } from '../vue3d/Bandeaux';
@@ -289,12 +290,17 @@ export function Vue3dPanel(): JSX.Element {
         <aside className="fiche-selection">
           {selection && (repere !== undefined || pan) && (
             <div className="actions-selection" role="group" aria-label="Pièce sélectionnée">
+              {repere !== undefined && (
+                <button type="button" className="plat" onClick={() => void modifierEn3d([selection])} title="Ouvre la pièce dans l’écran d’édition">
+                  Modifier
+                </button>
+              )}
               <button type="button" className="plat" onClick={() => scene.current?.cadrerSur(selection)} title="Amène la pièce au centre de la vue. Un double-clic sur elle fait de même">
                 Cadrer
               </button>
               {repere !== undefined && (
-                <button type="button" className="plat" onClick={isolerRepere}>
-                  Isoler le repère
+                <button type="button" className="plat" onClick={isolerRepere} title="Ne garde en plein que les pièces de ce repère">
+                  Isoler
                 </button>
               )}
               <button

@@ -24,6 +24,9 @@ export interface CoupDoeil {
    * sous 1,00 passait au vert sur les onglets.
    */
   readonly horsDomaine: boolean;
+  /** Portiques retouchés qui ne tiennent pas, puis ceux que le calcul ne sait pas lire. */
+  readonly tombent: number;
+  readonly horsCalcul: number;
   /** Masse à livrer, boulons compris. */
   readonly masseKg: number;
   readonly prixHT: number;

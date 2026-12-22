@@ -3,6 +3,7 @@ import { buildBom } from '../../bom/index';
 import { buildProject } from '../../build/buildProject';
 import { runChecks } from '../../checks/index';
 import { AVERTISSEMENT } from '../../checks/types';
+import { effacerTout } from '../../edition3d/ensemble';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { buildSheets } from '../buildSheets';
 import { LARGEUR_CARACTERE, sheetsNote } from '../sheets/note';
@@ -28,6 +29,14 @@ describe('note de pré-dimensionnement', () => {
     const sortes = planches.map((s) => s.id.replace(/-\d+$/, ''));
     expect(sortes.slice(0, taux)).toEqual(Array(taux).fill('note-taux'));
     expect([...new Set(sortes)]).toEqual(['note-taux', 'note-assemblages', 'note-hypotheses']);
+  });
+
+  it('dit sous les taux qu’un portique retouché n’en a pas', () => {
+    const r = effacerTout(P, model, ['2-PG']);
+    const p = { ...P, freeMembers: r.freeMembers, retouches3d: r.retouches3d };
+    const l = sheetsNote(runChecks(p, buildProject(p)), { page: 1, total: 99, meta: P.meta }).flatMap(textes);
+    expect(l.some((t) => t.startsWith('⚠ 1 portique(s) retouché(s) à la main sans aucun taux'))).toBe(true);
+    expect(planches.flatMap(textes).some((t) => t.includes('sans aucun taux'))).toBe(false);
   });
 
   it('imprime CHAQUE assemblage, toutes ses vérifications et ce qui n’est pas couvert', () => {

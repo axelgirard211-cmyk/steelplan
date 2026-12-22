@@ -111,6 +111,13 @@ export type TauxDePiece =
   /** `tombe` : telle qu'elle est dessinée, rien ne la tient. Ce n'est pas un calcul qui manque. */
   | { readonly ligne: null; readonly raison: string; readonly tombe?: true };
 
+/** Un portique dont aucune pièce n'a de taux, et pourquoi. */
+export interface PortiqueHorsCalcul {
+  readonly raison: string;
+  /** Il ne tient pas tel qu'il est dessiné ; sinon, c'est le calcul qui ne sait pas le lire. */
+  readonly tombe: boolean;
+}
+
 /** Réaction d'un pied de potelet (kN). */
 export interface AppuiPotelet {
   readonly mark: string;
@@ -176,6 +183,13 @@ export interface ChecksReport {
    * 3D et la fiche disent celle que l'on regarde.
    */
   readonly parPiece: ReadonlyMap<string, TauxDePiece>;
+  /**
+   * Portiques sans aucun taux, retouchés à la main.
+   *
+   * ⚠ Rien d'autre ne les signale : un poteau effacé laissait un bâtiment « vérifié »,
+   * au taux des portiques encore debout.
+   */
+  readonly horsCalcul: readonly PortiqueHorsCalcul[];
   readonly combinations: readonly Combination[];
   /** Hypothèses de calcul, imprimées avec le rapport. */
   readonly hypotheses: readonly string[];
@@ -228,9 +242,16 @@ export function resumerVerifications(rapport: ChecksReport): {
   readonly enDefaut: number;
   /** Ossature sous αcr = 3 : aucun de ses taux n'est une vérification. */
   readonly horsDomaine: boolean;
+  /** Portiques qui ne tiennent pas, tels qu'ils sont dessinés. */
+  readonly tombent: number;
+  /** Portiques que le calcul ne sait pas lire : leurs pièces ne sont pas vérifiées. */
+  readonly horsCalcul: number;
 } {
   const assemblages = rapport.assemblages.map((a) => a.ratio);
+  const tombent = rapport.horsCalcul.filter((x) => x.tombe).length;
   return {
+    tombent,
+    horsCalcul: rapport.horsCalcul.length - tombent,
     tauxMax: Math.max(rapport.maxRatio, ...assemblages, 0),
     enDefaut: rapport.nonVerifies + assemblages.filter((r) => r > 1).length,
     horsDomaine: horsDomaineSecondOrdre(rapport) !== null,

@@ -6,7 +6,7 @@ import type { StructuralModel } from '../build/types';
 import type { ProjectParams } from '../model/project';
 import { estAjoutee, tientAUneAjoutee } from '../model/retouches3d';
 import { comptesDePalees, type Famille } from './palees';
-import { fusionner, type CheckLine, type NonVerifie, type TauxDePiece } from './types';
+import { fusionner, type CheckLine, type NonVerifie, type PortiqueHorsCalcul, type TauxDePiece } from './types';
 
 /**
  * CE QUE LA MAIN CHANGE AU RAPPORT.
@@ -33,8 +33,7 @@ export class SuiviDesPieces {
   private readonly raisons = new Map<string, { readonly m: Member; readonly raison: string; readonly tombe?: true }>();
   private readonly lignes = new Map<string, CheckLine>();
   private readonly aAssembler = new Set<string>();
-  /** Ce qui met un portique entier hors du calcul, une phrase par portique. */
-  readonly horsCalcul: string[] = [];
+  readonly horsCalcul: PortiqueHorsCalcul[] = [];
 
   constructor(
     private readonly isolees: readonly Member[],
@@ -63,7 +62,7 @@ export class SuiviDesPieces {
   }
 
   sansCalcul(plans: readonly PlanDePortique[], raison: string): void {
-    this.horsCalcul.push(raison);
+    this.horsCalcul.push({ raison, tombe: false });
     for (const x of plans) for (const m of x.barres) this.exclure(m, raison);
   }
 
@@ -72,7 +71,7 @@ export class SuiviDesPieces {
     for (const { plan, homologue } of semblables) {
       const pieces = [...new Set(fm.segments.map((s) => s.memberId))].flatMap((id) => homologue(id) ?? []);
       const raison = `tel qu’il est dessiné, le portique ${plan.nom} ne tient pas dans son plan`;
-      this.horsCalcul.push(`${raison} (${[...new Set(pieces.map((m) => m.mark))].join(', ')})`);
+      this.horsCalcul.push({ raison: `${raison} (${[...new Set(pieces.map((m) => m.mark))].join(', ')})`, tombe: true });
       // ⚠ Cette raison l'emporte sur toute autre : c'est la seule qui soit un défaut de l'ouvrage.
       for (const m of pieces) this.raisons.set(m.id, { m, raison: `${raison} : rien n’y stabilise cette pièce`, tombe: true });
     }
@@ -136,7 +135,7 @@ export function retouchesAuRapport(p: ProjectParams, model: StructuralModel, sui
     return reperes.length > 12 ? `${reperes.slice(0, 12).join(', ')} et ${reperes.length - 12} autres` : reperes.join(', ');
   };
 
-  for (const x of suivi.horsCalcul) h.push(`⚠ Hors du calcul : ${x}. Ses pièces ne sont pas vérifiées, même si d’autres de même repère le sont.`);
+  for (const { raison } of suivi.horsCalcul) h.push(`⚠ Hors du calcul : ${raison}. Ses pièces ne sont pas vérifiées, même si d’autres de même repère le sont.`);
   if (suivi.enSuspens.size > 0) {
     h.push(`⚠ Barres qui se touchent sans être assemblées : ${nommer(suivi.enSuspens)}. Le calcul les suppose solidaires ; leur assemblage reste à dessiner et à justifier.`);
   }

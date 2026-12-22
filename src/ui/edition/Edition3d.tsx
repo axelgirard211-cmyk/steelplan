@@ -93,13 +93,23 @@ export function Edition3d({ actif }: { actif: boolean }): JSX.Element {
   useClavier(seance, actif, { racine, ligne, atelier, lacher: () => souris.current?.abandonner() ?? false });
   const reprendreLeClavier = (): void => {
     if (auClavier()) ligne.current?.champ?.focus({ preventScroll: true });
+    // Sous les doigts, le champ de la palette que l'on quitte rend seulement le sien.
+    else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   };
 
   return (
     <div ref={racine} className="edition3d">
       <BarreDOutils session={seance} surLancer={reprendreLeClavier} />
       <div className="cadre-3d">
-        <div ref={conteneur} className="edition3d-canevas" />
+        {/* ⚠ La vue ne prend pas le clavier d'un clic : tout ce qui se tape va à la ligne de commande. */}
+        <div
+          ref={conteneur}
+          className="edition3d-canevas"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            reprendreLeClavier();
+          }}
+        />
         <CubeDeVues scene={scene} surRegard={surRegard} parallele={parallele} setParallele={setParallele} />
         <div className="bandeaux-3d">
           {(isole || masques.size > 0) && (

@@ -2,6 +2,7 @@ import { ChampChoix, ChampNombre, ChampNuance, ChampProfil } from '../../champs'
 import type { MemberRole } from '../../../core/geometry/member';
 import { NOM_DU_ROLE, ROLES_TRACES } from '../commandes/tracer';
 import type { Session } from '../session';
+import { auClavier } from '../useClavier';
 import { Ligne, Rubrique } from './Champs';
 
 /**
@@ -12,8 +13,14 @@ export function ReglagesDeTrace({ session }: { session: Session }): JSX.Element 
   const r = session.reglages();
   return (
     <>
-      <p className="note">Cliquez une pièce, un boulon ou une soudure pour lire et changer ses propriétés. Chaque clic en ajoute ; Maj et clic en retire.</p>
-      <p className="note">Tirez une fenêtre vers la droite pour prendre les pièces entières, vers la gauche pour prendre tout ce qu’elle touche.</p>
+      {auClavier() ? (
+        <>
+          <p className="note">Cliquez une pièce, un boulon ou une soudure pour lire et changer ses propriétés. Chaque clic en ajoute ; Maj et clic en retire.</p>
+          <p className="note">Tirez une fenêtre vers la droite pour prendre les pièces entières, vers la gauche pour prendre tout ce qu’elle touche.</p>
+        </>
+      ) : (
+        <p className="note">Touchez une pièce, un boulon ou une soudure pour lire et changer ses propriétés. La toucher encore la retire.</p>
+      )}
       <Rubrique titre="Prochaines pièces dessinées">
         <dl className="paires">
           <Ligne nom="Profil des barres">

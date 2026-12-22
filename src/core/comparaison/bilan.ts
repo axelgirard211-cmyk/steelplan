@@ -40,6 +40,8 @@ export interface Bilan {
   readonly tauxAssemblages: number;
   readonly enDefaut: number;
   readonly horsDomaine: boolean;
+  readonly tombent: number;
+  readonly horsCalcul: number;
   readonly appuis: Appuis;
   readonly prix: number;
   readonly prixParM2: number;
@@ -63,7 +65,7 @@ export function bilan(p: ProjectParams): Bilan {
   const bom = buildBom(p, model);
   const rapport = runChecks(p, model);
   const v = valoriser(bom, p.finition, p.prix);
-  const { enDefaut, horsDomaine } = resumerVerifications(rapport);
+  const { enDefaut, horsDomaine, tombent, horsCalcul } = resumerVerifications(rapport);
   const t = bom.totals;
   return {
     erreurs: [],
@@ -82,6 +84,8 @@ export function bilan(p: ProjectParams): Bilan {
     tauxAssemblages: Math.max(0, ...rapport.assemblages.map((a) => a.ratio)),
     enDefaut,
     horsDomaine,
+    tombent,
+    horsCalcul,
     appuis: appuis(rapport),
     prix: v.total,
     prixParM2: v.parM2,
@@ -107,6 +111,8 @@ const VIDE: Bilan = {
   tauxAssemblages: 0,
   enDefaut: 0,
   horsDomaine: false,
+  tombent: 0,
+  horsCalcul: 0,
   appuis: { compression: 0, soulevement: 0, horizontal: 0, moment: 0 },
   prix: 0,
   prixParM2: 0,

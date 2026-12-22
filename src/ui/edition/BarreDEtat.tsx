@@ -27,21 +27,21 @@ const COULEURS: readonly (readonly [ColorMode, string])[] = [
 ];
 
 export const BarreDEtat = forwardRef<Etat, { session: Session; suivi: SuiviDesTaux }>(function BarreDEtat({ session, suivi }, ref) {
-  const { accrochage, ortho, planFixe, demande } = useSyncExternalStore(session.ecouter, session.lire);
+  const { accrochage, ortho, planFixe } = useSyncExternalStore(session.ecouter, session.lire);
   const { couleurs } = useSyncExternalStore(vueDuProjet.ecouter, vueDuProjet.lire);
   const ou = useRef<HTMLSpanElement>(null);
   const quoi = useRef<HTMLSpanElement>(null);
-  const base = demande?.base ?? null;
 
   useImperativeHandle(
     ref,
     () => ({
       pointer: (v, sous) => {
+        const base = session.lire().demande?.base ?? null;
         if (ou.current) ou.current.textContent = v ? [AXES_DU_BATIMENT.map(({ nom, axe }) => `${nom} ${enMm(axe ? v.p[axe] : 0)}`).join('   '), base ? ecartLisible(base, v.p) : ''].filter(Boolean).join('      ') : '';
         if (quoi.current) quoi.current.textContent = sous ?? '';
       },
     }),
-    [base],
+    [session],
   );
 
   return (

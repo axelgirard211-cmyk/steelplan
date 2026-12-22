@@ -205,6 +205,7 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
     nonVerifiables: [...secondaire.exclus, ...(suivi?.nonVerifies(meilleures) ?? [])],
     byMark,
     parPiece: suivi?.parPiece() ?? SANS_PIECE,
+    horsCalcul: suivi?.horsCalcul ?? [],
     combinations: combs,
     hypotheses: complet ? [...(suivi ? retouchesAuRapport(p, model, suivi) : []), ...hypotheses(p, model, poids, pireSensibilite)] : [],
     secondOrdre: pireSensibilite,
