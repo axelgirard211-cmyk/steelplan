@@ -4,6 +4,7 @@ import { minEdgeDistance, minGauge, minPitch, positionsDesAncrages, tigeDAncrage
 import { grilleDePlatine, semellesDerrierePlatine } from '../geometry/holes';
 import { defautsDesTravees, dilatation } from './bracing';
 import { leftSlopeRad, rafterLength, ridgeHeight, ridgeY, rightSlopeRad } from './grid';
+import { ETATS_MAX } from './etats';
 import { barresEstimees, PLAFONDS } from './plafonds';
 import type { ProjectParams } from './project';
 import { CLASSES_EXECUTION } from './atelier';
@@ -262,6 +263,7 @@ export function validateProject(p: ProjectParams): Issue[] {
     }
   }
   plafond('ouvertures.items', p.ouvertures.items.length, PLAFONDS.ouvertures, `Au plus ${PLAFONDS.ouvertures} ouvertures.`);
+  plafond('etats', p.etats.length, ETATS_MAX, `Au plus ${ETATS_MAX} variantes et indices dans un même fichier : en supprimer.`);
   plafond('freeMembers', p.freeMembers.length, PLAFONDS.barresLibres, `Au plus ${PLAFONDS.barresLibres} barres libres.`);
 
   /* --- Contreventements -------------------------------------------- */

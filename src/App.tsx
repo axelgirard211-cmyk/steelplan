@@ -18,6 +18,7 @@ import {
   IconeEdition,
   IconeProjet,
   IconeRetablir,
+  IconeVariantes,
   Marque,
 } from './ui/icones';
 
@@ -33,6 +34,9 @@ const Vue3dPanel = lazy(() =>
 // La page d'édition embarque elle aussi le moteur 3D : même chargement à la demande.
 const EditionPanel = lazy(() =>
   import('./ui/edition/EditionPanel').then((m) => ({ default: m.EditionPanel })),
+);
+const VariantesPanel = lazy(() =>
+  import('./ui/comparaison/VariantesPanel').then((m) => ({ default: m.VariantesPanel })),
 );
 // Plans, nomenclatures et vérifications : rien de cela n'est lu à l'ouverture,
 // qui se fait sur l'onglet Projet. Les charger d'emblée alourdissait le premier
@@ -59,11 +63,12 @@ const LIBELLE_ETAPE: Readonly<Record<Etape, Cle>> = {
   fabriquer: 'etape.fabriquer',
 };
 
-/** Les vues de l'étape Concevoir : la saisie, le modèle, l'édition. */
+/** Les vues de l'étape Concevoir : la saisie, le modèle, l'édition, les variantes. */
 const VUES_CONCEVOIR: readonly { readonly id: Onglet; readonly libelle: Cle; readonly icone: () => JSX.Element; readonly touche: string }[] = [
   { id: 'projet', libelle: 'vue.parametres', icone: IconeProjet, touche: '1' },
   { id: 'vue3d', libelle: 'vue.modele3d', icone: IconeCube, touche: '5' },
   { id: 'edition', libelle: 'vue.edition', icone: IconeEdition, touche: '6' },
+  { id: 'variantes', libelle: 'vue.variantes', icone: IconeVariantes, touche: '8' },
 ];
 
 /** L'étape est-elle accomplie ? Seules la saisie et la vérification le disent. */
@@ -128,6 +133,7 @@ const ONGLET_PAR_RACCOURCI: Readonly<Record<string, Onglet>> = {
   'onglet-nomenclatures': 'nomenclatures',
   'onglet-verifications': 'verifications',
   'onglet-catalogue': 'catalogue',
+  'onglet-variantes': 'variantes',
 };
 
 const CLE_THEME = 'steelplan.theme';
@@ -366,6 +372,10 @@ export function App(): JSX.Element {
         ) : onglet === 'edition' ? (
           <Suspense fallback={<p className="chargement">{t('chargement.edition')}</p>}>
             <EditionPanel />
+          </Suspense>
+        ) : onglet === 'variantes' ? (
+          <Suspense fallback={<p className="chargement">{t('chargement.variantes')}</p>}>
+            <VariantesPanel />
           </Suspense>
         ) : onglet === 'nomenclatures' ? (
           <Suspense fallback={<p className="chargement">{t('chargement.nomenclatures')}</p>}>

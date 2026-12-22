@@ -5,6 +5,7 @@ import { CLASSES_EXECUTION } from '../model/atelier';
 import type { BracingShape } from '../model/bracing';
 import { BOLT_DIAMETERS, type BoltClass, type ClasseBeton } from '../model/connections';
 import { DEFAULT_PROJECT } from '../model/defaults';
+import { GENRES_ETAT, type EtatFige } from '../model/etats';
 import { LOTS, REGIMES_TVA, STATUTS_LOT } from '../model/devis';
 import { systemesPour, TEINTES_ENVELOPPE } from '../model/enveloppe';
 import type { PreparationSurface, TypeFinition } from '../model/finition';
@@ -25,7 +26,10 @@ export const PROJECT_MIME = 'application/json';
 
 /** Sérialise un projet. Le JSON produit est lisible et diffable. */
 export function serializeProject(p: ProjectParams): string {
-  return JSON.stringify({ ...p, version: CURRENT_VERSION }, null, 2);
+  const version = CURRENT_VERSION;
+  // Les états figés sont au même format que le projet qui les porte.
+  const etats = p.etats.map((e) => ({ ...e, projet: { ...e.projet, version } }));
+  return JSON.stringify({ ...p, version, etats }, null, 2);
 }
 
 export interface LoadResult {
@@ -81,6 +85,8 @@ function mergeWithDefaults(def: unknown, raw: unknown, path: string): unknown {
     }
     // Les retouches des planches : entités de dessin, relues sur leur propre lecteur.
     if (path === 'retouches') return lireRetouches(raw, path);
+    // Variantes et indices diffusés : chacun est un projet, relu comme tel.
+    if (path === 'etats') return raw.map((e, i) => parseEtat(e, `etats[${i}]`));
     // Même piège, même remède : l'historique des indices est vide par défaut.
     if (path === 'meta.revisions') {
       return raw.map((r, i) => parseRevision(r, `meta.revisions[${i}]`));
@@ -163,6 +169,7 @@ const ENUMERATIONS: Readonly<Record<string, Valeurs>> = {
   'enveloppe.bardage.systeme': systemesPour('bardage').map((s) => s.id),
   'enveloppe.bardage.teinte': TEINTES_ENVELOPPE.map((t) => t.ral),
   'devis.regimeTva': REGIMES_TVA,
+  'etats[].genre': GENRES_ETAT,
   ...Object.fromEntries(LOTS.map((l) => [`devis.lots.${l.id}`, STATUTS_LOT])),
   'bracing.roof.shape': FORMES,
   'bracing.wall.shape': FORMES,
@@ -232,6 +239,29 @@ function parseRevision(raw: unknown, path: string): Revision {
   }
   const gabarit: Revision = { indice: '', date: '', objet: '', auteur: '' };
   return mergeWithDefaults(gabarit, raw, path) as Revision;
+}
+
+/**
+ * Un état figé, relu exactement comme un fichier : migrations comprises.
+ *
+ * ⚠ Une variante enregistrée au format 6 est restée au format 6 quand le projet,
+ * lui, est passé au suivant. La relire sur les seules valeurs par défaut lui
+ * ferait perdre en silence ce que la migration aurait su convertir.
+ */
+function parseEtat(raw: unknown, path: string): EtatFige {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw typeError(path, 'un objet', raw);
+  }
+  const { projet: brut, ...entete } = raw as Record<string, unknown>;
+  const lu = mergeWithDefaults({ id: '', genre: 'variante', nom: '', date: '' }, entete, path) as Omit<EtatFige, 'projet'>;
+  try {
+    const migre = { ...migrate(brut), etats: [] };
+    const { etats: _etats, ...projet } = mergeWithDefaults(DEFAULT_PROJECT, migre, '') as ProjectParams;
+    return { ...lu, projet };
+  } catch (e) {
+    if (e instanceof FormatError) throw new FormatError(`${lu.genre === 'indice' ? 'Indice' : 'Variante'} « ${lu.nom} » : ${e.message}`);
+    throw e;
+  }
 }
 
 function traduire(t: string): string {

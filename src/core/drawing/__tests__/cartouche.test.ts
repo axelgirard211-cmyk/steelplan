@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PROJECT } from '../../model/defaults';
-import { dessinerCadre, fenetreDe } from '../layout';
+import { dessinerCadre, fenetreDe, objetTientAuTableau } from '../layout';
+import { largeurTexte } from '../metriques';
 import { DrawScene } from '../scene';
 
 /* ================================================================== */
@@ -44,6 +45,21 @@ describe('tableau des indices', () => {
     for (const e of textes.filter((t) => /^Modification /.test(t.texte))) {
       expect(e.at.y).toBeLessThan(plafond);
     }
+  });
+
+  it('imprime un objet long sur deux lignes, sans toucher à la colonne de l’auteur', () => {
+    const objet = 'entraxe des pannes 1 800 → 1 500 mm ; platine de pied, épaisseur 25 mm → 30 mm et 2 autres réglages';
+    const long = new DrawScene();
+    const revisions = [{ indice: 'B', date: '2026-12-22', objet: `${objet} ${objet}`, auteur: 'AG' }];
+    dessinerCadre(long, 'A3', { meta: { ...meta, revisions }, titre: 'Essai', echelle: 100, page: 1, total: 1 });
+    const t = long.entities.flatMap((e) => (e.kind === 'texte' ? [e] : []));
+    const auteur = t.find((e) => e.texte === 'AUTEUR')!;
+    const lignes = t.filter((e) => e.at.x === t.find((x) => x.texte.startsWith('entraxe'))!.at.x && e.hauteur === 2.1);
+    expect(lignes).toHaveLength(2);
+    for (const l of lignes) expect(l.at.x + largeurTexte(l.texte, 2.1)).toBeLessThan(auteur.at.x);
+    // Ce qui ne tient pas se voit : la dernière ligne finit par « … ».
+    expect(lignes.map((l) => l.texte).sort((a, b) => Number(a.endsWith('…')) - Number(b.endsWith('…'))).at(-1)).toMatch(/…$/);
+    expect([objetTientAuTableau(objet), objetTientAuTableau(`${objet} ${objet}`)]).toEqual([true, false]);
   });
 
   it('se contente de l’indice du cartouche quand aucune diffusion n’est inscrite', () => {

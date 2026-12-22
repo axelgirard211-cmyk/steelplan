@@ -23,7 +23,7 @@ const BOM_UTF8 = '﻿';
 const SEP = ';';
 
 /** Formate un nombre à la française : virgule décimale, pas de séparateur de milliers. */
-function nb(v: number, decimales = 0): string {
+export function nb(v: number, decimales = 0): string {
   return roundTo(v, decimales).toFixed(decimales).replace('.', ',');
 }
 
@@ -34,6 +34,11 @@ function cellule(v: string): string {
 
 function tableau(entetes: readonly string[], lignes: readonly (readonly string[])[]): string {
   return [entetes, ...lignes].map((l) => l.map(cellule).join(SEP)).join('\r\n');
+}
+
+/** Un tableau complet, prêt à être enregistré : marqueur d'encodage et fin de ligne compris. */
+export function ecrireCsv(entetes: readonly string[], lignes: readonly (readonly string[])[]): string {
+  return BOM_UTF8 + tableau(entetes, lignes) + '\r\n';
 }
 
 /** Liste de débit : une ligne par repère, prête pour la scie. */

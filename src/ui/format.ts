@@ -63,3 +63,9 @@ export function dim(v: number): string {
 export function m2parM(v: number): string {
   return f3.format(v / 1000);
 }
+
+/** Le jour du poste, et non celui de Greenwich : à 23 h, ce n'est pas le même. */
+export function jourLocal(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}

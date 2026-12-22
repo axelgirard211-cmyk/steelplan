@@ -10,6 +10,7 @@ import { lireEntreprise, memoriserEntreprise } from '../../core/io/entreprise';
 import type { Entreprise } from '../../core/model/entreprise';
 import { pageDevisToSvg } from '../../render2d/svgString';
 import { SAISIE_INVALIDE, useChecksReport, useEtatModele, useProjetEffectif } from '../../state/derived';
+import { jourLocal } from '../format';
 import { DestinataireFiche, LotsFiche, ReglementFiche, TextesFiche } from './DevisFiches';
 import { EntrepriseFiche } from './EntrepriseFiche';
 import '../theme/devis.css';
@@ -155,10 +156,4 @@ function Controle({ devis, ouvrirChiffrage }: { devis: Devis; ouvrirChiffrage: (
       ))}
     </div>
   );
-}
-
-/** Le jour du poste, et non celui de Greenwich : à 23 h, ce n'est pas le même. */
-function jourLocal(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }

@@ -50,6 +50,7 @@ export const RACCOURCIS: readonly Raccourci[] = [
   { id: 'onglet-vue3d', touche: '5', libelle: 'Modèle 3D', groupe: 'Navigation' },
   { id: 'onglet-edition', touche: '6', libelle: 'Édition 3D / 2D', groupe: 'Navigation' },
   { id: 'onglet-catalogue', touche: '7', libelle: 'Catalogue de profils', groupe: 'Navigation' },
+  { id: 'onglet-variantes', touche: '8', libelle: 'Variantes côte à côte', groupe: 'Navigation' },
   // Traité par le sommaire de l'onglet Projet, qui détient le champ de recherche.
   { id: 'recherche', touche: '/', libelle: 'Rechercher un paramètre (onglet Projet)', groupe: 'Navigation' },
   { id: 'aide', touche: '?', maj: true, libelle: 'Afficher cette aide', groupe: 'Navigation', dansLesChamps: true },

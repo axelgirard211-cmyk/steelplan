@@ -7,7 +7,7 @@ import type { Poste } from '../core/drawing/postes';
  * Hors du projet : ouvrir une planche ne modifie rien et ne s'annule pas.
  */
 
-export type Onglet = 'projet' | 'vue3d' | 'plans' | 'edition' | 'nomenclatures' | 'verifications' | 'catalogue';
+export type Onglet = 'projet' | 'vue3d' | 'plans' | 'edition' | 'variantes' | 'nomenclatures' | 'verifications' | 'catalogue';
 
 /**
  * Les ÉTAPES du travail — ce que montre la barre de navigation.
@@ -30,6 +30,7 @@ const ETAPE_PAR_ONGLET: Readonly<Record<Onglet, Etape | null>> = {
   projet: 'concevoir',
   vue3d: 'concevoir',
   edition: 'concevoir',
+  variantes: 'concevoir',
   verifications: 'verifier',
   plans: 'plans',
   nomenclatures: 'fabriquer',
@@ -40,6 +41,19 @@ const ETAPE_PAR_ONGLET: Readonly<Record<Onglet, Etape | null>> = {
 export function etapeDe(o: Onglet): Etape | null {
   return ETAPE_PAR_ONGLET[o];
 }
+
+/** Les listes et documents de l'étape Fabriquer. */
+export type VueFabriquer =
+  | 'debit'
+  | 'toles'
+  | 'boulons'
+  | 'soudures'
+  | 'colisage'
+  | 'changements'
+  | 'enveloppe'
+  | 'chiffrage'
+  | 'devis'
+  | 'synthese';
 
 export interface Demande2d {
   readonly planche: string;
@@ -66,6 +80,9 @@ interface Navigation {
    */
   postePlans: Poste | 'tous' | null;
   choisirPoste(p: Poste | 'tous' | null): void;
+  /** Liste ouverte dans l'étape Fabriquer, retrouvée au retour. */
+  vueFabriquer: VueFabriquer;
+  choisirVueFabriquer(v: VueFabriquer): void;
 }
 
 export const useNavigation = create<Navigation>((set, get) => ({
@@ -77,4 +94,6 @@ export const useNavigation = create<Navigation>((set, get) => ({
   voirEn2d: (planche, reperes) => set({ onglet: 'edition', demande2d: { planche, reperes, n: (get().demande2d?.n ?? 0) + 1 } }),
   postePlans: null,
   choisirPoste: (postePlans) => set({ postePlans }),
+  vueFabriquer: 'debit',
+  choisirVueFabriquer: (vueFabriquer) => set({ vueFabriquer }),
 }));

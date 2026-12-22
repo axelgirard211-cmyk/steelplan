@@ -322,7 +322,7 @@ function FicheFichier(): JSX.Element {
   }, [texte]);
 
   return (
-    <div className="fiche" style={{ marginTop: 14 }}>
+    <div className="fiche">
       <h3>Fichier projet (.steelplan)</h3>
       <ul className="anomalies" style={{ marginBottom: 10 }}>
         <li

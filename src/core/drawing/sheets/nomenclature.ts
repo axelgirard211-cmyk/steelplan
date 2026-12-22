@@ -186,20 +186,23 @@ function tableau(
   return out;
 }
 
+/** Bord gauche de chaque colonne, et bord droit de la dernière (mm). */
+export function bordsDesColonnes(colonnes: readonly Colonne[], x0: number, x1: number): number[] {
+  const somme = colonnes.reduce((t, c) => t + c.poids, 0);
+  const bords = [x0];
+  for (const c of colonnes) bords.push((bords[bords.length - 1] as number) + (c.poids / somme) * (x1 - x0));
+  return bords;
+}
+
+/** @param suites rangs des lignes qui se poursuivent sur la suivante : aucun filet ne les sépare. */
 export function dessinerTableau(
   s: DrawScene,
   colonnes: readonly Colonne[],
   lignes: readonly (readonly string[])[],
   fenetre: { min: { x: number; y: number }; max: { x: number; y: number } },
+  suites: ReadonlySet<number> = new Set(),
 ): void {
-  const largeurUtile = fenetre.max.x - fenetre.min.x;
-  const sommePoids = colonnes.reduce((t, c) => t + c.poids, 0);
-
-  // Abscisses de début de chaque colonne.
-  const bords: number[] = [fenetre.min.x];
-  for (const c of colonnes) {
-    bords.push((bords[bords.length - 1] as number) + (c.poids / sommePoids) * largeurUtile);
-  }
+  const bords = bordsDesColonnes(colonnes, fenetre.min.x, fenetre.max.x);
 
   let y = fenetre.max.y - HAUTEUR_TETE;
 
@@ -217,7 +220,7 @@ export function dessinerTableau(
   }
 
   // Lignes.
-  for (const ligne of lignes) {
+  for (const [rang, ligne] of lignes.entries()) {
     y -= HAUTEUR_LIGNE;
     for (const [i, valeur] of ligne.entries()) {
       const c = colonnes[i];
@@ -229,7 +232,7 @@ export function dessinerTableau(
         ancrage: c.aDroite ? 'droite' : 'gauche',
       });
     }
-    s.ligne(pt(fenetre.min.x, y), pt(fenetre.max.x, y), 'contour-fin');
+    if (!suites.has(rang)) s.ligne(pt(fenetre.min.x, y), pt(fenetre.max.x, y), 'contour-fin');
   }
 
   // Filets verticaux, jusqu'à la dernière ligne écrite seulement.
