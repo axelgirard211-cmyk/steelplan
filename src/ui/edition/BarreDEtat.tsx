@@ -45,7 +45,7 @@ export const BarreDEtat = forwardRef<Etat, { session: Session; suivi: SuiviDesTa
   );
 
   return (
-    <div className="etat3d">
+    <div className="dao-etat">
       <span ref={ou} className="ou" />
       <span ref={quoi} className="quoi" />
       <Resistance session={session} suivi={suivi} />

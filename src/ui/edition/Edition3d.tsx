@@ -1,21 +1,23 @@
 /// <reference types="vite/client" />
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { gesteDeVue, Souris } from '../../render3d/edition/souris';
 import { filesDe } from '../../render3d/files';
 import { ouvrirScene } from '../../render3d/ouverture';
 import type { SteelScene } from '../../render3d/scene';
 import { useProjetEffectif, useStructuralModel } from '../../state/derived';
+import { BarreDOutils } from '../dao/BarreDOutils';
+import { LigneDeCommande, type Ligne } from '../dao/LigneDeCommande';
+import { MenuDuClicDroit } from '../dao/MenuDuClicDroit';
+import { gesteDeVue, Souris } from '../dao/souris';
+import { auClavier, useClavier } from '../dao/useClavier';
 import { useThemeDeScene } from '../useThemeDeScene';
 import { CubeDeVues, PLACE_DU_CUBE, type SurRegard } from '../vue3d/CubeDeVues';
 import { Atelier } from './atelier';
 import { BarreDEtat, type Etat } from './BarreDEtat';
-import { BarreDOutils } from './BarreDOutils';
-import { LigneDeCommande3d, type Ligne } from './LigneDeCommande3d';
-import { MenuDeLaVue } from './MenuDeLaVue';
+import { AMORCES, MENU, RANGEES } from './outils';
 import { Palette } from './palette/Palette';
 import { seance, vueDuProjet } from './seance';
-import { auClavier, useClavier } from './useClavier';
 import { useTaux } from './useTaux';
+import '../theme/dao.css';
 import '../theme/edition3d.css';
 
 /**
@@ -98,9 +100,9 @@ export function Edition3d({ actif }: { actif: boolean }): JSX.Element {
   };
 
   return (
-    <div ref={racine} className="edition3d">
-      <BarreDOutils session={seance} surLancer={reprendreLeClavier} />
-      <div className="cadre-3d">
+    <div ref={racine} className="dao">
+      <BarreDOutils session={seance} rangees={RANGEES} surLancer={reprendreLeClavier} />
+      <div className="cadre-3d dao-vue">
         {/* ⚠ La vue ne prend pas le clavier d'un clic : tout ce qui se tape va à la ligne de commande. */}
         <div
           ref={conteneur}
@@ -121,9 +123,9 @@ export function Edition3d({ actif }: { actif: boolean }): JSX.Element {
             </div>
           )}
         </div>
-        {menu && <MenuDeLaVue session={seance} x={menu.x} y={menu.y} fermer={fermerLeMenu} />}
+        {menu && <MenuDuClicDroit session={seance} propose={MENU} x={menu.x} y={menu.y} fermer={fermerLeMenu} />}
       </div>
-      <LigneDeCommande3d ref={ligne} session={seance} surEcrit={(t) => atelier.current?.ecrire(t)} />
+      <LigneDeCommande ref={ligne} session={seance} amorces={AMORCES} surEcrit={(t) => atelier.current?.ecrire(t)} />
       <BarreDEtat ref={etat} session={seance} suivi={suivi} />
       <Palette session={seance} m={model} suivi={suivi} />
     </div>

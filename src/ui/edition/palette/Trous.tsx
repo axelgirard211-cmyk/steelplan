@@ -62,7 +62,7 @@ export function Trous({ session, m, x }: { session: Session; m: StructuralModel;
                 <Cote nom="Diamètre du trou" valeur={h.d} min={4} max={200} onChange={(d) => reprendre('Changer le diamètre d’un trou', h, { d })} />
               </td>
               <td>
-                <button type="button" className="mot3d" onClick={() => reprendre('Reboucher un trou', h, 'reboucher')}>
+                <button type="button" className="dao-mot" onClick={() => reprendre('Reboucher un trou', h, 'reboucher')}>
                   Reboucher
                 </button>
               </td>
@@ -71,11 +71,11 @@ export function Trous({ session, m, x }: { session: Session; m: StructuralModel;
         </tbody>
       </table>
       {l.length > VISIBLES && (
-        <button type="button" className="mot3d" onClick={() => setOuvert(!ouvert)}>
+        <button type="button" className="dao-mot" onClick={() => setOuvert(!ouvert)}>
           {ouvert ? 'Replier la liste' : `Voir les ${l.length - VISIBLES} autres`}
         </button>
       )}
-      <label className="case3d">
+      <label className="dao-case">
         <input type="checkbox" checked={enFace} onChange={(e) => setEnFace(e.target.checked)} /> Reprendre aussi le trou d’en face, pour garder le boulon
       </label>
     </Rubrique>

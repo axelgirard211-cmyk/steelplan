@@ -127,7 +127,7 @@ export function FicheDesBoulons({ session, m, l }: Props<{ readonly id: string; 
           <ul className="pieces3d">
             {[...new Set(seul.pieces)].map((id) => (
               <li key={id}>
-                <button type="button" className="mot3d" onClick={() => session.choisir([id])}>
+                <button type="button" className="dao-mot" onClick={() => session.choisir([id])}>
                   {nommer(m, id)}
                 </button>
               </li>
@@ -186,7 +186,7 @@ export function FicheDesSoudures({ session, m, l }: Props<Weld>): JSX.Element {
           <ul className="pieces3d">
             {seul.between.map((id) => (
               <li key={id}>
-                <button type="button" className="mot3d" onClick={() => session.choisir([id])}>
+                <button type="button" className="dao-mot" onClick={() => session.choisir([id])}>
                   {nommer(m, id)}
                 </button>
               </li>

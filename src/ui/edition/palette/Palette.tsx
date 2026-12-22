@@ -24,7 +24,7 @@ export function Palette({ session, m, suivi }: { session: Session; m: Structural
   const nombre = articles.reduce((s, a) => s + a.ids.length, 0);
   const aRevoir = m.constats.length > 0;
   return (
-    <aside className="palette3d" aria-label="Palette">
+    <aside className="dao-palette" aria-label="Palette">
       <div className="segments" role="group" aria-label="Contenu de la palette">
         <button type="button" aria-pressed={onglet === 'proprietes'} onClick={() => setOnglet('proprietes')}>
           Propriétés
@@ -32,13 +32,13 @@ export function Palette({ session, m, suivi }: { session: Session; m: Structural
         <button type="button" aria-pressed={onglet === 'retouches'} onClick={() => setOnglet('retouches')}>
           Retouches{nombre > 0 && ` (${nombre})`}
           {aRevoir && (
-            <span className="a-revoir3d" role="img" aria-label="à revoir" title="Le modèle n’a pas pu tenir toutes les retouches">
+            <span className="dao-a-revoir" role="img" aria-label="à revoir" title="Le modèle n’a pas pu tenir toutes les retouches">
               ⚠
             </span>
           )}
         </button>
       </div>
-      <div className="palette3d-corps">{onglet === 'retouches' ? <Retouches session={session} m={m} articles={articles} /> : <Proprietes session={session} m={m} suivi={suivi} />}</div>
+      <div className="dao-palette-corps">{onglet === 'retouches' ? <Retouches session={session} m={m} articles={articles} /> : <Proprietes session={session} m={m} suivi={suivi} />}</div>
     </aside>
   );
 }
@@ -68,7 +68,7 @@ function Proprietes({ session, m, suivi }: { session: Session; m: StructuralMode
 
   return (
     <>
-      <header className="choix3d">
+      <header className="dao-choix">
         {seul ? (
           <h3>
             {seul.nom}
@@ -91,7 +91,7 @@ function Proprietes({ session, m, suivi }: { session: Session; m: StructuralMode
         )}
         {une && <p>{une.position}</p>}
         {groupe && (
-          <button type="button" className="mot3d" onClick={() => session.choisir(groupe.ids)}>
+          <button type="button" className="dao-mot" onClick={() => session.choisir(groupe.ids)}>
             Ne garder que ces pièces
           </button>
         )}
@@ -99,7 +99,7 @@ function Proprietes({ session, m, suivi }: { session: Session; m: StructuralMode
         {changees.length > 0 && (
           <p>
             {ids.length === 1 ? 'Changée à la main.' : `${changees.length} changées à la main.`}{' '}
-            <button type="button" className="mot3d" onClick={() => void session.executer(`Rendre ${combien(changees)} au générateur`, (q) => rendreAuGenerateur(q, changees))}>
+            <button type="button" className="dao-mot" onClick={() => void session.executer(`Rendre ${combien(changees)} au générateur`, (q) => rendreAuGenerateur(q, changees))}>
               Rendre au générateur
             </button>
           </p>

@@ -108,7 +108,7 @@ export function EditionPanel(): JSX.Element {
 
       <div className="edition-corps">
         {/* La 3D reste montée : en y revenant, on retrouve le point de vue que l'on avait. */}
-        <div className="edition-mode" hidden={mode !== '3d'}>
+        <div className="edition-mode dao-poste" hidden={mode !== '3d'}>
           <Edition3d actif={mode === '3d'} />
         </div>
         {mode === '2d' &&

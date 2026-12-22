@@ -1,8 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { suggerer } from './commandes/index';
 import { IconeCommande } from './icones';
 import { lireInvite } from './invite';
-import type { Session } from './session';
+import type { SessionALEcran } from './session';
 import { auClavier } from './useClavier';
 
 /**
@@ -24,24 +23,32 @@ export interface Ligne {
   basculerJournal(): void;
 }
 
-interface Props {
-  readonly session: Session;
-  /** Ce qui se tape, à chaque frappe. */
-  surEcrit(texte: string): void;
+/** Ce que la ligne propose quand rien n'est commencé : à qui a un clavier, à qui n'a que ses doigts. */
+export interface Amorces {
+  readonly champ: string;
+  readonly journal: string;
+  readonly auDoigt: string;
 }
 
-export const LigneDeCommande3d = forwardRef<Ligne, Props>(function LigneDeCommande3d({ session, surEcrit }, ref) {
+interface Props {
+  readonly session: SessionALEcran;
+  readonly amorces: Amorces;
+  /** Ce qui se tape, à chaque frappe. */
+  surEcrit?(texte: string): void;
+}
+
+export const LigneDeCommande = forwardRef<Ligne, Props>(function LigneDeCommande({ session, amorces, surEcrit }, ref) {
   const { demande, journal } = useSyncExternalStore(session.ecouter, session.lire);
   const champ = useRef<HTMLInputElement>(null);
   const [texte, setTexte] = useState('');
   const [rang, setRang] = useState(0);
   const [ouvert, setOuvert] = useState(false);
-  const suggestions = useMemo(() => (demande ? [] : suggerer(texte)), [demande, texte]);
+  const suggestions = useMemo(() => (demande ? [] : session.repertoire.suggerer(texte)), [session, demande, texte]);
 
   const ecrire = (t: string): void => {
     setTexte(t);
     setRang(0);
-    surEcrit(t);
+    surEcrit?.(t);
   };
   // Une autre question : ce qui était tapé pour la précédente n'y répond pas.
   useEffect(() => ecrire(''), [demande]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -71,14 +78,14 @@ export const LigneDeCommande3d = forwardRef<Ligne, Props>(function LigneDeComman
 
   const { nom, question, entree } = lireInvite(demande?.invite ?? '');
   return (
-    <div className={demande ? 'commande3d occupee' : 'commande3d'}>
-      <Journal lignes={journal} ouvert={ouvert} fermer={() => setOuvert(false)} />
+    <div className={demande ? 'dao-commande occupee' : 'dao-commande'}>
+      <Journal lignes={journal} amorces={amorces} ouvert={ouvert} fermer={() => setOuvert(false)} />
       {suggestions.length > 0 && (
-        <ul className="suggestions3d" role="listbox" id="suggestions3d" aria-label="Commandes">
+        <ul className="dao-suggestions" role="listbox" id="dao-suggestions" aria-label="Commandes">
           {suggestions.map((c, k) => (
             <li
               key={c.nom}
-              id={`suggestion3d-${c.nom}`}
+              id={`dao-suggestion-${c.nom}`}
               role="option"
               aria-selected={k === rang}
               onPointerEnter={() => setRang(k)}
@@ -97,17 +104,17 @@ export const LigneDeCommande3d = forwardRef<Ligne, Props>(function LigneDeComman
           ))}
         </ul>
       )}
-      <div className="dialogue3d">
+      <div className="dao-dialogue">
         {demande && (
-          <p className="invite3d" aria-live="polite">
+          <p className="dao-invite" aria-live="polite">
             <strong>{nom}</strong>
             {question !== '' && ` ${question}`}
           </p>
         )}
         {demande?.options && (
-          <div className="options3d">
+          <div className="dao-options">
             {demande.options.map((o) => (
-              <button key={o.mot} type="button" className="mot3d" onClick={() => session.taper(o.mot)}>
+              <button key={o.mot} type="button" className="dao-mot" onClick={() => session.taper(o.mot)}>
                 <b>{o.mot}</b> {o.libelle}
               </button>
             ))}
@@ -118,23 +125,23 @@ export const LigneDeCommande3d = forwardRef<Ligne, Props>(function LigneDeComman
           type="text"
           value={texte}
           onChange={(e) => ecrire(e.target.value)}
-          placeholder={demande ? (demande.defaut === undefined ? '' : `Entrée : ${demande.defaut}`) : auClavier() ? 'Tapez une commande, ou cliquez une pièce' : 'Tapez une commande'}
+          placeholder={demande ? (demande.defaut === undefined ? '' : `Entrée : ${demande.defaut}`) : auClavier() ? amorces.champ : 'Tapez une commande'}
           role="combobox"
           aria-label="Ligne de commande"
           aria-expanded={suggestions.length > 0}
-          aria-controls="suggestions3d"
+          aria-controls="dao-suggestions"
           aria-autocomplete="list"
-          {...(suggestions[rang] ? { 'aria-activedescendant': `suggestion3d-${suggestions[rang]?.nom}` } : {})}
+          {...(suggestions[rang] ? { 'aria-activedescendant': `dao-suggestion-${suggestions[rang]?.nom}` } : {})}
           spellCheck={false}
           autoComplete="off"
           autoCapitalize="off"
         />
         {demande && (
           <>
-            <button type="button" className="mot3d" onClick={() => valider()}>
+            <button type="button" className="dao-mot" onClick={() => valider()}>
               <b>Entrée</b> {texte !== '' || demande.defaut !== undefined || entree === null ? 'valider' : entree}
             </button>
-            <button type="button" className="mot3d" onClick={() => session.echapper()}>
+            <button type="button" className="dao-mot" onClick={() => session.echapper()}>
               <b>Échap</b> arrêter
             </button>
           </>
@@ -145,21 +152,21 @@ export const LigneDeCommande3d = forwardRef<Ligne, Props>(function LigneDeComman
 });
 
 /** Les derniers échanges, au-dessus de l'invite ; F2 les déplie tous. */
-function Journal({ lignes, ouvert, fermer }: { lignes: readonly string[]; ouvert: boolean; fermer(): void }): JSX.Element {
+function Journal({ lignes, amorces, ouvert, fermer }: { lignes: readonly string[]; amorces: Amorces; ouvert: boolean; fermer(): void }): JSX.Element {
   const bas = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (bas.current) bas.current.scrollTop = bas.current.scrollHeight;
   }, [lignes, ouvert]);
   return (
-    <div ref={bas} className={ouvert ? 'journal3d ouvert' : 'journal3d'} role="log" aria-label="Journal des commandes">
-      {lignes.length === 0 && <p>{ouvert ? 'Rien ne s’est encore dit.' : auClavier() ? 'D déplace, CO copie, B trace une barre, U annule. Tapez ? pour toutes les commandes ; le clic droit ouvre le menu.' : 'Touchez une pièce, puis un outil.'}</p>}
+    <div ref={bas} className={ouvert ? 'dao-journal ouvert' : 'dao-journal'} role="log" aria-label="Journal des commandes">
+      {lignes.length === 0 && <p>{ouvert ? 'Rien ne s’est encore dit.' : auClavier() ? amorces.journal : amorces.auDoigt}</p>}
       {(ouvert ? lignes : lignes.slice(-3)).map((l, k) => (
         <p key={k} className={/^⚠|impossible|refusé|inconnu|interrompu/i.test(l) ? 'attention' : undefined}>
           {l}
         </p>
       ))}
       {ouvert && (
-        <button type="button" className="mot3d" onClick={fermer}>
+        <button type="button" className="dao-mot" onClick={fermer}>
           <b>F2</b> replier
         </button>
       )}

@@ -7,7 +7,7 @@ import { DEFAULT_PROJECT } from '../../../core/model/defaults';
 import { DIRECTIONS, type Direction } from '../../../render3d/ensemble';
 import { approcher, vueDEssai } from '../../../render3d/edition/__tests__/essai';
 import { boulonsVisibles } from '../../../render3d/edition/boulons';
-import type { Touches } from '../../../render3d/edition/souris';
+import type { Touches } from '../../dao/souris';
 import { filesDe } from '../../../render3d/files';
 import { piecesDuModele } from '../../../render3d/pieces';
 import { Atelier, type SceneDAtelier } from '../atelier';

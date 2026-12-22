@@ -1,7 +1,8 @@
 import { add, distance, dot, normalize, scale, sub, ZERO, type Vec3 } from '../../../core/math/vec3';
 import type { PlanDeTravail } from '../../../core/edition3d/plan';
 import type { PieceVisee, Visee } from '../../../core/edition3d/visee';
-import type { Demande, Dialogue, Option, Poste, Reponse } from './conversation';
+import { optionDe as optionTapee, reprendre, sansAccent } from '../../dao/conversation';
+import type { Demande, Dialogue, Option, Poste } from './conversation';
 import { lireNombre, lireSaisie, pointSaisi } from './saisie';
 
 /**
@@ -29,13 +30,10 @@ export interface Fin {
 }
 const FIN: Fin = { type: 'fin' };
 
-const sansAccent = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
-
-/** L'option que désigne ce qui a été tapé : son initiale, ou son nom. */
+/** L'option que désigne ce qui a été tapé. */
 function optionDe(options: readonly Option[] | undefined, texte: string): Choisie | null {
-  const t = sansAccent(texte.trim());
-  const o = options?.find((x) => sansAccent(x.mot) === t || sansAccent(x.libelle) === t);
-  return o ? { type: 'option', mot: o.mot } : null;
+  const mot = optionTapee(options, texte);
+  return mot === null ? null : { type: 'option', mot };
 }
 
 const incompris = (poste: Poste, texte: string): void => poste.dire(`Saisie non comprise : « ${texte.trim()} ».`);
@@ -99,15 +97,6 @@ export function* base(poste: Poste, d: Omit<Demande, 'attend' | 'base'>): Dialog
     const q = yield* reprendre(point(poste, d), r);
     if (q.type !== 'fin') return q;
   }
-}
-
-/** Reprend un dialogue en lui donnant d'emblée cette réponse. */
-function* reprendre<T>(fil: Dialogue<T>, r: Reponse): Dialogue<T> {
-  const premiere = fil.next();
-  if (premiere.done) return premiere.value;
-  let x = fil.next(r);
-  while (!x.done) x = fil.next(yield x.value);
-  return x.value;
 }
 
 /** Un point, ou un nombre qui a son sens à lui : un angle, une distance. */

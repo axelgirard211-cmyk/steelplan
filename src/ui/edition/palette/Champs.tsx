@@ -5,7 +5,7 @@ import { auDixieme } from './tri';
 /** Une partie de la palette : son titre, et ce qu'elle règle. */
 export function Rubrique({ titre, children }: { titre: string; children: ReactNode }): JSX.Element {
   return (
-    <section className="rubrique3d">
+    <section className="dao-rubrique">
       <h4>{titre}</h4>
       {children}
     </section>

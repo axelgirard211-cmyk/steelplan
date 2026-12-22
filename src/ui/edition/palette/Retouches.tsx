@@ -66,7 +66,7 @@ export function Retouches({ session, m, articles }: { session: Session; m: Struc
                     {pieces.length > 1 && ` (${pieces.length} pièces)`}
                   </p>
                   {la.length > 0 && (
-                    <button type="button" className="mot3d" onClick={() => montrer(la)}>
+                    <button type="button" className="dao-mot" onClick={() => montrer(la)}>
                       Montrer
                     </button>
                   )}
@@ -112,16 +112,16 @@ function Ligne({ a, montrer, faire }: { a: Article; montrer(): void; faire(libel
         {a.changements.length > 0 && <span> {a.changements.map((c) => NOM[c]).join(', ')}</span>}
       </p>
       {a.etat !== 'effacee' && a.genre.sorte !== 'perdue' && (
-        <button type="button" className="mot3d" onClick={montrer}>
+        <button type="button" className="dao-mot" onClick={montrer}>
           Montrer
         </button>
       )}
       {a.etat === 'ajoutee' ? (
-        <button type="button" className="mot3d" onClick={() => faire(`Effacer ${nom}`, (q, n) => effacerTout(q, n, a.ids))}>
+        <button type="button" className="dao-mot" onClick={() => faire(`Effacer ${nom}`, (q, n) => effacerTout(q, n, a.ids))}>
           Effacer
         </button>
       ) : (
-        <button type="button" className="mot3d" onClick={() => faire(`${a.etat === 'effacee' ? 'Remettre' : 'Rendre au générateur'} ${nom}`, (q) => rendreAuGenerateur(q, a.ids))}>
+        <button type="button" className="dao-mot" onClick={() => faire(`${a.etat === 'effacee' ? 'Remettre' : 'Rendre au générateur'} ${nom}`, (q) => rendreAuGenerateur(q, a.ids))}>
           {a.etat === 'effacee' ? 'Remettre' : 'Rendre'}
         </button>
       )}

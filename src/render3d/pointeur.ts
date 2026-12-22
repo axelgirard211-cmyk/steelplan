@@ -1,4 +1,4 @@
-import { GLISSE } from './navigation';
+import { GLISSE } from './gestes';
 
 /**
  * POINTEUR — ce que la main désigne, quand elle ne déplace pas la vue.

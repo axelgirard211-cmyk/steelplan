@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLISSE, type Geste } from './gestes';
 import { Regard } from './regard';
 
 /**
@@ -29,8 +30,6 @@ export interface Rappels {
   geste?(e: PointerEvent): Geste | null;
 }
 
-/** Un glissé de moins de quatre pixels est un clic. */
-export const GLISSE = 4;
 /** Radians par pixel de glissé. */
 const ROTATION = 0.0052;
 /** Temps d'extinction d'un geste, et d'un cran de molette (ms). */
@@ -39,8 +38,6 @@ const MOLETTE = 55;
 const TRANSITION = 480;
 /** Temps que met la perspective à paraître ou à s'effacer (ms). */
 const FUITE = 260;
-
-export type Geste = 'tourner' | 'glisser';
 
 /** Dans une vue que l'on regarde : le bouton gauche tourne, les autres déplacent. */
 const gesteOrdinaire = (e: PointerEvent): Geste => (e.shiftKey || e.ctrlKey || (e.buttons & 1) === 0 ? 'glisser' : 'tourner');

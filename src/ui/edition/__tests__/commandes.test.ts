@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { distance, v3, type Vec3 } from '../../../core/math/vec3';
 import { boutVisible } from '../../../core/edition3d/barres';
-import { COMMANDES, LIBELLE_GROUPE, trouverCommande } from '../commandes/index';
+import { COMMANDES, REPERTOIRE } from '../commandes/index';
 import { essai, visee } from './essai';
 import { ajoutees, auRepos, avecUneBarre, barre, proche } from './relire';
 
@@ -12,11 +12,10 @@ describe('les noms des commandes', () => {
       for (const a of new Set([c.nom.toUpperCase(), ...c.alias])) {
         expect(vus.get(a) ?? c.nom, `${a} : ${c.nom} et ${vus.get(a) ?? ''}`).toBe(c.nom);
         vus.set(a, c.nom);
-        expect(trouverCommande(a)?.nom).toBe(c.nom);
-        expect(trouverCommande(`_${a.toLowerCase()}`)?.nom).toBe(c.nom);
+        expect(REPERTOIRE.trouver(a)?.nom).toBe(c.nom);
+        expect(REPERTOIRE.trouver(`_${a.toLowerCase()}`)?.nom).toBe(c.nom);
       }
       expect(c.aide.length).toBeGreaterThan(10);
-      expect(LIBELLE_GROUPE[c.groupe]).toBeTruthy();
     }
   });
 
@@ -29,11 +28,11 @@ describe('les noms des commandes', () => {
     ['etir', 'etirer'],
     ['réseau', 'reseau'],
     ['tout choisir', 'tout'],
-  ])('« %s » → %s', (tape, nom) => expect(trouverCommande(tape)?.nom).toBe(nom));
+  ])('« %s » → %s', (tape, nom) => expect(REPERTOIRE.trouver(tape)?.nom).toBe(nom));
 
   it('ne devine pas ce qui est ambigu ou inconnu', () => {
-    expect(trouverCommande('')).toBeNull();
-    expect(trouverCommande('xyz')).toBeNull();
+    expect(REPERTOIRE.trouver('')).toBeNull();
+    expect(REPERTOIRE.trouver('xyz')).toBeNull();
     const e = essai();
     e.tape('xyz');
     expect(e.journal()).toContain('Commande inconnue : « xyz »');

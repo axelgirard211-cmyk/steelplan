@@ -1,23 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { commande } from './commandes/index';
 import { IconeCommande } from './icones';
-import type { Session } from './session';
+import type { SessionALEcran } from './session';
 
 /**
  * MENU DU CLIC DROIT — ce que l'on fait le plus souvent de ce qui est choisi, sous
  * la main. Il redonne d'abord la dernière commande, comme en DAO.
  */
-const SUR_LA_SELECTION: readonly (readonly string[])[] = [
-  ['deplacer', 'copier', 'rotation', 'miroir', 'etirer', 'ajuster'],
-  ['semblables', 'isoler', 'masquer', 'zoom'],
-  ['rendre', 'effacer'],
-];
-const DANS_LE_VIDE: readonly (readonly string[])[] = [['barre', 'tole', 'percer'], ['coller', 'tout', 'precedente'], ['afficher', 'zoom', 'annuler', 'retablir']];
+export interface Choix {
+  readonly surLaSelection: readonly (readonly string[])[];
+  readonly dansLeVide: readonly (readonly string[])[];
+}
 
 /** Ce qui se tape sans passer par la ligne de commande. */
 const TOUCHES: Readonly<Record<string, string>> = { effacer: 'Suppr', coller: 'Ctrl V', tout: 'Ctrl A', annuler: 'Ctrl Z' };
 
-export function MenuDeLaVue({ session, x, y, fermer }: { session: Session; x: number; y: number; fermer(): void }): JSX.Element {
+export function MenuDuClicDroit({ session, propose, x, y, fermer }: { session: SessionALEcran; propose: Choix; x: number; y: number; fermer(): void }): JSX.Element {
   const menu = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState({ x, y });
   const choix = session.selection().length > 0;
@@ -75,12 +72,12 @@ export function MenuDeLaVue({ session, x, y, fermer }: { session: Session; x: nu
   );
 
   return (
-    <div ref={menu} className="menu3d" role="menu" aria-label="Commandes sur la sélection" style={{ left: place.x, top: place.y }} onKeyDown={parcourir} onContextMenu={(e) => e.preventDefault()}>
+    <div ref={menu} className="dao-menu" role="menu" aria-label="Commandes sur la sélection" style={{ left: place.x, top: place.y }} onKeyDown={parcourir} onContextMenu={(e) => e.preventDefault()}>
       {derniere && <div role="group">{ligne(derniere.nom, `Refaire : ${derniere.libelle}`, 'Entrée')}</div>}
-      {(choix ? SUR_LA_SELECTION : DANS_LE_VIDE).map((l) => (
+      {(choix ? propose.surLaSelection : propose.dansLeVide).map((l) => (
         <div key={l[0]} role="group">
           {l.map((nom) => {
-            const c = commande(nom);
+            const c = session.repertoire.commande(nom);
             return ligne(nom, c.libelle, TOUCHES[nom] ?? (c.alias[0] as string));
           })}
         </div>

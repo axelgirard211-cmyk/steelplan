@@ -8,32 +8,24 @@ import type { SteelGradeId } from '../../../core/catalog/types';
 import type { MemberRole } from '../../../core/geometry/member';
 import type { Vec3 } from '../../../core/math/vec3';
 import type { ProjectParams } from '../../../core/model/project';
+import type { Question, Tapee } from '../../dao/conversation';
 
 /**
- * COMMANDES D'ÉDITION 3D — chacune est une CONVERSATION.
- *
- * « Point de base ? » — un clic. « Point de destination ? » — « @0,0,500 ». Écrite
- * comme elle se tient, une commande demande, attend, demande encore, puis agit.
- * Elle ne connaît ni la souris, ni React, ni la 3D : elle rend des demandes et
- * reçoit des réponses, ce qui permet de la vérifier sans écran.
+ * COMMANDES D'ÉDITION 3D — chacune est une conversation (`dao/conversation.ts`) : ce
+ * qu'elle peut demander, ce qu'on lui répond, et ce dont elle dispose.
  */
 
 export type { Apercu, BarreDApercu } from '../../../core/edition3d/apercu';
 
+export type { Option } from '../../dao/conversation';
+
 /** Ce qu'une commande demande, et ce que l'écran montre en attendant. */
-export interface Demande {
-  /** Ce que dit la ligne de commande. */
-  readonly invite: string;
+export interface Demande extends Question {
   /**
    * Ce que fait la main : pointer un point du modèle, désigner une pièce, choisir
    * des pièces, tirer une fenêtre autour d'abouts, ou rien — la réponse se tape.
    */
   readonly attend: 'point' | 'piece' | 'selection' | 'abouts' | 'valeur';
-  readonly options?: readonly Option[];
-  /** La réponse est un texte : l'espace s'y écrit, au lieu de valider. */
-  readonly libre?: true;
-  /** Ce que vaut Entrée. */
-  readonly defaut?: string;
   /** D'où partent les distances, et les axes que suit le pointeur. */
   readonly base?: Vec3;
   /** Directions à suivre, en plus de celles du bâtiment. */
@@ -44,18 +36,11 @@ export interface Demande {
   readonly apercu?: (v: Visee) => Apercu;
 }
 
-export interface Option {
-  /** Ce qui se tape. */
-  readonly mot: string;
-  readonly libelle: string;
-}
-
 export type Reponse =
   | { readonly type: 'point'; readonly visee: Visee }
   /** Abouts pris dans une fenêtre, et pièces prises entières. */
   | { readonly type: 'abouts'; readonly designation: Designation }
-  | { readonly type: 'saisie'; readonly texte: string }
-  | { readonly type: 'entree' };
+  | Tapee;
 
 /** Réglages des outils, gardés d'une commande à l'autre. */
 export interface Reglages {
@@ -115,30 +100,3 @@ export interface Poste {
 export type Dialogue<T> = Generator<Demande, T, Reponse>;
 export type Commande = Dialogue<void>;
 export type Faire = (poste: Poste) => Commande;
-
-/** Une commande en cours : la demande à l'écran, et de quoi y répondre. */
-export class Conversation {
-  private courante: Demande | null;
-
-  constructor(private readonly fil: Commande) {
-    this.courante = lire(fil.next());
-  }
-
-  get demande(): Demande | null {
-    return this.courante;
-  }
-
-  /** Rend la demande suivante, ou `null` : la commande est finie. */
-  repondre(r: Reponse): Demande | null {
-    this.courante = lire(this.fil.next(r));
-    return this.courante;
-  }
-
-  /** Échap : la commande s'arrête là ; ce qu'elle a fait reste fait. */
-  abandonner(): void {
-    this.fil.return();
-    this.courante = null;
-  }
-}
-
-const lire = (r: IteratorResult<Demande, void>): Demande | null => (r.done ? null : r.value);

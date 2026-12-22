@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { COMMANDES } from '../commandes/index';
-import { lireInvite } from '../invite';
+import { lireInvite } from '../../dao/invite';
 import { essai } from './essai';
 
 describe('invite d’une commande', () => {

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { v3 } from '../../../core/math/vec3';
-import { RANGEES } from '../BarreDOutils';
-import { COMMANDES, suggerer } from '../commandes/index';
-import { AVEC_ICONE } from '../icones';
+import { RANGEES } from '../outils';
+import { COMMANDES, REPERTOIRE } from '../commandes/index';
+import { AVEC_ICONE } from '../../dao/icones';
 import { enPhrase } from '../../format';
 import { essai } from './essai';
 import { ajoutees, auRepos, avecUneBarre } from './relire';
@@ -20,7 +20,7 @@ describe('barre d’outils', () => {
 });
 
 describe('suggestions', () => {
-  const noms = (t: string): string[] => suggerer(t).map((c) => c.nom);
+  const noms = (t: string): string[] => REPERTOIRE.suggerer(t).map((c) => c.nom);
 
   it('met d’abord la commande dont on a tapé l’alias, puis celles qui commencent ainsi', () => {
     expect(noms('d')[0]).toBe('deplacer');

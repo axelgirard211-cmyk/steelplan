@@ -12,10 +12,10 @@ import { enVec3, enVecteur, pieceSous, reperesDe, type Repere } from '../../rend
 import { boulonSous, boulonsVisibles } from '../../render3d/edition/boulons';
 import { Dessin, RIEN } from '../../render3d/edition/dessin';
 import { aboutsDansLaFenetre, dansLaFenetre, fenetreEntre, piecesDansLaFenetre, type Fenetre } from '../../render3d/edition/fenetre';
-import type { Glisse, SurSouris, Touches } from '../../render3d/edition/souris';
 import { viserUnPoint, type Quete } from '../../render3d/edition/viseur';
 import type { Files } from '../../render3d/files';
-import { GLISSE } from '../../render3d/navigation';
+import { GLISSE } from '../../render3d/gestes';
+import type { Glisse, SurSouris, Touches } from '../dao/souris';
 import { poigneesDe, solidaires, type Poignee } from './commandes/poignees';
 import { nommer } from './nommer';
 import type { Geste, Session } from './session';

@@ -1,15 +1,22 @@
 import { useEffect, type RefObject } from 'react';
 import { dansUnChamp } from '../raccourcis';
-import type { Atelier } from './atelier';
 import { actionDe } from './clavier';
-import type { Ligne } from './LigneDeCommande3d';
-import type { Session } from './session';
+import type { Ligne } from './LigneDeCommande';
+import type { SessionALEcran } from './session';
+
+/** La main sur la vue, telle que le clavier la connaît. */
+export interface MainSurLaVue {
+  /** Une touche tenue a changé : le pointeur, lui, n'a pas bougé. */
+  raviser(t: { readonly maj: boolean }): void;
+  /** Tient une direction, ou la lâche ; faux si la commande n'en a que faire. */
+  tenir(axe: 'x' | 'y' | 'z'): boolean;
+}
 
 /** Ce que l'écran a sous la main quand une touche tombe. */
 export interface SousLaMain {
   readonly racine: RefObject<HTMLElement | null>;
   readonly ligne: RefObject<Ligne | null>;
-  readonly atelier: RefObject<Atelier | null>;
+  readonly atelier: RefObject<MainSurLaVue | null>;
   /** Lâche ce que la main tirait ; faux si elle ne tirait rien. */
   lacher(): boolean;
 }
@@ -22,7 +29,7 @@ export interface SousLaMain {
  * tenir un axe. Un champ de la palette, un menu ouvert ou une fenêtre gardent
  * pourtant leurs touches : elles ne sont prises que dans l'écran, hors de ses champs.
  */
-export function useClavier(session: Session, actif: boolean, m: SousLaMain): void {
+export function useClavier(session: SessionALEcran, actif: boolean, m: SousLaMain): void {
   useEffect(() => {
     if (!actif) return undefined;
     const surTouche = (e: KeyboardEvent): void => {

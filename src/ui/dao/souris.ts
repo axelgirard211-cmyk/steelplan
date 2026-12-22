@@ -1,4 +1,4 @@
-import { GLISSE, type Geste } from '../navigation';
+import { GLISSE, type Geste } from '../../render3d/gestes';
 
 /**
  * SOURIS — ce que fait la main quand le bouton gauche dessine.

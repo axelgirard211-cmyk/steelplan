@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useProjectStore } from '../../state/store';
-import { commande } from './commandes/index';
 import { IconeCommande } from './icones';
-import type { Session } from './session';
+import type { CommandeNommee } from './repertoire';
+import type { SessionALEcran } from './session';
 
 /**
  * BARRE D'OUTILS — toutes les commandes, rangées par ce que l'on veut faire.
@@ -10,20 +10,16 @@ import type { Session } from './session';
  * Le bouton n'a que son dessin ; son nom, ce qui se tape et ce qu'il fait se lisent
  * dès qu'on le survole. On apprend ainsi la touche en cherchant le bouton.
  */
-export const RANGEES: readonly { readonly titre: string; readonly noms: readonly string[] }[] = [
-  { titre: 'Dessiner', noms: ['barre', 'tole', 'rectangle', 'platine', 'raidisseur', 'souder'] },
-  { titre: 'Modifier', noms: ['deplacer', 'copier', 'rotation', 'miroir', 'etirer', 'reseau', 'decaler', 'aligner', 'effacer'] },
-  { titre: 'Façonner', noms: ['ajuster', 'raccorder', 'couper', 'joindre', 'longueur', 'percer', 'gruger'] },
-  { titre: 'Propriétés', noms: ['changer', 'copierprop', 'rendre'] },
-  { titre: 'Trouver et mesurer', noms: ['semblables', 'chercher', 'mesurer'] },
-  { titre: 'Voir', noms: ['isoler', 'masquer', 'afficher', 'zoom', 'plan'] },
-  { titre: 'Historique', noms: ['annuler', 'retablir'] },
-];
+export interface Rangee {
+  readonly titre: string;
+  readonly noms: readonly string[];
+}
 
 /** Le survol ouvre l'explication après ce temps (ms) ; de bouton en bouton, elle suit aussitôt. */
 const ATTENTE = 350;
 
-export function BarreDOutils({ session, surLancer }: { session: Session; surLancer(): void }): JSX.Element {
+export function BarreDOutils({ session, rangees, surLancer, fin }: { session: SessionALEcran; rangees: readonly Rangee[]; surLancer(): void; /** Au bout de la barre. */ fin?: ReactNode }): JSX.Element {
+  const commande = (nom: string): CommandeNommee => session.repertoire.commande(nom);
   const { commande: enCours } = useSyncExternalStore(session.ecouter, session.lire);
   const barre = useRef<HTMLDivElement>(null);
   const [bulle, setBulle] = useState<{ readonly nom: string; readonly x: number; readonly y: number } | null>(null);
@@ -53,16 +49,16 @@ export function BarreDOutils({ session, surLancer }: { session: Session; surLanc
   const inutile = (nom: string): boolean => (nom === 'annuler' && aDefaire === undefined) || (nom === 'retablir' && aRefaire === undefined);
 
   return (
-    <div ref={barre} className="outils3d" role="toolbar" aria-label="Commandes d’édition" onPointerLeave={cacher}>
-      {RANGEES.map(({ titre, noms }) => (
-        <div key={titre} className="outils3d-groupe" role="group" aria-label={titre}>
+    <div ref={barre} className="dao-outils" role="toolbar" aria-label="Commandes d’édition" onPointerLeave={cacher}>
+      {rangees.map(({ titre, noms }) => (
+        <div key={titre} className="dao-groupe" role="group" aria-label={titre}>
           {noms.map((nom) => {
             const c = commande(nom);
             return (
               <button
                 key={nom}
                 type="button"
-                className="outil3d"
+                className="dao-outil"
                 aria-label={c.libelle}
                 aria-description={precision(nom)}
                 aria-pressed={enCours === c.libelle}
@@ -86,8 +82,9 @@ export function BarreDOutils({ session, surLancer }: { session: Session; surLanc
           })}
         </div>
       ))}
+      {fin}
       {bulle && (
-        <div className="bulle3d" style={{ left: bulle.x, top: bulle.y, width: LARGEUR }} aria-hidden="true">
+        <div className="dao-bulle" style={{ left: bulle.x, top: bulle.y, width: LARGEUR }} aria-hidden="true">
           <p>
             <strong>{commande(bulle.nom).libelle}</strong>
             <kbd>{commande(bulle.nom).alias[0]}</kbd>

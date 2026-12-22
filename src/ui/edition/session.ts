@@ -7,17 +7,15 @@ import type { PlanDeTravail } from '../../core/edition3d/plan';
 import type { Visee } from '../../core/edition3d/visee';
 import type { Vec3 } from '../../core/math/vec3';
 import type { ProjectParams } from '../../core/model/project';
+import { AU_DEPART, SessionDeDessin, type EtatDeDessin, type Geste } from '../dao/session';
 import { enPhrase } from '../format';
-import { Conversation, commande, COMMANDES, trouverCommande, type Commande3d, type Demande, type Faire, type Poste, type Reglages, type Reponse } from './commandes/index';
+import { REPERTOIRE, type Commande3d, type Demande, type Poste, type Reglages, type Reponse } from './commandes/index';
 import { tirer, type Poignee } from './commandes/poignees';
 
 /**
- * SESSION D'ÉDITION 3D — ce que l'on a choisi, la commande en cours, et ce qui se dit
- * à la ligne de commande.
- *
- * Elle ne connaît ni React ni la 3D. L'écran l'écoute et lui rapporte les gestes ;
- * les commandes la reçoivent pour `Poste`. Un test la tient de la même façon, avec
- * des réponses écrites d'avance.
+ * SESSION D'ÉDITION 3D — une session de dessin (`dao/session.ts`) sur le modèle : ses
+ * pièces, ce que vise le pointeur dans l'espace, et les retouches que l'on y écrit.
+ * Les commandes la reçoivent pour `Poste`.
  */
 
 /** D'où vient le projet, et où va ce que l'on en change. */
@@ -44,21 +42,12 @@ export interface VueDeSession {
   accueillir(avant: StructuralModel, apres: StructuralModel): void;
 }
 
-export interface EtatDeSession {
-  readonly selection: readonly string[];
-  /** Commande en cours, et ce qu'elle attend. */
-  readonly commande: string | null;
-  readonly demande: Demande | null;
-  readonly journal: readonly string[];
+export interface EtatDeSession extends EtatDeDessin<Demande> {
   readonly reglages: Reglages;
   readonly planFixe: PlanDeTravail | null;
-  /** N'aller que dans les axes. */
-  readonly ortho: boolean;
-  readonly accrochage: boolean;
 }
 
-/** Ce qu'un clic fait de la pièce qu'il désigne. */
-export type Geste = 'ajouter' | 'retirer' | 'basculer';
+export type { Geste } from '../dao/session';
 
 const REGLAGES: Reglages = {
   profil: 'IPE 200',
@@ -74,59 +63,38 @@ const REGLAGES: Reglages = {
   decalage: 1000,
 };
 
-const JOURNAL_MAXI = 200;
-
-export class Session implements Poste {
-  private etat: EtatDeSession;
-  private readonly oreilles = new Set<() => void>();
-  private conversation: Conversation | null = null;
-  private derniere: Commande3d | null = null;
-  private avant: readonly string[] = [];
+export class Session extends SessionDeDessin<Demande, Reponse, EtatDeSession, Commande3d> implements Poste {
   private papiers: { readonly ids: readonly string[]; readonly base: Vec3 } | null = null;
   private pointeur: Visee | null = null;
   /** Dernier point donné : là où passe le plan de travail d'un point libre. */
   private dernierPoint: Vec3 | null = null;
-  private profondeur = 0;
-  private aDire = false;
 
   constructor(
     private readonly depot: Depot,
     readonly vue: VueDeSession,
     reglages: Partial<Reglages> = {},
   ) {
-    this.etat = { selection: [], commande: null, demande: null, journal: [], reglages: { ...REGLAGES, ...reglages }, planFixe: null, ortho: false, accrochage: true };
+    super({ ...AU_DEPART, reglages: { ...REGLAGES, ...reglages }, planFixe: null }, REPERTOIRE);
   }
 
-  /* ---------------- L'écran écoute ---------------- */
-
-  readonly lire = (): EtatDeSession => this.etat;
-
-  readonly ecouter = (f: () => void): (() => void) => {
-    this.oreilles.add(f);
-    return () => this.oreilles.delete(f);
-  };
-
-  private changer(x: Partial<EtatDeSession>): void {
-    this.etat = { ...this.etat, ...x };
-    this.aDire = true;
-    if (this.profondeur === 0) this.prevenir();
+  protected ouvrirLaCommande(c: Commande3d): Generator<Demande, void, Reponse> {
+    return c.faire(this);
   }
 
-  private prevenir(): void {
-    if (!this.aDire) return;
-    this.aDire = false;
-    for (const f of this.oreilles) f();
+  protected temoin(): StructuralModel {
+    return this.modele();
   }
 
-  /** Une commande change vingt choses d'un coup : l'écran ne l'apprend qu'à la fin. */
-  private dUnBloc(f: () => void): void {
-    this.profondeur += 1;
-    try {
-      f();
-    } finally {
-      this.profondeur -= 1;
-      if (this.profondeur === 0) this.prevenir();
-    }
+  protected existants(ids: readonly string[]): readonly string[] {
+    return existants(this.modele(), ids);
+  }
+
+  protected defaire(): string | null {
+    return this.depot.annuler();
+  }
+
+  protected refaire(): string | null {
+    return this.depot.retablir();
   }
 
   /* ---------------- Poste ---------------- */
@@ -137,28 +105,6 @@ export class Session implements Poste {
 
   modele(): StructuralModel {
     return this.depot.modele();
-  }
-
-  /** Les objets choisis qui existent encore : une annulation a pu en emporter. */
-  selection(): readonly string[] {
-    const m = this.modele();
-    if (this.presents?.m === m && this.presents.de === this.etat.selection) return this.presents.l;
-    const l = existants(m, this.etat.selection);
-    this.presents = { m, de: this.etat.selection, l: l.length === this.etat.selection.length ? this.etat.selection : l };
-    return this.presents.l;
-  }
-  private presents: { readonly m: StructuralModel; readonly de: readonly string[]; readonly l: readonly string[] } | null = null;
-
-  choisir(ids: Iterable<string>): void {
-    const neuve = [...new Set(ids)];
-    const ancienne = this.selection();
-    const garde = new Set(neuve);
-    if (ancienne.length > 0 && !ancienne.every((id) => garde.has(id))) this.avant = ancienne;
-    this.changer({ selection: neuve });
-  }
-
-  precedente(): readonly string[] {
-    return existants(this.modele(), this.avant);
   }
 
   executer<T extends Retouche>(libelle: string, faire: (p: ProjectParams, m: StructuralModel) => T | null): T | null {
@@ -194,20 +140,16 @@ export class Session implements Poste {
     if (neufs.length > montres) this.dire(`⚠ Et ${neufs.length - montres} autres remarques, dans la liste des retouches.`);
   }
 
-  dire(message: string): void {
-    this.changer({ journal: [...this.etat.journal.slice(1 - JOURNAL_MAXI), message] });
-  }
-
   visee(): Visee | null {
     return this.pointeur;
   }
 
   plan(): PlanDeTravail {
-    return this.etat.planFixe ?? this.vue.planDeFace(this.etat.demande?.base ?? this.dernierPoint);
+    return this.lire().planFixe ?? this.vue.planDeFace(this.lire().demande?.base ?? this.dernierPoint);
   }
 
   planFixe(): PlanDeTravail | null {
-    return this.etat.planFixe;
+    return this.lire().planFixe;
   }
 
   fixerPlan(planFixe: PlanDeTravail | null): void {
@@ -215,21 +157,11 @@ export class Session implements Poste {
   }
 
   reglages(): Reglages {
-    return this.etat.reglages;
+    return this.lire().reglages;
   }
 
   regler(x: Partial<Reglages>): void {
-    this.changer({ reglages: { ...this.etat.reglages, ...x } });
-  }
-
-  annuler(): void {
-    const l = this.depot.annuler();
-    this.dire(l === null ? 'Rien à annuler.' : `Annulé : ${l}.`);
-  }
-
-  retablir(): void {
-    const l = this.depot.retablir();
-    this.dire(l === null ? 'Rien à rétablir.' : `Rétabli : ${l}.`);
+    this.changer({ reglages: { ...this.lire().reglages, ...x } });
   }
 
   pressePapiers(): { readonly ids: readonly string[]; readonly base: Vec3 } | null {
@@ -245,7 +177,7 @@ export class Session implements Poste {
 
   /** Un clic. `v.sous` manque dans le vide. */
   cliquer(v: Visee, geste: Geste): void {
-    const d = this.etat.demande;
+    const d = this.lire().demande;
     this.pointeur = v;
     if (d && d.attend !== 'selection') {
       if (d.attend === 'valeur') return;
@@ -258,80 +190,25 @@ export class Session implements Poste {
 
   /** Une fenêtre tirée : des pièces, et les abouts qu'elle contient. */
   fenetre(d: Designation, geste: Geste): void {
-    const demande = this.etat.demande;
+    const demande = this.lire().demande;
     if (demande?.attend === 'abouts') return this.repondre({ type: 'abouts', designation: d });
     if (!demande || demande.attend === 'selection') this.prendre(d.pieces, geste);
-  }
-
-  private prendre(ids: Iterable<string>, geste: Geste): void {
-    const s = new Set(this.selection());
-    for (const id of ids) {
-      if (geste === 'retirer' || (geste === 'basculer' && s.has(id))) s.delete(id);
-      else s.add(id);
-    }
-    this.choisir(s);
   }
 
   /** Attrape des poignées ; elles se posent au clic suivant. */
   attraper(l: readonly Poignee[]): void {
     this.interrompre();
-    this.suivre('Poignée', (poste) => tirer(poste, l));
+    this.suivre('Poignée', () => tirer(this, l));
   }
 
-  /** Ce qui a été tapé, puis validé. Vide, c'est Entrée : la valeur proposée, ou la dernière commande au repos. */
-  taper(texte: string): void {
-    const t = texte.trim();
-    if (this.etat.demande) {
-      if (t !== '') this.dire(`${court(this.etat.demande.invite)} : ${t}`);
-      return this.repondre(t === '' ? { type: 'entree' } : { type: 'saisie', texte: t });
-    }
-    if (t === '') {
-      if (this.derniere) this.lancer(this.derniere.nom);
-      return;
-    }
-    const c = trouverCommande(t);
-    if (c) this.lancer(c.nom);
-    else if (/^(\?|AIDE|HELP)$/i.test(t)) this.aide();
-    else this.dire(`Commande inconnue : « ${t} ». Tapez ? pour la liste.`);
-  }
-
-  lancer(nom: string): void {
-    const c = commande(nom);
-    this.interrompre();
-    if (!c.discrete) this.derniere = c;
-    this.suivre(c.libelle, c.faire);
-  }
-
-  /** Celle que relance Entrée au repos. */
-  get derniereCommande(): Commande3d | null {
-    return this.derniere;
-  }
-
-  /** Un autre projet s'est ouvert : ni sélection, ni commande, ni plan ne lui appartiennent. Les réglages, si. */
-  vider(): void {
+  override vider(): void {
     this.dUnBloc(() => {
-      this.interrompre();
-      this.avant = [];
+      super.vider();
       this.papiers = null;
       this.dernierPoint = null;
       this.pointeur = null;
-      this.changer({ selection: [], journal: [], planFixe: null });
+      this.changer({ planFixe: null });
     });
-  }
-
-  /** Ctrl+Z : le dernier point d'un tracé en cours ; sinon la commande s'arrête, et la dernière modification se défait. */
-  revenir(): void {
-    if (this.etat.demande?.options?.some((o) => o.mot === 'U')) return this.taper('U');
-    this.interrompre();
-    this.annuler();
-  }
-
-  /** Échap : quitte la commande ; au repos, lâche la sélection. */
-  echapper(): void {
-    if (this.conversation) {
-      this.interrompre();
-      this.dire('Annulé.');
-    } else if (this.etat.selection.length > 0) this.choisir([]);
   }
 
   copierAuPressePapiers(): void {
@@ -340,65 +217,7 @@ export class Session implements Poste {
     this.papiers = { ids, base: coinBas(this.modele(), ids) };
     this.dire(`${ids.length} objet${ids.length > 1 ? 's' : ''} copié${ids.length > 1 ? 's' : ''}. Ctrl+V pour les poser.`);
   }
-
-  basculerOrtho(): void {
-    this.changer({ ortho: !this.etat.ortho });
-  }
-
-  basculerAccrochage(): void {
-    this.changer({ accrochage: !this.etat.accrochage });
-  }
-
-  /* ---------------- Le fil d'une commande ---------------- */
-
-  private suivre(nom: string, faire: Faire): void {
-    this.dUnBloc(() => {
-      this.changer({ commande: nom });
-      this.garder(nom, () => {
-        this.conversation = new Conversation(faire(this));
-      });
-      this.montrer();
-    });
-  }
-
-  private repondre(r: Reponse): void {
-    const c = this.conversation;
-    if (!c) return;
-    this.dUnBloc(() => {
-      this.garder(this.etat.commande ?? '', () => c.repondre(r));
-      this.montrer();
-    });
-  }
-
-  /** Une commande qui casse s'arrête et le dit ; ce qu'elle avait fait reste fait. */
-  private garder(nom: string, f: () => void): void {
-    try {
-      f();
-    } catch (e) {
-      this.conversation = null;
-      this.dire(`${nom} : interrompu (${e instanceof Error ? e.message : String(e)}).`);
-    }
-  }
-
-  private montrer(): void {
-    const demande = this.conversation?.demande ?? null;
-    if (!demande) this.conversation = null;
-    this.changer(demande ? { demande } : { demande: null, commande: null });
-  }
-
-  private interrompre(): void {
-    this.conversation?.abandonner();
-    this.conversation = null;
-    if (this.etat.demande) this.changer({ demande: null, commande: null });
-  }
-
-  private aide(): void {
-    for (const c of COMMANDES) if (!c.discrete) this.dire(`${c.alias[0] as string} — ${c.libelle} : ${c.aide}`);
-  }
 }
-
-/** « Déplacer — point de base » plutôt que toute l'invite et ses exemples. */
-const court = (invite: string): string => invite.replace(/ \[.*\]$/, '').replace(/ \(.*\)/, '').replace(/, ou .*$/, '');
 
 function existants(m: StructuralModel, ids: readonly string[]): readonly string[] {
   const lx = lexique(m);

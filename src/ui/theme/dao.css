@@ -1,0 +1,585 @@
+/*
+ * POSTE DE DESSIN — le même pour le modèle en 3D et pour les plans : les outils en
+ * haut, la vue, la ligne de commande dessous, la palette à droite. Des filets les
+ * séparent, pas des cartes : la vue garde toute la place.
+ */
+
+.dao-poste {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  container: dao / inline-size;
+}
+
+.dao {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr) 324px;
+  border: 1px solid var(--bord);
+  border-radius: 8px;
+  background: var(--fond-panneau);
+  /* La touche, dans tout l'écran : elle prend la largeur de sa lettre. */
+  --touche: 11px;
+}
+
+.dao kbd {
+  min-width: 0;
+  padding: 1px 5px;
+  font-size: var(--touche);
+  color: var(--texte-doux);
+}
+
+.dao > .dao-vue {
+  grid-area: 2 / 1;
+  border-block: 1px solid var(--bord);
+}
+
+/* ---- Icônes des commandes : à l'encre ce qui est là, en couleur ce que l'on fait ---- */
+
+.icone-commande {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.icone-commande .fait {
+  stroke: var(--accent);
+  stroke-width: 1.7;
+}
+
+.icone-commande .plein {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+
+.icone-commande .tirets {
+  stroke-dasharray: 1.8 2.4;
+  opacity: 0.75;
+}
+
+/* ---- Barre d'outils ---- */
+
+.dao-outils {
+  grid-area: 1 / 1 / 2 / -1;
+  position: relative;
+  /* L'explication d'un bouton descend sur la vue. */
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  padding: 4px 6px;
+}
+
+.dao-groupe {
+  display: flex;
+  padding: 0 5px;
+}
+
+.dao-groupe + .dao-groupe {
+  border-left: 1px solid var(--bord);
+}
+
+.dao-outil {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--texte);
+  cursor: pointer;
+}
+
+.dao-outil:hover:not(:disabled) {
+  background: var(--fond-alt);
+}
+
+.dao-outil[aria-pressed='true'] {
+  background: var(--accent-doux);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.dao-outil:disabled {
+  color: var(--bord-fort);
+  cursor: default;
+}
+
+.dao-outil:disabled .fait {
+  stroke: currentColor;
+}
+
+.dao-bulle {
+  position: absolute;
+  padding: 8px 11px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  border: 1px solid var(--bord-fort);
+  border-radius: 6px;
+  background: var(--fond-panneau);
+  box-shadow: var(--ombre-haute);
+  pointer-events: none;
+}
+
+.dao-bulle p {
+  margin: 0;
+  color: var(--texte-doux);
+}
+
+.dao-bulle p:first-child {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 3px;
+  color: var(--texte);
+}
+
+/* ---- Ligne de commande ---- */
+
+.dao-commande {
+  grid-area: 3 / 1;
+  position: relative;
+  z-index: 2;
+  /* ⚠ Hauteur fixe : si elle suivait l'invite, la vue changerait de taille à chaque question. */
+  height: 95px;
+  display: flex;
+  flex-direction: column;
+}
+
+.dao-journal {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 5px 12px 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--texte-doux);
+}
+
+.dao-journal p {
+  margin: 0;
+}
+
+.dao-journal .attention {
+  color: var(--alerte);
+}
+
+.dao-journal.ouvert {
+  position: absolute;
+  inset: auto 0 100% 0;
+  max-height: min(320px, 50vh);
+  overflow-y: auto;
+  padding: 10px 12px;
+  border-block: 1px solid var(--bord);
+  background: var(--fond-panneau);
+  box-shadow: var(--ombre-haute);
+}
+
+.dao-journal.ouvert .dao-mot {
+  position: sticky;
+  bottom: 0;
+}
+
+.dao-dialogue {
+  margin-top: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  padding: 4px 8px 5px 12px;
+  font-size: 13px;
+}
+
+.dao-invite {
+  margin: 0;
+}
+
+.dao-dialogue input {
+  flex: 1 1 130px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  font: 13px var(--mono);
+  border: 1px solid var(--bord-champ);
+  border-radius: 5px;
+  background: var(--fond);
+  color: var(--texte);
+}
+
+.dao-dialogue input::placeholder {
+  font-family: inherit;
+  color: var(--texte-doux);
+}
+
+.dao-dialogue input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.dao-options {
+  display: contents;
+}
+
+/* Un mot que l'on peut taper, et que l'on peut aussi cliquer. */
+.dao-mot {
+  padding: 3px 7px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.dao-mot:hover {
+  background: var(--accent-doux);
+}
+
+.dao-mot b {
+  font: 600 12px var(--mono);
+}
+
+.dao-suggestions {
+  position: absolute;
+  left: 8px;
+  bottom: 40px;
+  width: min(560px, calc(100% - 16px));
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--bord-fort);
+  border-radius: 7px;
+  background: var(--fond-panneau);
+  box-shadow: var(--ombre-haute);
+}
+
+.dao-suggestions li {
+  display: grid;
+  grid-template-columns: 20px minmax(6em, auto) 34px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.dao-suggestions li[aria-selected='true'] {
+  background: var(--accent-doux);
+}
+
+.dao-suggestions kbd {
+  text-align: center;
+}
+
+.dao-suggestions .aide {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--texte-doux);
+}
+
+/* ---- Barre d'état ---- */
+
+.dao-etat {
+  grid-area: 4 / 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 29px;
+  padding: 0 8px 0 12px;
+  border-top: 1px solid var(--bord);
+  border-radius: 0 0 0 7px;
+  background: var(--fond-alt);
+  font-size: 12px;
+  color: var(--texte-doux);
+}
+
+.dao-etat .ou {
+  /* Les chiffres changent sans cesse : la place ne bouge pas. */
+  flex: 0 1 auto;
+  min-width: 34ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+
+.dao-etat .quoi {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--texte);
+}
+
+.dao-etat button {
+  padding: 3px 8px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dao-etat button:hover {
+  color: var(--texte);
+}
+
+.dao-etat button[aria-pressed='true'] {
+  background: var(--accent-doux);
+  color: var(--accent);
+}
+
+.dao-etat label {
+  margin-left: 6px;
+  white-space: nowrap;
+}
+
+.dao-etat select {
+  height: 22px;
+  padding-block: 0;
+  font-size: 12px;
+}
+
+/* ---- Menu du clic droit ---- */
+
+.dao-menu {
+  position: absolute;
+  z-index: 4;
+  min-width: 216px;
+  padding: 4px;
+  border: 1px solid var(--bord-fort);
+  border-radius: 7px;
+  background: var(--fond-panneau);
+  box-shadow: var(--ombre-haute);
+}
+
+.dao-menu > div + div {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--bord);
+}
+
+.dao-menu button {
+  display: grid;
+  grid-template-columns: 18px 1fr auto;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--texte);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dao-menu button:hover,
+.dao-menu button:focus-visible {
+  outline: none;
+  background: var(--accent-doux);
+}
+
+/* ---- Palette ---- */
+
+.dao-palette {
+  grid-area: 2 / 2 / -1 / 3;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--bord);
+  border-left: 1px solid var(--bord);
+}
+
+.dao-palette > .segments {
+  margin: 8px 12px 0;
+}
+
+.dao-palette > .segments button {
+  flex: 1;
+  padding: 5px 8px;
+}
+
+.dao-palette .dao-a-revoir {
+  margin-left: 5px;
+  color: var(--alerte);
+}
+
+.segments button[aria-pressed='true'] .dao-a-revoir {
+  color: inherit;
+}
+
+.dao-palette-corps {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 14px 18px;
+}
+
+.dao-palette .note {
+  margin: 8px 0;
+}
+
+.dao-choix {
+  margin-bottom: 10px;
+}
+
+.dao-choix h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.dao-choix p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--texte-doux);
+}
+
+.dao-choix select {
+  width: 100%;
+}
+
+.dao-palette .dao-mot {
+  padding: 2px 5px;
+  margin-inline: -5px;
+  text-align: left;
+}
+
+.dao-rubrique:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+.dao-rubrique {
+  margin-top: 14px;
+  padding-top: 11px;
+  border-top: 1px solid var(--bord);
+}
+
+.dao-rubrique h4 {
+  margin: 0 0 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Une palette se lit d'un coup d'œil : des champs bas, et des lignes serrées. */
+.dao-palette :is(select, input:not([type='checkbox'])) {
+  height: 26px;
+  padding-block: 0;
+  border-radius: 5px;
+  font-size: 12.5px;
+}
+
+.dao-palette dl.paires {
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.dao-case {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--texte-doux);
+}
+
+
+.dao-palette-corps > button.plat,
+.dao-rubrique > button.plat {
+  margin-top: 12px;
+}
+
+/* ---- Écran étroit : la palette passe dessous, les outils sur une bande que l'on fait glisser ---- */
+
+@container dao (max-width: 860px) {
+  .dao {
+    overflow-y: auto;
+    /* ⚠ La palette a sa part, et défile : si elle suivait ce que l'on choisit, la vue sauterait à chaque clic. */
+    grid-template: max-content minmax(220px, 1fr) max-content max-content minmax(190px, 36%) / minmax(0, 1fr);
+  }
+
+  .dao-commande {
+    height: 62px;
+  }
+
+  .dao-journal:not(.ouvert) p:not(:last-child) {
+    display: none;
+  }
+
+  .dao-outils {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .dao-outil {
+    width: 40px;
+    height: 40px;
+  }
+
+  .dao-bulle {
+    display: none;
+  }
+
+  .dao-palette {
+    grid-area: 5 / 1;
+    border-left: none;
+  }
+
+  .dao-etat {
+    flex-wrap: wrap;
+  }
+
+  .dao-etat .ou {
+    min-width: 0;
+  }
+
+  .dao-suggestions li {
+    grid-template-columns: 20px 1fr 34px;
+  }
+
+  .dao-suggestions .aide {
+    display: none;
+  }
+}
+
+/* Un téléphone : la question, ses réponses, puis la ligne, chacune à sa place. */
+@container dao (max-width: 560px) {
+  .dao-commande {
+    height: 92px;
+  }
+
+  .dao-commande.occupee .dao-journal:not(.ouvert) {
+    display: none;
+  }
+
+  .dao-invite,
+  .dao-options {
+    flex: 1 0 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .dao-options {
+    display: flex;
+    margin-inline: -7px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+}

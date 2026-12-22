@@ -222,7 +222,7 @@ function Grugeages({ session, b }: { session: Session; b: Member }): JSX.Element
             <span>
               {NOM_DU_COTE[e.side]}, {num(e.s1 - e.s0)} × {num(e.depth)} mm {e.depuis === 'fin' ? 'à la fin' : 'au départ'}
             </span>
-            <button type="button" className="mot3d" onClick={() => void session.executer('Refermer un grugeage', (p) => degruger(p, b.id, k))}>
+            <button type="button" className="dao-mot" onClick={() => void session.executer('Refermer un grugeage', (p) => degruger(p, b.id, k))}>
               Refermer
             </button>
           </li>
