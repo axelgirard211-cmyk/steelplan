@@ -73,3 +73,28 @@ describe('échelle des plans de pièce et d’assemblage', () => {
     });
   }
 });
+
+describe('section percée', () => {
+  for (const g of TEMPLATES) {
+    it(`${g.id} : la section se lit mieux que la vue d’où elle sort`, () => {
+      // La section d'une membrure de ferme sortait au 1:20 — 6 mm de haut — sous une
+      // élévation au 1:10 : la planche réservait la place de cotes qu'elle n'a pas.
+      const p = g.build();
+      const model = buildProject(p);
+      const petites: string[] = [];
+      let lues = 0;
+      for (const s of buildSheets(model, p, buildBom(p, model), runChecks(p, model)).filter((x) => x.kind === 'debit')) {
+        const titre = s.scene.entities.flatMap((e) => (e.kind === 'texte' && e.texte.startsWith('SECTION') ? [e.texte] : []))[0];
+        if (!titre) continue;
+        lues++;
+        const d = Number(titre.split('1:')[1]);
+        const m = model.members.find((x) => `debit-${x.mark}` === s.id);
+        const profil = getProfile(m?.profileId ?? '');
+        const h = Math.max(profil.h, profil.b) / d;
+        if (d > s.echelle || h < 15) petites.push(`${s.id} : 1:${d} sous une vue au 1:${s.echelle}, ${h.toFixed(0)} mm`);
+      }
+      expect(lues).toBeGreaterThan(0);
+      expect(petites).toEqual([]);
+    });
+  }
+});

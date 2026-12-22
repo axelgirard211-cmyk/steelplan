@@ -109,6 +109,29 @@ export function poserAuMieux(s: DrawScene, essais: readonly ((brouillon: DrawSce
   if (choisi) s.fusionner(choisi);
 }
 
+/**
+ * Écarte une file de textes d'au moins `ecart`, au plus près des positions
+ * demandées (croissantes), sans descendre sous `mini`.
+ *
+ * ⚠ Un paquet trop serré s'ouvre DES DEUX CÔTÉS. Repousser chaque nombre après le
+ * précédent faisait dériver toute la file du même côté : sur la section d'un
+ * poteau, la cote du premier trou se lisait en face du troisième.
+ */
+export function etaler(positions: readonly number[], ecart: number, mini = -Infinity): number[] {
+  // Ramenés les uns contre les autres, les textes doivent rester dans l'ordre : deux
+  // paquets qui se dépassent n'en font plus qu'un, à leur position moyenne.
+  const paquets: { somme: number; n: number }[] = [];
+  positions.forEach((p, i) => {
+    let q = { somme: p - i * ecart, n: 1 };
+    for (let avant = paquets[paquets.length - 1]; avant && avant.somme / avant.n > q.somme / q.n; avant = paquets[paquets.length - 1]) {
+      q = { somme: q.somme + avant.somme, n: q.n + avant.n };
+      paquets.pop();
+    }
+    paquets.push(q);
+  });
+  return paquets.flatMap((q) => Array.from({ length: q.n }, () => Math.max(mini, q.somme / q.n))).map((u, i) => u + i * ecart);
+}
+
 /** Côté d'un carreau (mm papier) : de l'ordre d'une étiquette. */
 const CARREAU = 12;
 

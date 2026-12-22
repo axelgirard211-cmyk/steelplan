@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { poserAuMieux } from '../encombrement';
+import { etaler, poserAuMieux } from '../encombrement';
 import { DrawScene, pt } from '../scene';
 
 /** ÉCRIRE LÀ OÙ IL RESTE DE LA PLACE — l'ordre des essais dit la préférence. */
@@ -46,5 +46,30 @@ describe('poser au mieux', () => {
     const s = new DrawScene();
     poserAuMieux(s, [ecrire(98, 0), ecrire(30, 0)], { min: pt(0, -10), max: pt(100, 10) });
     expect(abscisseDe(s)).toBe(30);
+  });
+});
+
+describe('étaler une file de nombres', () => {
+  it('ne bouge pas ceux qui ont leur place', () => {
+    expect(etaler([0, 5, 12], 3)).toEqual([0, 5, 12]);
+  });
+
+  it('ouvre un paquet serré des deux côtés', () => {
+    // Les quatre trous d'un appui de panne, au 1:20 : tous les nombres filaient à
+    // droite, et l'on lisait 74, 50 et 38 en face des mauvais trous.
+    const t = etaler([-3.7, -1.9, 1.9, 3.7], 3);
+    expect(t.map((x) => Math.round(x * 100) / 100)).toEqual([-4.5, -1.5, 1.5, 4.5]);
+  });
+
+  it('laisse en place le voisin que le paquet n’atteint pas', () => {
+    expect(etaler([10, 10, 20], 2)).toEqual([9, 11, 20]);
+  });
+
+  it('entraîne le voisin que le paquet atteint', () => {
+    expect(etaler([10, 10, 12], 3).map((x) => Math.round(x * 1000) / 1000)).toEqual([7.667, 10.667, 13.667]);
+  });
+
+  it('ne descend pas sous la borne donnée', () => {
+    expect(etaler([1, 2, 30], 3, 2.6)).toEqual([2.6, 5.6, 30]);
   });
 });

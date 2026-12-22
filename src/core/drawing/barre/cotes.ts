@@ -1,10 +1,11 @@
 import { decimal } from '../../math/nombre';
 import { roundMm } from '../../math/tolerance';
 import { coteLineaire } from '../dimension';
-import { poserAuMieux } from '../encombrement';
+import { etaler, poserAuMieux } from '../encombrement';
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import type { Axial } from './axial';
 import { ECART_LISIBLE } from './axial';
+import { nombreDeTrace } from './trace';
 import type { Vue } from './vue';
 
 /**
@@ -49,14 +50,14 @@ export function cotesCumulees(
   const xMax = Math.max(origine.x, ...uniques.map((p) => p.vise.x));
   s.ligne(pt(origine.x, yO), pt(xMax, yO), 'cotation');
 
-  let xTexte = -Infinity;
-  for (const p of uniques) {
+  // Deux abscisses trop proches pour deux nombres : ils s'écartent, sur un renvoi.
+  const textes = etaler(uniques.map((p) => p.vise.x), ECART_LISIBLE);
+  for (const [i, p] of uniques.entries()) {
     const x = p.vise.x;
+    const xt = textes[i] as number;
     // Ligne d'attache, de la vue jusqu'à la ligne de cote.
     s.ligne(pt(x, p.vise.y - sens * 1.5), pt(x, yO + sens * 0.8), 'cotation');
-    // Le texte se range à droite du précédent s'il le toucherait.
-    const xt = Math.max(x, xTexte + ECART_LISIBLE);
-    if (xt > x + 0.05) {
+    if (Math.abs(xt - x) > 0.05) {
       s.ligne(pt(x, yO + sens * 0.8), pt(xt, yO + sens * 2.4), 'cotation');
     }
     s.texte(pt(xt + 0.7, yO + sens * 2.4), decimal(p.s - origine.s, 0), {
@@ -65,7 +66,6 @@ export function cotesCumulees(
       ancrage: sens > 0 ? 'gauche' : 'droite',
       ligneDeBase: 'milieu',
     });
-    xTexte = xt;
   }
   // Encombrement de la cotation : la ligne, plus la hauteur du plus long texte.
   const long = Math.max(...uniques.map((p) => decimal(p.s - origine.s, 0).length));
@@ -97,18 +97,14 @@ export function chaineTransversale(
   const x0 = xCote;
   const yDe = (t: number): number => v.P(sCote, t).y;
   s.ligne(pt(x0, yDe(v.tMin)), pt(x0, yDe(v.tMax)), 'cotation');
-  let dernier = -Infinity;
-  for (let i = 0; i < bornes.length; i++) {
-    const y = yDe(bornes[i] as number);
-    s.ligne(pt(x0 - 1, y - 1), pt(x0 + 1, y + 1), 'cotation');
-    if (i === 0) continue;
-    const a = bornes[i - 1] as number;
-    const b = bornes[i] as number;
-    if (b - a < 0.5) continue;
-    // Les textes trop proches s'écartent vers le haut, sans jamais se toucher.
-    const yt = Math.max((yDe(a) + yDe(b)) / 2, dernier + 2.2);
-    s.texte(pt(x0 - 1.6, yt), `${roundMm(b - a)}`, { hauteur: 1.8, ancrage: 'droite', ligneDeBase: 'milieu' });
-    dernier = yt;
+  for (const y of bornes.map(yDe)) s.ligne(pt(x0 - 1, y - 1), pt(x0 + 1, y + 1), 'cotation');
+  const intervalles = bornes.slice(1).flatMap((b, i) => {
+    const a = bornes[i] as number;
+    return b - a < 0.5 ? [] : [{ valeur: b - a, y: (yDe(a) + yDe(b)) / 2 }];
+  });
+  const textes = etaler(intervalles.map((q) => q.y), 2.2);
+  for (const [i, q] of intervalles.entries()) {
+    s.texte(pt(x0 - 1.6, textes[i] as number), nombreDeTrace(q.valeur), { hauteur: 1.8, ancrage: 'droite', ligneDeBase: 'milieu' });
   }
   // Lignes d'attache horizontales, des trous à la chaîne.
   for (const t of ts) {

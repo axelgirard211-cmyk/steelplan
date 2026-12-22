@@ -3,7 +3,7 @@ import { hole, type Hole } from '../../geometry/holes';
 import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { add, dot, normalize, scale, sub, v3, EZ, type Vec3 } from '../../math/vec3';
-import { holeDiameter, minEdgeDistance, tigeDAncrage, type BoltSpec } from '../../model/connections';
+import { entraxeDesBoulons, holeDiameter, minEdgeDistance, tigeDAncrage, type BoltSpec } from '../../model/connections';
 import { buildingLength } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { ailesBoulonnees } from '../../model/trusquinage';
@@ -58,7 +58,7 @@ export function attachesDeChevetres(
   const bolt = p.connections.secondaryBolt;
   const d0 = holeDiameter(bolt);
   const pince = Math.max(2 * d0, minEdgeDistance(bolt));
-  const entraxe = 3 * d0;
+  const entraxe = entraxeDesBoulons(bolt);
   const t = p.connections.gusset.thickness;
 
   for (const mo of montants) {

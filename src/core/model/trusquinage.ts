@@ -25,6 +25,15 @@ export interface AileBoulonnee {
  */
 const JEU_AU_CONGE = 3;
 
+/**
+ * Cote entière la plus proche de celle voulue, entre l'assise de la rondelle et la
+ * pince du bord ; au milieu des deux quand l'une passe avant l'autre.
+ */
+function auMillimetre(voulue: number, assise: number, limite: number): number {
+  const [mini, maxi] = [Math.ceil(assise), Math.floor(limite)];
+  return mini <= maxi ? Math.min(maxi, Math.max(mini, Math.round(voulue))) : Math.round((assise + limite) / 2);
+}
+
 /** Les deux ailes d'un profil de façade, celle des z positifs d'abord ; aucune pour un tube ou une cornière. */
 export function ailesBoulonnees(pr: Profile, bolt: BoltSpec): readonly AileBoulonnee[] {
   const pince = minEdgeDistance(bolt);
@@ -33,26 +42,25 @@ export function ailesBoulonnees(pr: Profile, bolt: BoltSpec): readonly AileBoulo
       const assise = pr.tw / 2 + pr.r + rayonDeRondelle(bolt);
       const limite = pr.b / 2 - pince;
       const loge = assise <= limite;
-      const demiMm = (v: number): number => Math.floor(2 * v + 0.5) / 2;
-      const y = loge ? Math.min(demiMm(assise + JEU_AU_CONGE), Math.floor(2 * limite) / 2) : (assise + limite) / 2;
+      const y = auMillimetre(assise + JEU_AU_CONGE, assise, limite);
       return [{ z: pr.h / 2, ys: [y, -y], loge }, { z: -pr.h / 2, ys: [y, -y], loge }];
     }
     case 'U': {
       // Au milieu de l'aile, ou plus loin de l'âme si le congé n'y laisse pas asseoir la rondelle.
-      const duDos = Math.max(pr.b / 2, pr.tw + pr.r + rayonDeRondelle(bolt));
-      const ys = [duDos - pr.cy];
-      const loge = pr.b - duDos >= pince;
+      const assise = pr.tw + pr.r + rayonDeRondelle(bolt);
+      const loge = pr.b - Math.max(pr.b / 2, assise) >= pince;
+      const ys = [auMillimetre(pr.b / 2, assise, pr.b - pince) - pr.cy];
       return [{ z: pr.h / 2, ys, loge }, { z: -pr.h / 2, ys, loge }];
     }
     case 'C':
     case 'Z': {
       // Au milieu du plat, entre l'âme et le bord tombé. La cote se compte du centre
       // de gravité, et l'aile haute d'un Z part à l'opposé de la basse.
-      const haute = pr.shape === 'C' ? (pr.t + pr.aile2) / 2 : (pr.t - pr.aile2) / 2;
+      const haute = Math.round(pr.shape === 'C' ? (pr.t + pr.aile2) / 2 : (pr.t - pr.aile2) / 2);
       const loge = Math.min(pr.aile, pr.aile2) / 2 - pr.t >= rayonDeRondelle(bolt);
       return [
         { z: pr.h - pr.cz, ys: [haute - pr.cy], loge },
-        { z: -pr.cz, ys: [(pr.t + pr.aile) / 2 - pr.cy], loge },
+        { z: -pr.cz, ys: [Math.round((pr.t + pr.aile) / 2) - pr.cy], loge },
       ];
     }
     default:

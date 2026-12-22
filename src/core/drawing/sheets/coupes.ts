@@ -5,8 +5,10 @@ import { contourDeTrou } from '../../geometry/holes';
 import { fibreAbscissa, memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline, type Pt2 } from '../../geometry/section';
 import { add, dot, scale } from '../../math/vec3';
+import { nombreDeTrace } from '../barre/trace';
 import { dansLaBarre } from '../barre/vue';
 import { bulleRepere } from '../dimension';
+import { etaler } from '../encombrement';
 import { ECHELLES } from '../scale';
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import { symboleSoudure } from '../weldSymbol';
@@ -377,6 +379,9 @@ function aLAbout(e: ElementFabrication, c: Coupe): boolean {
   );
 }
 
+/** Entre deux nombres de 1,8 mm écrits côte à côte (mm papier). */
+const ECART_DES_NOMBRES = 2.6;
+
 /**
  * Cotes en ordonnées depuis l'axe du profil : une ligne d'attache par valeur,
  * la valeur ABSOLUE écrite près de la ligne de cote — le traceur pointe de part
@@ -405,14 +410,17 @@ export function ordonnees(
     s.ligne(pt(ligne, extremes[0] as number), pt(ligne, extremes[1] as number), 'cotation');
     s.cercle(pt(ligne, o), 0.8, 'cotation');
   }
-  let dernier = -Infinity;
-  for (const v of [...vals].sort((a, b) => pos(a) - pos(b))) {
+  const rangees = [...vals].sort((a, b) => pos(a) - pos(b));
+  const textes = etaler(rangees.map(pos), ECART_DES_NOMBRES);
+  for (const [i, v] of rangees.entries()) {
     const p = papierDe(v);
     const q = pos(v);
-    const t = Math.max(q, dernier + 3);
+    const t = textes[i] as number;
+    const ecarte = Math.abs(t - q) > 0.05;
     if (sens === 'h') {
       s.ligne(pt(q, p.y + cote), pt(q, ligne - cote * 0.8), 'cotation');
-      s.texte(pt(t + 0.6, ligne + cote * 1.6), `${Math.abs(v)}`, {
+      if (ecarte) s.ligne(pt(q, ligne), pt(t, ligne + cote * 1.4), 'cotation');
+      s.texte(pt(t + 0.6, ligne + cote * 1.6), nombreDeTrace(v), {
         hauteur: 1.8,
         rotation: 90,
         ancrage: cote < 0 ? 'droite' : 'gauche',
@@ -420,13 +428,13 @@ export function ordonnees(
       });
     } else {
       s.ligne(pt(p.x - cote, q), pt(ligne + cote * 0.8, q), 'cotation');
-      s.texte(pt(ligne + cote * 1.4, t), `${Math.abs(v)}`, {
+      if (ecarte) s.ligne(pt(ligne, q), pt(ligne + cote * 1.2, t), 'cotation');
+      s.texte(pt(ligne + cote * 1.4, t), nombreDeTrace(v), {
         hauteur: 1.8,
         ancrage: cote < 0 ? 'droite' : 'gauche',
         ligneDeBase: 'milieu',
       });
     }
-    dernier = t;
   }
 }
 

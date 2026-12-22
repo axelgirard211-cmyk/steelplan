@@ -43,6 +43,15 @@ export function minEdgeDistance(b: BoltSpec): number {
   return 1.2 * holeDiameter(b);
 }
 
+/**
+ * Entraxe usuel de deux boulons : trois diamètres de trou, porté au nombre PAIR de
+ * millimètres au-dessus. ⚠ 3 × 13 = 39 posait chaque trou d'une semelle à 19,5 mm de
+ * l'axe : le traceur lisait « 19 » d'un côté et « 20 » de l'autre.
+ */
+export function entraxeDesBoulons(b: BoltSpec): number {
+  return 2 * Math.ceil(1.5 * holeDiameter(b));
+}
+
 export function minPitch(b: BoltSpec): number {
   return 2.2 * holeDiameter(b);
 }

@@ -2,7 +2,7 @@ import { getProfile } from '../../catalog/index';
 import { EN_ATTENTE, hole, type Hole } from '../../geometry/holes';
 import { memberFrame, sectionPointAt, type Member } from '../../geometry/member';
 import { dot, sub, type Vec3 } from '../../math/vec3';
-import { holeDiameter, minEdgeDistance, rayonDeRondelle, type BoltSpec } from '../../model/connections';
+import { entraxeDesBoulons, holeDiameter, minEdgeDistance, rayonDeRondelle, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import { ailesBoulonnees, type AileBoulonnee } from '../../model/trusquinage';
 
@@ -135,7 +135,7 @@ function positionsDesBoulons(
   bolt: BoltSpec,
 ): number[] {
   const d0 = holeDiameter(bolt);
-  const entraxe = 3 * d0;
+  const entraxe = entraxeDesBoulons(bolt);
   const f = memberFrame(li);
   const extremite = bout === 'start' ? li.start : li.end;
   const sens = bout === 'start' ? 1 : -1;

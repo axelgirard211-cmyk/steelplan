@@ -12,6 +12,7 @@ import { roundMm } from '../../math/tolerance';
 import { biaiseDansLesSemelles, coterBiais, noterEquerres } from '../barre/angles';
 import { miseEnPageAxiale, type Axial, type Interet } from '../barre/axial';
 import { chaineTransversale, coteDeLongueur, cotesCumulees, noterExtremes } from '../barre/cotes';
+import { traceEnTravers } from '../barre/trace';
 import {
   dessinerVue,
   encombrementSection,
@@ -20,7 +21,7 @@ import {
   transversale,
   type Face,
 } from '../barre/vue';
-import { dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '../layout';
+import { coinLibre, dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '../layout';
 import { choisirEchelle, ECHELLES } from '../scale';
 import { ordonnees } from './coupes';
 import { DrawScene, pt, type Bbox, type Pt } from '../scene';
@@ -165,19 +166,12 @@ export function sheetDebit(m: Member, opts: DebitOptions): Sheet {
   /* ---------------- Bandeau : fiche, section, repère ---------------- */
   /*
    * La SECTION en grand, avec l'axe de chaque perçage, coté en travers depuis
-   * l'axe du profil : les pinces que le perceur trace avant de pointer. Sur la
+   * sa ligne de trace : ce que le perceur reporte avant de pointer. Sur la
    * vue de dessus, elles n'étaient qu'une chaîne au premier groupe de trous.
-   * À droite des vues s'il y a la place, dessous sinon ; la petite section du
-   * bandeau ne reste que faute de mieux.
+   * La petite section du bandeau ne reste que faute de place pour celle-là.
    */
-  const xVues = xOrigine + ax.longueur + 24;
-  const aDroite = fenetre.max.x - xVues >= 70;
-  const zoneSection: Bbox | null = aDroite
-    ? { min: pt(xVues, fenetre.min.y + 4), max: pt(fenetre.max.x - 2, fenetre.max.y - BANDEAU) }
-    : y - fenetre.min.y >= 46
-      ? { min: pt(fenetre.min.x + 4, fenetre.min.y + 2), max: pt(fenetre.min.x + 150, y - 2) }
-      : null;
-  if (m.holes.length > 0 && zoneSection) dessinerSectionPercee(s, m, zoneSection);
+  const section = m.holes.length > 0 ? placeDeLaSection(m, format, xOrigine + ax.longueur + 24, y) : null;
+  if (section && section.d <= ax.echelle) dessinerSectionPercee(s, m, section.zone, section.d);
   else dessinerSection(s, m, fenetre, ax.echelle);
   ficheTechnique(s, m, opts.quantite, fenetre, l.axis, l.max);
   const cartouche: CartoucheData = {
@@ -280,57 +274,92 @@ export function dessinerSection(
 }
 
 /**
- * Section de la pièce à grande échelle, avec l'axe de chaque perçage dans sa
- * paroi et ses positions en travers, cotées depuis l'axe du profil.
+ * Où dessiner la section percée : à droite des vues, sous elles, ou dans le coin
+ * que le cartouche laisse à gauche — là où elle est la plus grande. Null si elle ne
+ * serait lisible nulle part.
  */
-function dessinerSectionPercee(s: DrawScene, m: Member, zone: Bbox): void {
+function placeDeLaSection(m: Member, format: SheetFormat, xDroite: number, yBas: number): { zone: Bbox; d: number } | null {
+  const f = fenetreDe(format);
+  const coin = coinLibre(format);
+  const zones: Bbox[] = [
+    { min: pt(xDroite, f.min.y), max: pt(f.max.x - 2, f.max.y - BANDEAU) },
+    { min: pt(f.min.x + 2, f.min.y), max: pt(f.min.x + 150, yBas) },
+    ...(coin ? [{ min: pt(f.min.x + 2, coin.min.y), max: pt(coin.max.x, yBas) }] : []),
+  ];
+  const lisibles = zones.flatMap((zone) => {
+    const d = echelleDeSection(m, zone);
+    return d === null ? [] : [{ zone, d }];
+  });
+  return lisibles.sort((a, b) => a.d - b.d)[0] ?? null;
+}
+
+/** Place des cotes en travers autour de la section, là seulement où il y a des trous à coter. */
+function margesDeSection(m: Member): { haut: number; bas: number; gauche: number; droite: number } {
+  const semelle = (haute: boolean): boolean => m.holes.some((h) => h.through === 'z' && h.at.z >= 0 === haute);
+  return {
+    // Le titre au-dessus, puis la ligne de cote et ses nombres écrits debout.
+    haut: 8 + (semelle(true) ? 13 : 4),
+    bas: semelle(false) ? 13 : 4,
+    // Sous les vues, la section s'aligne sur leur about d'origine.
+    gauche: MARGE_GAUCHE - 2,
+    droite: 5,
+  };
+}
+
+/** Échelle normalisée de la section dans cette zone ; null si elle n'y serait qu'une tache. */
+function echelleDeSection(m: Member, zone: Bbox): number | null {
   const profil = getProfile(m.profileId);
-  const contour = sectionOutline(profil, 8);
+  const marge = margesDeSection(m);
+  const d = ECHELLES.find(
+    (k) =>
+      profil.b / k <= zone.max.x - zone.min.x - marge.gauche - marge.droite &&
+      profil.h / k <= zone.max.y - zone.min.y - marge.haut - marge.bas,
+  );
+  return d !== undefined && Math.max(profil.h, profil.b) / d >= 15 ? d : null;
+}
+
+/**
+ * Section de la pièce à grande échelle, avec l'axe de chaque perçage dans sa
+ * paroi et ses positions en travers, cotées depuis sa ligne de trace.
+ */
+function dessinerSectionPercee(s: DrawScene, m: Member, zone: Bbox, d: number): void {
+  const contour = sectionOutline(getProfile(m.profileId), 8);
   const ys = contour.outer.map((q) => q.y);
   const zs = contour.outer.map((q) => q.z);
   const [y0, y1, z0, z1] = [Math.min(...ys), Math.max(...ys), Math.min(...zs), Math.max(...zs)];
-  const largeur = zone.max.x - zone.min.x - 34;
-  const hauteur = zone.max.y - zone.min.y - 44;
-  const d = ECHELLES.find((k) => (y1 - y0) / k <= largeur && (z1 - z0) / k <= hauteur) ?? 20;
-  const cx = zone.min.x + 22 + (largeur - (y1 - y0) / d) / 2 - y0 / d;
-  const cy = zone.min.y + 18 + (hauteur - (z1 - z0) / d) / 2 - z0 / d;
+  const marge = margesDeSection(m);
+  const cx = zone.min.x + marge.gauche - y0 / d;
+  const cy = zone.max.y - marge.haut - z1 / d;
   const P = (y: number, z: number): Pt => pt(cx + y / d, cy + z / d);
   const ext = contour.outer.map((q) => P(q.y, q.z));
   const creux = contour.holes.map((r) => r.map((q) => P(q.y, q.z)));
   s.hachure(ext, creux, 1.4, 45);
   s.polyligne(ext, true, 'contour');
   for (const r of creux) s.polyligne(r, true, 'contour');
-  s.ligne(pt(P(y0, 0).x - 3, P(0, 0).y), pt(P(y1, 0).x + 3, P(0, 0).y), 'axe');
-  s.ligne(pt(P(0, 0).x, P(0, z0).y - 3), pt(P(0, 0).x, P(0, z1).y + 3), 'axe');
+  // La ligne de trace : l'axe d'un I, le talon d'une cornière — celle que l'on marque.
+  const trace = traceEnTravers(m);
+  const { origine } = trace;
+  s.ligne(pt(P(y0, 0).x - 3, P(0, origine.z).y), pt(P(y1, 0).x + 3, P(0, origine.z).y), 'axe');
+  s.ligne(pt(P(origine.y, 0).x, P(0, z0).y - 3), pt(P(origine.y, 0).x, P(0, z1).y + 3), 'axe');
 
   // Axe de chaque position de perçage, à travers sa paroi.
-  const enHauteur = new Set<number>();
   for (const h of m.holes) {
     if (h.through === 'z') {
-      const a = P(h.at.y, h.at.z >= 0 ? z1 + 4 : z0 - 4);
-      const b = P(h.at.y, h.at.z >= 0 ? z1 - 24 : z0 + 24);
-      s.ligne(a, b, 'axe');
+      s.ligne(P(h.at.y, h.at.z >= 0 ? z1 + 4 : z0 - 4), P(h.at.y, h.at.z >= 0 ? z1 - 24 : z0 + 24), 'axe');
     } else {
       // Arrêté avant la colonne des cotes : à grande échelle, l'axe les barrait.
       const dehors = Math.min(24, 4 * d);
       const versLeBord = h.at.y <= (y0 + y1) / 2 ? -1 : 1;
       s.ligne(P(h.at.y + versLeBord * dehors, h.at.z), P(h.at.y - versLeBord * 24, h.at.z), 'axe');
-      enHauteur.add(Math.round(h.at.z));
     }
   }
-  const o = P(0, 0);
+  const o = P(origine.y, origine.z);
   // Trous de la semelle haute cotés au-dessus, de la semelle basse au-dessous :
   // une seule ligne mêlait les deux, et l'on ne savait plus quelle cote allait où.
-  const haut = [...new Set(m.holes.filter((h) => h.through === 'z' && h.at.z >= 0).map((h) => Math.round(h.at.y)))];
-  const bas = [...new Set(m.holes.filter((h) => h.through === 'z' && h.at.z < 0).map((h) => Math.round(h.at.y)))];
-  ordonnees(s, haut.sort((a, b) => a - b), (v) => P(v, z1), o, P(0, z1).y + 7, 'h', 1);
-  ordonnees(s, bas.sort((a, b) => a - b), (v) => P(v, z0), o, P(0, z0).y - 7, 'h');
-  ordonnees(s, [...enHauteur].sort((a, b) => a - b), (v) => P(y0, v), o, P(y0, 0).x - 6, 'v');
-  s.texte(pt((zone.min.x + zone.max.x) / 2, zone.max.y - 4), `SECTION — perçages en travers, depuis l’axe — 1:${d}`, {
-    hauteur: 2.2,
-    gras: true,
-    ancrage: 'centre',
-  });
+  ordonnees(s, trace.haut, (v) => P(origine.y + v, z1), o, P(0, z1).y + 7, 'h', 1);
+  ordonnees(s, trace.bas, (v) => P(origine.y + v, z0), o, P(0, z0).y - 7, 'h');
+  ordonnees(s, trace.ame, (v) => P(y0, origine.z + v), o, P(y0, 0).x - 6, 'v');
+  s.texte(pt(zone.min.x, zone.max.y - 3), `SECTION — perçages en travers, depuis ${trace.nom} — 1:${d}`, { hauteur: 2.2, gras: true });
 }
 
 /** Bloc d'identification de la pièce, en haut à gauche de la feuille. */

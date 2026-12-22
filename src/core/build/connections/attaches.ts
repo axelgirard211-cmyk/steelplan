@@ -2,7 +2,7 @@ import { getProfile } from '../../catalog/index';
 import { EN_ATTENTE, hole, type Hole } from '../../geometry/holes';
 import { memberFrame, type Member } from '../../geometry/member';
 import { add, dot, scale, sub, type Vec3 } from '../../math/vec3';
-import { holeDiameter, minEdgeDistance } from '../../model/connections';
+import { entraxeDesBoulons, holeDiameter, minEdgeDistance } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import { distanceAuSegment, longueurAxe, pointSurLAxe } from './geom';
 
@@ -44,7 +44,7 @@ export function semelleInferieure(
   }
   if (profil.shape === 'Z' || profil.shape === 'C') {
     // L'aile basse du catalogue est la plus large, et part vers les y positifs.
-    return { z: -profil.cz, yCentre: (profil.t + profil.aile) / 2 - profil.cy };
+    return { z: -profil.cz, yCentre: Math.round((profil.t + profil.aile) / 2) - profil.cy };
   }
   return null;
 }
@@ -56,7 +56,7 @@ export function attachesDePannes(
 ): void {
   if (!p.secondary.purlins.enabled) return;
   const bolt = p.connections.secondaryBolt;
-  const entraxe = 3 * holeDiameter(bolt);
+  const entraxe = entraxeDesBoulons(bolt);
 
   // ⚠ Une pince est indispensable : un boulon posé à l'about même déchirerait la
   // semelle, et de toute façon aucun outil ne perce à 0 mm du bout d'une barre.
