@@ -319,6 +319,8 @@ export function chargerModele(
   p: ProjectParams,
   q: ActionIntensities,
   comb: Combination,
+  /** `parfait` : une action seule, sans l'imperfection qui accompagne une combinaison. */
+  aplomb: 'defaut' | 'parfait' = 'defaut',
 ): Frame2dInput {
   const g = (a: ActionId): number => comb.factors[a] ?? 0;
   const b = fm.tributary; // largeur reprise (mm)
@@ -398,6 +400,8 @@ export function chargerModele(
     supports: fm.supports,
     nodalLoads: new Map(),
   };
+
+  if (aplomb === 'parfait') return brut;
 
   /*
    * ⚠ IMPERFECTION D'APLOMB, EN 1993-1-1 § 5.3.2. Elle manquait entièrement.

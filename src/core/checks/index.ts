@@ -7,7 +7,7 @@ import {
   type Frame2dResult,
   type Node2,
 } from '../analysis/frame2d';
-import { combinaisonsSecondaires, combinations, intensities, type CasNeige, type Combination } from '../analysis/loadCases';
+import { actionsElementaires, combinaisonsSecondaires, combinations, intensities, type CasNeige, type Combination } from '../analysis/loadCases';
 import { chargesClimatiques, modeleDeCharges } from '../climat/index';
 import { casDeVent } from '../climat/zonesVent';
 import type { StructuralModel } from '../build/types';
@@ -21,7 +21,7 @@ import { cmDepuisDiagramme, type TronconMoment } from './interaction';
 import { effortsAuxNoeuds, verifierAssemblages, type EffortsDuPortique } from './assemblages/index';
 import { sensibilite, type SensibiliteSecondOrdre } from '../analysis/secondOrdre';
 import { EnveloppeReactions } from './reactions';
-import { checkSecondary } from './secondary';
+import { checkSecondary, reactionsDePalees } from './secondary';
 import { verifierAttachesDeContreventement } from './assemblages/contreventement';
 import { releverCourses, verifierTetesDePotelets, type CoursePotelet } from './assemblages/potelets';
 import { hypotheses } from './hypotheses';
@@ -155,7 +155,7 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
 
   for (const { fm, tributary, represente } of perimetre === 'secondaire' ? [] : aVerifier) {
     const chargé = { ...fm, tributary };
-    for (const comb of combs) {
+    for (const comb of combs.flatMap(sensDAplomb)) {
       const input = chargerModele(chargé, p, q, comb);
       let res: Frame2dResult;
       try {
@@ -179,7 +179,7 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
         for (const autre of homologues(ligne.memberId, represente)) retenir({ ...ligne, mark: autre });
       }
       if (!complet) continue;
-      releverReactions(enveloppe, chargé, res, comb, represente, files);
+      releverReactions(enveloppe, chargé, res, `${comb.id} — ${comb.label}`, represente, files);
       // Flèche de la traverse de RIVE au droit des potelets : la course de leurs oblongs.
       if (comb.kind === 'ELS' && Math.abs(fm.x - (files[0] ?? 0)) < 1) releverCourses(model, fm, res, comb, courses);
       /*
@@ -196,6 +196,18 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
     }
   }
 
+  // Les actions une à une, pour l'étude béton : le solveur est linéaire, un pas de plus par action suffit.
+  for (const { fm, tributary, represente } of complet ? aVerifier : []) {
+    const chargé = { ...fm, tributary };
+    for (const action of actionsElementaires(combs)) {
+      try {
+        releverReactions(enveloppe, chargé, solveFrame2d(chargerModele(chargé, p, q, action, 'parfait')), action.label, represente, files, 'action');
+      } catch {
+        // Structure non tenue : les combinaisons l'ont déjà laissée sans résultat.
+      }
+    }
+  }
+
   const secondaire = perimetre === 'portique' ? { lines: [], piedsPotelets: [], tractions: [], exclus: [] } : checkSecondary(p, model, q, combinaisonsSecondaires(combs));
   for (const ligne of secondaire.lines) retenir(ligne);
 
@@ -207,6 +219,7 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
     lines,
     reactions,
     piedsPotelets: secondaire.piedsPotelets,
+    palees: complet ? reactionsDePalees(p, q) : [],
     assemblages: complet
       ? [
           ...verifierAssemblages(p, effortsAssemblages, reactions),
@@ -229,6 +242,18 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
 /* ------------------------------------------------------------------ */
 
 /**
+ * Sens du défaut d'aplomb à examiner. Avec du vent, il le suit ; sans vent, rien
+ * n'en désigne un et l'on examine les DEUX (EN 1993-1-1 § 5.3.2 (8)).
+ *
+ * ⚠ Il ne penchait que vers B : le massif B1 d'un bâtiment symétrique recevait
+ * 47,3 kN et A1 47,1, et un portique dissymétrique ne se vérifiait que du côté
+ * qui n'était pas forcément le pire.
+ */
+function sensDAplomb(comb: Combination): readonly Combination[] {
+  return comb.factors.W ? [comb] : [comb, { ...comb, windDirection: comb.windDirection > 0 ? -1 : 1 }];
+}
+
+/**
  * Relève les réactions d'un portique analysé sur toutes les files qu'il
  * représente.
  *
@@ -240,9 +265,10 @@ function releverReactions(
   env: EnveloppeReactions,
   fm: FrameAnalysisModel,
   res: Frame2dResult,
-  comb: Combination,
+  libelle: string,
   represente: readonly number[],
   files: readonly number[],
+  nature: 'combinaison' | 'action' = 'combinaison',
 ): void {
   // Les appuis triés de gauche à droite : c'est cet ordre qui donne les lettres.
   const appuis = [...fm.supports.keys()]
@@ -255,7 +281,7 @@ function releverReactions(
       const r = res.reactions.get(a.i);
       if (!r) continue;
       const lettre = String.fromCharCode(65 + k);
-      env.ajouter(`${lettre}${file + 1}`, a.n, files[file] ?? 0, r, `${comb.id} — ${comb.label}`);
+      env.ajouter(`${lettre}${file + 1}`, a.n, files[file] ?? 0, r, libelle, nature);
     }
   }
 }

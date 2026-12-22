@@ -1,5 +1,6 @@
 import { decimal } from '../math/nombre';
 import { getProfile } from '../catalog/index';
+import { tetesDePalee } from '../build/buildBracing';
 import { gablePostStations } from '../build/buildSecondary';
 import type { StructuralModel } from '../build/types';
 import type { SteelGradeId } from '../catalog/types';
@@ -14,7 +15,7 @@ import type { ActionId, ActionIntensities, Combination } from '../analysis/loadC
 import { fyDe, verifierElement } from './element';
 import { maintienDeLaPeau, verifierSemelleLibre, type Aile } from './semelleLibre';
 import type { TractionDiagonale } from './assemblages/contreventement';
-import { fusionner, pire, type AppuiPotelet, type CheckLine, type NonVerifie } from './types';
+import { fusionner, pire, type AppuiPotelet, type CheckLine, type NonVerifie, type ReactionPalee } from './types';
 
 /**
  * OSSATURE SECONDAIRE ET CONTREVENTEMENT.
@@ -77,7 +78,10 @@ export function checkSecondary(
       if (ligne) meilleure = meilleure ? fusionner(meilleure, ligne) : ligne;
       // Le pied d'un potelet sur deux appuis rend la moitié du vent : V = qL/2.
       if (ligne && m.role === 'potelet' && comb.kind === 'ELU' && (!pied || Math.abs(ligne.vEd) > pied.v)) {
-        pied = { mark: m.mark, n: Math.abs(ligne.nEd), v: Math.abs(ligne.vEd), combinaison: ligne.combinaison };
+        const n = Math.abs(ligne.nEd);
+        const v = Math.abs(ligne.vEd);
+        const sans = (effort: number, gamma: number | undefined): number => (gamma ? effort / gamma : 0);
+        pied = { mark: m.mark, n, v, combinaison: ligne.combinaison, poidsPropre: sans(n, comb.factors.G), ventSeul: sans(v, comb.factors.W) };
       }
       // L'attache d'une diagonale se vérifie sous sa traction MAXIMALE, pas sous
       // la combinaison qui gouverne le taux de la barre.
@@ -441,20 +445,43 @@ function effortDeTraction(
   }
 
   if (g === 0) return 0;
-
-  // Aire du pignon : rectangle sous l'égout + triangle jusqu'au faîtage.
-  const airePignon =
-    (p.grid.span * p.grid.eaveHeight +
-      (p.grid.span * (ridgeHeight(p.grid) - p.grid.eaveHeight)) / 2) /
-    1e6; // m²
-  const force = g * q.wMur * airePignon * 1000; // N
-
-  const nPalees = Math.max(1, bracedBays(p.bracing.wall, p.grid.nBays).length);
-  const parPalee = force / 2 / (2 * nPalees);
+  const parPalee = g * ventParPalee(p, q);
 
   // La diagonale ne reprend que la composante suivant son axe : plus elle est
   // couchée, plus l'effort augmente.
   const dx = Math.abs(m.end.x - m.start.x);
   const cos = L > 0 ? dx / L : 1;
   return parPalee / Math.max(0.2, cos);
+}
+
+/** Vent de pignon qui remonte à la toiture et descend par UNE palée d'un long-pan, sans coefficient (N). */
+function ventParPalee(p: ProjectParams, q: ActionIntensities): number {
+  // Aire du pignon : rectangle sous l'égout + triangle jusqu'au faîtage.
+  const airePignon =
+    (p.grid.span * p.grid.eaveHeight +
+      (p.grid.span * (ridgeHeight(p.grid) - p.grid.eaveHeight)) / 2) /
+    1e6; // m²
+  const force = q.wMur * airePignon * 1000; // N
+  const nPalees = Math.max(1, bracedBays(p.bracing.wall, p.grid.nBays).length);
+  return force / 2 / (2 * nPalees);
+}
+
+/**
+ * Ce que chaque palée de long-pan rend à ses deux pieds.
+ *
+ * La diagonale tendue tire son pied le long du long-pan et le soulève ; l'autre
+ * poteau est comprimé d'autant. Le couple se lit sur la palée entière : effort
+ * en tête × hauteur = N × travée, quelle que soit la forme de la croix.
+ */
+export function reactionsDePalees(p: ProjectParams, q: ActionIntensities): ReactionPalee[] {
+  const h = ventParPalee(p, q) / 1000;
+  if (h <= 0) return [];
+  const tetes = tetesDePalee(p);
+  return bracedBays(p.bracing.wall, p.grid.nBays).flatMap((t) =>
+    (['A', 'B'] as const).map((file, k) => ({
+      pieds: [`${file}${t + 1}`, `${file}${t + 2}`] as const,
+      h,
+      n: (h * (tetes[k] as number)) / p.grid.baySpacing,
+    })),
+  );
 }

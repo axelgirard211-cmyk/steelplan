@@ -58,13 +58,15 @@ export interface EnveloppeAppui {
    * des efforts qui ne coexistent jamais.
    */
   readonly cas?: readonly Reaction[];
+  /** Réaction sous chaque action seule, sans coefficient ; `combinaison` nomme l'action. */
+  readonly elementaires?: readonly Reaction[];
 }
 
 /** Accumulateur : on lui donne les réactions cas par cas, il garde les extrêmes. */
 export class EnveloppeReactions {
   private readonly parAppui = new Map<
     string,
-    { y: number; x: number; cas: Reaction[] }
+    { y: number; x: number; cas: Reaction[]; elementaires: Reaction[] }
   >();
 
   ajouter(
@@ -73,10 +75,11 @@ export class EnveloppeReactions {
     x: number,
     r: readonly [number, number, number],
     combinaison: string,
+    nature: 'combinaison' | 'action' = 'combinaison',
   ): void {
-    const entree = this.parAppui.get(repere) ?? { y: noeud.y, x, cas: [] };
+    const entree = this.parAppui.get(repere) ?? { y: noeud.y, x, cas: [], elementaires: [] };
     // Le solveur rend des newtons et des N·mm ; le rapport se lit en kN et kN·m.
-    entree.cas.push({
+    (nature === 'action' ? entree.elementaires : entree.cas).push({
       fy: (r[0] as number) / 1000,
       fz: (r[1] as number) / 1000,
       m: (r[2] as number) / 1e6,
@@ -102,6 +105,7 @@ export class EnveloppeReactions {
         horizontal: extreme(e.cas, poussee, leger),
         moment: extreme(e.cas, (r) => Math.abs(r.m), leger),
         cas: e.cas,
+        elementaires: e.elementaires,
       });
     }
     return out.sort((a, b) => a.x - b.x || a.y - b.y);

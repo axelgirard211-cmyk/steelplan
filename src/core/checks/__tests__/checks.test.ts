@@ -47,6 +47,19 @@ describe('combinaisons EN 1990', () => {
     expect(sens).toEqual(new Set([1, -1]));
   });
 
+  it('examine la neige dominante sans le vent, qui aspire la toiture et la soulage', () => {
+    // EN 1990 § 6.4.3 : une action variable favorable ne s'ajoute pas.
+    for (const [kind, G, S] of [['ELU', 1.35, 1.5], ['ELS', 1, 1]] as const) {
+      const c = combs.find((x) => x.kind === kind && x.factors.G === G && x.factors.S === S && !x.factors.W);
+      expect(c, kind).toBeDefined();
+    }
+  });
+
+  it('accompagne la neige dominante du vent dans ses deux sens', () => {
+    const accompagnee = combs.filter((c) => c.kind === 'ELU' && c.factors.S === 1.5 && c.factors.W);
+    expect(new Set(accompagnee.map((c) => c.windDirection))).toEqual(new Set([1, -1]));
+  });
+
   it('n’applique aucun coefficient partiel aux ELS', () => {
     for (const c of combs.filter((x) => x.kind === 'ELS')) {
       expect(c.factors.G).toBe(1);

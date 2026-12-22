@@ -60,7 +60,9 @@ describe('réglage des assemblages', () => {
   });
 
   it('ne touche à rien quand tout passe', () => {
-    const p = dimensionner(DEFAULT_PROJECT).projet;
+    // Ce qui sort d'un premier réglage passe : le second n'a plus rien à faire.
+    const p = dimensionnerAssemblages(dimensionner(DEFAULT_PROJECT).projet).projet;
+    expect(runChecks(p, buildProject(p)).assemblages.every((a) => a.ratio <= 1)).toBe(true);
     const rien = dimensionnerAssemblages(p);
     expect(rien.reglages).toEqual([]);
     expect(rien.projet).toBe(p);
