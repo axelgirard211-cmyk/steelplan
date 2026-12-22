@@ -187,6 +187,15 @@ export interface StructuralModel {
   readonly spacings: ActualSpacings;
   /** Retouches à la main que le modèle n'a pas pu tenir ; vide sans retouche. */
   readonly constats: readonly Constat[];
+  /**
+   * Barres du générateur que la main a retouchées, telles qu'il les posait.
+   *
+   * C'est d'elles que se comptent les déplacements d'about : la pièce affichée a
+   * pu, elle, être recoupée par son nœud.
+   */
+  readonly origines: ReadonlyMap<string, Member>;
+  /** Abouts qu'un nœud a repris après une retouche, « 2-TG|start » : leur coupe est la sienne. */
+  readonly clos: ReadonlySet<string>;
   /** Durée de génération (ms), affichée pour tenir l'objectif de régénération. */
   readonly buildMs: number;
 }

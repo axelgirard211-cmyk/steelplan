@@ -2,7 +2,7 @@ import { getProfile } from '../../catalog/index';
 import { boltGrid, grilleDePlatine, hole, pitchFor, semellesDerrierePlatine, type Hole } from '../../geometry/holes';
 import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline, type Pt2 } from '../../geometry/section';
-import { add, cross, distance, dot, normalize, scale, sub, v3, type Vec3 } from '../../math/vec3';
+import { add, cross, distance, dot, normalize, scale, sub, type Vec3 } from '../../math/vec3';
 import { holeDiameter, minEdgeDistance, positionsDesAncrages, tigeDAncrage, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import type { Plate, PlateHole } from '../types';
@@ -102,7 +102,8 @@ export function tetesDePoteauxSousFerme(
     const pr = getProfile(po.profileId);
     if (pr.shape !== 'I') continue;
     const f = memberFrame(po);
-    const auDroit = entraits.filter((c) => Math.abs(c.start.x - po.end.x) <= pr.b / 2);
+    // Les cornières de l'entrait, de part et d'autre du plan de la ferme, celui de l'âme du poteau.
+    const auDroit = entraits.filter((c) => Math.abs(dot(memberFrame(c).ay, f.ay)) > 0.999 && Math.abs(dot(sub(c.start, po.end), f.ay)) <= pr.b / 2);
     const tete = add(po.end, scale(f.ax, -(sousLEntrait(p, auDroit[0]?.profileId) - EPAISSEUR_PLATINE_DE_TETE / 2)));
     // Entre les semelles, l'écrou dégagé de la semelle et de son congé.
     const yb = Math.floor((pr.h / 2 - pr.tf - cle - 5) / 5) * 5;
@@ -111,13 +112,14 @@ export function tetesDePoteauxSousFerme(
       const fc = memberFrame(c);
       const prc = getProfile(c.profileId);
       if (prc.shape !== 'L') continue;
-      const q = sub(v3(c.start.x, po.end.y, po.end.z), c.start);
+      const q = sub(add(po.end, scale(f.ay, dot(sub(c.start, po.end), f.ay))), c.start);
       const sNoeud = dot(q, fc.ax);
       const ecart = sub(q, scale(fc.ax, sNoeud));
       if (Math.hypot(ecart.x, ecart.y, ecart.z) > 1) continue;
       // Ligne de trusquinage de l'aile couchée, comptée depuis le dos de la grande aile.
       const fibre = { y: -prc.cy + trusquinage({ a: prc.a2, t: prc.t, r: prc.r }, bolt), z: -prc.cz + prc.t / 2 };
-      const abscisses = [sNoeud - yb / Math.abs(fc.ax.y || 1), sNoeud + yb / Math.abs(fc.ax.y || 1)];
+      const pas = yb / Math.abs(dot(fc.ax, f.az) || 1);
+      const abscisses = [sNoeud - pas, sNoeud + pas];
       ajouter(c.id, abscisses.map((s) => hole(s, fibre, bolt, 'z', 'semelle-inf', `${po.id}-PLT`)));
       for (const s of abscisses) {
         const r = sub(add(c.start, add(scale(fc.ax, s), scale(fc.ay, fibre.y))), tete);

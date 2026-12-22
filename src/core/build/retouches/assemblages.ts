@@ -1,7 +1,7 @@
 import { getProfile } from '../../catalog/index';
 import type { Profile } from '../../catalog/types';
 import type { DrilledPart, Hole } from '../../geometry/holes';
-import { memberFrame, sectionPointAt, type Member } from '../../geometry/member';
+import { fibreAbscissa, memberFrame, sectionPointAt, type Member } from '../../geometry/member';
 import type { Weld } from '../../geometry/weld';
 import { weld } from '../../geometry/weld';
 import { add, distance, dot, normalize, scale, sub, type Vec3 } from '../../math/vec3';
@@ -54,9 +54,10 @@ export function retoucherLesToles(
   ];
   const effacees = new Set(plates.filter((pl) => r.toles[pl.id]?.efface).map((pl) => pl.id));
 
-  let out = plates.flatMap((pl): Plate[] => {
-    const e = r.toles[pl.id];
-    if (effacees.has(pl.id)) return [];
+  let out = plates.flatMap((pl0): Plate[] => {
+    const e = r.toles[pl0.id];
+    if (effacees.has(pl0.id)) return [];
+    const pl = auBoutDeSaBarre(p, pl0, parId);
     if (!e) return [pl];
     const nouvelle = retoucherTole(pl, e, plates, members, holes);
     if (nouvelle.origin !== pl.origin || e.u) suivreLaTole(pl, nouvelle, parId, holes);
@@ -125,6 +126,28 @@ function percer<H extends { readonly d: number }, T>(
 /* ------------------------------------------------------------------ */
 /* Tôles                                                               */
 /* ------------------------------------------------------------------ */
+
+/**
+ * Une platine soudée au bout d'une barre reste contre SA COUPE. La main qui
+ * raccourcit la traverse de deux cents millimètres emmène la platine avec elle —
+ * laissée contre le poteau, elle n'y serait plus soudée à rien.
+ */
+function auBoutDeSaBarre(p: ProjectParams, pl: Plate, parId: ReadonlyMap<string, Member>): Plate {
+  const r = pl.porteur && (pl.kind === 'platine-about' || pl.kind === 'platine-pied') ? p.retouches3d.barres[pl.porteur] : undefined;
+  if (!r?.coupeDebut && !r?.coupeFin) return pl;
+  const m = parId.get(pl.porteur as string) as Member;
+  const f = memberFrame(m);
+  const { n } = plateFrame(pl);
+  const lelong = dot(n, f.ax);
+  if (Math.abs(lelong) < 0.2) return pl;
+  const s = dot(sub(pl.origin, m.start), n) / lelong;
+  const bout = s < longueurAxe(m) / 2 ? 'start' : 'end';
+  if (!(bout === 'start' ? r.coupeDebut : r.coupeFin)) return pl;
+  // De la face soudée au plan de coupe, sur l'axe de la barre.
+  const face = s + ((bout === 'start' ? 1 : -1) * pl.thickness) / 2 / Math.abs(lelong);
+  const coupe = fibreAbscissa(f, m.start, bout === 'start' ? m.cutStart : m.cutEnd, { y: 0, z: 0 });
+  return Math.abs(coupe - face) < 0.01 ? pl : { ...pl, origin: add(pl.origin, scale(f.ax, coupe - face)) };
+}
 
 function retoucherTole(pl: Plate, r: RetoucheDeTole, plates: readonly Plate[], members: readonly Member[], holes: ReadonlyMap<string, readonly Hole[]>): Plate {
   const epaisseur = r.epaisseur ?? pl.thickness;

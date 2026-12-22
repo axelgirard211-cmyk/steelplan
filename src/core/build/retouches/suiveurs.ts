@@ -3,7 +3,7 @@ import { memberFrame, squareCut, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { add, distance, dot, length, normalize, scale, sub, v3, type Vec3 } from '../../math/vec3';
 import { distanceAuSegment } from '../connections/geom';
-import { replacer, translater, transporter } from './barres';
+import { replacer, tourner, translater, transporter } from './barres';
 
 /**
  * CE QUI SUIT une pièce retouchée, sans qu'on ait à le reprendre une par une :
@@ -141,10 +141,9 @@ function emmener(c: Member, avant: Member, apres: Member, face: (m: Member) => n
   // ⚠ D'un bloc : les deux bouts partent du même about de la pièce porteuse, le plus proche du milieu.
   const milieu = scale(add(c.start, c.end), 0.5);
   const pas = sub(deplace(milieu), milieu);
-  const tourner = (d: Vec3): Vec3 => add(scale(fb.ax, dot(d, fa.ax)), add(scale(fb.ay, dot(d, fa.ay)), scale(fb.az, dot(d, fa.az))));
-  const autour = (q: Vec3): Vec3 => add(add(milieu, pas), tourner(sub(q, milieu)));
+  const autour = (q: Vec3): Vec3 => add(add(milieu, pas), tourner(avant, apres, sub(q, milieu)));
   // Retournée en miroir, la pièce porteuse retourne aussi ce qui est soudé dessus.
-  return replacer(c, { start: autour(c.start), end: autour(c.end), up: tourner(c.up), mirrored: avant.mirrored === apres.mirrored ? c.mirrored : !c.mirrored });
+  return replacer(c, { start: autour(c.start), end: autour(c.end), up: tourner(avant, apres, c.up), mirrored: avant.mirrored === apres.mirrored ? c.mirrored : !c.mirrored });
 }
 
 /** Liernes : leurs bouts suivent la panne qu'ils traversent, et tombent avec elle. */

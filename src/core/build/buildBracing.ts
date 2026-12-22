@@ -10,6 +10,7 @@ import { aboutDuTube, dispositionDAttache, type AttacheCV, type Disposition, typ
 import { niveauxSurFerme } from './connections/contreventementFerme';
 import { basDePlatineDeGenou, jarretsParTraverse, type JarretsParTraverse } from './connections/liaisons';
 import { reserveDeTete } from './connections/potelets';
+import { replacer } from './retouches/barres';
 import { gablePostStations } from './secondaire/facades';
 import type { Constat, Haunch } from './types';
 
@@ -44,7 +45,7 @@ export function buildBracing(
   p: ProjectParams,
   porteurs: readonly Member[] = [],
   haunches: readonly Haunch[] = [],
-  suivre: SuiviDUnNoeud = (q) => q,
+  suivre: SuiviDUnNoeud = enPlace,
 ): Contreventements {
   const ctx = contexte(p, porteurs, haunches, suivre);
   const g = p.grid;
@@ -207,7 +208,19 @@ export interface Contreventements {
  * `vers` est la direction de la diagonale, qui dit laquelle des pièces du nœud la
  * porte.
  */
-export type SuiviDUnNoeud = (q: Vec3, vers: Vec3) => Vec3 | null;
+export type SuiviDUnNoeud = (q: Vec3, vers: Vec3) => NoeudSuivi | null;
+
+interface NoeudSuivi {
+  readonly point: Vec3;
+  /**
+   * Où regarde maintenant une direction liée à la pièce. ⚠ La maille tourne avec
+   * elle : gardée dans son ancien plan, une palée retournée d'équerre ne savait
+   * plus de quel côté poser chacun de ses deux brins, et les croisait.
+   */
+  readonly direction: (d: Vec3) => Vec3;
+}
+
+export const enPlace: SuiviDUnNoeud = (q) => ({ point: q, direction: (d) => d });
 
 /** Ce que la pose d'une diagonale doit connaître du reste du modèle. */
 interface Contexte extends Contreventements {
@@ -240,7 +253,7 @@ const contexte = (p: ProjectParams, porteurs: readonly Member[], haunches: reado
  * ce que demandent les goussets. Un bout qui n'arrive sur rien reste où il est.
  */
 export function accrocherLesDiagonales(p: ProjectParams, ajoutees: readonly Member[], porteurs: readonly Member[], haunches: readonly Haunch[]): { readonly members: Member[]; readonly attaches: AttacheCV[] } {
-  const ctx = contexte(p, porteurs, haunches, (q) => q);
+  const ctx = contexte(p, porteurs, haunches, enPlace);
   const members = ajoutees.map((m) => {
     if (m.role !== 'contreventement' || getProfile(m.profileId).shape !== 'CHS') return m;
     const axe = normalize(sub(m.end, m.start));
@@ -254,7 +267,7 @@ export function accrocherLesDiagonales(p: ProjectParams, ajoutees: readonly Memb
     if (dot(sub(b, a), axe) < diametre) return m;
     if (debut) ctx.attaches.push({ tube: m.id, bout: 'start', disposition: debut });
     if (fin) ctx.attaches.push({ tube: m.id, bout: 'end', disposition: fin });
-    return diagonale(m.profileId, m.grade, m.id, a, b, m.position, n);
+    return recouper(diagonale(m.profileId, m.grade, m.id, a, b, m.position, n), p.retouches3d.barres[m.id]);
   });
   return { members, attaches: ctx.attaches };
 }
@@ -343,7 +356,7 @@ function poser(
   b: Vec3,
   position: string,
   recul: number,
-  n: Vec3,
+  n0: Vec3,
   decalage: number,
 ): void {
   ctx.noms.add(id);
@@ -351,11 +364,12 @@ function poser(
   if (r?.efface) return;
   const profil = r?.profil ?? set.profile;
   const [na, nb] = [ctx.suivre(a, sub(b, a)), ctx.suivre(b, sub(a, b))];
-  const posee = mener(ctx, profil, na ?? a, nb ?? b, recul, n, decalage);
+  const n = (na ?? nb)?.direction(n0) ?? n0;
+  const posee = mener(ctx, profil, surSonAxe(ctx, na?.point ?? a, n), surSonAxe(ctx, nb?.point ?? b, n), recul, n, decalage);
   const finale = r ? menerALaMain(ctx, r, profil, posee, recul, n, decalage) : posee;
   for (const [bout, d, touche] of [
-    ['start', finale.debut.attache, na !== a || r?.debut !== undefined],
-    ['end', finale.fin.attache, nb !== b || r?.fin !== undefined],
+    ['start', finale.debut.attache, na?.point !== a || r?.debut !== undefined],
+    ['end', finale.fin.attache, nb?.point !== b || r?.fin !== undefined],
   ] as const) {
     if (d) ctx.attaches.push({ tube: id, bout, disposition: d });
     else if (touche) {
@@ -363,8 +377,38 @@ function poser(
       ctx.constats.push({ piece: id, nature: 'volante', message: `La diagonale (${position}) n’arrive plus sur une pièce à ${ou} : elle n’y a ni gousset ni boulon.` });
     }
   }
-  ctx.members.push(diagonale(profil, r?.nuance ?? ctx.p.bracing.grade, id, finale.debut.about, finale.fin.about, position, n));
+  ctx.members.push(recouper(diagonale(profil, r?.nuance ?? ctx.p.bracing.grade, id, finale.debut.about, finale.fin.about, position, n), r));
 }
+
+/** Le tube scié là où la main l'a voulu : son plat, lui, ne bouge pas. */
+const recouper = (m: Member, r: RetoucheDeBarre | undefined): Member =>
+  r?.coupeDebut || r?.coupeFin ? replacer(m, {}, { ...(r.coupeDebut ? { start: r.coupeDebut } : {}), ...(r.coupeFin ? { end: r.coupeFin } : {}) }) : m;
+
+/**
+ * Le nœud, ramené sur l'axe de sa traverse quand celle-ci en est trop loin.
+ *
+ * ⚠ Un portique de pignon bien plus léger que les autres s'aligne par le dessus :
+ * son axe passe treize centimètres au-dessus du plan de la poutre au vent, et ses
+ * diagonales arrivaient sous sa semelle basse — ni gousset, ni boulon, et rien ne
+ * le disait. Elles montent maintenant jusqu'à lui.
+ */
+function surSonAxe({ traverses }: Contexte, w: Vec3, n: Vec3): Vec3 {
+  let mieux = Infinity;
+  for (const m of traverses) {
+    const { ax } = memberFrame(m);
+    const r = sub(w, m.start);
+    const s = dot(r, ax);
+    if (s < -MARGE_DE_NOEUD || s > Math.hypot(m.end.x - m.start.x, m.end.y - m.start.y, m.end.z - m.start.z) + MARGE_DE_NOEUD) continue;
+    const hors = sub(r, scale(ax, s));
+    const selonN = dot(hors, n);
+    const reste = sub(hors, scale(n, selonN));
+    if (Math.hypot(reste.x, reste.y, reste.z) <= 1 && Math.abs(selonN) < Math.abs(mieux)) mieux = selonN;
+  }
+  return Math.abs(mieux) > ECART_DE_PIGNON && Math.abs(mieux) < 400 ? sub(w, scale(n, mieux)) : w;
+}
+
+/** Ce qu'un gousset peut rattraper, entre le plan de la maille et l'axe de sa traverse (mm). */
+const ECART_DE_PIGNON = 100;
 
 /** Un bout de diagonale : son nœud, son about et l'attache qui les relie. */
 interface BoutPose {
@@ -489,7 +533,7 @@ function attacher(
        */
       const selonN = dot(horsAxe, n);
       const reste = sub(horsAxe, scale(n, selonN));
-      const admis = pose === SOUPLE ? entreSemelles(m, n) : m.role === 'traverse' ? 100 : 0;
+      const admis = pose === SOUPLE ? entreSemelles(m, n) : m.role === 'traverse' ? ECART_DE_PIGNON : 0;
       if (Math.hypot(reste.x, reste.y, reste.z) > 1 || Math.abs(selonN) > admis) continue;
       travail = sub(w, horsAxe);
       decalageEffectif = decalage + selonN;

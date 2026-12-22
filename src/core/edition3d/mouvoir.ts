@@ -1,0 +1,177 @@
+import type { Bout } from '../geometry/coupe';
+import { memberFrame, sectionPointAt, type Member } from '../geometry/member';
+import { add, distance, dot, scale, sub, type Vec3 } from '../math/vec3';
+import type { ProjectParams } from '../model/project';
+import { estAjoutee } from '../model/retouches3d';
+import { plateFrame } from '../build/connections/geom';
+import type { StructuralModel } from '../build/types';
+import { attendre, corriger, ecrireBarre, emmenee, LES_DEUX, mener, placeDe, reprisParUnNoeud, type Attendu, type Place } from './barres';
+import { auMicron, Carnet, type Retouche } from './carnet';
+import { lexique, type Lexique } from './lexique';
+import { translation, type Mouvement } from './mouvement';
+import { ancrer, positionLibre } from './toles';
+
+/**
+ * DÉPLACER, TOURNER, RETOURNER, ÉTIRER.
+ *
+ * Les pièces désignées suivent le mouvement ; ce que le générateur assemble sur
+ * elles les suit de lui-même. Une pièce qui en suit une autre, désignée avec
+ * elle, n'est donc PAS déplacée une seconde fois.
+ */
+
+export interface Designation {
+  /** Pièces prises entières. */
+  readonly pieces: Iterable<string>;
+  /** Abouts pris seuls, pour étirer. */
+  readonly bouts?: Iterable<AboutDesigne>;
+}
+
+export interface AboutDesigne {
+  readonly piece: string;
+  readonly bout: Bout;
+}
+
+export const deplacer = (p: ProjectParams, m: StructuralModel, pieces: Iterable<string>, t: Mouvement): Retouche => mouvoir(p, m, { pieces }, t);
+
+export const etirer = (p: ProjectParams, m: StructuralModel, d: Designation, pas: Vec3): Retouche => mouvoir(p, m, d, translation(pas));
+
+export function mouvoir(p: ProjectParams, m: StructuralModel, d: Designation, t: Mouvement): Retouche {
+  const lx = lexique(m);
+  const c = new Carnet(p);
+  const bouts = new Map<string, ReadonlySet<Bout>>();
+  const entieres = new Set<string>();
+  for (const id of d.pieces) {
+    if (lx.barres.has(id)) bouts.set(id, LES_DEUX);
+    else if (lx.jarrets.has(id) || lx.toles.has(id) || lx.cordons.has(id)) entieres.add(id);
+  }
+  for (const { piece, bout } of d.bouts ?? []) {
+    if (lx.barres.has(piece)) bouts.set(piece, new Set([...(bouts.get(piece) ?? []), bout]));
+  }
+  const prise = (id: string): boolean => bouts.has(id) || entieres.has(id);
+  const menee = (id: string): boolean => lx.meneurs(id).some(prise);
+
+  /* Les barres, chacune vers sa place. */
+  const places = new Map<string, Place>();
+  const attendus: Attendu[] = [];
+  for (const [id, pris] of bouts) {
+    const b = lx.barres.get(id) as Member;
+    if (menee(id)) continue;
+    // Une barre ajoutée part de l'axe que la main a tracé, pas de celui qu'un nœud a repris.
+    const libre = c.barres.lire(id);
+    const vers = mener(libre ? { ...placeDe(b), start: libre.start, end: libre.end } : placeDe(b), t, pris);
+    if (distance(vers.start, vers.end) < 1) continue;
+    places.set(id, vers);
+    ecrireBarre(c, p, m, id, vers, pris);
+    if (reprisParUnNoeud(b)) for (const bout of pris) attendus.push(attendre(b, bout, mener(placeDe(b), t, pris), t));
+  }
+  suivreALaMain(p, c, lx, m, places, bouts);
+
+  /* Jarrets et tôles désignés, que rien ne mène. */
+  const passees = (id: string): Mouvement | null => (entieres.has(id) && !menee(id) ? t : null);
+  for (const h of m.haunches) {
+    const x = passees(h.id) ?? soudeSur(lx, places, h.porteur, scale(add(h.root, h.tip), 0.5), h.id);
+    if (!x) continue;
+    const libre = c.jarrets.lire(h.id);
+    const place = { racine: auMicron(x.point(h.root)), pointe: auMicron(x.point(h.tip)), bas: x.direction(h.down) };
+    if (libre) c.jarrets.poser(h.id, { ...libre, ...place });
+    else {
+      // Un jarret du générateur n'a pas de place à lui : détaché de sa traverse, il devient une pièce ajoutée.
+      c.poser('jarrets', h.id, { efface: true });
+      c.jarrets.ajouter({ profil: h.profileId, nuance: h.grade, hauteur: h.rootDepth, libelle: h.position, ...place });
+    }
+  }
+  for (const id of entieres) {
+    const pl = lx.toles.get(id);
+    if (!pl) continue;
+    const libre = c.toles.lire(id);
+    if (libre) {
+      if (libre.porteur !== null && places.has(libre.porteur)) continue; // écrite dans le repère de sa barre, elle la suit
+      const porteur = libre.porteur === null ? undefined : lx.barres.get(libre.porteur);
+      const f = plateFrame(pl);
+      c.toles.poser(id, positionLibre(libre, ancrer(porteur, t.point(pl.origin), t.direction(f.u), t.direction(f.v))));
+    } else if (!menee(id)) {
+      const r = c.lire('toles', id) ?? {};
+      const f = plateFrame(pl);
+      c.completer('toles', id, {
+        deplacement: auMicron(add(r.deplacement ?? NUL, sub(t.point(pl.origin), pl.origin))),
+        ...(t.pas ? {} : { u: t.direction(f.u), v: t.direction(f.v) }),
+      });
+    }
+  }
+  for (const [id, s] of [...c.soudures.toutes()]) {
+    const w = lx.cordons.get(id);
+    if (w && (prise(id) || w.between.some(prise))) c.soudures.poser(id, { ...s, at: auMicron(t.point(s.at)) });
+  }
+  return corriger(p, c, attendus);
+}
+
+const NUL: Vec3 = { x: 0, y: 0, z: 0 };
+
+/** Mouvement d'une pièce AJOUTÉE, soudée sur une barre qui vient de bouger. */
+function soudeSur(lx: Lexique, places: ReadonlyMap<string, Place>, porteur: string | null, pres: Vec3, id: string): Mouvement | null {
+  const vers = porteur === null || !estAjoutee(id) ? undefined : places.get(porteur);
+  return vers ? emmenee(lx.barres.get(porteur as string) as Member, vers, pres) : null;
+}
+
+/**
+ * Ce qui a été AJOUTÉ à la main suit comme ce que pose le générateur : la
+ * cornière recopiée part avec sa traverse et glisse sous sa panne, la diagonale
+ * et la lierne ajoutées gardent leurs bouts sur les pièces qui les portent.
+ */
+function suivreALaMain(p: ProjectParams, c: Carnet, lx: Lexique, m: StructuralModel, places: ReadonlyMap<string, Place>, bouts: ReadonlyMap<string, ReadonlySet<Bout>>): void {
+  if (places.size === 0) return;
+  const passage = (id: string, q: Vec3): Mouvement | null => {
+    const vers = places.get(id);
+    return vers ? emmenee(lx.barres.get(id) as Member, vers, q) : null;
+  };
+  for (const [id, libre] of [...c.barres.toutes()]) {
+    if (bouts.has(id)) continue;
+    const b = lx.barres.get(id);
+    if (!b) continue;
+    if (b.role === 'attache' || b.role === 'equerre') {
+      const milieu = scale(add(b.start, b.end), 0.5);
+      const porteur = b.porteur === null ? null : passage(b.porteur, milieu);
+      const portees = lx.percees(id);
+      if (!porteur && !portees.some((x) => places.has(x))) continue;
+      const t0 = porteur ?? translation(NUL);
+      const axe = memberFrame({ ...(lx.barres.get(b.porteur ?? '') ?? b), ...(places.get(b.porteur ?? '') ?? {}) }).ax;
+      const mene = sub(t0.point(milieu), milieu);
+      // Sous une panne partie seule, la cornière glisse ; entre deux pannes qui se séparent, elle reste.
+      const glissements = portees.map((x) => dot(sub(passage(x, milieu)?.point(milieu) ?? milieu, add(milieu, mene)), axe));
+      const s = glissements.length > 0 && Math.max(...glissements) - Math.min(...glissements) < 0.5 ? (glissements[0] as number) : 0;
+      const pas = scale(axe, s);
+      const vers = mener(placeDe(b), t0, LES_DEUX);
+      ecrireBarre(c, p, m, id, { ...vers, start: add(vers.start, pas), end: add(vers.end, pas) }, LES_DEUX);
+      continue;
+    }
+    const appuis =
+      b.role === 'contreventement'
+        ? lx.appuis(id)
+        : b.role === 'lierne'
+          ? { start: traversee(lx, id, b.start), end: traversee(lx, id, b.end) }
+          : null;
+    if (!appuis) continue;
+    const deplaces = (['start', 'end'] as const).map((bout) => {
+      const t = appuis[bout] ? passage(appuis[bout] as string, libre[bout]) : null;
+      return t ? t.point(libre[bout]) : libre[bout];
+    }) as [Vec3, Vec3];
+    if (deplaces[0] === libre.start && deplaces[1] === libre.end) continue;
+    if (distance(deplaces[0], deplaces[1]) < 1) continue;
+    ecrireBarre(c, p, m, id, mener({ ...placeDe(b), start: deplaces[0], end: deplaces[1] }, translation(NUL), new Set(['start'])), LES_DEUX);
+  }
+}
+
+/** La panne que traverse cette lierne, à ce bout. */
+function traversee(lx: Lexique, lierne: string, q: Vec3): string | null {
+  let mieux: string | null = null;
+  let dMin = 100;
+  for (const id of lx.percees(lierne)) {
+    const x = lx.barres.get(id) as Member;
+    const f = memberFrame(x);
+    for (const h of x.holes) {
+      const d = h.from === lierne ? distance(sectionPointAt(f, x.start, h.s, h.at), q) : Infinity;
+      if (d < dMin) [mieux, dMin] = [id, d];
+    }
+  }
+  return mieux;
+}

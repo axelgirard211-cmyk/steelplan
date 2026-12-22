@@ -1,7 +1,7 @@
 import { getProfile } from '../../catalog/index';
 import { boltGrid, hole, pitchFor, type Hole } from '../../geometry/holes';
 import { fibreAbscissa, memberFrame, type Member } from '../../geometry/member';
-import { add, dot, normalize, scale, sub, v3, type Vec3 } from '../../math/vec3';
+import { add, cross, dot, EZ, normalize, scale, sub, type Vec3 } from '../../math/vec3';
 import { sectionOutline, type Pt2 } from '../../geometry/section';
 import { holeDiameter, minEdgeDistance, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
@@ -159,24 +159,42 @@ export function trusquinage(profil: { a: number; t: number; r: number }, bolt: B
 }
 
 /**
- * Abscisse du plan de ferme où passe cette barre : celui du gousset contre lequel
- * sa cornière se plaque.
+ * Plan d'une ferme : sa normale, et ses deux axes — horizontal, puis montant.
  *
  * ⚠ Lu sur la BARRE, et non sur la file la plus proche : une ferme avancée à la
- * main de cinquante centimètres laissait ses goussets derrière elle.
+ * main de cinquante centimètres laissait ses goussets derrière elle, et une ferme
+ * tournée d'équerre n'en avait plus aucun.
  */
-function planDeLaFerme(b: Member, epaisseur: number): number {
+interface PlanDeFerme {
+  readonly n: Vec3;
+  readonly h: Vec3;
+  readonly v: Vec3;
+}
+
+function planDeLaFerme(b: Member): PlanDeFerme {
+  const { ay } = memberFrame(b);
+  // Toujours du même côté : les deux cornières d'une barre double regardent à l'opposé l'une de l'autre.
+  const premier = [ay.x, ay.y, ay.z].find((c) => Math.abs(c) > 1e-6) ?? 1;
+  const n = premier > 0 ? ay : scale(ay, -1);
+  const monte = sub(EZ, scale(n, n.z));
+  const v = Math.hypot(monte.x, monte.y, monte.z) > 1e-3 ? normalize(monte) : memberFrame(b).az;
+  return { n, h: cross(v, n), v };
+}
+
+/** Un point de l'axe de la barre, ramené contre la face de sa cornière : dans le plan de son gousset. */
+function dansLePlan(b: Member, q: Vec3, epaisseur: number): Vec3 {
   const pr = getProfile(b.profileId);
-  return pr.shape === 'L' ? b.start.x - memberFrame(b).ay.x * (pr.cy + epaisseur / 2) : b.start.x;
+  return pr.shape === 'L' ? sub(q, scale(memberFrame(b).ay, pr.cy + epaisseur / 2)) : q;
 }
 
 /**
  * Nom d'un nœud de ferme : sa file, sa membrure et son rang. ⚠ Nommé par ses
  * coordonnées, le gousset changeait de nom avec la portée — et la tôle qu'on
- * avait épaissie à la main redevenait celle du générateur. Un nœud que l'épure
- * ne connaît pas, emmené à la main, garde ses coordonnées pour nom.
+ * avait épaissie à la main redevenait celle du générateur.
+ *
+ * `null` pour un nœud que l'épure ne connaît pas.
  */
-function nomsDesNoeuds(p: ProjectParams): (q: Vec3) => string {
+function nomsDesNoeuds(p: ProjectParams): (q: Vec3) => string | null {
   const files = frameStations(p.grid);
   const ys = nodeStations(p.grid, p.truss);
   const pres = (a: number, b: number): boolean => Math.abs(a - b) < 1;
@@ -184,8 +202,50 @@ function nomsDesNoeuds(p: ProjectParams): (q: Vec3) => string {
     const i = files.findIndex((x) => pres(x, q.x));
     const k = ys.findIndex((y) => pres(y, q.y));
     const membrure = pres(q.z, roofZ(p.grid, q.y)) ? 'S' : pres(q.z, tieZ(p.grid, p.truss, q.y)) ? 'I' : null;
-    return i >= 0 && k >= 0 && membrure ? `GOU-${i}-${membrure}${k}` : `GOU-${[q.x, q.y, q.z].map((v) => Math.round(v)).join('|')}`;
+    return i >= 0 && k >= 0 && membrure ? `GOU-${i}-${membrure}${k}` : null;
   };
+}
+
+/** Un nœud de ferme : son gousset, et tout ce qui s'y boulonne. */
+interface Noeud {
+  readonly id: string;
+  readonly point: Vec3;
+  readonly plan: PlanDeFerme;
+  readonly sorties: Sortie[];
+  readonly barres: Set<string>;
+}
+
+/** Écart admis entre deux abouts d'un même nœud (mm). */
+const MEME_NOEUD = 1;
+
+/**
+ * Registre des nœuds : les abouts à moins d'un millimètre l'un de l'autre, dans
+ * le même plan, n'en font qu'un. Rangés par cases, pour ne comparer que des
+ * voisins.
+ */
+class Noeuds {
+  readonly tous: Noeud[] = [];
+  private readonly cases = new Map<string, Noeud[]>();
+  private readonly pris = new Set<string>();
+
+  auPoint(point: Vec3, plan: PlanDeFerme, nommer: () => readonly string[]): Noeud {
+    const [i, j, k] = [point.x, point.y, point.z].map((c) => Math.floor(c / 20)) as [number, number, number];
+    for (let a = -1; a <= 1; a++) {
+      for (let b = -1; b <= 1; b++) {
+        for (let c = -1; c <= 1; c++) {
+          const la = this.cases.get(`${i + a}|${j + b}|${k + c}`)?.find((x) => proche(x.point, point, MEME_NOEUD) && dot(x.plan.n, plan.n) > 0.999);
+          if (la) return la;
+        }
+      }
+    }
+    const id = nommer().find((x) => !this.pris.has(x)) as string;
+    const n: Noeud = { id, point, plan, sorties: [], barres: new Set() };
+    this.pris.add(id);
+    this.tous.push(n);
+    const cle = `${i}|${j}|${k}`;
+    this.cases.set(cle, [...(this.cases.get(cle) ?? []), n]);
+    return n;
+  }
 }
 
 /** Une barre qui quitte un nœud : sa direction, son ébout, sa ligne de trous. */
@@ -201,6 +261,7 @@ export function goussets(
   members: readonly Member[],
   plates: Plate[],
   ajouter: (memberId: string, h: Hole[]) => void,
+  origines: ReadonlyMap<string, Member> = new Map(),
 ): void {
   const gu = p.connections.gusset;
   const bolt = gu.bolt;
@@ -219,33 +280,32 @@ export function goussets(
    * l'autre cornière. Ce hangar portait 408 goussets au lieu de 204 — près de
    * 2,5 t de tôle commandée pour rien, et pas un gousset entre les deux ailes.
    */
-  const nommer = nomsDesNoeuds(p);
-  const planDe = (b: Member): number => planDeLaFerme(b, gu.thickness);
-  /** Clé d'un nœud, qui est aussi l'identifiant de son gousset. */
-  const cleDuNoeud = (b: Member, q: Vec3): string => nommer(v3(planDe(b), q.y, q.z));
+  const connu = nomsDesNoeuds(p);
+  const noeuds = new Noeuds();
+  /**
+   * Le nœud de cet about. Emmené à la main, il garde le nom qu'il avait à
+   * l'épure ; ajouté, il prend celui de sa première barre.
+   */
+  const noeudDe = (b: Member, bout: 'start' | 'end'): Noeud =>
+    noeuds.auPoint(dansLePlan(b, b[bout], gu.thickness), planDeLaFerme(b), () => {
+      const o = origines.get(b.id) ?? b;
+      return [connu(dansLePlan(o, o[bout], gu.thickness)) ?? '', `GOU-${b.id}-${bout === 'start' ? 0 : 1}`].filter((x) => x !== '');
+    });
 
   // Distances des boulons à l'about, communes à la barre et au gousset. C'est
   // cette liste, et rien d'autre, qui définit l'assemblage.
   const distances = [pince, pince + entraxe];
 
-  /**
-   * Regroupement des abouts par nœud. On mémorise la DIRECTION SORTANTE de
-   * chaque barre depuis le nœud : c'est elle qui donne la position des trous du
-   * gousset, exactement comme elle donne celle des trous de la barre.
+  /*
+   * On mémorise la DIRECTION SORTANTE de chaque barre depuis son nœud : c'est elle
+   * qui donne la position des trous du gousset, exactement comme elle donne celle
+   * des trous de la barre.
    */
-  const noeuds = new Map<
-    string,
-    { point: Vec3; sorties: Sortie[]; barres: Set<string> }
-  >();
-  const noter = (b: Member, q: Vec3, sortie: Sortie): void => {
-    const cle = cleDuNoeud(b, q);
-    const n = noeuds.get(cle);
-    if (n) {
-      n.sorties.push(sortie);
-      n.barres.add(b.id);
-    } else {
-      noeuds.set(cle, { point: v3(planDe(b), q.y, q.z), sorties: [sortie], barres: new Set([b.id]) });
-    }
+  const noter = (b: Member, bout: 'start' | 'end', sortie: Sortie): string => {
+    const n = noeudDe(b, bout);
+    n.sorties.push(sortie);
+    n.barres.add(b.id);
+    return n.id;
   };
 
   for (const b of treillis) {
@@ -267,33 +327,30 @@ export function goussets(
     // gousset correspondant — et sur la même ligne de trusquinage.
     const fibre = fibreDeBoulonnage(getProfile(b.profileId), bolt);
     const ligne = scale(f.az, fibre.z);
-    noter(b, b.start, { u: versB, recul: sDebut, ligne });
-    noter(b, b.end, { u: scale(versB, -1), recul: l - sFin, ligne });
+    const debut = noter(b, 'start', { u: versB, recul: sDebut, ligne });
+    const fin = noter(b, 'end', { u: scale(versB, -1), recul: l - sFin, ligne });
 
     ajouter(
       b.id,
-      distances.flatMap((d) => [
-        hole(sDebut + d, fibre, bolt, 'y', 'aile', cleDuNoeud(b, b.start)),
-        hole(sFin - d, fibre, bolt, 'y', 'aile', cleDuNoeud(b, b.end)),
-      ]),
+      distances.flatMap((d) => [hole(sDebut + d, fibre, bolt, 'y', 'aile', debut), hole(sFin - d, fibre, bolt, 'y', 'aile', fin)]),
     );
   }
 
   const membrures = members.filter((m) => m.role === 'membrure-sup' || m.role === 'membrure-inf');
 
-  for (const [id, n] of noeuds) {
+  for (const n of noeuds.tous) {
+    // Dans le plan de la ferme : à l'horizontale, puis en montant.
+    const { h, v } = n.plan;
+    const aPlat = (d: Vec3): Pt2 => ({ y: dot(d, h), z: dot(d, v) });
     // ⚠ Le gousset porte les trous de TOUTES les barres qui aboutissent au nœud,
     // calculés depuis les mêmes directions et les mêmes distances que les trous
     // des barres. Un gousset non percé partirait en atelier inutilisable, et une
     // grille recalculée à part pourrait ne pas coïncider.
-    const brut: PlateHole[] = n.sorties.flatMap(({ u, recul, ligne }) =>
-      distances.map((d) => ({
-        // Le gousset est dans le plan YZ : ses coordonnées locales sont (y, z).
-        // La distance part du nœud et inclut l'ébout de la barre.
-        at: { y: u.y * (recul + d) + ligne.y, z: u.z * (recul + d) + ligne.z },
-        d: dTrou,
-      })),
-    );
+    const brut: PlateHole[] = n.sorties.flatMap(({ u, recul, ligne }) => {
+      const [du, dl] = [aPlat(u), aPlat(ligne)];
+      // La distance part du nœud et inclut l'ébout de la barre.
+      return distances.map((d) => ({ at: { y: du.y * (recul + d) + dl.y, z: du.z * (recul + d) + dl.z }, d: dTrou }));
+    });
 
     /*
      * ⚠ LA MEMBRURE SE BOULONNE SUR SON GOUSSET. Elle passait entre les deux
@@ -302,12 +359,14 @@ export function goussets(
      * Deux boulons par tronçon, sur la ligne de trusquinage de la membrure.
      */
     const rognures: { n: Pt2; c: number }[] = [];
-    const vers = n.sorties.map((x) => x.u);
+    const vers = n.sorties.map((x) => aPlat(x.u));
     for (const c of membrures) {
       // La membrure de CETTE ferme : toutes les fermes ont la même épure.
-      if (Math.abs(c.start.x - n.point.x) > 200) continue;
+      const ecartDePlan = dot(sub(c.start, n.point), n.plan.n);
+      if (Math.abs(ecartDePlan) > 200) continue;
       const f = memberFrame(c);
-      const q = sub(v3(c.start.x, n.point.y, n.point.z), c.start);
+      if (Math.abs(dot(f.ay, n.plan.n)) < 0.999) continue;
+      const q = sub(add(n.point, scale(n.plan.n, ecartDePlan)), c.start);
       const sNoeud = dot(q, f.ax);
       const ecart = sub(q, scale(f.ax, sNoeud));
       if (Math.hypot(ecart.x, ecart.y, ecart.z) > 1) continue;
@@ -319,14 +378,13 @@ export function goussets(
       let abscisses = [sNoeud - entraxe / 2, sNoeud + entraxe / 2];
       if ((abscisses[0] as number) < sMin + pince) abscisses = [sMin + pince, sMin + pince + entraxe];
       if ((abscisses[1] as number) > sMax - pince) abscisses = [sMax - pince - entraxe, sMax - pince];
-      ajouter(c.id, abscisses.map((sb) => hole(sb, fibre, bolt, 'y', 'aile', id)));
+      ajouter(c.id, abscisses.map((sb) => hole(sb, fibre, bolt, 'y', 'aile', n.id)));
       for (const sb of abscisses) {
-        const r = add(scale(f.ax, sb - sNoeud), scale(f.az, fibre.z));
-        brut.push({ at: { y: r.y, z: r.z }, d: dTrou });
+        brut.push({ at: aPlat(add(scale(f.ax, sb - sNoeud), scale(f.az, fibre.z))), d: dTrou });
       }
       // Le gousset ne dépasse pas la membrure du côté opposé au treillis : ni
       // au-dessus de l'arbalétrier — où sont les pannes —, ni sous l'entrait.
-      const haut = { y: f.az.y, z: f.az.z };
+      const haut = aPlat(f.az);
       const cote = Math.sign(vers.reduce((t, u) => t + u.y * haut.y + u.z * haut.z, 0)) || -1;
       const hauteurs = sectionOutline(getProfile(c.profileId), 1).outer.map((x) => x.z);
       rognures.push(
@@ -347,7 +405,7 @@ export function goussets(
     for (const r of rognures) contour = couperDemiPlan(contour, r.n, r.c);
 
     plates.push({
-      id,
+      id: n.id,
       kind: 'gousset',
       grade: p.truss.grade,
       thickness: gu.thickness,
@@ -357,9 +415,8 @@ export function goussets(
       // Les barres de treillis s'y boulonnent toutes : aucune ne la porte.
       porteur: null,
       origin: n.point,
-      // Le gousset est dans le plan de la ferme : plan YZ.
-      u: v3(0, 1, 0),
-      v: v3(0, 0, 1),
+      u: h,
+      v,
       mark: '',
       position: `gousset de treillis — ${n.barres.size} barres`,
     });

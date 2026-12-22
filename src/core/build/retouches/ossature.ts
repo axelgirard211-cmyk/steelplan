@@ -3,11 +3,12 @@ import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { add, distance, dot, length, normalize, scale, sub, type Vec3 } from '../../math/vec3';
 import type { ProjectParams } from '../../model/project';
-import { PREFIXE, type RetoucheDeJarret } from '../../model/retouches3d';
-import type { SuiviDUnNoeud } from '../buildBracing';
+import { PREFIXE, type JarretLibre, type RetoucheDeJarret } from '../../model/retouches3d';
+import { enPlace, type SuiviDUnNoeud } from '../buildBracing';
+import { surLAxe } from '../connections/geom';
 import { jarretsParTraverse } from '../connections/liaisons';
 import type { Constat, Haunch } from '../types';
-import { retoucherBarre, transporter } from './barres';
+import { retoucherBarre, tourner, transporter } from './barres';
 import { fermerLesNoeuds } from './noeuds';
 import { suivre, type Devenir } from './suiveurs';
 
@@ -27,6 +28,9 @@ export interface OssatureRetouchee {
   readonly jarrets: Haunch[];
   readonly suivre: SuiviDUnNoeud;
   readonly constats: Constat[];
+  /** Barres retouchées, telles qu'elles étaient avant la main. */
+  readonly origines: Map<string, Member>;
+  readonly clos: ReadonlySet<string>;
 }
 
 export function retoucherOssature(
@@ -36,9 +40,11 @@ export function retoucherOssature(
   const { barres } = p.retouches3d;
   const constats: Constat[] = [];
   const devenir = new Map<string, Member | null>();
+  const origines = new Map<string, Member>();
   const appliquer = (m: Member): Member | null => {
     const r = barres[m.id];
     if (!r) return m;
+    origines.set(m.id, m);
     if (r.efface) return null;
     const x = retoucherBarre(p, m, r);
     if (!x) constats.push({ piece: m.id, nature: 'impossible', message: `La retouche réduirait cette barre à rien (${m.position}) : elle est ignorée.` });
@@ -61,18 +67,7 @@ export function retoucherOssature(
     ...jarretsDesTraverses(p, avant, devenir, constats),
     ...p.retouches3d.jarretsLibres
       .filter((j) => findProfile(j.profil))
-      .map((j): Haunch => ({
-        id: `${PREFIXE.jarret}${j.id}`,
-        profileId: j.profil,
-        grade: j.nuance,
-        root: j.racine,
-        tip: j.pointe,
-        down: j.bas,
-        rootDepth: j.hauteur,
-        porteur: null,
-        mark: '',
-        position: j.libelle || 'jarret ajouté',
-      })),
+      .map((j) => jarretAjoute(j, [...ossature, ...libres])),
   ];
 
   const ajoutees = new Set(libres.map((m) => m.id));
@@ -89,6 +84,8 @@ export function retoucherOssature(
     jarrets: fermee.haunches,
     suivre: suiviDesNoeuds(avant.ossature, new Map(fermee.members.map((m) => [m.id, m])), devenir),
     constats: [...constats, ...fermee.constats],
+    origines,
+    clos: fermee.clos,
   };
 }
 
@@ -135,6 +132,24 @@ function jarretsDesTraverses(p: ProjectParams, avant: Avant, devenir: Devenir, c
   });
 }
 
+/** Un jarret ajouté pend sous la semelle de SA traverse, taillé ou non dans le même profil. */
+function jarretAjoute(j: JarretLibre, members: readonly Member[]): Haunch {
+  const sous = members.find((m) => m.role === 'traverse' && surLAxe(j.racine, m, 2) && surLAxe(j.pointe, m, 2));
+  return {
+    id: `${PREFIXE.jarret}${j.id}`,
+    profileId: j.profil,
+    grade: j.nuance,
+    root: j.racine,
+    tip: j.pointe,
+    down: j.bas,
+    rootDepth: j.hauteur,
+    ...(sous && sous.profileId !== j.profil ? { sousAxe: getProfile(sous.profileId).h / 2 } : {}),
+    porteur: null,
+    mark: '',
+    position: j.libelle || 'jarret ajouté',
+  };
+}
+
 type Avant = { readonly ossature: readonly Member[]; readonly jarrets: readonly Haunch[] };
 
 function retoucherJarret(h: Haunch, r: RetoucheDeJarret): Haunch {
@@ -163,7 +178,7 @@ const APPUIS: readonly Member['role'][] = ['poteau', 'traverse', 'potelet', 'mem
  */
 function suiviDesNoeuds(avant: readonly Member[], apres: ReadonlyMap<string, Member>, devenir: Devenir): SuiviDUnNoeud {
   const bougees = avant.filter((m) => APPUIS.includes(m.role) && apres.get(m.id) !== m);
-  if (bougees.length === 0) return (q) => q;
+  if (bougees.length === 0) return enPlace;
   const appuis = avant.filter((m) => APPUIS.includes(m.role)).map((m) => ({ m, demi: demiHauteur(m) }));
   return (q, vers) => {
     let mieux: Member | null = null;
@@ -175,7 +190,8 @@ function suiviDesNoeuds(avant: readonly Member[], apres: ReadonlyMap<string, Mem
       const l = distance(m.start, m.end);
       if (s < -demi - 60 || s > l + demi + 60) continue;
       const hors = length(sub(d, scale(f.ax, s)));
-      if (hors > (m.role === 'membrure-sup' ? 60 : 110)) continue;
+      // Une traverse de pignon alignée par le dessus a son axe au-dessus du nœud de sa maille.
+      if (hors > (m.role === 'membrure-sup' ? 60 : Math.max(110, demi + 60))) continue;
       /*
        * À un faîtage ou à un genou, plusieurs pièces passent par le nœud. Celle de
        * la diagonale est celle dont l'axe y passe au plus juste, et dont le métal
@@ -185,10 +201,11 @@ function suiviDesNoeuds(avant: readonly Member[], apres: ReadonlyMap<string, Mem
       const n = -Math.round(hors) * 10 + cote;
       if (n > score) [mieux, score] = [m, n];
     }
-    if (!mieux) return q;
-    const devenue = devenir.get(mieux.id) === null ? undefined : apres.get(mieux.id);
+    const appui = mieux;
+    if (!appui) return enPlace(q, vers);
+    const devenue = devenir.get(appui.id) === null ? undefined : apres.get(appui.id);
     if (!devenue) return null;
-    return devenue === mieux ? q : transporter(mieux, devenue, q);
+    return devenue === appui ? enPlace(q, vers) : { point: transporter(appui, devenue, q), direction: (d) => tourner(appui, devenue, d) };
   };
 }
 

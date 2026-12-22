@@ -1,4 +1,5 @@
 import { getProfile } from '../../catalog/index';
+import { lireCoupe, poserCoupe, type CoupeDAbout } from '../../geometry/coupe';
 import { memberFrame, squareCut, type CutPlane, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { add, cross, distance, dot, length, normalize, scale, sub, type Vec3 } from '../../math/vec3';
@@ -33,6 +34,8 @@ export interface OssatureFermee {
   readonly members: Member[];
   readonly haunches: Haunch[];
   readonly constats: Constat[];
+  /** Abouts que leur nœud a repris : « 2-TG|start ». */
+  readonly clos: ReadonlySet<string>;
 }
 
 /** Écart admis entre les plans de deux pièces d'un même nœud (mm). */
@@ -49,7 +52,7 @@ export function fermerLesNoeuds(p: ProjectParams, o: Ossature, aReprendre: (id: 
   const pieces = new Map(o.members.map((m) => [m.id, m]));
   const jarrets = new Map(o.haunches.map((h) => [h.id, h]));
   const constats: Constat[] = [];
-  const ctx: Contexte = { p, pieces, jarrets, coupee: (id, bout) => coupeALaMain(p, id, bout) };
+  const ctx: Contexte = { p, pieces, jarrets, clos: new Set(), coupee: (id, bout) => coupeALaMain(p, id, bout) };
 
   const de = (role: Member['role']): Member[] => o.members.filter((m) => m.role === role);
   const traverses = de('traverse');
@@ -89,20 +92,21 @@ export function fermerLesNoeuds(p: ProjectParams, o: Ossature, aReprendre: (id: 
     if (fermes.has(`${x.id}|${y.id}`) || fermes.has(`${y.id}|${x.id}`) || distance(px[bx], py[by]) < 1) continue;
     constats.push({ piece: x.id, nature: 'noeud', message: `${nomDe(x)} et ${nomDe(y)} ne se rejoignent plus : leur assemblage n’est plus posé.` });
   }
-  return { members: o.members.map((m) => pieces.get(m.id) as Member), haunches: o.haunches.map((h) => jarrets.get(h.id) as Haunch), constats };
+  return { members: o.members.map((m) => pieces.get(m.id) as Member), haunches: o.haunches.map((h) => jarrets.get(h.id) as Haunch), constats, clos: ctx.clos };
 }
 
 interface Contexte {
   readonly p: ProjectParams;
   readonly pieces: Map<string, Member>;
   readonly jarrets: Map<string, Haunch>;
-  /** Cet about a-t-il une coupe donnée à la main ? Elle passe avant celle du nœud. */
-  readonly coupee: (id: string, bout: 'start' | 'end') => boolean;
+  readonly clos: Set<string>;
+  /** Coupe donnée à la main à cet about, s'il y en a une : elle passe avant celle du nœud. */
+  readonly coupee: (id: string, bout: 'start' | 'end') => CoupeDAbout | undefined;
 }
 
-const coupeALaMain = (p: ProjectParams, id: string, bout: 'start' | 'end'): boolean => {
+const coupeALaMain = (p: ProjectParams, id: string, bout: 'start' | 'end'): CoupeDAbout | undefined => {
   const r = p.retouches3d.barres[id];
-  return (bout === 'start' ? r?.coupeDebut : r?.coupeFin) !== undefined;
+  return bout === 'start' ? r?.coupeDebut : r?.coupeFin;
 };
 
 /* ------------------------------------------------------------------ */
@@ -126,7 +130,8 @@ function fermerLeGenou(ctx: Contexte, idPoteau: string, idTraverse: string): boo
   });
   ctx.pieces.set(po.id, abouter(ctx, po, 'end', w, g.coupePoteau));
   ctx.pieces.set(tr.id, abouter(ctx, tr, about, w, g.coupeTraverse));
-  if (jarret) enraciner(ctx, jarret, g.racineJarret, vers, scale(axePoteau, -1));
+  // Un jarret est soudé sous la traverse : raccourcie, elle l'emmène.
+  if (jarret) enraciner(ctx, jarret, add(g.racineJarret, scale(vers, recul(ctx, tr.id, about, g.coupeTraverse))), vers, scale(axePoteau, -1));
   return true;
 }
 
@@ -176,7 +181,7 @@ function coifferLePotelet(ctx: Contexte, avant: Member, generees: readonly Membe
   const suivantLaPente = Math.abs(dot(avant.cutEnd.normal, memberFrame(dessus0.piece).az)) > 0.99999;
   const n = memberFrame(dessus1.piece).az;
   const coupe = suivantLaPente ? { point: tete, normal: scale(n, dot(n, axe) >= 0 ? 1 : -1) } : squareCut(tete, axe, 1);
-  ctx.pieces.set(po.id, { ...po, end: tete, cutEnd: coupe });
+  ctx.pieces.set(po.id, abouter(ctx, po, 'end', tete, coupe));
 }
 
 /** La pièce que l'axe du potelet rencontre au-dessus de sa tête, et le point de sa sous-face qu'il touche. */
@@ -233,7 +238,7 @@ function fermerLeFaitage(ctx: Contexte, idA: string, idB: string): boolean {
     const coupe: CutPlane = { point: sub(about, scale(n, e)), normal: n };
     const jarret = jarretAuBout(ctx, m, bout);
     ctx.pieces.set(m.id, abouter(ctx, m, bout, about, coupe));
-    if (jarret) enraciner(ctx, jarret, surLePlan(about, vers, coupe.point, n) ?? about, vers, jarret.down);
+    if (jarret) enraciner(ctx, jarret, add(surLePlan(about, vers, coupe.point, n) ?? about, scale(vers, recul(ctx, m.id, bout, coupe))), vers, jarret.down);
   }
   return true;
 }
@@ -248,11 +253,24 @@ function dessus(m: Member, about: Vec3): Vec3 {
 /* Outils                                                              */
 /* ------------------------------------------------------------------ */
 
+export const cleDAbout = (id: string, bout: 'start' | 'end'): string => `${id}|${bout}`;
+
 /** La barre, un about ramené au nœud et coupé comme lui — sauf coupe donnée à la main. */
 function abouter(ctx: Contexte, m: Member, bout: 'start' | 'end', w: Vec3, coupe: CutPlane): Member {
+  ctx.clos.add(cleDAbout(m.id, bout));
   const bouge = bout === 'start' ? { ...m, start: w } : { ...m, end: w };
-  if (ctx.coupee(m.id, bout)) return bouge;
-  return bout === 'start' ? { ...bouge, cutStart: coupe } : { ...bouge, cutEnd: coupe };
+  // ⚠ Comptée depuis le nœud, et non depuis l'ancien about : le nœud a pu bouger.
+  const main = ctx.coupee(m.id, bout);
+  const plan = main ? poserCoupe(memberFrame(bouge), w, bout, main) : coupe;
+  return bout === 'start' ? { ...bouge, cutStart: plan } : { ...bouge, cutEnd: plan };
+}
+
+/** De combien la main a reculé cet about, le long de la barre, par rapport à la coupe de son nœud (mm). */
+function recul(ctx: Contexte, id: string, bout: 'start' | 'end', coupe: CutPlane): number {
+  const main = ctx.coupee(id, bout);
+  if (!main) return 0;
+  const m = ctx.pieces.get(id) as Member;
+  return main.retrait - lireCoupe(bout === 'start' ? { ...m, cutStart: coupe } : { ...m, cutEnd: coupe }, bout).retrait;
 }
 
 /** Jarret dont la racine est à cet about, d'après l'axe de sa traverse. */

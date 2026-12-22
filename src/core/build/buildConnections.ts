@@ -53,6 +53,7 @@ export function buildConnections(
   members: readonly Member[],
   haunches: readonly Haunch[] = [],
   attachesCV: readonly AttacheCV[] = [],
+  origines?: ReadonlyMap<string, Member>,
 ): ConnectionResult {
   const plates: Plate[] = [];
   const holes = new Map<string, Hole[]>();
@@ -75,7 +76,7 @@ export function buildConnections(
     faitages(p, members, jarrets, plates);
   }
   if (p.truss.enabled) {
-    goussets(p, members, plates, ajouter);
+    goussets(p, members, plates, ajouter, origines);
     tetesDePoteauxSousFerme(p, members, plates, ajouter);
   }
   if (p.frame.enabled && p.connections.splice.enabled) eclisses(p, members, plates, ajouter);
