@@ -234,6 +234,29 @@ describe('valorisation', () => {
     expect(galva.total).toBeGreaterThan(peint.total);
   });
 
+  it('chiffre une panne à froid à son prix au kilo, sans atelier ni peinture', () => {
+    const Pz: ProjectParams = {
+      ...P,
+      secondary: { ...P.secondary, purlins: { ...P.secondary.purlins, profile: 'Z 200x2.0', grade: 'S355' } },
+    };
+    const bom = buildBom(Pz, buildProject(Pz));
+    const pannes = bom.debit.filter((d) => d.profileId === 'Z 200x2.0');
+    const masse = pannes.reduce((s, d) => s + d.massTotal, 0);
+    const pieces = pannes.reduce((s, d) => s + d.quantity, 0);
+    const v = valoriser(bom, Pz.finition);
+
+    const froid = v.lignes.find((l) => l.poste.startsWith('Pannes et lisses à froid'));
+    expect(froid?.quantite).toBeCloseTo(masse, 6);
+    expect(froid?.prixUnitaire).toBe(GRILLE_PAR_DEFAUT.froid);
+    // Ni comptée dans l'acier de sa nuance, ni dans les pièces de l'atelier, ni au peintre.
+    const acier = v.lignes.filter((l) => l.poste.startsWith('Acier')).reduce((s, l) => s + l.quantite, 0);
+    expect(acier + masse).toBeCloseTo(bom.totals.massSteel, 6);
+    const debit = v.lignes.find((l) => l.poste.startsWith('Débit'));
+    expect(debit?.quantite).toBe(bom.debit.reduce((s, d) => s + d.quantity, 0) - pieces);
+    expect(pannes.every((d) => d.paintM2 === 0)).toBe(true);
+    expect(v.masseKg).toBeCloseTo(bom.totals.massSteel, 6);
+  });
+
   it('une nuance inconnue retombe sur un prix, jamais sur NaN', () => {
     const bidon = valoriser(buildBom(P, M), P.finition, {
       ...GRILLE_PAR_DEFAUT,

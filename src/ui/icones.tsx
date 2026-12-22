@@ -71,6 +71,14 @@ export const IconeListe = (): JSX.Element => (
   </Icone>
 );
 
+/** Deux colonnes de hauteurs différentes : des solutions qu'on compare. */
+export const IconeVariantes = (): JSX.Element => (
+  <Icone>
+    <path d="M3 17h14" />
+    <path d="M4.5 17V7h4v10M11.5 17v-6h4v6" />
+  </Icone>
+);
+
 export const IconeEdition = (): JSX.Element => (
   <Icone>
     <path d="M3 17h14" />

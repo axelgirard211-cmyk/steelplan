@@ -207,6 +207,58 @@ describe('robustesse', () => {
   });
 });
 
+describe('fermes et profils à froid', () => {
+  const D = DEFAULT_PROJECT;
+  const ferme = TEMPLATES.find((t) => t.id === 'ferme-treillis')!;
+
+  it('n’écarte pas une membrure de ferme pour sa longueur d’un seul tenant', () => {
+    /*
+     * ⚠ L'entrait court de poteau à poteau, tenu à chaque nœud. Son élancement
+     * de 18 m « d'un seul tenant » faisait refuser toute cornière : la membrure
+     * supérieure, à 0,39, était remplacée par une cornière plus lourde de moitié,
+     * et l'entrait passait en tube.
+     */
+    const prop = proposer(ferme.id, ferme.build());
+    for (const poste of ['Membrure supérieure', 'Membrure inférieure']) {
+      const c = prop.changements.find((x) => x.poste === poste);
+      expect(c?.motif, poste).toBe('allegement');
+      expect(c?.familleApres, poste).toBe('L');
+    }
+    expect(prop.masseApres).toBeLessThan(prop.masseAvant);
+  });
+
+  it('reprend ce qu’un choix tardif a fait céder', () => {
+    /*
+     * ⚠ Le poteau se règle en dernier ; allégé, il plie davantage, et c'est
+     * l'entrait de la ferme qui prend le moment. En une seule passe, le hangar de
+     * départ passé en ferme sortait « dimensionné » avec un entrait à 1,35.
+     */
+    const treillis: ProjectParams = {
+      ...D,
+      frame: { ...D.frame, enabled: false, baseFixity: 'encastre', columnProfile: 'HEA 300' },
+      truss: { ...D.truss, enabled: true },
+    };
+    const prop = proposer('défaut en ferme', treillis);
+    expect(prop.insuffisants).toEqual([]);
+    expect(prop.tauxMax).toBeLessThanOrEqual(1);
+    // Et chaque ligne porte le taux du projet rendu, pas celui de l'instant du choix.
+    for (const c of prop.changements) expect(c.tauxApres, c.poste).toBeLessThanOrEqual(prop.tauxMax + 1e-9);
+  });
+
+  it('garde en Z un projet en pannes Z, et y cherche le plus léger', () => {
+    const enZ = (profile: string): ProjectParams => ({
+      ...D,
+      secondary: { ...D.secondary, purlins: { ...D.secondary.purlins, profile, grade: 'S355' } },
+    });
+    // Du plus fort ou du plus faible, on arrive au même : la recherche ne suppose
+    // pas qu'un Z plus lourd tienne mieux.
+    const [haut, bas] = ['Z 300x3.0', 'Z 120x1.5'].map((id) => proposer(id, enZ(id)).projet.secondary.purlins.profile);
+    expect(haut).toMatch(/^Z /);
+    expect(bas).toBe(haut);
+    expect(getProfile(haut ?? '').G).toBeLessThan(getProfile('IPE 100').G);
+  });
+});
+
 describe('rapidité, à résultat égal', () => {
   it('trouve par recherche locale exactement ce que trouve le balayage complet', () => {
     // ⚠ La recherche autour du profil actuel ne vaut que si elle rend la même

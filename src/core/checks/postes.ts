@@ -63,8 +63,13 @@ const chevetresSuivent = (p: ProjectParams): boolean =>
 
 const POTEAU: readonly ProfileFamily[] = ['HEA', 'HEB', 'HEM', 'IPE'];
 const TRAVERSE: readonly ProfileFamily[] = ['IPE', 'HEA', 'HEB'];
-const PANNE: readonly ProfileFamily[] = ['IPE', 'UPE'];
-const LISSE: readonly ProfileFamily[] = ['UPE', 'UPN'];
+/*
+ * ⚠ Les profils formés à froid y sont : sans eux, un projet en pannes Z sortait
+ * du dimensionnement en IPE, « aucun profil de la famille ne tenant » — alors
+ * qu'aucun n'avait été essayé. Le Z reste aux pannes, le C aux deux.
+ */
+const PANNE: readonly ProfileFamily[] = ['IPE', 'UPE', 'Z', 'C'];
+const LISSE: readonly ProfileFamily[] = ['UPE', 'UPN', 'C'];
 const TREILLIS: readonly ProfileFamily[] = ['L', 'LI', 'CHS', 'SHS', 'RHS'];
 const DIAGONALE: readonly ProfileFamily[] = ['CHS', 'L', 'SHS'];
 

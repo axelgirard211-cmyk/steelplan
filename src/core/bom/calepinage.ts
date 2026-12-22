@@ -1,4 +1,4 @@
-import { getProfile } from '../catalog/index';
+import { formeAFroid, getProfile } from '../catalog/index';
 import type { SteelGradeId } from '../catalog/types';
 import type { StructuralModel } from '../build/types';
 import { cutAngleDeg, cutLengths, type Member } from '../geometry/member';
@@ -80,8 +80,7 @@ export function barresDisponibles(profileId: string, a: AtelierParams): number[]
  * longueur commandée, percés en usine. Leur ligne va directement à la commande.
  */
 export function seCommandeALongueur(profileId: string): boolean {
-  const s = getProfile(profileId).shape;
-  return s === 'Z' || s === 'C';
+  return formeAFroid(getProfile(profileId));
 }
 
 export function calepiner(model: StructuralModel, a: AtelierParams): CalepinageProfil[] {

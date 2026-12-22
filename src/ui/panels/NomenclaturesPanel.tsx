@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo } from 'react';
 import {
   boulonnerieToCsv,
   buildBom,
@@ -14,6 +14,7 @@ import { colisage, masseALivrer } from '../../core/bom/colisage';
 import { valoriser } from '../../core/bom/valorisation';
 import { archiveDstv, archiveDxfToles, lotDstvDuModele } from '../fichiersMachine';
 import { SAISIE_INVALIDE, useEtatModele, useProjetEffectif, useStructuralModel } from '../../state/derived';
+import { useNavigation, type VueFabriquer } from '../../state/navigation';
 import { useProjectStore } from '../../state/store';
 import { ChiffrageFiche } from './ChiffrageFiche';
 import { ChiffrageTableau } from './ChiffrageTableau';
@@ -21,16 +22,7 @@ import { EnveloppeTableau } from './EnveloppeTableau';
 import { Tableau } from './Tableau';
 import { kg, mm, num } from '../format';
 
-type Onglet =
-  | 'debit'
-  | 'toles'
-  | 'boulons'
-  | 'soudures'
-  | 'colisage'
-  | 'enveloppe'
-  | 'chiffrage'
-  | 'devis'
-  | 'synthese';
+type Onglet = VueFabriquer;
 
 const TITRES: Record<Onglet, string> = {
   debit: 'Liste de débit',
@@ -38,6 +30,7 @@ const TITRES: Record<Onglet, string> = {
   boulons: 'Boulonnerie',
   soudures: 'Soudures',
   colisage: 'Colisage',
+  changements: 'Ce qui change',
   enveloppe: 'Couverture et bardage',
   chiffrage: 'Chiffrage',
   devis: 'Devis client',
@@ -46,6 +39,8 @@ const TITRES: Record<Onglet, string> = {
 
 /** Le devis a son moteur de mise en page : il ne se charge que si on l'ouvre. */
 const DevisOnglet = lazy(() => import('../devis/DevisOnglet').then((m) => ({ default: m.DevisOnglet })));
+/** Comparer deux indices tire deux dossiers de plans : à la demande aussi. */
+const ChangementsOnglet = lazy(() => import('../comparaison/ChangementsOnglet').then((m) => ({ default: m.ChangementsOnglet })));
 
 /**
  * Consultation et export des nomenclatures.
@@ -65,7 +60,8 @@ export function NomenclaturesPanel(): JSX.Element {
   // une grille corrigée doit se voir tout de suite.
   const prix = useProjectStore((s) => s.project.prix);
   const val = useMemo(() => valoriser(bom, project.finition, prix), [bom, project.finition, prix]);
-  const [onglet, setOnglet] = useState<Onglet>('debit');
+  const onglet = useNavigation((s) => s.vueFabriquer);
+  const setOnglet = useNavigation((s) => s.choisirVueFabriquer);
 
   const compte: Record<Onglet, number> = {
     debit: bom.debit.length,
@@ -73,6 +69,7 @@ export function NomenclaturesPanel(): JSX.Element {
     boulons: bom.bolts.length,
     soudures: bom.welds.length,
     colisage: col.colis.length,
+    changements: 0,
     enveloppe: bom.enveloppe.elements.length,
     chiffrage: 0,
     devis: 0,
@@ -91,8 +88,8 @@ export function NomenclaturesPanel(): JSX.Element {
   };
 
   const exporter = (): void => {
-    if (onglet === 'devis') return;
-    const contenus: Record<Exclude<Onglet, 'devis'>, () => string> = {
+    if (onglet === 'devis' || onglet === 'changements') return;
+    const contenus: Record<Exclude<Onglet, 'devis' | 'changements'>, () => string> = {
       debit: () => debitToCsv(bom.debit),
       toles: () => tolesToCsv(bom.toles),
       boulons: () => boulonnerieToCsv(bom.bolts),
@@ -146,6 +143,19 @@ export function NomenclaturesPanel(): JSX.Element {
         <section className="principal">
           <Suspense fallback={<p className="note">Ouverture du devis…</p>}>
             <DevisOnglet bom={bom} val={val} model={model} enregistrer={enregistrer} ouvrirChiffrage={() => setOnglet('chiffrage')} />
+          </Suspense>
+        </section>
+      </>
+    );
+  }
+
+  if (onglet === 'changements') {
+    return (
+      <>
+        {navigation}
+        <section className="principal">
+          <Suspense fallback={<p className="note">Ouverture de la comparaison…</p>}>
+            <ChangementsOnglet enregistrer={enregistrer} prefixe={projet} />
           </Suspense>
         </section>
       </>

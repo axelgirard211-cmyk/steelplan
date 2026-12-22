@@ -142,10 +142,19 @@ export async function ouvrir(): Promise<ProjectParams | null> {
     }
   }
 
-  const texte = await choisirParInput();
-  if (texte === null) return null;
+  const choisi = await choisirParInput();
+  if (choisi === null) return null;
   courant = null; // sans poignée, « Enregistrer » redemandera où écrire
-  return deserializeProject(texte).project;
+  return deserializeProject(choisi.texte).project;
+}
+
+/**
+ * Lit un autre projet POUR LE COMPARER : celui qu'on a ouvert reste ouvert, et
+ * « Enregistrer » écrira toujours dans son fichier à lui.
+ */
+export async function lireAutreProjet(): Promise<{ readonly nom: string; readonly project: ProjectParams } | null> {
+  const choisi = await choisirParInput();
+  return choisi && { nom: choisi.nom.replace(PROJECT_EXTENSION, ''), project: deserializeProject(choisi.texte).project };
 }
 
 /** Taille maximale d'un fichier de projet (octets). */
@@ -169,7 +178,7 @@ export function lireProjet(f: Blob): Promise<string> {
 }
 
 /** Repli : un `input[type=file]` masqué. */
-function choisirParInput(): Promise<string | null> {
+function choisirParInput(): Promise<{ readonly nom: string; readonly texte: string } | null> {
   return new Promise((resolve, reject) => {
     const input = document.createElement('input');
     input.type = 'file';
@@ -182,7 +191,7 @@ function choisirParInput(): Promise<string | null> {
       }
       // Le refus pour taille remonte ; un échec de lecture vaut renoncement.
       if (f.size > TAILLE_MAX_PROJET) lireProjet(f).catch(reject);
-      else f.text().then(resolve, () => resolve(null));
+      else f.text().then((texte) => resolve({ nom: f.name, texte }), () => resolve(null));
     };
     // Un `input` annulé n'émet aucun événement fiable partout : on ne promet
     // donc rien de plus que « soit un fichier, soit rien ».

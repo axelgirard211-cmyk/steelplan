@@ -63,7 +63,7 @@ export function BarresLibresFiche(): JSX.Element {
   const dec = decalageParDefaut(project);
 
   return (
-    <div className="fiche" style={{ marginTop: 14 }}>
+    <div className="fiche">
       <h3>Barres libres</h3>
 
       {barres.length === 0 ? (

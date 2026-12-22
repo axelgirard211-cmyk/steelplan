@@ -1,7 +1,8 @@
 import { dessinerCadre, type CartoucheData } from '../layout';
+import { couperEnLignes } from '../metriques';
 import { DrawScene, pt, type Bbox } from '../scene';
 import type { Sheet, SheetKind } from '../sheet';
-import { dessinerTableau, HAUTEUR_LIGNE, HAUTEUR_TETE, type Colonne } from './nomenclature';
+import { bordsDesColonnes, dessinerTableau, HAUTEUR_LIGNE, HAUTEUR_TETE, TEXTE, type Colonne } from './nomenclature';
 
 /**
  * Curseur de mise en page : la planche courante et la hauteur qui y reste.
@@ -27,22 +28,55 @@ export class Curseur {
   }
 }
 
-/** Tableau titré, posé au curseur ; il se poursuit sur autant de planches qu'il faut. */
+/**
+ * Tableau titré, posé au curseur ; il se poursuit sur autant de planches qu'il
+ * faut. Une cellule trop longue passe à la ligne dans sa colonne, et sa ligne ne
+ * se coupe pas entre deux planches.
+ */
 export function tableauAuFil(k: Curseur, titre: string, colonnes: readonly Colonne[], lignes: readonly (readonly string[])[]): void {
   if (lignes.length === 0) return;
   const { min, max } = k.fenetre;
   k.reserver(8 + HAUTEUR_TETE + HAUTEUR_LIGNE * Math.min(3, lignes.length));
-  k.s.texte(pt(min.x, k.y), titre, { hauteur: 3, gras: true });
-  k.y -= 5;
-  let reste = lignes;
+  titrer(k, titre);
+  let reste = plier(colonnes, lignes, bordsDesColonnes(colonnes, min.x, max.x));
   while (reste.length > 0) {
     const place = Math.max(1, Math.floor((k.y - min.y - HAUTEUR_TETE) / HAUTEUR_LIGNE));
-    const tranche = reste.slice(0, place);
-    dessinerTableau(k.s, colonnes, tranche, { min: pt(min.x, min.y), max: pt(max.x, k.y) });
-    k.y -= HAUTEUR_TETE + tranche.length * HAUTEUR_LIGNE + 8;
-    reste = reste.slice(place);
-    if (reste.length > 0) k.ouvrir();
+    let n = 0;
+    let hauteur = 0;
+    while (n < reste.length && (n === 0 || hauteur + (reste[n]?.length ?? 0) <= place)) {
+      hauteur += reste[n]?.length ?? 0;
+      n += 1;
+    }
+    const tranche = reste.slice(0, n);
+    const suites = new Set<number>();
+    let rang = 0;
+    for (const l of tranche) {
+      for (let i = 0; i < l.length - 1; i += 1) suites.add(rang + i);
+      rang += l.length;
+    }
+    dessinerTableau(k.s, colonnes, tranche.flat(), { min: pt(min.x, min.y), max: pt(max.x, k.y) }, suites);
+    k.y -= HAUTEUR_TETE + hauteur * HAUTEUR_LIGNE + 8;
+    reste = reste.slice(n);
+    if (reste.length > 0) {
+      k.ouvrir();
+      titrer(k, `${titre} (suite)`);
+    }
   }
+}
+
+function titrer(k: Curseur, titre: string): void {
+  k.s.texte(pt(k.fenetre.min.x, k.y), titre, { hauteur: 3, gras: true });
+  k.y -= 5;
+}
+
+/** Chaque ligne, devenue autant de lignes imprimées que sa cellule la plus longue en demande. */
+function plier(colonnes: readonly Colonne[], lignes: readonly (readonly string[])[], bords: readonly number[]): string[][][] {
+  const largeur = (i: number): number => (bords[i + 1] as number) - (bords[i] as number) - 3;
+  return lignes.map((l) => {
+    const cellules = colonnes.map((_, i) => couperEnLignes(l[i] ?? '', largeur(i), TEXTE));
+    const n = Math.max(...cellules.map((c) => c.length));
+    return Array.from({ length: n }, (_, r) => cellules.map((c) => c[r] ?? ''));
+  });
 }
 
 /**

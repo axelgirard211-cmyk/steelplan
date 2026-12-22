@@ -23,6 +23,7 @@ interface Champ {
 }
 
 const ATELIER: readonly Champ[] = [
+  { cle: 'froid', libelle: 'Profils à froid, percés et galvanisés', unite: '€/kg', pas: 0.05 },
   { cle: 'boulon', libelle: 'Boulon posé', unite: '€', pas: 0.1 },
   { cle: 'heureAtelier', libelle: 'Heure d’atelier', unite: '€/h', pas: 1 },
   { cle: 'heureParPiece', libelle: 'Temps par pièce', unite: 'h', pas: 0.05 },

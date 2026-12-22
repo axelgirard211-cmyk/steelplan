@@ -425,6 +425,11 @@ export function getProfile(id: string): Profile {
 }
 
 /** Profils d'une famille donnée, dans l'ordre du catalogue. */
+/** Panne ou lisse Z ou C : le profileur la livre galvanisée, à longueur et percée. */
+export function formeAFroid(p: Pick<Profile, 'shape'>): boolean {
+  return p.shape === 'Z' || p.shape === 'C';
+}
+
 export function profilesByFamily(family: ProfileFamily): readonly Profile[] {
   return PROFILES.filter((p) => p.family === family);
 }

@@ -66,5 +66,5 @@ export function Tableau({
 
 /** Un nombre, une plage ou une absence (« — »), avec son unité : tout ce qui s'aligne à droite. */
 export function estNombre(v: string): boolean {
-  return /^[\d\s\u202f\u00a0,.\-−—/×]*(?:€(?:\/(?:kg|m²|m))?|%|kg|m²|m|mm)?$/.test(v);
+  return /^[\d\s\u202f\u00a0,.+\-−—/×]*(?:€(?:\/(?:kg|m²|m))?|%|kg|m²|m|mm)?$/.test(v);
 }

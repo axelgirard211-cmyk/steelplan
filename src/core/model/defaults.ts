@@ -210,4 +210,6 @@ export const DEFAULT_PROJECT: ProjectParams = {
   },
   freeMembers: [],
   retouches: [],
+  variante: '',
+  etats: [],
 };

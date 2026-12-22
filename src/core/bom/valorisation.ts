@@ -1,3 +1,4 @@
+import { formeAFroid, getProfile } from '../catalog/index';
 import type { Bom } from './index';
 import type { Lot } from '../model/devis';
 import type { FinitionParams } from '../model/finition';
@@ -91,7 +92,9 @@ export function valoriser(
    * exactement l'arbitrage qu'on cherche à éclairer quand on change de nuance.
    */
   const parNuance = new Map<string, number>();
-  for (const d of bom.debit) {
+  const froids = bom.debit.filter((d) => formeAFroid(getProfile(d.profileId)));
+  const lamines = bom.debit.filter((d) => !formeAFroid(getProfile(d.profileId)));
+  for (const d of lamines) {
     parNuance.set(d.grade, (parNuance.get(d.grade) ?? 0) + d.massTotal);
   }
   for (const t of bom.toles) {
@@ -100,14 +103,18 @@ export function valoriser(
   for (const [nuance, masse] of [...parNuance].sort((a, b) => b[1] - a[1])) {
     ajouter('charpente', `Acier ${nuance}`, masse, 'kg', grille.acier[nuance] ?? grille.acier['S235'] ?? 1.15);
   }
-  const masseKg = [...parNuance.values()].reduce((s, m) => s + m, 0);
+  // Livrés galvanisés, à longueur et percés : un prix au kilo qui comprend l'atelier.
+  const masseFroids = froids.reduce((s, d) => s + d.massTotal, 0);
+  ajouter('charpente', 'Pannes et lisses à froid, galvanisées et percées', masseFroids, 'kg', grille.froid);
+  const masseKg = [...parNuance.values()].reduce((s, m) => s + m, masseFroids);
 
   /*
    * Main-d'œuvre d'atelier : une part par PIÈCE — manutention, réglage, contrôle —
    * et une part par mètre de cordon. Les deux comptent : cinq cents pannes sans
-   * une soudure coûtent malgré tout des heures d'atelier.
+   * une soudure coûtent malgré tout des heures d'atelier. Les profils à froid n'y
+   * passent pas : ils vont du profileur au chantier.
    */
-  const nbPieces = bom.debit.reduce((s, d) => s + d.quantity, 0);
+  const nbPieces = lamines.reduce((s, d) => s + d.quantity, 0);
   ajouter('charpente', 'Débit, perçage et manutention', nbPieces, 'pièce', grille.heureParPiece * grille.heureAtelier);
 
   const metresCordon = bom.welds.reduce((s, w) => s + w.metres, 0);
