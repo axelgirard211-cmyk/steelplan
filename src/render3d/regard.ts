@@ -15,14 +15,20 @@ import * as THREE from 'three';
  * nœud qu'on examinait dès qu'on penchait la tête.
  */
 
-/** Champ vertical (degrés). */
-export const CHAMP = 45;
-const DEMI_CHAMP = Math.tan((CHAMP * Math.PI) / 360);
+/**
+ * Champ vertical (degrés). ⚠ Resserré : à quarante-cinq degrés, un bâtiment cadré
+ * en entier avait des poteaux penchés de dix degrés sur les bords de la vue.
+ */
+const CHAMP = 34;
+/** Demi-hauteur vue à l'unité de distance. */
+export const DEMI_CHAMP = Math.tan((CHAMP * Math.PI) / 360);
 
 const PLUS_PRES = 60;
 const PLUS_LOIN = 2_000_000;
 /** D'où partent les rayons d'une projection parallèle (mm). */
 const RECUL = 500_000;
+/** Fuite en dessous de laquelle la projection est parallèle : l'œil serait à l'infini. */
+const SANS_FUITE = 0.01;
 
 export interface Axes {
   readonly droite: THREE.Vector3;
@@ -37,9 +43,22 @@ export class Regard {
   azimut = -Math.PI / 4;
   /** Angle de l'œil au-dessus de l'horizon (rad). */
   site = 0.5;
-  /** De l'œil à la cible (mm). En projection parallèle, elle règle l'échelle. */
+  /**
+   * Échelle de la vue : on voit, à hauteur de la cible, ce qu'on en verrait à cette
+   * distance (mm) au champ ordinaire.
+   */
   distance = 24_000;
-  parallele = false;
+  /**
+   * Part de perspective : 1, celle d'un œil ; 0, une projection parallèle, sans
+   * fuite. Entre les deux, l'œil recule et le champ se resserre d'autant : ce qui
+   * est à hauteur de la cible ne bouge pas, et l'on passe de la perspective à
+   * l'élévation sans saut.
+   */
+  fuite = 1;
+
+  get parallele(): boolean {
+    return this.fuite < SANS_FUITE;
+  }
 
   axes(): Axes {
     const [ca, sa, cs, ss] = [Math.cos(this.azimut), Math.sin(this.azimut), Math.cos(this.site), Math.sin(this.site)];
@@ -52,7 +71,7 @@ export class Regard {
   }
 
   oeil(): THREE.Vector3 {
-    return this.axes().vers.multiplyScalar(this.distance).add(this.cible);
+    return this.axes().vers.multiplyScalar(this.parallele ? this.distance : this.distance / this.fuite).add(this.cible);
   }
 
   /** Oriente l'œil dans une direction donnée, de la cible vers lui. */
@@ -69,11 +88,17 @@ export class Regard {
     const { droite, haut, vers } = this.axes();
     const [u, v] = [x * DEMI_CHAMP * aspect, y * DEMI_CHAMP];
     if (!this.parallele) {
-      return new THREE.Ray(this.oeil(), vers.negate().addScaledVector(droite, u).addScaledVector(haut, v).normalize());
+      const d = vers.negate().addScaledVector(droite, u * this.fuite).addScaledVector(haut, v * this.fuite);
+      return new THREE.Ray(this.oeil(), d.normalize());
     }
     // Parti de très loin : en projection parallèle, l'œil peut être DANS le bâtiment.
     const o = this.cible.clone().addScaledVector(droite, u * this.distance).addScaledVector(haut, v * this.distance);
     return new THREE.Ray(o.addScaledVector(vers, RECUL), vers.negate());
+  }
+
+  /** Rayon qui passe par un pixel de la vue, compté du coin supérieur gauche. */
+  tirer(x: number, y: number, { l, h }: { readonly l: number; readonly h: number }): THREE.Ray {
+    return this.rayon((2 * x) / l - 1, 1 - (2 * y) / h, l / h);
   }
 
   /** Point sous un point de l'écran, à la même profondeur qu'un repère. */
@@ -86,39 +111,36 @@ export class Regard {
 
   /** Millimètres par pixel, à la profondeur d'un point. */
   maille(p: THREE.Vector3, hauteurPx: number): number {
-    return (2 * DEMI_CHAMP * this.profondeur(p)) / hauteurPx;
+    return (2 * DEMI_CHAMP * this.echelle(p)) / hauteurPx;
   }
 
-  private profondeur(p: THREE.Vector3): number {
-    if (this.parallele) return this.distance;
-    return Math.max(PLUS_PRES, this.oeil().sub(p).dot(this.axes().vers));
+  /** Distance qui donnerait, à hauteur d'un point, l'échelle qu'il a. */
+  private echelle(p: THREE.Vector3): number {
+    return Math.max(PLUS_PRES, this.distance + this.fuite * this.cible.clone().sub(p).dot(this.axes().vers));
   }
 
   /**
    * Ramène la cible à la profondeur d'un point, sans rien changer à l'image. La
-   * vitesse des gestes, et l'échelle si l'on passe en projection parallèle, sont
-   * alors celles de ce qu'on regarde.
+   * vitesse des gestes, et l'échelle si la fuite change, sont alors celles de ce
+   * qu'on regarde.
    */
   jalonner(p: THREE.Vector3): void {
-    if (this.parallele) return;
-    const d = this.profondeur(p);
-    this.cible.addScaledVector(this.axes().vers, this.distance - d);
+    const { vers } = this.axes();
+    const d = this.echelle(p);
+    const ecart = this.parallele ? this.cible.clone().sub(p).dot(vers) : (d - this.distance) / this.fuite;
+    this.cible.addScaledVector(vers, -ecart);
     this.distance = d;
   }
 
   /** Tourne autour d'un point, qui reste à sa place sur l'écran. */
   tourner(pivot: THREE.Vector3, dAzimut: number, dSite: number): void {
     const a = this.axes();
-    const bras = this.oeil().sub(pivot);
+    const bras = this.cible.clone().sub(pivot);
     const [x, y, z] = [bras.dot(a.droite), bras.dot(a.haut), bras.dot(a.vers)];
     this.azimut += dAzimut;
     this.site = THREE.MathUtils.clamp(this.site + dSite, -Math.PI / 2, Math.PI / 2);
     const b = this.axes();
-    this.cible
-      .copy(pivot)
-      .addScaledVector(b.droite, x)
-      .addScaledVector(b.haut, y)
-      .addScaledVector(b.vers, z - this.distance);
+    this.cible.copy(pivot).addScaledVector(b.droite, x).addScaledVector(b.haut, y).addScaledVector(b.vers, z);
   }
 
   /** Rapproche (k < 1) ou éloigne l'œil d'un point, qui reste à sa place sur l'écran. */
@@ -139,7 +161,7 @@ export class Regard {
     this.azimut = r.azimut;
     this.site = r.site;
     this.distance = r.distance;
-    this.parallele = r.parallele;
+    this.fuite = r.fuite;
     return this;
   }
 
@@ -153,6 +175,7 @@ export class Regard {
     // L'échelle se parcourt en rapport, non en distance : s'approcher de vingt
     // mètres à un mètre avance d'un même pas à l'œil du début à la fin.
     this.distance = a.distance * (b.distance / a.distance) ** t;
+    this.fuite = a.fuite + (b.fuite - a.fuite) * t;
     this.cible.lerpVectors(a.cible, b.cible, t);
   }
 
@@ -164,7 +187,8 @@ export class Regard {
   regler(camera: THREE.PerspectiveCamera | THREE.OrthographicCamera, aspect: number, boite: THREE.Box3, sol = 0): void {
     const { droite, haut, vers } = this.axes();
     const oeil = this.oeil();
-    let [pres, loin] = [this.distance * 0.5, this.distance * 2];
+    const recul = oeil.distanceTo(this.cible);
+    let [pres, loin] = [recul - this.distance * 0.5, recul + this.distance];
     if (!boite.isEmpty()) {
       const demi = boite.getSize(new THREE.Vector3()).multiplyScalar(0.5);
       const milieu = oeil.clone().sub(boite.getCenter(new THREE.Vector3())).dot(vers);
@@ -176,7 +200,7 @@ export class Regard {
     // proche qui la fait, et lui reste contre le bâtiment.
     [pres, loin] = [pres - 500, loin + 500];
     if (camera instanceof THREE.PerspectiveCamera) {
-      camera.fov = CHAMP;
+      camera.fov = (Math.atan(DEMI_CHAMP * this.fuite) * 360) / Math.PI;
       camera.aspect = aspect;
       camera.far = Math.max(loin, 1000);
       camera.near = Math.max(pres, camera.far / 4000);

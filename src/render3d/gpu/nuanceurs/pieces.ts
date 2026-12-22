@@ -48,7 +48,8 @@ void main() {
   vec4 q = projectionMatrix * viewMatrix * vec4(p.monde, 1.0);
   // Une pièce de trois pixels de large n'a pas besoin de ses arêtes : elles la
   // noirciraient, et tout un pan de lisses virerait au gris.
-  float px = p.finesse * uEchelle / q.w;
+  // Un bout de barre passé derrière l'œil a une profondeur négative : il est tout près.
+  float px = p.finesse * uEchelle / max(q.w, 1.0);
   vForce = smoothstep(1.0, 8.0, px) * 0.8 + smoothstep(0.6, 1.6, px) * 0.2;
   gl_Position = p.vu ? q : NULLE_PART;
 }`;
@@ -165,7 +166,7 @@ void main() {
       rugosite = clamp(rugosite + 0.14 * g, 0.08, 1.0);
     }
   }
-  base = mix(base, uTeinteSelection, 0.7 * lueur);
+  base = mix(base, uTeinteSelection, 0.55 * lueur);
   rendreSurface(eclairer(vMonde, n, v, base, metal * (1.0 - lueur), rugosite, ouvert));
 }`;
 
@@ -192,11 +193,15 @@ in float vForce;
 uniform vec4 uTrait;
 ${SORTIE}${COUPE}
 void main() {
+  // ⚠ Une arête vue exactement en bout n'a aucune longueur à l'image : sa profondeur
+  // n'est plus un nombre, le test de profondeur la laisse passer, et elle perce la
+  // pièce qui est devant.
+  if (isnan(gl_FragCoord.z)) discard;
+  float a = uTrait.a * vForce;
+  rendreTeinte(vec4(uTrait.rgb * a, a));
 #ifdef COUPER
   if (horsCoupe(vMonde)) discard;
 #endif
-  float a = uTrait.a * vForce;
-  rendreTeinte(vec4(uTrait.rgb * a, a));
 }`;
 
 /** Ombres et pochoirs : seule la profondeur compte. */

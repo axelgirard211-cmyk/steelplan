@@ -5,19 +5,30 @@ import { maquetteIfc } from '../../export/ifc/index';
 import type { ColorMode } from '../../render3d/colorMaps';
 import { Legende, LegendeTaux } from './Vue3dLegendes';
 import { FicheBarre, FicheJarret, FicheTole } from './Vue3dFiches';
+import { filesDe } from '../../render3d/files';
 import { trouverRaccourci } from '../raccourcis';
 import { useThemeDeScene } from '../useThemeDeScene';
 import type { Mesure } from '../../render3d/metre';
-import { SteelScene, type ClipConfig, type StandardView } from '../../render3d/scene';
-import { metres, mm, num } from '../format';
+import type { ClipConfig } from '../../render3d/coupe';
+import type { StandardView } from '../../render3d/ensemble';
+import { SteelScene } from '../../render3d/scene';
+import { num } from '../format';
+import { IconeCoupe, IconeImage, IconeMesure } from '../icones';
+import { BandeauCoupe, BandeauFiltre, BandeauMesure } from '../vue3d/Bandeaux';
+import { CubeDeVues, PLACE_DU_CUBE, type SurRegard } from '../vue3d/CubeDeVues';
+import { Infobulle, type SurSurvol } from '../vue3d/Infobulle';
+import { telecharger } from '../vue3d/telecharger';
+import { nomDeFichier } from '../fichier';
 
-const VUES: readonly { id: StandardView; label: string }[] = [
-  { id: 'iso', label: 'Isométrique' },
-  { id: 'face', label: 'Face' },
-  { id: 'arriere', label: 'Arrière' },
-  { id: 'cote', label: 'Côté' },
-  { id: 'dessus', label: 'Dessus' },
-];
+/** Largeur de l'image exportée (px) : une page A4 à trois cents points par pouce. */
+const LARGEUR_IMAGE = 3200;
+
+const VUES: Readonly<Record<string, StandardView>> = {
+  'vue-iso': 'iso',
+  'vue-face': 'face',
+  'vue-cote': 'cote',
+  'vue-dessus': 'dessus',
+};
 
 /** Vue 3D interactive : orbite, sélection, isolement, coupe dynamique, mesure. */
 export function Vue3dPanel(): JSX.Element {
@@ -25,19 +36,24 @@ export function Vue3dPanel(): JSX.Element {
   const projet = useProjetEffectif();
   const rapport = useChecksReport();
   const etat = useEtatModele();
+  const cadre = useRef<HTMLDivElement>(null);
   const conteneur = useRef<HTMLDivElement>(null);
   const scene = useRef<SteelScene | null>(null);
+  const surRegard: SurRegard = useRef(null);
+  const surSurvol: SurSurvol = useRef(null);
 
   const [selection, setSelection] = useState<string | null>(null);
   const [colorMode, setColorMode] = useState<ColorMode>('realiste');
   const [masques, setMasques] = useState<ReadonlySet<string>>(new Set());
-  const [isole, setIsole] = useState<ReadonlySet<string> | null>(null);
+  const [isole, setIsole] = useState<{ readonly repere: string; readonly ids: ReadonlySet<string> } | null>(null);
   const [clip, setClip] = useState<ClipConfig | null>(null);
   const [mesure, setMesure] = useState<Mesure | null>(null);
   const [modeMesure, setModeMesure] = useState(false);
+  const [parallele, setParallele] = useState(false);
   const [grille, setGrille] = useState(true);
   const [aretes, setAretes] = useState(true);
   const [percagesIfc, setPercagesIfc] = useState(false);
+  const [photo, setPhoto] = useState(false);
 
   // --- Création / destruction de la scène ---
   useEffect(() => {
@@ -45,7 +61,9 @@ export function Vue3dPanel(): JSX.Element {
     const s = new SteelScene(conteneur.current, {
       onSelect: setSelection,
       onMeasure: setMesure,
-      onHover: () => undefined,
+      onHover: (id, x, y) => surSurvol.current?.(id === null ? null : { id, x, y }),
+      onRegard: (axes, sansFuite) => surRegard.current?.(axes, sansFuite),
+      coin: PLACE_DU_CUBE,
     });
     scene.current = s;
     // Accès de mise au point, en développement seulement : piloter la caméra
@@ -57,16 +75,10 @@ export function Vue3dPanel(): JSX.Element {
     };
   }, []);
 
-  // --- Le modèle change : on reconstruit tout ---
-  useEffect(() => {
-    scene.current?.setModel(model);
-    // Rebâtir les maillages efface les couleurs et l'état d'affichage.
-    scene.current?.setHidden(masques);
-    scene.current?.setIsolated(isole);
-    scene.current?.setClip(clip);
-    scene.current?.setSelected(selection);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model]);
+  const files = useMemo(() => filesDe(projet.grid), [projet.grid]);
+
+  // L'état d'affichage — pièces masquées, coupe, sélection — survit au nouveau modèle.
+  useEffect(() => scene.current?.setModel(model, files), [model, files]);
 
   // Mode de couleur ou nouveau rapport : on reteint les pièces en place, sans
   // rien reconstruire — chaque modification du projet change aussi le rapport.
@@ -75,10 +87,13 @@ export function Vue3dPanel(): JSX.Element {
   useThemeDeScene(scene);
 
   useEffect(() => scene.current?.setHidden(masques), [masques]);
-  useEffect(() => scene.current?.setIsolated(isole), [isole]);
+  useEffect(() => scene.current?.setIsolated(isole?.ids ?? null), [isole]);
   useEffect(() => scene.current?.setSelected(selection), [selection]);
   useEffect(() => scene.current?.setClip(clip), [clip]);
   useEffect(() => scene.current?.setMeasureMode(modeMesure), [modeMesure]);
+  useEffect(() => scene.current?.setParallel(parallele), [parallele]);
+  useEffect(() => scene.current?.setGridVisible(grille), [grille]);
+  useEffect(() => scene.current?.setEdgesVisible(aretes), [aretes]);
 
   /**
    * Raccourcis propres à la vue 3D.
@@ -88,34 +103,25 @@ export function Vue3dPanel(): JSX.Element {
    * changer de point de vue créerait un couplage sans contrepartie.
    */
   useEffect(() => {
-    const vues: Record<string, StandardView> = {
-      'vue-iso': 'iso',
-      'vue-face': 'face',
-      'vue-cote': 'cote',
-      'vue-dessus': 'dessus',
+    const agir = (id: string): boolean => {
+      const vue = VUES[id];
+      if (vue) scene.current?.setView(vue);
+      else if (id === 'recadrer') scene.current?.recadrer();
+      else if (id === 'vue-parallele') setParallele((v) => !v);
+      else if (id === 'mesurer') setModeMesure((v) => !v);
+      // Échap referme ce qu'on a ouvert en dernier : l'outil, puis la sélection.
+      else if (id === 'fermer' && modeMesure) setModeMesure(false);
+      else if (id === 'fermer' && selection) setSelection(null);
+      else return false;
+      return true;
     };
     const onKey = (e: KeyboardEvent): void => {
       const r = trouverRaccourci(e, e.target);
-      if (!r) return;
-      const vue = vues[r.id];
-      if (vue) {
-        e.preventDefault();
-        scene.current?.setView(vue);
-        return;
-      }
-      if (r.id === 'recadrer') {
-        e.preventDefault();
-        scene.current?.recadrer();
-      } else if (r.id === 'fermer' && selection) {
-        e.preventDefault();
-        setSelection(null);
-      }
+      if (r && agir(r.id)) e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selection]);
-  useEffect(() => scene.current?.setGridVisible(grille), [grille]);
-  useEffect(() => scene.current?.setEdgesVisible(aretes), [aretes]);
+  }, [selection, modeMesure]);
 
   const barres = useMemo(() => new Map(model.members.map((m) => [m.id, m])), [model]);
   const jarrets = useMemo(() => new Map(model.haunches.map((h) => [h.id, h])), [model]);
@@ -124,36 +130,46 @@ export function Vue3dPanel(): JSX.Element {
   const jarret = selection ? jarrets.get(selection) : undefined;
   const tole = selection ? toles.get(selection) : undefined;
 
-  /** Isoler : ne garder que les pièces portant le même repère que la sélection. */
+  /** Isoler : ne garder en plein que les pièces portant le même repère que la sélection. */
   const isolerRepere = (): void => {
-    if (!barre && !jarret && !tole) return;
-    const repere = barre?.mark ?? jarret?.mark ?? tole?.mark;
-    const ids = new Set<string>();
-    for (const m of model.members) if (m.mark === repere) ids.add(m.id);
-    for (const h of model.haunches) if (h.mark === repere) ids.add(h.id);
-    for (const pl of model.plates) if (pl.mark === repere) ids.add(pl.id);
-    setIsole(ids);
+    const repere = (barre ?? jarret ?? tole)?.mark;
+    if (repere === undefined) return;
+    const meme = [...model.members, ...model.haunches, ...model.plates].filter((x) => x.mark === repere);
+    setIsole({ repere, ids: new Set(meme.map((x) => x.id)) });
+  };
+
+  const toutAfficher = (): void => {
+    setMasques(new Set());
+    setIsole(null);
+  };
+
+  /** Image de la vue, à la taille d'une page, à joindre à un devis. */
+  const photographier = async (): Promise<void> => {
+    if (!scene.current) return;
+    setPhoto(true);
+    try {
+      const toile = await scene.current.image(LARGEUR_IMAGE);
+      const png = await new Promise<Blob | null>((r) => toile.toBlob(r, 'image/png'));
+      if (png) telecharger(png, nomDeFichier(projet).replace(/\.steelplan$/, '-vue-3d.png'));
+    } finally {
+      setPhoto(false);
+    }
+  };
+
+  /** Maquette IFC du modèle AFFICHÉ — celui que montre la vue, tiré du dernier projet valide. */
+  const exporterIfc = (): void => {
+    const m = maquetteIfc(projet, model, { percages: percagesIfc });
+    telecharger(new Blob([m.contenu], { type: 'application/x-step' }), m.nom);
   };
 
   return (
     <section className="principal vue3d">
       {/*
-        * UNE barre, en groupes : le point de vue, l'apparence, les outils, l'export.
-        * Les actions sur la pièce sélectionnée ont rejoint sa fiche — grisées en
-        * permanence ici, elles ne servaient qu'une fois une pièce cliquée.
+        * UNE barre, en groupes : l'apparence, les outils, l'export. Les points de vue
+        * sont sur le cube, dans la vue ; les réglages d'un outil y apparaissent
+        * aussi, et les actions sur la pièce choisie sont sur sa fiche.
         */}
       <div className="barre-outils barre-3d">
-        <div className="segment" role="group" aria-label="Point de vue">
-          {VUES.map((v) => (
-            <button key={v.id} type="button" onClick={() => scene.current?.setView(v.id)}>
-              {v.label}
-            </button>
-          ))}
-          <button type="button" onClick={() => scene.current?.recadrer()} title="Recadrer sur tout le bâtiment">
-            Recadrer
-          </button>
-        </div>
-
         <label className="etiquette">
           Couleurs
           <select value={colorMode} onChange={(e) => setColorMode(e.target.value as ColorMode)}>
@@ -166,37 +182,37 @@ export function Vue3dPanel(): JSX.Element {
         </label>
 
         <div className="groupe-cases">
-          <label className="etiquette">
-            <input type="checkbox" checked={grille} onChange={(e) => setGrille(e.target.checked)} /> Grille
+          <label className="etiquette" title="Grille au sol, et files du bâtiment : 1, 2, 3… et A, B">
+            <input type="checkbox" checked={grille} onChange={(e) => setGrille(e.target.checked)} /> Grille et files
           </label>
           <label className="etiquette">
             <input type="checkbox" checked={aretes} onChange={(e) => setAretes(e.target.checked)} /> Arêtes
           </label>
-          <label className="etiquette">
-            <input type="checkbox" checked={modeMesure} onChange={(e) => setModeMesure(e.target.checked)} /> Mesurer
-          </label>
-          <CoupeDynamique scene={scene} clip={clip} setClip={setClip} />
         </div>
-        {mesure !== null && <span className="mesure">{mm(mesure.distance)} mm ({metres(mesure.distance)} m)</span>}
-        {(masques.size > 0 || isole !== null) && (
+
+        <div className="segment" role="group" aria-label="Outils">
+          <button type="button" aria-pressed={modeMesure} onClick={() => setModeMesure(!modeMesure)} title="Mesurer entre deux points (M)">
+            <IconeMesure /> Mesurer
+          </button>
           <button
             type="button"
-            className="plat"
-            onClick={() => {
-              setMasques(new Set());
-              setIsole(null);
-            }}
+            aria-pressed={clip !== null}
+            onClick={() => setClip(clip ? null : (scene.current?.coupeDevant('x') ?? null))}
+            title="Couper le bâtiment pour voir l’intérieur"
           >
-            Tout afficher
+            <IconeCoupe /> Couper
           </button>
-        )}
+        </div>
 
         <span className="separateur" />
         <div className="groupe-export">
+          <button type="button" className="plat" onClick={() => void photographier()} disabled={photo} title="Enregistre la vue en PNG, à la taille d’une page">
+            <IconeImage /> {photo ? 'Image en cours…' : 'Image'}
+          </button>
           <button
             type="button"
             className="plat"
-            onClick={() => exporterIfc(projet, model, percagesIfc)}
+            onClick={exporterIfc}
             // Le modèle affiché est le dernier VALIDE : exporté d'une saisie fausse,
             // il ne correspondrait pas à ce que l'utilisateur croit avoir saisi.
             disabled={!etat.aJour}
@@ -219,7 +235,16 @@ export function Vue3dPanel(): JSX.Element {
 
       <div className="scene-et-fiche">
         <div className="colonne-3d">
-          <div ref={conteneur} className="canevas3d" />
+          <div ref={cadre} className="cadre-3d">
+            <div ref={conteneur} className="canevas3d" />
+            <Infobulle surSurvol={surSurvol} model={model} rapport={rapport} />
+            <CubeDeVues scene={scene} surRegard={surRegard} parallele={parallele} setParallele={setParallele} cadre={cadre} />
+            <div className="bandeaux-3d">
+              <BandeauFiltre isole={isole} masquees={masques.size} toutAfficher={toutAfficher} />
+              {modeMesure && <BandeauMesure scene={scene} mesure={mesure} quitter={() => setModeMesure(false)} />}
+              {clip && <BandeauCoupe scene={scene} clip={clip} setClip={setClip} files={files.x} />}
+            </div>
+          </div>
           <p className="statut-3d">
             {model.stats.memberCount} barres · {model.stats.haunchCount} jarrets · {model.stats.plateCount} tôles ·{' '}
             {model.stats.boltCount} boulons · {num(model.stats.weldMetres, 0)} m de cordon · {model.stats.markCount} repères ·{' '}
@@ -235,7 +260,14 @@ export function Vue3dPanel(): JSX.Element {
               <button type="button" className="plat" onClick={isolerRepere}>
                 Isoler le repère
               </button>
-              <button type="button" className="plat" onClick={() => setMasques(new Set([...masques, selection]))}>
+              <button
+                type="button"
+                className="plat"
+                onClick={() => {
+                  setMasques(new Set([...masques, selection]));
+                  setSelection(null);
+                }}
+              >
                 Masquer
               </button>
             </div>
@@ -252,7 +284,7 @@ export function Vue3dPanel(): JSX.Element {
               <p className="note" style={{ margin: 0 }}>
                 Cliquez une pièce pour lire ses caractéristiques de débit,{' '}
                 <strong>double-cliquez</strong> pour cadrer dessus et voir son assemblage de près.
-                Molette pour zoomer, clic-glissé pour orbiter, clic droit pour translater.
+                Glissez pour tourner autour du point saisi, molette pour zoomer dessous, clic droit pour déplacer.
               </p>
             </div>
           )}
@@ -261,81 +293,4 @@ export function Vue3dPanel(): JSX.Element {
       </div>
     </section>
   );
-}
-
-
-function CoupeDynamique({
-  scene,
-  clip,
-  setClip,
-}: {
-  scene: React.MutableRefObject<SteelScene | null>;
-  clip: ClipConfig | null;
-  setClip: (c: ClipConfig | null) => void;
-}): JSX.Element {
-  // L'étendue du modèle ne peut pas être lue au rendu : la scène n'existe
-  // encore pas au premier passage. On la relit à chaque changement d'axe.
-  const [etendue, setEtendue] = useState({ min: 0, max: 1 });
-
-  const activerSur = (axe: 'x' | 'y' | 'z'): void => {
-    const et = scene.current?.extent(axe) ?? { min: 0, max: 1 };
-    setEtendue(et);
-    setClip({ axis: axe, position: (et.min + et.max) / 2, flipped: clip?.flipped ?? false });
-  };
-
-  return (
-    <>
-      <label className="etiquette">
-        <input
-          type="checkbox"
-          checked={clip !== null}
-          onChange={(e) => (e.target.checked ? activerSur('x') : setClip(null))}
-        />{' '}
-        Coupe
-      </label>
-      {clip && (
-        <>
-          <select
-            value={clip.axis}
-            onChange={(e) => activerSur(e.target.value as 'x' | 'y' | 'z')}
-          >
-            <option value="x">selon X (travées)</option>
-            <option value="y">selon Y (portée)</option>
-            <option value="z">selon Z (hauteur)</option>
-          </select>
-          <input
-            type="range"
-            min={etendue.min}
-            max={etendue.max}
-            step={10}
-            value={clip.position}
-            onChange={(e) => setClip({ ...clip, position: Number(e.target.value) })}
-            style={{ width: 180 }}
-          />
-          <span className="compte">{mm(clip.position)} mm</span>
-          <button
-            type="button"
-            className="plat"
-            onClick={() => setClip({ ...clip, flipped: !clip.flipped })}
-          >
-            Inverser
-          </button>
-        </>
-      )}
-    </>
-  );
-}
-
-/**
- * Télécharge la maquette IFC du modèle AFFICHÉ — celui que montre la vue, tiré
- * du dernier projet valide.
- */
-function exporterIfc(projet: Parameters<typeof maquetteIfc>[0], model: Parameters<typeof maquetteIfc>[1], percages: boolean): void {
-  const m = maquetteIfc(projet, model, { percages });
-  const url = URL.createObjectURL(new Blob([m.contenu], { type: 'application/x-step' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = m.nom;
-  a.click();
-  URL.revokeObjectURL(url);
 }

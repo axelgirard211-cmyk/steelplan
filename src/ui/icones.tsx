@@ -109,3 +109,46 @@ export const IconeCoche = (): JSX.Element => (
     <path d="M4.5 10.5l3.5 3.5 7.5-8" />
   </Icone>
 );
+
+export const IconeRecadrer = (): JSX.Element => (
+  <Icone taille={16}>
+    <path d="M3 6.5V3h3.5M13.5 3H17v3.5M17 13.5V17h-3.5M6.5 17H3v-3.5" />
+    <path d="M6.5 13V9.5L10 7l3.5 2.5V13" />
+  </Icone>
+);
+
+/** Une boîte aux arêtes parallèles : rien n'y fuit. */
+export const IconeSansPerspective = (): JSX.Element => (
+  <Icone taille={16}>
+    <path d="M3 7.5h9.5V17H3V7.5Z" />
+    <path d="M3 7.5 7.5 3H17l-4.5 4.5M17 3v9.5L12.5 17" />
+  </Icone>
+);
+
+export const IconePleinEcran = (): JSX.Element => (
+  <Icone taille={16}>
+    <path d="M11.5 3H17v5.5M17 3l-5.5 5.5M8.5 17H3v-5.5M3 17l5.5-5.5" />
+  </Icone>
+);
+
+export const IconeMesure = (): JSX.Element => (
+  <Icone taille={16}>
+    <path d="m2.5 13.5 11-11 4 4-11 11-4-4Z" />
+    <path d="m5.5 10.5 1.5 1.5M8 8l2 2M10.5 5.5 12 7" />
+  </Icone>
+);
+
+export const IconeCoupe = (): JSX.Element => (
+  <Icone taille={16}>
+    <path d="M10 2v16" strokeDasharray="4 2 1 2" />
+    <path d="M7 6H3v8h4M7 9 3 13M7 6 3 10" />
+    <path d="M13 6h4v8h-4" opacity="0.4" />
+  </Icone>
+);
+
+export const IconeImage = (): JSX.Element => (
+  <Icone taille={16}>
+    <path d="M3 6.5h3l1.5-2h5l1.5 2h3v10H3v-10Z" />
+    <circle cx="10" cy="11" r="2.8" />
+  </Icone>
+);

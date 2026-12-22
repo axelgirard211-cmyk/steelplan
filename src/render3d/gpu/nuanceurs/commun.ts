@@ -121,8 +121,10 @@ vec3 dansLOmbre(int k, vec3 p, vec3 n) {
 }
 float touche(int k, vec3 s) {
   vec4 t = uTuile[k];
-  if (s.z > 1.0 || any(lessThan(s.xy, t.xy)) || any(greaterThan(s.xy, t.zw))) return 1.0;
-  return texture(uOmbres, s);
+  if (any(lessThan(s.xy, t.xy)) || any(greaterThan(s.xy, t.zw))) return 1.0;
+  // Plus loin que tout ce qui porte ombre, le sol reste ombré : on borne la
+  // profondeur, on ne l'écarte pas.
+  return texture(uOmbres, vec3(s.xy, min(s.z, 1.0)));
 }
 /** Ombre du soleil adoucie sur cinq mailles, en neuf lectures filtrées. */
 float ombreDouce(vec3 s, float maille) {

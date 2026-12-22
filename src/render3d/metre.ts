@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Projeter } from './calque';
+import type { Projeter, Traceur } from './calque';
 import type { Touche } from './cueillette';
 import type { PieceVue } from './pieces';
 import { NATURE } from './geometrie/solide';
@@ -82,7 +82,7 @@ export function accrocher(
   return pris?.point ?? { p: touche.point, accroche: 'face' };
 }
 
-export class Metre {
+export class Metre implements Traceur {
   private faites: Mesure[] = [];
   private premier: PointMesure | null = null;
   private vise: PointMesure | null = null;
@@ -126,7 +126,7 @@ export class Metre {
     this.vise = null;
   }
 
-  peindre(ctx: CanvasRenderingContext2D, projeter: Projeter): void {
+  tracer(ctx: CanvasRenderingContext2D, projeter: Projeter): void {
     for (const m of this.faites) tracerMesure(ctx, projeter, m, 1);
     if (this.premier && this.vise) tracerMesure(ctx, projeter, mesurer(this.premier, this.vise), 0.75);
     if (this.premier) marquer(ctx, projeter, this.premier);
@@ -188,7 +188,7 @@ function tracerMesure(ctx: CanvasRenderingContext2D, projeter: Projeter, m: Mesu
 }
 
 /** Marque d'accrochage : une forme par nature, comme en dessin assisté. */
-function marquer(ctx: CanvasRenderingContext2D, projeter: Projeter, { p, accroche }: PointMesure): void {
+export function marquer(ctx: CanvasRenderingContext2D, projeter: Projeter, { p, accroche }: PointMesure): void {
   const e = projeter(p);
   if (!e) return;
   const r = 6;

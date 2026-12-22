@@ -13,6 +13,13 @@ export function projection(camera: THREE.Camera, largeur: number, hauteur: numbe
   };
 }
 
+/** Ce qui se trace par-dessus la vue : files du bâtiment, cotes, repères d'un outil. */
+export interface Traceur {
+  /** A-t-il quelque chose à montrer ? */
+  readonly utile: boolean;
+  tracer(ctx: CanvasRenderingContext2D, projeter: Projeter, camera: THREE.Camera): void;
+}
+
 /**
  * CALQUE — le dessin posé par-dessus la vue : cotes mesurées, marque d'accrochage.
  *
@@ -38,14 +45,31 @@ export class Calque {
   }
 
   /** Efface et retrace. Sans rien à montrer, la toile n'est même pas touchée. */
-  peindre(utile: boolean, tracer: (ctx: CanvasRenderingContext2D) => void): void {
+  peindre(traceurs: readonly Traceur[], camera: THREE.Camera): void {
     const { ctx } = this;
-    if (!ctx || (!utile && this.vide)) return;
+    const utiles = traceurs.filter((t) => t.utile);
+    if (!ctx || (utiles.length === 0 && this.vide)) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.toile.width, this.toile.height);
-    this.vide = !utile;
-    if (!utile) return;
+    this.vide = utiles.length === 0;
     ctx.scale(this.densite, this.densite);
-    tracer(ctx);
+    tracerTous(ctx, utiles, camera, this.toile.width / this.densite, this.toile.height / this.densite);
+  }
+}
+
+/** Trace tout ce qui est utile, sur une vue de `largeur` par `hauteur` (unités du contexte). */
+export function tracerTous(
+  ctx: CanvasRenderingContext2D,
+  traceurs: readonly Traceur[],
+  camera: THREE.Camera,
+  largeur: number,
+  hauteur: number,
+): void {
+  const projeter = projection(camera, largeur, hauteur);
+  for (const t of traceurs) {
+    if (!t.utile) continue;
+    ctx.save();
+    t.tracer(ctx, projeter, camera);
+    ctx.restore();
   }
 }

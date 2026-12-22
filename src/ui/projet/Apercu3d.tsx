@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useThemeDeScene } from '../useThemeDeScene';
-import { SteelScene, type StandardView } from '../../render3d/scene';
+import type { StandardView } from '../../render3d/ensemble';
+import { SteelScene } from '../../render3d/scene';
 import { useEtatModele, useStructuralModel } from '../../state/derived';
 
 /**
@@ -27,7 +28,7 @@ export function Apercu3d(): JSX.Element {
 
   useEffect(() => {
     if (!conteneur.current) return undefined;
-    const s = new SteelScene(conteneur.current, { onSelect: () => undefined, onMeasure: () => undefined, onHover: () => undefined });
+    const s = new SteelScene(conteneur.current);
     scene.current = s;
     return () => {
       s.dispose();

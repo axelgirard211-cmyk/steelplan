@@ -21,8 +21,8 @@ export interface Rappels {
   centre(): THREE.Vector3;
   /** Le regard a changé, ou doit continuer de changer : redessiner. */
   surChangement(): void;
-  /** L'utilisateur prend la main. */
-  surGeste(): void;
+  /** L'utilisateur prend la main, pour tourner ou non. */
+  surGeste(tourne: boolean): void;
 }
 
 /** Un glissé de moins de quatre pixels est un clic. */
@@ -33,6 +33,8 @@ const ROTATION = 0.0052;
 const INERTIE = 110;
 const MOLETTE = 55;
 const TRANSITION = 480;
+/** Temps que met la perspective à paraître ou à s'effacer (ms). */
+const FUITE = 260;
 
 type Geste = 'tourner' | 'glisser';
 
@@ -44,6 +46,8 @@ interface Vol {
 
 export class Navigation {
   readonly regard = new Regard();
+  /** Fuite vers laquelle la vue va : 1, en perspective ; 0, sans. */
+  private fuite = 1;
   private readonly doigts = new Map<number, { x: number; y: number }>();
   private depart = { x: 0, y: 0 };
   private geste: Geste | null = null;
@@ -75,11 +79,28 @@ export class Navigation {
     return this.geste !== null || this.vol !== null;
   }
 
+  /** Fait paraître la perspective, ou l'efface, autour de ce qu'on regarde. */
+  fuir(oui: boolean): void {
+    if (this.fuite === Number(oui)) return;
+    this.fuite = Number(oui);
+    if (this.vol) this.vol.vers.fuite = this.fuite;
+    this.r.surChangement();
+  }
+
   /** Amène la vue à un autre regard, en le parcourant sauf si `saut`. */
   allerVers(vers: Regard, saut = false): void {
     this.arreter();
+    this.fuite = vers.fuite;
     if (saut || moinsDAnimations()) this.regard.copier(vers);
     else this.vol = { de: new Regard().copier(this.regard), vers, debut: performance.now() };
+    this.r.surChangement();
+  }
+
+  /** Tourne autour d'un point, d'un glissé de tant de pixels fait ailleurs que sur la vue. */
+  pousser(pivot: THREE.Vector3, dx: number, dy: number): void {
+    this.arreter();
+    this.regard.jalonner(pivot);
+    this.regard.tourner(pivot, -dx * ROTATION, dy * ROTATION);
     this.r.surChangement();
   }
 
@@ -97,7 +118,7 @@ export class Navigation {
       }
       return this.vol !== null;
     }
-    let reste = false;
+    let reste = this.suivreLaFuite(dt);
     if (Math.abs(this.zoom) > 1e-3) {
       const pas = this.zoom * (1 - Math.exp(-dt / MOLETTE));
       this.regard.zoomer(this.pivot, Math.exp(pas));
@@ -112,6 +133,13 @@ export class Navigation {
       reste = true;
     }
     return reste;
+  }
+
+  private suivreLaFuite(dt: number): boolean {
+    const ecart = this.fuite - this.regard.fuite;
+    const pas = moinsDAnimations() ? 1 : dt / FUITE;
+    this.regard.fuite = Math.abs(ecart) <= pas ? this.fuite : this.regard.fuite + Math.sign(ecart) * pas;
+    return this.regard.fuite !== this.fuite;
   }
 
   private arreter(): void {
@@ -140,7 +168,7 @@ export class Navigation {
     }
     this.pivot = p;
     this.regard.jalonner(p);
-    this.r.surGeste();
+    this.r.surGeste(tourne);
   }
 
   private readonly surAppui = (e: PointerEvent): void => {
@@ -232,7 +260,7 @@ export class Navigation {
     if (!dx && !dy && !zoom) return;
     e.preventDefault();
     const { clientWidth: l, clientHeight: h } = this.dom;
-    this.saisir(l / 2, h / 2);
+    this.saisir(l / 2, h / 2, !zoom && !e.shiftKey);
     if (zoom) this.regard.zoomer(this.pivot, zoom);
     else if (e.shiftKey) this.glisser(-(dx as number) * 40, (dy as number) * 40);
     else this.regard.tourner(this.pivot, (dx as number) * tour, (dy as number) * tour);

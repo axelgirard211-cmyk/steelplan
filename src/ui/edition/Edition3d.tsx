@@ -2,13 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SteelGradeId } from '../../core/catalog/types';
 import type { Vec3 } from '../../core/math/vec3';
 import { prochainId } from '../../core/model/freeMembers';
+import { filesDe } from '../../render3d/files';
 import { Pointage, type PointCible } from '../../render3d/pointage';
 import { useThemeDeScene } from '../useThemeDeScene';
-import { SteelScene, type StandardView } from '../../render3d/scene';
-import { useStructuralModel } from '../../state/derived';
+import { SteelScene } from '../../render3d/scene';
+import { useProjetEffectif, useStructuralModel } from '../../state/derived';
 import { useProjectStore } from '../../state/store';
 import { ChampNombre, ChampNuance, ChampProfil } from '../champs';
 import { mm } from '../format';
+import { CubeDeVues, PLACE_DU_CUBE, type SurRegard } from '../vue3d/CubeDeVues';
 import { FichePiece3d } from './FichePiece3d';
 import { VoirEn2d } from './VoirEn2d';
 import { LIBELLE_TOLE } from '../../core/build/types';
@@ -29,23 +31,18 @@ import { LIBELLE_TOLE } from '../../core/build/types';
 
 type Outil = 'selection' | 'barre';
 
-const VUES: readonly (readonly [StandardView, string])[] = [
-  ['iso', 'Isométrique'],
-  ['face', 'Face'],
-  ['arriere', 'Arrière'],
-  ['cote', 'Côté'],
-  ['dessus', 'Dessus'],
-];
-
 const coordDe = (v: Vec3): string => `${mm(v.x)} / ${mm(v.y)} / ${mm(v.z)} mm`;
 
 export function Edition3d(): JSX.Element {
   const model = useStructuralModel();
+  const grille = useProjetEffectif().grid;
   const project = useProjectStore((s) => s.project);
   const edit = useProjectStore((s) => s.edit);
   const conteneur = useRef<HTMLDivElement>(null);
   const scene = useRef<SteelScene | null>(null);
   const pointage = useRef<Pointage | null>(null);
+  const surRegard: SurRegard = useRef(null);
+  const [parallele, setParallele] = useState(false);
 
   const [outil, setOutil] = useState<Outil>('selection');
   const [selection, setSelection] = useState<string | null>(null);
@@ -83,19 +80,11 @@ export function Edition3d(): JSX.Element {
       onSelect: (id) => {
         if (outilRef.current === 'selection') setSelection(id);
       },
-      onMeasure: () => undefined,
-      onHover: () => undefined,
+      onRegard: (axes, sansFuite) => surRegard.current?.(axes, sansFuite),
+      coin: PLACE_DU_CUBE,
     });
     scene.current = s;
-    // La scène ne dessine qu'à la demande : le marqueur et l'élastique du pointage
-    // bougent sans elle, il faut donc redemander une image à chaque survol.
-    const p = new Pointage(s, {
-      onSurvol: (c) => {
-        setSurvol(c);
-        s.demanderRendu();
-      },
-      onPoint: (c) => surPoint.current(c),
-    });
+    const p = new Pointage(s, { onSurvol: setSurvol, onPoint: (c) => surPoint.current(c) });
     pointage.current = p;
     return () => {
       p.dispose();
@@ -107,17 +96,15 @@ export function Edition3d(): JSX.Element {
   useThemeDeScene(scene);
 
   useEffect(() => {
-    scene.current?.setModel(model);
+    scene.current?.setModel(model, filesDe(grille));
     scene.current?.setSelected(selection);
     pointage.current?.setCibles(model.members);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model]);
 
   useEffect(() => scene.current?.setSelected(selection), [selection]);
-  useEffect(() => {
-    pointage.current?.setActif(outil === 'barre', premier);
-    scene.current?.demanderRendu();
-  }, [outil, premier]);
+  useEffect(() => scene.current?.setParallel(parallele), [parallele]);
+  useEffect(() => pointage.current?.setActif(outil === 'barre', premier), [outil, premier]);
 
   const choisir = (o: Outil): void => {
     setOutil(o);
@@ -156,22 +143,10 @@ export function Edition3d(): JSX.Element {
   return (
     <div className="edition3d">
       <div className="edition3d-vue">
-        <div className="edition3d-outils">
-          <div className="segment" role="group" aria-label="Point de vue">
-            {VUES.map(([v, l]) => (
-              <button key={v} type="button" onClick={() => scene.current?.setView(v)}>
-                {l}
-              </button>
-            ))}
-            <button type="button" onClick={() => scene.current?.recadrer()}>
-              Recadrer
-            </button>
-          </div>
-          <button type="button" className="plat" onClick={() => selection && scene.current?.cadrerSur(selection)} disabled={!selection}>
-            Cadrer sur la sélection
-          </button>
+        <div className="cadre-3d">
+          <div ref={conteneur} className="edition3d-canevas" />
+          <CubeDeVues scene={scene} surRegard={surRegard} parallele={parallele} setParallele={setParallele} />
         </div>
-        <div ref={conteneur} className="edition3d-canevas" />
         <div className="edition3d-etat">
           {outil === 'barre'
             ? `${premier ? `Depuis ${coordDe(premier)} — cliquez le point suivant, Échap pour arrêter` : 'Cliquez le premier point (extrémité ou milieu d’une barre)'}${survol ? ` · ${survol.nature === 'milieu' ? 'milieu' : 'extrémité'} ${coordDe(survol.p)}` : ''}`
@@ -188,6 +163,9 @@ export function Edition3d(): JSX.Element {
             </button>
             <button type="button" className={`plat${outil === 'barre' ? ' actif' : ''}`} onClick={() => choisir('barre')}>
               Ajouter une barre
+            </button>
+            <button type="button" className="plat" onClick={() => selection && scene.current?.cadrerSur(selection)} disabled={!selection}>
+              Cadrer sur la sélection
             </button>
           </div>
           <p className="note" style={{ margin: '8px 0 0' }}>

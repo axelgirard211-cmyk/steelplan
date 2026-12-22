@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import type { Vec3 } from '../core/math/vec3';
+import { projection, type Projeter, type Traceur } from './calque';
+import { marquer } from './metre';
+import { GLISSE } from './navigation';
 import type { SteelScene } from './scene';
 
 /**
@@ -19,38 +22,25 @@ export interface PointCible {
 
 /** Distance d'accrochage à l'écran (px). */
 const RAYON_PX = 14;
-/** Un glissé de plus de 4 px fait tourner la vue : ce n'est pas un pointage. */
-const GLISSE_PX = 4;
 
-export class Pointage {
-  private readonly marqueur: THREE.Mesh;
-  private readonly elastique: THREE.Line;
+const enVecteur = (p: Vec3): THREE.Vector3 => new THREE.Vector3(p.x, p.y, p.z);
+
+export class Pointage implements Traceur {
   private cibles: PointCible[] = [];
   private actif = false;
   private depart: THREE.Vector3 | null = null;
+  private vise: PointCible | null = null;
   private appui = { x: 0, y: 0 };
+  private readonly retirer: () => void;
 
   constructor(
     private readonly s: SteelScene,
     private readonly rappels: { onSurvol(c: PointCible | null): void; onPoint(c: PointCible): void },
   ) {
-    this.marqueur = new THREE.Mesh(
-      new THREE.SphereGeometry(1, 16, 12),
-      new THREE.MeshBasicMaterial({ color: 0xf0a020, depthTest: false, transparent: true, opacity: 0.9 }),
-    );
-    this.marqueur.renderOrder = 10;
-    this.marqueur.visible = false;
-    this.elastique = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
-      new THREE.LineBasicMaterial({ color: 0x22a06b, depthTest: false }),
-    );
-    this.elastique.renderOrder = 10;
-    this.elastique.visible = false;
-    s.scene.add(this.marqueur, this.elastique);
-    const dom = s.renderer.domElement;
-    dom.addEventListener('pointermove', this.surDeplacement);
-    dom.addEventListener('pointerdown', this.surAppui);
-    dom.addEventListener('pointerup', this.surRelache);
+    this.retirer = s.ajouterTraceur(this);
+    s.dom.addEventListener('pointermove', this.surDeplacement);
+    s.dom.addEventListener('pointerdown', this.surAppui);
+    s.dom.addEventListener('pointerup', this.surRelache);
   }
 
   /** Points auxquels on peut s'accrocher : extrémités et milieux des barres. */
@@ -74,42 +64,62 @@ export class Pointage {
   /** Active le pointage ; `depart` tire l'élastique depuis un premier point. */
   setActif(actif: boolean, depart: Vec3 | null = null): void {
     this.actif = actif;
-    this.depart = depart ? new THREE.Vector3(depart.x, depart.y, depart.z) : null;
-    if (!actif) {
-      this.marqueur.visible = false;
-      this.elastique.visible = false;
-    }
+    this.depart = depart ? enVecteur(depart) : null;
+    if (!actif) this.vise = null;
+    this.s.demanderCalque();
   }
 
   dispose(): void {
-    const dom = this.s.renderer.domElement;
-    dom.removeEventListener('pointermove', this.surDeplacement);
-    dom.removeEventListener('pointerdown', this.surAppui);
-    dom.removeEventListener('pointerup', this.surRelache);
-    this.s.scene.remove(this.marqueur, this.elastique);
-    this.marqueur.geometry.dispose();
-    this.elastique.geometry.dispose();
+    this.retirer();
+    this.s.dom.removeEventListener('pointermove', this.surDeplacement);
+    this.s.dom.removeEventListener('pointerdown', this.surAppui);
+    this.s.dom.removeEventListener('pointerup', this.surRelache);
   }
 
-  /** Cible la plus proche du pointeur à l'écran, les plus proches de la caméra d'abord à égalité. */
+  get utile(): boolean {
+    return this.actif && (this.vise !== null || this.depart !== null);
+  }
+
+  tracer(ctx: CanvasRenderingContext2D, projeter: Projeter): void {
+    const vise = this.vise && enVecteur(this.vise.p);
+    const [a, b] = [this.depart && projeter(this.depart), vise && projeter(vise)];
+    if (a && b) {
+      ctx.lineCap = 'round';
+      for (const [largeur, couleur] of [
+        [5, 'rgba(255,255,255,0.8)'],
+        [2.5, '#12855a'],
+      ] as const) {
+        ctx.lineWidth = largeur;
+        ctx.strokeStyle = couleur;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+    }
+    if (this.depart) marquer(ctx, projeter, { p: this.depart, accroche: 'sommet' });
+    if (vise) marquer(ctx, projeter, { p: vise, accroche: this.vise?.nature === 'milieu' ? 'milieu' : 'sommet' });
+  }
+
+  /** Cible la plus proche du pointeur à l'écran, les plus proches de l'œil d'abord à égalité. */
   private viser(e: PointerEvent): PointCible | null {
-    const r = this.s.renderer.domElement.getBoundingClientRect();
-    const px = e.clientX - r.left;
-    const py = e.clientY - r.top;
+    const r = this.s.dom.getBoundingClientRect();
+    const [px, py] = [e.clientX - r.left, e.clientY - r.top];
     const cam = this.s.camera;
-    const v = new THREE.Vector3();
+    const projeter = projection(cam, r.width, r.height);
+    const z = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 2);
     let best: PointCible | null = null;
     let dMin = RAYON_PX;
     let profondeur = Infinity;
     for (const c of this.cibles) {
-      v.set(c.p.x, c.p.y, c.p.z).project(cam);
-      if (v.z < -1 || v.z > 1) continue; // derrière la caméra ou hors champ
-      const sx = ((v.x + 1) / 2) * r.width;
-      const sy = ((1 - v.y) / 2) * r.height;
-      const d = Math.hypot(sx - px, sy - py);
-      if (d < dMin - 0.5 || (Math.abs(d - dMin) <= 0.5 && v.z < profondeur)) {
+      const p = enVecteur(c.p);
+      const q = projeter(p);
+      if (!q) continue; // derrière l'œil
+      const d = Math.hypot(q.x - px, q.y - py);
+      const w = -p.dot(z);
+      if (d < dMin - 0.5 || (Math.abs(d - dMin) <= 0.5 && w < profondeur)) {
         dMin = d;
-        profondeur = v.z;
+        profondeur = w;
         best = c;
       }
     }
@@ -118,18 +128,9 @@ export class Pointage {
 
   private readonly surDeplacement = (e: PointerEvent): void => {
     if (!this.actif) return;
-    const c = this.viser(e);
-    this.marqueur.visible = c !== null;
-    if (c) {
-      this.marqueur.position.set(c.p.x, c.p.y, c.p.z);
-      // Taille constante à l'écran : proportionnelle à la distance de la caméra.
-      this.marqueur.scale.setScalar(this.s.camera.position.distanceTo(this.marqueur.position) * 0.006);
-    }
-    if (this.depart && c) {
-      this.elastique.geometry.setFromPoints([this.depart, new THREE.Vector3(c.p.x, c.p.y, c.p.z)]);
-      this.elastique.visible = true;
-    } else this.elastique.visible = false;
-    this.rappels.onSurvol(c);
+    this.vise = this.viser(e);
+    this.rappels.onSurvol(this.vise);
+    this.s.demanderCalque();
   };
 
   private readonly surAppui = (e: PointerEvent): void => {
@@ -138,7 +139,8 @@ export class Pointage {
 
   private readonly surRelache = (e: PointerEvent): void => {
     if (!this.actif || e.button !== 0) return;
-    if (Math.hypot(e.clientX - this.appui.x, e.clientY - this.appui.y) > GLISSE_PX) return;
+    // Un glissé fait tourner la vue : ce n'est pas un pointage.
+    if (Math.hypot(e.clientX - this.appui.x, e.clientY - this.appui.y) > GLISSE) return;
     const c = this.viser(e);
     if (c) this.rappels.onPoint(c);
   };

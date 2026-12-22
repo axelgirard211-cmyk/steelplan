@@ -20,9 +20,263 @@
   outline-offset: -3px;
 }
 
-/* Cotes mesurées et marque d'accrochage : le pointeur passe au travers. */
+/* Files, cotes et marque d'accrochage : le pointeur passe au travers. */
 .hote-3d > .calque-3d {
   position: absolute;
   inset: 0;
   pointer-events: none;
+}
+
+/* ---- Cadre : la vue, et ses commandes posées dessus ---- */
+
+.cadre-3d {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  --verre: color-mix(in srgb, var(--fond-panneau) 90%, transparent);
+}
+
+/* En plein écran, la vue et ses commandes prennent tout ; pas les fiches. */
+.cadre-3d:fullscreen {
+  background: var(--fond);
+}
+
+.cadre-3d:fullscreen .canevas3d {
+  border: none;
+  border-radius: 0;
+}
+
+/* ---- Cube de vues ---- */
+
+.orientation-3d {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.cube-3d {
+  width: 118px;
+  height: 118px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.cube-3d:active {
+  cursor: grabbing;
+}
+
+.cube-3d.fuyant {
+  perspective: 340px;
+}
+
+.cube-3d-corps {
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+}
+
+.cube-3d-face {
+  position: absolute;
+  top: calc(50% - 35px);
+  left: calc(50% - 35px);
+  width: 70px;
+  height: 70px;
+  display: grid;
+  grid-template: 14px 1fr 14px / 14px 1fr 14px;
+  background: var(--verre);
+  border: 1px solid var(--bord-fort);
+  border-radius: 3px;
+  backface-visibility: hidden;
+}
+
+.cube-3d-face button {
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.cube-3d-face button.actif {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.cube-3d-face span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--texte);
+  pointer-events: none;
+}
+
+.boutons-3d {
+  display: flex;
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon-petit);
+  background: var(--verre);
+  box-shadow: var(--ombre);
+  overflow: hidden;
+}
+
+.boutons-3d button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--texte-doux);
+  cursor: pointer;
+}
+
+.boutons-3d button + button {
+  border-left: 1px solid var(--bord);
+}
+
+.boutons-3d button:hover {
+  color: var(--accent);
+  background: var(--fond-alt);
+}
+
+/* ---- Outils enfoncés : dans la barre comme sur la vue ---- */
+
+.barre-3d .segment button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.barre-3d button.plat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.barre-3d .segment button[aria-pressed='true'],
+.bandeau-3d .segment button[aria-pressed='true'],
+.boutons-3d button[aria-pressed='true'] {
+  background: var(--accent-doux);
+  color: var(--accent);
+}
+
+/* ---- Bandeaux : coupe, mesure, pièces masquées ---- */
+
+.bandeaux-3d {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  /* Seuls les bandeaux prennent le pointeur, pas le vide autour d'eux. */
+  pointer-events: none;
+}
+
+.bandeau-3d {
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  max-width: 100%;
+  padding: 6px 10px;
+  font-size: 13px;
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon);
+  background: var(--verre);
+  box-shadow: var(--ombre-haute);
+}
+
+.bandeau-3d .segment {
+  box-shadow: none;
+}
+
+.bandeau-3d .segment button {
+  padding: 4px 10px;
+  font-size: 12.5px;
+}
+
+.bandeau-3d button.plat {
+  padding: 4px 10px;
+  font-size: 12.5px;
+  box-shadow: none;
+}
+
+.bandeau-3d input[type='range'] {
+  width: clamp(110px, 18vw, 240px);
+  accent-color: var(--accent);
+}
+
+/* La position change sans cesse sous le curseur : le bandeau ne doit pas bouger. */
+.bandeau-3d [aria-label='Position de la coupe'] ~ output {
+  min-width: 17ch;
+}
+
+.bandeau-3d .fermer {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: var(--rayon-petit);
+  background: none;
+  color: var(--texte-doux);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.bandeau-3d .fermer:hover {
+  background: var(--fond-alt);
+  color: var(--texte);
+}
+
+.cadre-3d .doux {
+  color: var(--texte-doux);
+}
+
+.cadre-3d .chiffres {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Infobulle de la pièce survolée ---- */
+
+.survol-3d {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.infobulle-3d {
+  position: absolute;
+  max-width: 240px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon-petit);
+  background: var(--verre);
+  box-shadow: var(--ombre-haute);
+}
+
+.infobulle-3d p {
+  margin: 0;
+}
+
+.infobulle-3d .pastille {
+  display: inline-block;
+  vertical-align: -1px;
+  margin-right: 3px;
 }

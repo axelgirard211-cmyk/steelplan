@@ -22,6 +22,7 @@ export function useThemeDeScene(scene: RefObject<{ habiller(theme: Theme): void 
         fondBas: jeton('--fond-alt'),
         grilleMajeure: jeton('--grille-majeure'),
         grilleMineure: jeton('--grille-mineure'),
+        texte: jeton('--texte-doux'),
         sombre: st.colorScheme.includes('dark'),
       });
     };

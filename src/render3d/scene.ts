@@ -1,49 +1,41 @@
 import * as THREE from 'three';
 import type { StructuralModel } from '../core/build/types';
-import { changeDEchelle, distanceDeCadrage } from './cadrage';
-import { Calque, projection } from './calque';
+import { changeDEchelle } from './cadrage';
+import { Calque, projection, tracerTous, type Traceur } from './calque';
 import type { ColorMode } from './colorMaps';
+import { planDe, type ClipConfig } from './coupe';
 import { Cueillette, type Touche } from './cueillette';
+import { DIRECTIONS, vueDEnsemble, type Direction, type StandardView } from './ensemble';
+import { TraceDesFiles, type Files } from './files';
 import { fixationsDe } from './geometrie/boulon';
-import type { Plan } from './geometrie/tranche';
 import { emprise, Moteur, type Theme } from './gpu/moteur';
 import { ETAT, type Etat } from './gpu/table';
-import { accrocher, Metre, type Mesure } from './metre';
-import { GLISSE, Navigation } from './navigation';
+import { accrocher, Metre, type Mesure, type PointMesure } from './metre';
+import { Navigation } from './navigation';
 import { piecesDuModele, type PieceVue } from './pieces';
-import { CHAMP, Regard } from './regard';
+import { Pointeur } from './pointeur';
+import { Regard, type Axes } from './regard';
 import { Rythme } from './rythme';
 
-/** Vues normalisées du dessinateur. */
-export type StandardView = 'iso' | 'face' | 'cote' | 'dessus' | 'arriere';
-
-/** Direction de l'œil, vue du bâtiment. */
-const DIRECTIONS: Record<StandardView, readonly [number, number, number]> = {
-  iso: [0.8, -0.8, 0.6],
-  face: [0, -1, 0],
-  arriere: [0, 1, 0],
-  cote: [-1, 0, 0],
-  dessus: [0, 0, 1],
-};
-
-/** Coupe dynamique : un plan qui rabote la scène pour voir l'intérieur. */
-export interface ClipConfig {
-  readonly axis: 'x' | 'y' | 'z';
-  /** Position du plan en mm dans le repère du modèle. */
-  readonly position: number;
-  readonly flipped: boolean;
-}
-
 export interface SceneOptions {
-  onSelect(id: string | null): void;
+  onSelect?(id: string | null): void;
   /** Dernière mesure faite, ou `null` quand elles sont effacées. */
-  onMeasure(mesure: Mesure | null): void;
+  onMeasure?(mesure: Mesure | null): void;
   /** Pièce survolée, et position du pointeur dans la vue (px). */
-  onHover(id: string | null, x: number, y: number): void;
+  onHover?(id: string | null, x: number, y: number): void;
+  /** L'œil a bougé : ses axes, et s'il voit en perspective. */
+  onRegard?(axes: Axes, parallele: boolean): void;
+  /** Place prise par les commandes au coin supérieur droit (px) : on ne cadre pas dessous. */
+  readonly coin?: { readonly l: number; readonly h: number };
 }
 
 /** Rayon de rattrapage du pointeur (px) : une tige de douze se saisit de loin. */
 const RATTRAPAGE = 5;
+/** Au-delà d'un écran 4K, affiner coûte des centaines de mégaoctets pour rien qui se voie. */
+const PIXELS_MAX = 9e6;
+
+/** Rend la main au navigateur, le temps d'une réponse à l'écran. */
+const souffler = (): Promise<void> => new Promise((r) => setTimeout(r));
 
 /**
  * Scène 3D impérative.
@@ -58,10 +50,13 @@ export class SteelScene {
   private readonly cueillette = new Cueillette();
   private readonly calque = new Calque();
   private readonly metre = new Metre();
+  private readonly files = new TraceDesFiles(this.moteur.boite);
+  private readonly traceurs: Traceur[] = [this.files, this.metre];
   private readonly rythme: Rythme;
+  private readonly pointeur: Pointeur;
   private readonly observateur: ResizeObserver;
   private readonly cameras = {
-    perspective: new THREE.PerspectiveCamera(CHAMP, 1, 100, 500_000),
+    perspective: new THREE.PerspectiveCamera(),
     parallele: new THREE.OrthographicCamera(),
   };
   private readonly taille = { l: 1, h: 1 };
@@ -81,17 +76,20 @@ export class SteelScene {
    *  React peut la monter, la démonter et la remonter sans qu'on perde la vue. */
   private cadre = false;
   /**
-   * Vue normalisée affichée, tant que l'utilisateur n'a pas bougé la caméra.
-   * Elle est REFAITE quand la case change de forme : sans cela, un bâtiment
-   * cadré dans une fenêtre large se retrouvait coupé dès qu'on la rétrécissait.
+   * Direction de la vue d'ensemble affichée, tant que l'utilisateur n'a pas bougé
+   * la caméra. Elle est REFAITE quand la case change de forme : sans cela, un
+   * bâtiment cadré dans une fenêtre large se retrouvait coupé dès qu'on la
+   * rétrécissait.
    */
-  private vueCourante: StandardView | null = null;
+  private ensemble: Direction | null = null;
+  /** L'utilisateur a demandé une vue sans perspective. */
+  private sansFuite = false;
 
   constructor(
     private readonly conteneur: HTMLElement,
-    private readonly options: SceneOptions,
+    private readonly options: SceneOptions = {},
   ) {
-    const dom = this.moteur.renderer.domElement;
+    const dom = this.dom;
     // La vue se pilote aussi au clavier, une fois qu'elle l'a reçu.
     dom.tabIndex = 0;
     dom.setAttribute('role', 'img');
@@ -101,18 +99,16 @@ export class SteelScene {
 
     this.nav = new Navigation(dom, {
       viser: (x, y) => this.viser(x, y)?.point ?? null,
-      centre: () => (this.moteur.boite.isEmpty() ? this.nav.regard.cible.clone() : this.moteur.boite.getCenter(new THREE.Vector3())),
+      centre: () => this.centre(),
       surChangement: () => this.rythme.demander(),
-      surGeste: () => {
-        this.vueCourante = null;
-        this.survoler(null, 0, 0);
-      },
+      surGeste: (tourne) => this.prendreEnMain(tourne),
     });
     this.rythme = new Rythme({
       avancer: (t) => this.nav.avancer(t),
       dessiner: () => {
         this.regler();
         this.moteur.dessiner(this.camera, this.nav.regard.cible);
+        this.options.onRegard?.(this.nav.regard.axes(), this.nav.regard.parallele);
         this.finir();
       },
       commencer: () => this.moteur.commencerAffinage(),
@@ -126,51 +122,66 @@ export class SteelScene {
         this.moteur.presenter();
         this.finir();
       },
+    }, this.moteur.affinable);
+    this.pointeur = new Pointeur(dom, {
+      occupe: () => this.nav.occupee,
+      clic: (x, y) => this.cliquer(x, y),
+      doubleClic: (x, y) => this.approcher(x, y),
+      survol: (x, y) => this.pointer(x, y),
+      sortie: () => {
+        this.metre.viser(null);
+        this.survoler(null, 0, 0);
+        this.rythme.demanderCalque();
+      },
     });
 
     this.observateur = new ResizeObserver(() => this.redimensionner());
     this.observateur.observe(conteneur);
     this.redimensionner();
-
-    dom.addEventListener('pointerdown', this.surAppui);
-    dom.addEventListener('pointerup', this.surClic);
-    dom.addEventListener('dblclick', this.surDoubleClic);
-    dom.addEventListener('pointermove', this.surDeplacement);
-    dom.addEventListener('pointerleave', this.surSortie);
   }
 
-  get renderer(): THREE.WebGLRenderer {
-    return this.moteur.renderer;
-  }
-
-  /** Repères posés par-dessus l'image par les outils d'édition. */
-  get scene(): THREE.Scene {
-    return this.moteur.surcouche;
+  get dom(): HTMLCanvasElement {
+    return this.moteur.renderer.domElement;
   }
 
   get camera(): THREE.PerspectiveCamera | THREE.OrthographicCamera {
     return this.nav.regard.parallele ? this.cameras.parallele : this.cameras.perspective;
   }
 
-  /** Redessine ce qui est posé par-dessus l'image. */
-  demanderRendu(): void {
+  /** Un outil trace par-dessus la vue ; rend de quoi l'en retirer. */
+  ajouterTraceur(t: Traceur): () => void {
+    this.traceurs.push(t);
+    return () => {
+      this.traceurs.splice(this.traceurs.indexOf(t), 1);
+      this.rythme.demanderCalque();
+    };
+  }
+
+  /** Ce qui est tracé par-dessus l'image a changé. */
+  demanderCalque(): void {
     this.rythme.demanderCalque();
   }
 
+  private centre(): THREE.Vector3 {
+    const { boite } = this.moteur;
+    return boite.isEmpty() ? this.nav.regard.cible.clone() : boite.getCenter(new THREE.Vector3());
+  }
+
   /** Règle la caméra sur le regard, juste avant de dessiner. */
-  private regler(): void {
-    this.nav.regard.regler(this.camera, this.taille.l / this.taille.h, this.moteur.boite, this.moteur.portee);
+  private regler(camera = this.camera): void {
+    this.nav.regard.regler(camera, this.taille.l / this.taille.h, this.moteur.boite, this.moteur.portee);
   }
 
   private finir(): void {
-    this.moteur.surcoucher(this.camera);
-    const { l, h } = this.taille;
-    this.calque.peindre(this.metre.utile, (ctx) => this.metre.peindre(ctx, projection(this.camera, l, h)));
+    this.moteur.surligner(this.camera);
+    this.calque.peindre(this.traceurs, this.camera);
   }
 
   /* ---------------- Modèle ---------------- */
 
-  setModel(model: StructuralModel): void {
+  /** Pose le bâtiment ; `files` : ses portiques et ses longs pans, à nommer au sol. */
+  setModel(model: StructuralModel, files: Files | null = null): void {
+    this.files.files = files;
     this.pieces = piecesDuModele(model);
     this.rangs = new Map(this.pieces.flatMap((p, k) => (p.famille === 'cordon' ? [] : [[p.id, k] as const])));
     const avant = this.moteur.boite.clone();
@@ -186,8 +197,8 @@ export class SteelScene {
       this.cadre = true;
     } else if (changeDEchelle(avant, boite)) {
       // Recadré sur le nouvel ouvrage, sous le même angle de vue.
-      if (this.vueCourante) this.setView(this.vueCourante);
-      else this.nav.allerVers(this.regardSurTout(this.nav.regard.axes().vers));
+      const { x, y, z } = this.nav.regard.axes().vers;
+      this.vuDepuis(this.ensemble ?? [x, y, z]);
     }
   }
 
@@ -226,14 +237,17 @@ export class SteelScene {
     this.rythme.demander();
   }
 
+  /** Grille du sol, et files du bâtiment. */
   setGridVisible(visible: boolean): void {
     this.moteur.montrerGrille(visible);
+    this.files.visible = visible;
     this.rythme.demander();
   }
 
   /** Teintes du décor, lues dans les jetons CSS : le thème ne se définit qu'à un endroit. */
   habiller(theme: Theme): void {
     this.moteur.habiller(theme);
+    this.files.teintes = { trait: theme.grilleMajeure, texte: theme.texte, fond: theme.fondHaut };
     this.rythme.demander();
   }
 
@@ -244,9 +258,8 @@ export class SteelScene {
 
   /** Projection parallèle, sans fuite : les longueurs se comparent à l'œil. */
   setParallel(oui: boolean): void {
-    if (this.nav.regard.parallele === oui) return;
-    this.nav.regard.parallele = oui;
-    this.rythme.demander();
+    this.sansFuite = oui;
+    this.nav.fuir(!oui);
   }
 
   private etatDe(id: string): Etat {
@@ -258,9 +271,7 @@ export class SteelScene {
     const suivre = (ids: readonly string[]): Etat =>
       ids.some((id) => this.etatDe(id) === ETAT.opaque) ? ETAT.opaque : ETAT.cache;
     const etats = this.pieces.map((p) => (p.suit.length > 0 ? suivre(p.suit) : this.etatDe(p.id)));
-    etats.forEach((e, k) => this.moteur.montrer(k, e));
-    this.moteur.montrerFixations((f) => suivre(f.pieces));
-    this.moteur.estomper(etats.includes(ETAT.fantome));
+    this.moteur.montrer(etats, (f) => suivre(f.pieces));
     this.cueillette.filtrer((k) => etats[k] === ETAT.opaque && this.pieces[k]?.famille !== 'cordon');
     this.setSelected(this.selection);
   }
@@ -273,15 +284,16 @@ export class SteelScene {
   /* ---------------- Coupe dynamique ---------------- */
 
   setClip(config: ClipConfig | null): void {
-    let plan: Plan | null = null;
-    if (config) {
-      const s = config.flipped ? -1 : 1;
-      const sur = (axe: 'x' | 'y' | 'z'): number => (config.axis === axe ? s : 0);
-      plan = { n: { x: sur('x'), y: sur('y'), z: sur('z') }, d: s * config.position };
-    }
+    const plan = config && planDe(config);
     this.moteur.couper(plan);
     this.cueillette.couper(plan);
     this.rythme.demander();
+  }
+
+  /** Coupe au milieu du bâtiment, qui retire la moitié d'où l'on regarde. */
+  coupeDevant(axis: ClipConfig['axis']): ClipConfig {
+    const { min, max } = this.extent(axis);
+    return { axis, position: (min + max) / 2, flipped: this.nav.regard.axes().vers[axis] < 0 };
   }
 
   /** Étendue du modèle selon un axe, pour borner le curseur de coupe. */
@@ -293,24 +305,37 @@ export class SteelScene {
 
   /* ---------------- Vues et cadrage ---------------- */
 
-  /** Regard qui prend tout le bâtiment, depuis une direction. */
-  private regardSurTout(vers: THREE.Vector3): Regard {
-    const { boite } = this.moteur;
-    const r = new Regard().copier(this.nav.regard);
-    r.orienter(vers);
-    if (boite.isEmpty()) return r;
-    boite.getCenter(r.cible);
-    r.distance = distanceDeCadrage(boite, vers, r.axes().haut, CHAMP, this.taille.l / this.taille.h, 1.08, r.parallele);
-    return r;
+  /** Montre tout le bâtiment, et ses files, vu depuis une direction. */
+  vuDepuis(direction: Direction, saut = false): void {
+    const r = vueDEnsemble(this.nav.regard, direction, this.sansFuite, {
+      boite: this.moteur.boite,
+      files: this.files.utile ? this.files.files : null,
+      taille: this.taille,
+      coin: this.options.coin,
+    });
+    this.nav.allerVers(r, saut);
+    this.ensemble = direction;
   }
 
   setView(vue: StandardView, saut = false): void {
-    this.nav.allerVers(this.regardSurTout(new THREE.Vector3(...DIRECTIONS[vue]).normalize()), saut);
-    this.vueCourante = vue;
+    this.vuDepuis(DIRECTIONS[vue], saut);
   }
 
   recadrer(): void {
     this.setView('iso');
+  }
+
+  /** Tourne autour du bâtiment, d'un glissé de tant de pixels sur le cube de vues. */
+  tourner(dx: number, dy: number): void {
+    this.prendreEnMain(true);
+    this.nav.pousser(this.centre(), dx, dy);
+  }
+
+  /** L'utilisateur bouge la vue. Sortie d'une élévation en tournant, elle reprend sa fuite. */
+  private prendreEnMain(tourne: boolean): void {
+    this.ensemble = null;
+    if (tourne) this.nav.fuir(!this.sansFuite);
+    this.survoler(null, 0, 0);
   }
 
   /**
@@ -327,7 +352,7 @@ export class SteelScene {
     // Une barre de dix mètres cadrée sur toute sa longueur ne montre rien de son
     // assemblage : on borne la distance pour rester à l'échelle d'un nœud.
     const taille = boite.getSize(new THREE.Vector3()).length();
-    this.cadrerSurPoint(boite.getCenter(new THREE.Vector3()), THREE.MathUtils.clamp(taille * 1.4, 900, 6000));
+    this.cadrerSurPoint(boite.getCenter(new THREE.Vector3()), THREE.MathUtils.clamp(taille * 1.9, 1200, 8000));
     return true;
   }
 
@@ -336,7 +361,7 @@ export class SteelScene {
     const r = new Regard().copier(this.nav.regard);
     r.cible.copy(point);
     r.distance = distance;
-    this.vueCourante = null;
+    this.ensemble = null;
     this.nav.allerVers(r);
   }
 
@@ -344,28 +369,27 @@ export class SteelScene {
 
   setMeasureMode(actif: boolean): void {
     this.modeMesure = actif;
-    this.moteur.renderer.domElement.style.cursor = actif ? 'crosshair' : '';
+    this.dom.style.cursor = actif ? 'crosshair' : '';
     if (actif) this.survoler(null, 0, 0);
     else this.effacerMesures();
   }
 
   effacerMesures(): void {
     this.metre.effacer();
-    this.options.onMeasure(null);
+    this.options.onMeasure?.(null);
     this.rythme.demanderCalque();
   }
 
   /** Point de mesure sous le pointeur, accroché à ce qui l'entoure. */
-  private accroche(x: number, y: number): ReturnType<typeof accrocher> | null {
+  private accroche(x: number, y: number): PointMesure | null {
     const t = this.viser(x, y);
     const piece = t && this.pieces[t.rang];
     if (!piece) return null;
-    const { l, h } = this.taille;
-    const vers = projection(this.camera, l, h);
+    const vers = projection(this.camera, this.taille.l, this.taille.h);
     const voit = (p: THREE.Vector3): boolean => {
       const e = vers(p);
       if (!e) return false;
-      const r = this.rayon(e.x, e.y);
+      const r = this.nav.regard.tirer(e.x, e.y, this.taille);
       const d = p.clone().sub(r.origin).dot(r.direction);
       return this.cueillette.toucher(r, d - 2) === null;
     };
@@ -375,7 +399,7 @@ export class SteelScene {
   /* ---------------- Image à emporter ---------------- */
 
   /**
-   * La vue telle qu'elle est, affinée jusqu'au bout et cotes comprises, à la
+   * La vue telle qu'elle est, affinée jusqu'au bout, cotes et files comprises, à la
    * largeur voulue. Elle ne dépend pas de l'écran : on l'imprime ou on la joint à
    * un devis.
    */
@@ -383,57 +407,40 @@ export class SteelScene {
     const { l, h } = this.taille;
     const hauteur = Math.round((largeur * h) / l);
     const camera = this.camera.clone();
-    this.nav.regard.regler(camera, l / h, this.moteur.boite, this.moteur.portee);
-    const pixels = await this.moteur.photographier(camera, largeur, hauteur, () => new Promise((r) => setTimeout(r)), passes);
+    this.regler(camera);
     const toile = document.createElement('canvas');
     toile.width = largeur;
     toile.height = hauteur;
     const ctx = toile.getContext('2d');
     if (!ctx) throw new Error('Image 3D : ce navigateur ne donne pas de toile de dessin.');
-    ctx.putImageData(pixels, 0, 0);
+    if (this.moteur.affinable) {
+      ctx.putImageData(await this.moteur.photographier(camera, largeur, hauteur, souffler, passes), 0, 0);
+    } else {
+      this.moteur.dessiner(camera, this.nav.regard.cible);
+      ctx.drawImage(this.dom, 0, 0, largeur, hauteur);
+    }
     ctx.scale(largeur / l, largeur / l);
-    this.metre.peindre(ctx, projection(camera, l, h));
+    tracerTous(ctx, this.traceurs, camera, l, h);
     return toile;
   }
 
-  /* ---------------- Interaction ---------------- */
-
-  private rayon(x: number, y: number): THREE.Ray {
-    const { l, h } = this.taille;
-    return this.nav.regard.rayon((2 * x) / l - 1, 1 - (2 * y) / h, l / h);
-  }
+  /* ---------------- Pointeur ---------------- */
 
   private viser(x: number, y: number): Touche | null {
-    return this.cueillette.viser((dx, dy) => this.rayon(x + dx, y + dy), RATTRAPAGE);
+    return this.cueillette.viser((dx, dy) => this.nav.regard.tirer(x + dx, y + dy, this.taille), RATTRAPAGE);
   }
 
-  private position(e: MouseEvent): { x: number; y: number } {
-    const r = this.moteur.renderer.domElement.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
-  }
-
-  private depart: { x: number; y: number } | null = null;
-
-  private readonly surAppui = (e: PointerEvent): void => {
-    this.depart = e.button === 0 && e.isPrimary ? { x: e.clientX, y: e.clientY } : null;
-  };
-
-  private readonly surClic = (e: PointerEvent): void => {
-    const d = this.depart;
-    this.depart = null;
-    // Un glissé fait tourner la scène : ce n'est pas une sélection.
-    if (!d || e.button !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > GLISSE) return;
-    const { x, y } = this.position(e);
+  private cliquer(x: number, y: number): void {
     if (this.modeMesure) {
       const p = this.accroche(x, y);
       const m = p && this.metre.poser(p);
-      if (m) this.options.onMeasure(m);
+      if (m) this.options.onMeasure?.(m);
       this.rythme.demanderCalque();
       return;
     }
     const t = this.viser(x, y);
-    this.options.onSelect(t ? (this.pieces[t.rang]?.id ?? null) : null);
-  };
+    this.options.onSelect?.(t ? (this.pieces[t.rang]?.id ?? null) : null);
+  }
 
   /**
    * Double-clic : on cadre sur le POINT visé, pas sur la pièce.
@@ -443,18 +450,14 @@ export class SteelScene {
    * le NŒUD : il est sous le curseur, et à un mètre on distingue les boulons, les
    * pinces et l'ordre d'empilage des tôles.
    */
-  private readonly surDoubleClic = (e: MouseEvent): void => {
-    if (this.modeMesure) return;
-    const { x, y } = this.position(e);
-    const t = this.viser(x, y);
+  private approcher(x: number, y: number): void {
+    const t = this.modeMesure ? null : this.viser(x, y);
     if (!t) return;
-    this.options.onSelect(this.pieces[t.rang]?.id ?? null);
-    this.cadrerSurPoint(t.point, 1200);
-  };
+    this.options.onSelect?.(this.pieces[t.rang]?.id ?? null);
+    this.cadrerSurPoint(t.point, 1600);
+  }
 
-  private readonly surDeplacement = (e: PointerEvent): void => {
-    if (this.nav.occupee || e.pointerType === 'touch') return;
-    const { x, y } = this.position(e);
+  private pointer(x: number, y: number): void {
     if (this.modeMesure) {
       this.metre.viser(this.accroche(x, y));
       this.rythme.demanderCalque();
@@ -462,20 +465,14 @@ export class SteelScene {
     }
     const t = this.viser(x, y);
     this.survoler(t ? (this.pieces[t.rang]?.id ?? null) : null, x, y);
-  };
-
-  private readonly surSortie = (): void => {
-    this.metre.viser(null);
-    this.survoler(null, 0, 0);
-    this.rythme.demanderCalque();
-  };
+  }
 
   private survoler(id: string | null, x: number, y: number): void {
     if (id === null && this.survol === null) return;
-    this.options.onHover(id, x, y);
+    this.options.onHover?.(id, x, y);
     if (id === this.survol) return;
     this.survol = id;
-    this.moteur.renderer.domElement.style.cursor = id ? 'pointer' : '';
+    this.dom.style.cursor = id ? 'pointer' : '';
     this.entourer();
     this.rythme.demanderCalque();
   }
@@ -486,9 +483,9 @@ export class SteelScene {
     this.taille.l = l;
     this.taille.h = h;
     const densite = Math.min(2, window.devicePixelRatio);
-    this.moteur.dimensionner(l, h, densite);
+    this.moteur.dimensionner(l, h, Math.min(densite, Math.sqrt(PIXELS_MAX / (l * h))));
     this.calque.dimensionner(l, h, densite);
-    if (this.vueCourante) this.setView(this.vueCourante, true);
+    if (this.ensemble) this.vuDepuis(this.ensemble, true);
     // Redimensionner le canevas l'efface : il faut redessiner aussitôt.
     this.rythme.demander();
   }
@@ -496,15 +493,10 @@ export class SteelScene {
   dispose(): void {
     this.rythme.arreter();
     this.observateur.disconnect();
+    this.pointeur.dispose();
     this.nav.dispose();
-    const dom = this.moteur.renderer.domElement;
-    dom.removeEventListener('pointerdown', this.surAppui);
-    dom.removeEventListener('pointerup', this.surClic);
-    dom.removeEventListener('dblclick', this.surDoubleClic);
-    dom.removeEventListener('pointermove', this.surDeplacement);
-    dom.removeEventListener('pointerleave', this.surSortie);
     this.moteur.dispose();
-    dom.remove();
+    this.dom.remove();
     this.calque.toile.remove();
     this.conteneur.classList.remove('hote-3d');
   }

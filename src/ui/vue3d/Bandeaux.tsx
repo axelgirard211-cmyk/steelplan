@@ -1,0 +1,161 @@
+import type { RefObject } from 'react';
+import { enMm, type Mesure } from '../../render3d/metre';
+import type { ClipConfig } from '../../render3d/coupe';
+import type { SteelScene } from '../../render3d/scene';
+import { mm } from '../format';
+
+/**
+ * BANDEAUX posés sur la vue : les réglages de la coupe, la dernière mesure, ce qui
+ * est masqué.
+ *
+ * ⚠ Ils se tenaient dans la barre d'outils, qui passait sur deux lignes dès qu'on
+ * posait une coupe : la vue sautait sous la main. Posés sur la vue, ils
+ * apparaissent sans rien déplacer.
+ */
+
+const COUPES = [
+  ['x', 'Transversale', 'Coupe à travers le bâtiment, parallèle aux portiques'],
+  ['y', 'Longitudinale', 'Coupe dans la longueur, parallèle aux longs pans'],
+  ['z', 'Horizontale', 'Vue en plan, à la hauteur voulue'],
+] as const;
+
+/** Recul de la coupe devant un portique (mm) : il reste entier, on le voit de face. */
+const DEVANT = 300;
+
+export function BandeauCoupe({
+  scene,
+  clip,
+  setClip,
+  files,
+}: {
+  scene: RefObject<SteelScene | null>;
+  clip: ClipConfig;
+  setClip(c: ClipConfig | null): void;
+  /** Abscisses des portiques (mm). */
+  files: readonly number[];
+}): JSX.Element {
+  const { min, max } = scene.current?.extent(clip.axis) ?? { min: 0, max: 1 };
+  // La matière gardée est du côté opposé au regard : on recule d'autant.
+  const recul = clip.flipped ? -DEVANT : DEVANT;
+  const portique = files.findIndex((x) => Math.abs(x + recul - clip.position) < 1);
+  const suivant = (sens: 1 | -1): number | undefined =>
+    (sens > 0 ? files : [...files].reverse()).find((x) => sens * (x + recul - clip.position) > 1);
+  const aller = (sens: 1 | -1): void => {
+    const x = suivant(sens);
+    if (x !== undefined) setClip({ ...clip, position: x + recul });
+  };
+  const fleche = (sens: 1 | -1): JSX.Element => (
+    <button
+      type="button"
+      className="plat"
+      onClick={() => aller(sens)}
+      disabled={suivant(sens) === undefined}
+      title={sens > 0 ? 'Portique suivant' : 'Portique précédent'}
+      aria-label={sens > 0 ? 'Portique suivant' : 'Portique précédent'}
+    >
+      {sens > 0 ? '›' : '‹'}
+    </button>
+  );
+  return (
+    <div className="bandeau-3d" role="group" aria-label="Coupe">
+      <div className="segment">
+        {COUPES.map(([axe, nom, titre]) => (
+          <button
+            key={axe}
+            type="button"
+            aria-pressed={clip.axis === axe}
+            title={titre}
+            onClick={() => setClip(scene.current?.coupeDevant(axe) ?? null)}
+          >
+            {nom}
+          </button>
+        ))}
+      </div>
+      {clip.axis === 'x' && fleche(-1)}
+      <input
+        type="range"
+        aria-label="Position de la coupe"
+        min={min}
+        max={max}
+        step={10}
+        value={clip.position}
+        onChange={(e) => setClip({ ...clip, position: Number(e.target.value) })}
+      />
+      {clip.axis === 'x' && fleche(1)}
+      <output className="chiffres">
+        {mm(clip.position)} mm{clip.axis === 'x' && portique >= 0 ? ` · portique ${portique + 1}` : ''}
+      </output>
+      <button type="button" className="plat" onClick={() => setClip({ ...clip, flipped: !clip.flipped })} title="Garder l’autre côté">
+        Inverser
+      </button>
+      <button type="button" className="fermer" onClick={() => setClip(null)} title="Retirer la coupe" aria-label="Retirer la coupe">
+        ×
+      </button>
+    </div>
+  );
+}
+
+export function BandeauMesure({
+  scene,
+  mesure,
+  quitter,
+}: {
+  scene: RefObject<SteelScene | null>;
+  mesure: Mesure | null;
+  quitter(): void;
+}): JSX.Element {
+  const ecart = (c: 'x' | 'y' | 'z'): string => (mesure ? enMm(Math.abs(mesure.b.p[c] - mesure.a.p[c])) : '');
+  return (
+    <div className="bandeau-3d" role="group" aria-label="Mesure">
+      {mesure ? (
+        <>
+          <output className="chiffres">
+            <strong>{enMm(mesure.distance)} mm</strong>
+          </output>
+          <span className="chiffres doux">
+            ΔX {ecart('x')} · ΔY {ecart('y')} · ΔZ {ecart('z')}
+          </span>
+          <button type="button" className="plat" onClick={() => scene.current?.effacerMesures()}>
+            Effacer
+          </button>
+        </>
+      ) : (
+        <span className="doux">Cliquez deux points. La mesure s’accroche aux angles, aux centres des trous, aux milieux et aux arêtes.</span>
+      )}
+      <button type="button" className="fermer" onClick={quitter} title="Quitter la mesure" aria-label="Quitter la mesure">
+        ×
+      </button>
+    </div>
+  );
+}
+
+/** Ce qui n'est pas montré en plein : repère isolé, pièces masquées. */
+export function BandeauFiltre({
+  isole,
+  masquees,
+  toutAfficher,
+}: {
+  isole: { readonly repere: string; readonly ids: ReadonlySet<string> } | null;
+  masquees: number;
+  toutAfficher(): void;
+}): JSX.Element | null {
+  if (!isole && masquees === 0) return null;
+  const pieces = (n: number): string => `${n} pièce${n > 1 ? 's' : ''}`;
+  return (
+    <div className="bandeau-3d" role="status">
+      {isole && (
+        <span>
+          Repère <strong>{isole.repere}</strong> isolé, {pieces(isole.ids.size)}
+        </span>
+      )}
+      {masquees > 0 && (
+        <span>
+          {pieces(masquees)} masquée{masquees > 1 ? 's' : ''}
+        </span>
+      )}
+      <button type="button" className="plat" onClick={toutAfficher}>
+        Tout afficher
+      </button>
+    </div>
+  );
+}

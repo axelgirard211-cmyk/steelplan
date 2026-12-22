@@ -10,7 +10,7 @@ import { Lot } from './lot';
 import { appliquerBoulon, creerUniformes, Matieres, teinteEcran, VERS_SOLEIL } from './matieres';
 import { coinsDe, Ombres, pointsVus } from './ombres';
 import { TRIANGLE } from './plein';
-import { Table, type Etat, type Surface } from './table';
+import { ETAT, Table, type Etat, type Surface } from './table';
 
 /**
  * MOTEUR DE RENDU — met le bâtiment à l'écran, en une image.
@@ -26,6 +26,8 @@ export interface Theme {
   readonly fondBas: string;
   readonly grilleMajeure: string;
   readonly grilleMineure: string;
+  /** Écritures posées par-dessus la vue. */
+  readonly texte: string;
   readonly sombre: boolean;
 }
 
@@ -34,12 +36,12 @@ const RANG = { fond: 0, pieces: 1, boulons: 2, pochoir: 3, capuchon: 5, sol: 6, 
 
 export class Moteur {
   readonly renderer: THREE.WebGLRenderer;
-  /** Repères et marques posés par-dessus l'image, jamais affinés. */
-  readonly surcouche = new THREE.Scene();
   /** Emprise des pièces posées. */
   readonly boite = new THREE.Box3();
   /** Portée du sol autour du bâtiment (mm) : au-delà, il s'est fondu dans le fond. */
   portee = 0;
+  /** La carte sait-elle sommer des images ? Sans cela, la vue reste à l'image vive. */
+  readonly affinable: boolean;
 
   private readonly u = creerUniformes();
   private readonly matieres = new Matieres(this.u);
@@ -71,6 +73,8 @@ export class Moteur {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, stencil: true });
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.autoClear = false;
+    const { extensions } = this.renderer;
+    this.affinable = extensions.has('EXT_color_buffer_float') || extensions.has('EXT_color_buffer_half_float');
 
     const { matieres: m, lot, boulonnerie, batiment } = this;
     this.ajouter(batiment, new THREE.Mesh(TRIANGLE, m.fond), RANG.fond);
@@ -151,18 +155,13 @@ export class Moteur {
     this.table.teinter(rang, s);
   }
 
-  montrer(rang: number, etat: Etat): void {
-    this.table.montrer(rang, etat);
+  /** Donne à chaque pièce son état, puis à chaque fixation le sien. */
+  montrer(etats: readonly Etat[], fixation: (f: Fixation) => Etat): void {
+    etats.forEach((e, k) => this.table.montrer(k, e));
+    this.boulonnerie.montrer(fixation);
+    for (const f of this.fantomes) f.visible = etats.includes(ETAT.fantome);
     this.ombres.perimer();
-  }
-
-  montrerFixations(etat: (f: Fixation) => Etat): void {
-    this.boulonnerie.montrer(etat);
-  }
-
-  /** Y a-t-il des pièces estompées à dessiner ? */
-  estomper(oui: boolean): void {
-    for (const f of this.fantomes) f.visible = oui;
+    this.cerner();
   }
 
   allumer(rang: number, lueur: number): void {
@@ -196,14 +195,16 @@ export class Moteur {
     etendre(this.capuchon.geometry, [coin(-1, -1), coin(1, -1), coin(1, 1), coin(-1, 1)]);
     const diagonale = u.add(v).normalize();
     this.u.uDiagonale.value.set(diagonale.x, diagonale.y, diagonale.z, this.u.uDiagonale.value.w);
-    this.cerner(plan);
+    this.cerner();
   }
 
   /** Trace le contour des pièces tranchées, hormis celles qu'on ne voit pas. */
-  cerner(plan: Plan): void {
+  private cerner(): void {
+    const { plan } = this;
+    if (!plan) return;
     const traits: number[] = [];
     this.pieces.forEach((p, k) => {
-      if (p.famille !== 'cordon' && this.table.etatDe(k) === 1) trancher(p.solide, p.pose, plan, traits);
+      if (p.famille !== 'cordon' && this.table.etatDe(k) === ETAT.opaque) trancher(p.solide, p.pose, plan, traits);
     });
     this.tranche.geometry.dispose();
     this.tranche.geometry.setAttribute('position', new THREE.Float32BufferAttribute(traits, 3));
@@ -269,11 +270,9 @@ export class Moteur {
     this.u.uDiagonale.value.w = 2 ** Math.round(Math.log2((11 * Math.max(w, 1)) / this.u.uEchelle.value));
   }
 
-  /** Ce qui se pose sur l'image finie : contours et repères. */
-  surcoucher(camera: THREE.Camera): void {
+  /** Pose sur l'image finie le contour des pièces marquées. */
+  surligner(camera: THREE.Camera): void {
     this.contour.dessiner(this.renderer, camera, null);
-    this.renderer.setRenderTarget(null);
-    this.renderer.render(this.surcouche, camera);
   }
 
   /** Commence l'affinage de l'image qui vient d'être dessinée à l'écran. */

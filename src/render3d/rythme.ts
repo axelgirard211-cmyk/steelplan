@@ -39,10 +39,12 @@ export class Rythme {
   private prete = false;
   private dernier = 0;
   private lentes = 0;
-  /** La machine peut-elle affiner sans se faire sentir ? */
-  private capable = true;
 
-  constructor(private readonly i: Images) {}
+  constructor(
+    private readonly i: Images,
+    /** La machine peut-elle affiner sans se faire sentir ? */
+    private capable = true,
+  ) {}
 
   /** La scène a changé : tout est à redessiner. */
   demander(): void {

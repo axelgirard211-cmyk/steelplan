@@ -304,14 +304,3 @@ button.lien-fin:hover {
   gap: 6px;
   margin-bottom: 10px;
 }
-
-/* Édition : la même barre de vues, à la taille des outils voisins. */
-.edition3d-outils {
-  align-items: center;
-  gap: 8px;
-}
-
-.edition3d-outils .segment button {
-  padding: 4px 10px;
-  font-size: 12.5px;
-}
