@@ -104,7 +104,12 @@ export function BandeauMesure({
   mesure: Mesure | null;
   quitter(): void;
 }): JSX.Element {
-  const ecart = (c: 'x' | 'y' | 'z'): string => (mesure ? enMm(Math.abs(mesure.b.p[c] - mesure.a.p[c])) : '');
+  // Sur une élévation, l'écart en profondeur est nul par construction : on ne le dit pas.
+  const ecarts = mesure
+    ? (['x', 'y', 'z'] as const)
+        .filter((c) => !mesure.face?.[c])
+        .map((c) => `Δ${c.toUpperCase()} ${enMm(Math.abs(mesure.b.p[c] - mesure.a.p[c]))}`)
+    : [];
   return (
     <div className="bandeau-3d" role="group" aria-label="Mesure">
       {mesure ? (
@@ -113,7 +118,8 @@ export function BandeauMesure({
             <strong>{enMm(mesure.distance)} mm</strong>
           </output>
           <span className="chiffres doux">
-            ΔX {ecart('x')} · ΔY {ecart('y')} · ΔZ {ecart('z')}
+            {ecarts.join(' · ')}
+            {mesure.face && ', dans le plan de la vue'}
           </span>
           <button type="button" className="plat" onClick={() => scene.current?.effacerMesures()}>
             Effacer

@@ -85,8 +85,6 @@ export class Affinage {
   ) {
     const commun = { count: 2, type: THREE.HalfFloatType, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter };
     this.passe = new THREE.WebGLRenderTarget(largeur, hauteur, { ...commun, stencilBuffer: true });
-    // Les teintes sont celles de l'écran : huit bits leur suffisent.
-    (this.passe.textures[1] as THREE.Texture).type = THREE.UnsignedByteType;
     this.somme = new THREE.WebGLRenderTarget(largeur, hauteur, { ...commun, depthBuffer: false });
     const nuancer = (pixel: string, textures: THREE.WebGLRenderTarget, r: THREE.ShaderMaterialParameters): THREE.RawShaderMaterial =>
       new THREE.RawShaderMaterial({

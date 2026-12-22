@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildProject } from '../../core/build/buildProject';
 import { DEFAULT_PROJECT } from '../../core/model/defaults';
 import { projection } from '../calque';
+import { emprise } from '../gpu/moteur';
 import { accrocher, enMm, Metre, type PointMesure } from '../metre';
 import { piecesDuModele, type PieceVue } from '../pieces';
 
@@ -32,7 +33,7 @@ function saisir(y: number, z: number, dx: number, dy: number): PointMesure {
   if (!e) throw new Error('hors de la vue');
   const souris = { x: e.x + dx, y: e.y + dy };
   const point = surLaPlatine(y, z).add(new THREE.Vector3(dx / 2, -dy / 2, 0));
-  return accrocher(piece, { rang: 0, t: 0, point }, souris, vers, () => true);
+  return accrocher(piece, { rang: 0, t: 0, point }, souris, vers, (p) => 2_000 + o.z - p.z);
 }
 
 const enPlan = (a: THREE.Vector3, b: THREE.Vector3): number => Math.hypot(a.x - b.x, a.y - b.y);
@@ -42,6 +43,8 @@ describe('mètre', () => {
     const angle = saisir(y1, z1, 5, -4);
     expect(angle.accroche).toBe('sommet');
     expect(enPlan(angle.p, surLaPlatine(y1, z1))).toBeLessThan(0.01);
+    // Vus de dessus, l'angle du haut et celui du bas se confondent : le plus proche l'emporte.
+    expect(angle.p.z).toBeCloseTo(emprise(piece).max.z, 2);
 
     const t = (pied.holes[0] as (typeof pied.holes)[number]).at;
     const centre = saisir(t.y, t.z, -4, 3);
@@ -59,7 +62,7 @@ describe('mètre', () => {
   it('prend le point visé loin de tout repère, et n’accroche pas ce qu’on ne voit pas', () => {
     const e = vers(surLaPlatine(y1, z1));
     const point = surLaPlatine(y1, z1);
-    const cache = accrocher(piece, { rang: 0, t: 0, point }, e as { x: number; y: number }, vers, () => false);
+    const cache = accrocher(piece, { rang: 0, t: 0, point }, e as { x: number; y: number }, vers, () => null);
     expect(cache.accroche).toBe('face');
     expect(cache.p).toBe(point);
   });
@@ -75,6 +78,15 @@ describe('mètre', () => {
     expect(m.mesures).toHaveLength(1);
     m.effacer();
     expect(m.utile).toBe(false);
+  });
+
+  it('mesure dans le plan de la vue sur une élévation', () => {
+    const m = new Metre();
+    m.face = new THREE.Vector3(0, -1, 0);
+    m.poser({ p: new THREE.Vector3(0, 0, 0), accroche: 'sommet' });
+    const r = m.poser({ p: new THREE.Vector3(12_000, 400, 0), accroche: 'sommet' });
+    expect(r?.distance).toBe(12_000);
+    expect(r?.b.p.y).toBeCloseTo(0, 9);
   });
 
   it('n’écrit le dixième de millimètre que lorsqu’il dit quelque chose', () => {

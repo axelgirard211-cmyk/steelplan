@@ -51,7 +51,10 @@ void main() {
   float diffus = cielDiffus(n).g;
   float s = soleilVu(vMonde, n) * direct;
   float c = uAffinage > 0.5 ? cielTire(vMonde, n).g : diffus;
-  float jour = clamp((s + c) / (direct + diffus), 0.0, 1.0);
+  // ⚠ Jamais écrêté : une image de l'affinage reçoit trois morceaux de ciel, tantôt
+  // clairs, tantôt rasants. Couper les clairs assombrirait la moyenne, et tout le
+  // sol virerait au gris quand la vue se pose.
+  float jour = (s + c) / (direct + diffus);
   vec3 teinte = fond() * mix(1.0, uEclaircie, loin);
   teinte = mix(teinte, uGrilleMineure.rgb, traits(1000.0) * uGrilleMineure.a * loin);
   teinte = mix(teinte, uGrilleMajeure.rgb, max(traits(5000.0), traits(25000.0)) * uGrilleMajeure.a * loin);

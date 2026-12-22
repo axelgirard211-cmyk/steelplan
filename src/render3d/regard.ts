@@ -60,6 +60,17 @@ export class Regard {
     return this.fuite < SANS_FUITE;
   }
 
+  /**
+   * Axe du bâtiment que l'on regarde de face et sans fuite. La vue est alors une
+   * élévation, ou un plan : ce qu'on y mesure se lit dans son plan.
+   */
+  axeDeFace(): THREE.Vector3 | null {
+    if (!this.parallele) return null;
+    const { vers } = this.axes();
+    const axe = vers.clone().round();
+    return axe.distanceTo(vers) < 1e-4 ? axe : null;
+  }
+
   axes(): Axes {
     const [ca, sa, cs, ss] = [Math.cos(this.azimut), Math.sin(this.azimut), Math.cos(this.site), Math.sin(this.site)];
     // Écrit en entier : à la verticale, un produit vectoriel n'aurait plus de sens.
@@ -179,10 +190,27 @@ export class Regard {
     this.cible.lerpVectors(a.cible, b.cible, t);
   }
 
+  /** Profondeur du premier sol visible : au coin de la vue qui le touche le plus tôt. */
+  private profondeurDuSol(z: number, aspect: number): number {
+    const { droite, haut, vers } = this.axes();
+    const oeil = this.oeil().z;
+    const coins = [-1, 1].flatMap((x) => [-1, 1].map((y) => [x * aspect, y] as const));
+    return Math.min(
+      ...coins.map(([u, v]) => {
+        const pente = (u * droite.z + v * haut.z) * DEMI_CHAMP * this.fuite - vers.z;
+        const t = (z - oeil) / pente;
+        return t > 0 ? t : Infinity;
+      }),
+    );
+  }
+
   /**
    * Règle une caméra sur ce regard. Les plans de rognage serrent le bâtiment :
    * c'est ce qui donne à la profondeur assez de finesse pour séparer deux tôles
    * au contact à trente mètres. `sol` : portée du sol au-delà du bâtiment (mm).
+   *
+   * ⚠ Le sol commence avant le bâtiment : rogné au ras de celui-ci, il s'arrêtait
+   * net en travers du bas de la vue.
    */
   regler(camera: THREE.PerspectiveCamera | THREE.OrthographicCamera, aspect: number, boite: THREE.Box3, sol = 0): void {
     const { droite, haut, vers } = this.axes();
@@ -203,7 +231,7 @@ export class Regard {
       camera.fov = (Math.atan(DEMI_CHAMP * this.fuite) * 360) / Math.PI;
       camera.aspect = aspect;
       camera.far = Math.max(loin, 1000);
-      camera.near = Math.max(pres, camera.far / 4000);
+      camera.near = Math.max(Math.min(pres, sol > 0 ? this.profondeurDuSol(boite.min.z, aspect) * 0.98 : pres), camera.far / 4000);
     } else {
       const h = this.distance * DEMI_CHAMP;
       camera.top = h;

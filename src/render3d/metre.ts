@@ -24,24 +24,28 @@ export interface Mesure {
   readonly a: PointMesure;
   readonly b: PointMesure;
   readonly distance: number;
+  /** Mesure prise sur une élévation : sa normale. `null` : mesure dans l'espace. */
+  readonly face: THREE.Vector3 | null;
 }
 
 /** Portée de l'accrochage (px) : un point l'emporte sur une arête. */
 const PX_POINT = 12;
 const PX_ARETE = 8;
+/** En deçà, deux points se confondent à l'écran : le plus proche de l'œil l'emporte. */
+const PX_CONFONDUS = 0.5;
 
 /**
  * Point où s'accrocher, sur la pièce touchée.
  *
- * `voit` dit si un point est à découvert : sans lui, on s'accrocherait à l'angle
- * caché derrière la semelle qu'on vise.
+ * `recul` : distance de l'œil à un point, ou `null` s'il est caché. Sans lui, on
+ * s'accrocherait à l'angle qui se tient derrière la semelle qu'on vise.
  */
 export function accrocher(
   piece: Pick<PieceVue, 'solide' | 'pose'>,
   touche: Touche,
   souris: { readonly x: number; readonly y: number },
   projeter: Projeter,
-  voit: (p: THREE.Vector3) => boolean,
+  recul: (p: THREE.Vector3) => number | null,
 ): PointMesure {
   const { x, y, z, o } = piece.pose;
   const poser = (a: ArrayLike<number>, k: number): THREE.Vector3 =>
@@ -78,7 +82,12 @@ export function accrocher(
     candidats.push({ point: { p, accroche: 'arete' }, ecart: PX_POINT * 2 + loin(p) });
   }
   candidats.sort((u, v) => u.ecart - v.ecart);
-  const pris = candidats.slice(0, 8).find((c) => voit(c.point.p));
+  const vus = candidats.slice(0, 8).flatMap((c) => {
+    const d = recul(c.point.p);
+    return d === null ? [] : [{ ...c, d }];
+  });
+  const confondus = vus.filter((c) => c.ecart < (vus[0]?.ecart ?? 0) + PX_CONFONDUS);
+  const pris = confondus.sort((u, v) => u.d - v.d)[0];
   return pris?.point ?? { p: touche.point, accroche: 'face' };
 }
 
@@ -86,6 +95,14 @@ export class Metre implements Traceur {
   private faites: Mesure[] = [];
   private premier: PointMesure | null = null;
   private vise: PointMesure | null = null;
+  /**
+   * Normale de l'élévation affichée, s'il y en a une.
+   *
+   * ⚠ Sur une élévation, l'angle avant d'une platine cache exactement son angle
+   * arrière. D'un pied de poteau au suivant on lisait 12 006,7 pour 12 000, selon
+   * l'angle pris : comme sur un plan, on y mesure dans le plan de la vue.
+   */
+  face: THREE.Vector3 | null = null;
 
   get mesures(): readonly Mesure[] {
     return this.faites;
@@ -106,7 +123,7 @@ export class Metre implements Traceur {
       this.premier = p;
       return null;
     }
-    const m = mesurer(this.premier, p);
+    const m = mesurer(this.premier, p, this.face);
     this.premier = null;
     if (m.distance < 0.05) return null;
     this.faites.push(m);
@@ -128,13 +145,16 @@ export class Metre implements Traceur {
 
   tracer(ctx: CanvasRenderingContext2D, projeter: Projeter): void {
     for (const m of this.faites) tracerMesure(ctx, projeter, m, 1);
-    if (this.premier && this.vise) tracerMesure(ctx, projeter, mesurer(this.premier, this.vise), 0.75);
+    if (this.premier && this.vise) tracerMesure(ctx, projeter, mesurer(this.premier, this.vise, this.face), 0.75);
     if (this.premier) marquer(ctx, projeter, this.premier);
     if (this.vise) marquer(ctx, projeter, this.vise);
   }
 }
 
-const mesurer = (a: PointMesure, b: PointMesure): Mesure => ({ a, b, distance: a.p.distanceTo(b.p) });
+function mesurer(a: PointMesure, b: PointMesure, face: THREE.Vector3 | null): Mesure {
+  const p = face ? b.p.clone().addScaledVector(face, a.p.clone().sub(b.p).dot(face)) : b.p;
+  return { a, b: { ...b, p }, distance: a.p.distanceTo(p), face };
+}
 
 const nombre = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
 

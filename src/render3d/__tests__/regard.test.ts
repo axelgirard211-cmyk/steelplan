@@ -101,6 +101,30 @@ describe('regard', () => {
     expect(vers.distanceTo(new THREE.Vector3(0, 0, 1))).toBeLessThan(1e-9);
   });
 
+  it('ne rogne pas le sol devant le bâtiment', () => {
+    const camera = new THREE.PerspectiveCamera();
+    const sol = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+    for (const [site, distance] of [[0.5, 52_000], [0.2, 40_000], [1.2, 60_000], [0.6, 6_000]] as const) {
+      const r = regard(1);
+      r.site = site;
+      r.distance = distance;
+      r.regler(camera, ASPECT, BOITE, 100_000);
+      for (const x of [-1, 0, 1]) {
+        const p = r.rayon(x, -1, ASPECT).intersectPlane(sol, new THREE.Vector3());
+        expect(p && p.project(camera).z, `site ${site}, x ${x}`).toBeGreaterThan(-1);
+      }
+    }
+  });
+
+  it('sait quand il montre une élévation', () => {
+    const r = regard(0);
+    expect(r.axeDeFace()).toBeNull();
+    r.orienter(new THREE.Vector3(0, -1, 0));
+    expect(r.axeDeFace()?.toArray().map((c) => c + 0)).toEqual([0, -1, 0]);
+    r.fuite = 1;
+    expect(r.axeDeFace()).toBeNull();
+  });
+
   it('ne bascule pas au-delà de la verticale', () => {
     const r = regard(1);
     r.tourner(r.cible.clone(), 0, 5);

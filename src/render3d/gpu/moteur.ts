@@ -31,6 +31,10 @@ export interface Theme {
   readonly sombre: boolean;
 }
 
+/** Une image à emporter ne fait pas attendre plus que cela (ms), une fois nette. */
+const ATTENTE_MAX = 8_000;
+const PASSES_MIN = 12;
+
 /** Ordre de dessin. Le fond d'abord, ce qui est transparent en dernier. */
 const RANG = { fond: 0, pieces: 1, boulons: 2, pochoir: 3, capuchon: 5, sol: 6, aretes: 7, tranche: 8, fantomes: 9 };
 
@@ -311,7 +315,8 @@ export class Moteur {
 
   /**
    * Image affinée, hors de l'écran, à la taille voulue : `souffler` rend la main
-   * au navigateur entre deux passes.
+   * au navigateur entre deux passes. Sur une machine lente, elle s'arrête après
+   * quelques secondes : elle est déjà nette, il ne lui manque que du moelleux.
    */
   async photographier(
     camera: THREE.Camera,
@@ -324,7 +329,11 @@ export class Moteur {
     const cible = new THREE.WebGLRenderTarget(largeur, hauteur, { depthBuffer: false });
     try {
       a.repartir(this.renderer, false);
-      while (!this.affiner(camera, a)) await souffler();
+      const debut = performance.now();
+      while (!this.affiner(camera, a)) {
+        if (a.n >= PASSES_MIN && performance.now() - debut > ATTENTE_MAX) break;
+        await souffler();
+      }
       a.presenter(this.renderer, cible);
       const lu = new Uint8Array(largeur * hauteur * 4);
       this.renderer.readRenderTargetPixels(cible, 0, 0, largeur, hauteur, lu);

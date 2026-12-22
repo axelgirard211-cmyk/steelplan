@@ -386,14 +386,15 @@ export class SteelScene {
     const piece = t && this.pieces[t.rang];
     if (!piece) return null;
     const vers = projection(this.camera, this.taille.l, this.taille.h);
-    const voit = (p: THREE.Vector3): boolean => {
+    const recul = (p: THREE.Vector3): number | null => {
       const e = vers(p);
-      if (!e) return false;
+      if (!e) return null;
       const r = this.nav.regard.tirer(e.x, e.y, this.taille);
       const d = p.clone().sub(r.origin).dot(r.direction);
-      return this.cueillette.toucher(r, d - 2) === null;
+      return this.cueillette.toucher(r, d - 2) === null ? d : null;
     };
-    return accrocher(piece, t, { x, y }, vers, voit);
+    this.metre.face = this.nav.regard.axeDeFace();
+    return accrocher(piece, t, { x, y }, vers, recul);
   }
 
   /* ---------------- Image à emporter ---------------- */
