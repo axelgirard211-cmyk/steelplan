@@ -30,7 +30,7 @@ bool horsCoupe(vec3 p) { return dot(p, uCoupe.xyz) > uCoupe.w; }
 export const POSER = /* glsl */ `
 uniform float uEtat;
 struct Point {
-  vec3 monde; vec3 normale; vec3 locale; vec3 origine; float ouvert;
+  vec3 monde; vec3 normale; vec3 locale; vec3 origine; mat3 repere; float ouvert;
   vec3 teinte; vec4 matiere; float finesse; bool vu;
 };
 #ifdef BOULONS
@@ -53,6 +53,7 @@ Point poser() {
   p.locale = vec3(position.xy * f0.w, z);
   p.monde = f0.xyz + repere * p.locale;
   p.origine = f0.xyz;
+  p.repere = repere;
   p.normale = repere * normale.xyz;
   p.ouvert = 1.0;
   p.teinte = uBoulonTeinte;
@@ -77,7 +78,8 @@ Point poser() {
   p.locale = position.xyz;
   p.origine = vec3(l0.w, l1.w, l2.w);
   p.monde = vec3(dot(l0, l), dot(l1, l), dot(l2, l));
-  p.normale = vec3(dot(l0.xyz, normale.xyz), dot(l1.xyz, normale.xyz), dot(l2.xyz, normale.xyz));
+  p.repere = transpose(mat3(l0.xyz, l1.xyz, l2.xyz));
+  p.normale = p.repere * normale.xyz;
   p.ouvert = normale.w;
   p.teinte = teinte.rgb;
   p.matiere = laCase(rang, 4);

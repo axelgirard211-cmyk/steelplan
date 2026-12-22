@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { buildEnveloppe } from '../../../core/build/enveloppe';
 import { buildProject } from '../../../core/build/buildProject';
 import { runChecks } from '../../../core/checks/index';
 import { DEFAULT_PROJECT } from '../../../core/model/defaults';
-import { resumer } from '../Infobulle';
+import { resumer, resumerPan } from '../Infobulle';
 
 describe('infobulle', () => {
   const model = buildProject(DEFAULT_PROJECT);
@@ -26,5 +27,14 @@ describe('infobulle', () => {
       if (taux) verifiees += 1;
     }
     expect(verifiees).toBeGreaterThan(0);
+  });
+
+  it('dit d’un pan son système, sa teinte et sa surface nette', () => {
+    const { enveloppe } = DEFAULT_PROJECT;
+    const l = buildEnveloppe(DEFAULT_PROJECT).map((x) => resumerPan(x, enveloppe));
+    expect(l.map((r) => r.repere)).toEqual(['Versant gauche', 'Versant droit', 'Long pan gauche', 'Long pan droit', 'Pignon ouest', 'Pignon est']);
+    expect(l[0]?.position).toBe(`Bac 63/100, ${enveloppe.couverture.teinte}`);
+    expect(l[2]?.position).toBe(`Bac 63/100, ${enveloppe.bardage.teinte}`);
+    for (const r of l) expect(r.mesures).toMatch(/^\d.* m² · \d.* kg$/);
   });
 });

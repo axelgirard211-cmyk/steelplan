@@ -1,4 +1,5 @@
 import { ECHELLE_DEPOT } from '../../geometrie/cordon';
+import { ETAT, MOTIF } from '../table';
 import { COUPE, LUMIERE, POSER, PRECISION, SORTIE } from './commun';
 
 /**
@@ -8,10 +9,36 @@ import { COUPE, LUMIERE, POSER, PRECISION, SORTIE } from './commun';
  */
 const TROP_FIN = 0.35;
 
+/** Envers d'une tôle laquée : blanc gris RAL 9002, quelle que soit sa teinte dehors. */
+const ENVERS = 'vec3(0.679, 0.665, 0.597)';
+
+/**
+ * ⚠ Une tôle d'enveloppe est plaquée sur les pannes et les lisses. Vues de biais, à
+ * trente mètres, elles sont à la même profondeur au pixel près, et leurs arêtes
+ * passaient au travers. On rapproche donc la tôle de l'œil le long du regard — elle
+ * ne bouge pas à l'image —, d'autant plus qu'on la voit de biais : de ce que gagne
+ * sa profondeur en deux pixels ; le façonné posé dessus, en quatre.
+ */
+const PLAQUER = /* glsl */ `
+uniform vec3 cameraPosition;
+uniform vec4 uVue;
+vec3 versOeil(vec3 p) { return uVue.w > 0.5 ? uVue.xyz : normalize(cameraPosition - p); }
+float decollement(float motif) { return 2.0 * max(motif - ${MOTIF.bac - 1}.0, 0.0); }
+/** Rapproche p de l'œil de ce que gagne, en px pixels, la profondeur d'un plan vu sous ce cosinus. */
+vec4 rapprocher(mat4 m, vec3 p, float px, vec3 v, float c) {
+  vec4 q = m * vec4(p, 1.0);
+  if (px <= 0.0) return q;
+  c = max(c, 0.05);
+  vec4 r = m * vec4(p + v * (px * q.w / uEchelle * sqrt(max(1.0 - c * c, 0.0)) / c), 1.0);
+  // Seule la profondeur change : au bit près, deux faces voisines gardent leur bord commun.
+  return vec4(q.xy, r.z / r.w * q.w, q.w);
+}`;
+
 export const SOMMET_SURFACE = /* glsl */ `${PRECISION}${POSER}
 uniform mat4 viewMatrix, projectionMatrix;
 /** Demi-hauteur de l'image en pixels, sur celle du champ à l'unité de distance. */
 uniform float uEchelle;
+${PLAQUER}
 out vec3 vMonde, vNormale, vLocale;
 out float vOuvert;
 flat out vec3 vTeinte;
@@ -19,10 +46,19 @@ flat out vec4 vMatiere;
 void main() {
   Point p = poser();
   vMonde = p.monde; vNormale = p.normale; vLocale = p.locale; vOuvert = p.ouvert;
-  vTeinte = p.teinte; vMatiere = p.matiere;
+  vTeinte = p.matiere.z == ${MOTIF.bac}.0 && normale.x < 0.0 ? ${ENVERS} : p.teinte;
+  vMatiere = p.matiere;
   mat4 m = projectionMatrix * viewMatrix;
   bool lisible = p.finesse * uEchelle > ${TROP_FIN} * (m * vec4(p.origine, 1.0)).w;
-  gl_Position = p.vu && lisible ? m * vec4(p.monde, 1.0) : NULLE_PART;
+  vec3 v = versOeil(p.monde);
+  float c = dot(p.normale, v), px = decollement(p.matiere.z);
+  if (p.matiere.z == ${MOTIF.bac}.0) {
+    // Un pan se rapproche tout d'une pièce, flancs des ondes compris ; et la peau qui
+    // tourne le dos à l'œil reste derrière l'autre.
+    c = sign(normale.x) * dot(p.repere[0], v);
+    if (c <= 0.0) px = 0.0;
+  }
+  gl_Position = p.vu && lisible ? rapprocher(m, p.monde, px, v, c) : NULLE_PART;
 }`;
 
 /** Sommet nu : ombres, pochoirs de coupe, masques de sélection. */
@@ -40,12 +76,18 @@ export const SOMMET_ARETE = /* glsl */ `${PRECISION}
 ${POSER}
 uniform mat4 viewMatrix, projectionMatrix;
 uniform float uEchelle;
+${PLAQUER}
 out vec3 vMonde;
 out float vForce;
 void main() {
   Point p = poser();
   vMonde = p.monde;
-  vec4 q = projectionMatrix * viewMatrix * vec4(p.monde, 1.0);
+  // L'arête d'un façonné borde deux faces, à peu près d'équerre dans son repère : elle
+  // suit celle qu'on voit le mieux, à peine plus près qu'elle.
+  vec3 v = versOeil(p.monde);
+  vec3 c = abs(v * p.repere);
+  float face = p.matiere.z == ${MOTIF.bac}.0 ? c.x : max(c.x, max(c.y, c.z));
+  vec4 q = rapprocher(projectionMatrix * viewMatrix, p.monde, 1.2 * decollement(p.matiere.z), v, face);
   // Une pièce de trois pixels de large n'a pas besoin de ses arêtes : elles la
   // noirciraient, et tout un pan de lisses virerait au gris.
   // Un bout de barre passé derrière l'œil a une profondeur négative : il est tout près.
@@ -142,6 +184,12 @@ void main() {
 #ifdef COUPER
   if (horsCoupe(vMonde)) discard;
 #endif
+#ifdef LOGICIEL
+  // Sans carte graphique, un triangle vu exactement par la tranche n'a pas de
+  // profondeur, et le test le laisse passer devant tout. ⚠ Sur une carte, il n'est
+  // pas dessiné du tout ; écarter un pixel y coûterait le tri anticipé.
+  if (isnan(gl_FragCoord.z)) discard;
+#endif
   vec3 n = normalize(vNormale);
   vec3 v = uVue.w > 0.5 ? uVue.xyz : normalize(cameraPosition - vMonde);
   float metal = vMatiere.x, rugosite = vMatiere.y, ouvert = vOuvert, lueur = vMatiere.w;
@@ -150,13 +198,13 @@ void main() {
   // Pixels par millimètre : un grain plus fin que l'image n'est que du bruit.
   vec3 maille = fwidth(vLocale);
   float px = 1.0 / max(length(maille), 1e-4);
-  if (motif == 2) {
+  if (motif == ${MOTIF.cordon}) {
     // Vagues de solidification, tous les quatre à cinq millimètres de dépôt.
     float u = vOuvert * ${ECHELLE_DEPOT}.0;
     ouvert = 0.75;
     float vague = 0.35 * smoothstep(0.6, 2.5, px);
     if (vague > 0.0) n = bosseler(n, -vague * 1.4 * sin(u * 1.4) * vec2(dFdx(u), dFdy(u)));
-  } else if (motif == 1) {
+  } else if (motif == ${MOTIF.zinc}) {
     float grain = smoothstep(0.35, 1.2, px) * (1.0 - lueur);
     if (grain > 0.0) {
       // Le plan de la face : on écarte l'axe suivant lequel elle ne s'étend pas.
@@ -173,23 +221,36 @@ void main() {
 /** Pièce estompée : son contour se lit, on voit au travers. */
 export const PIXEL_FANTOME = /* glsl */ `${PRECISION}
 in vec3 vMonde, vNormale;
+flat in vec3 vTeinte;
+flat in vec4 vMatiere;
 uniform vec3 cameraPosition;
 uniform vec4 uVue;
 uniform vec3 uTeinteFantome;
+uniform vec3 uVersLumiere[4];
 ${SORTIE}${COUPE}
 void main() {
 #ifdef COUPER
   if (horsCoupe(vMonde)) discard;
 #endif
   vec3 v = uVue.w > 0.5 ? uVue.xyz : normalize(cameraPosition - vMonde);
-  float bord = 1.0 - max(dot(normalize(vNormale), v), 0.0);
-  float a = mix(0.07, 0.34, bord * bord * bord);
+  vec3 n = normalize(vNormale);
+  float bord = 1.0 - max(dot(n, v), 0.0);
+  bord *= bord * bord;
+  if (vMatiere.z >= ${MOTIF.bac}.0) {
+    // Enveloppe transparente : un vitrage de sa teinte, dont on lit encore les ondes.
+    float a = mix(0.3, 0.55, bord);
+    float jour = 0.8 + 0.5 * max(dot(n, uVersLumiere[0]), 0.0);
+    rendreTeinte(vec4(coder(vTeinte * jour) * a, a));
+    return;
+  }
+  float a = mix(0.09, 0.4, bord);
   rendreTeinte(vec4(uTeinteFantome * a, a));
 }`;
 
 export const PIXEL_ARETE = /* glsl */ `${PRECISION}
 in vec3 vMonde;
 in float vForce;
+uniform float uEtat;
 uniform vec4 uTrait;
 ${SORTIE}${COUPE}
 void main() {
@@ -198,6 +259,8 @@ void main() {
   // pièce qui est devant.
   if (isnan(gl_FragCoord.z)) discard;
   float a = uTrait.a * vForce;
+  // Ce qui est estompé garde son contour, en filigrane.
+  if (uEtat == ${ETAT.fantome}.0) a *= 0.3;
   rendreTeinte(vec4(uTrait.rgb * a, a));
 #ifdef COUPER
   if (horsCoupe(vMonde)) discard;

@@ -33,10 +33,20 @@ export class Lot {
   private traits = tampon(new Float32Array(0), 4);
 
   /**
-   * Compose le lot. La pièce de rang k prend le rang k dans la table. Rend le
+   * Compose le lot. La pièce de rang k prend le rang k dans la table. Celles de rang
+   * `tole` et au-delà se dessinent avec la seconde matière des surfaces. Rend le
    * nombre de pièces recopiées.
    */
-  composer(solides: readonly Solide[]): number {
+  composer(solides: readonly Solide[], tole = solides.length): number {
+    const refaites = this.ranger(solides);
+    const debut = this.plages[tole]?.index ?? Infinity;
+    this.surfaces.clearGroups();
+    this.surfaces.addGroup(0, debut, 0);
+    if (tole < solides.length) this.surfaces.addGroup(debut, Infinity, 1);
+    return refaites;
+  }
+
+  private ranger(solides: readonly Solide[]): number {
     if (this.memesTailles(solides)) {
       let refaites = 0;
       const plages = [...this.plages];

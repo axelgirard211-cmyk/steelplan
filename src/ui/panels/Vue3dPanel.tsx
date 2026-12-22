@@ -1,10 +1,13 @@
 /// <reference types="vite/client" />
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { buildEnveloppe } from '../../core/build/enveloppe';
 import { useChecksReport, useEtatModele, useProjetEffectif, useStructuralModel } from '../../state/derived';
 import { maquetteIfc } from '../../export/ifc/index';
 import type { ColorMode } from '../../render3d/colorMaps';
 import { Legende, LegendeTaux } from './Vue3dLegendes';
-import { FicheBarre, FicheJarret, FicheTole } from './Vue3dFiches';
+import { FicheBarre, FicheJarret, FichePan, FicheTole } from './Vue3dFiches';
+import { idDePan } from '../../render3d/affichage';
+import { piecesDHabillage, SANS_HABILLAGE } from '../../render3d/habillage';
 import { filesDe } from '../../render3d/files';
 import { trouverRaccourci } from '../raccourcis';
 import { useThemeDeScene } from '../useThemeDeScene';
@@ -16,7 +19,7 @@ import { num } from '../format';
 import { IconeCoupe, IconeImage, IconeMesure } from '../icones';
 import { BandeauCoupe, BandeauFiltre, BandeauMesure } from '../vue3d/Bandeaux';
 import { CubeDeVues, PLACE_DU_CUBE, type SurRegard } from '../vue3d/CubeDeVues';
-import { Infobulle, type SurSurvol } from '../vue3d/Infobulle';
+import { Infobulle, resumer, resumerPan, type SurSurvol } from '../vue3d/Infobulle';
 import { telecharger } from '../vue3d/telecharger';
 import { nomDeFichier } from '../fichier';
 
@@ -29,6 +32,9 @@ const VUES: Readonly<Record<string, StandardView>> = {
   'vue-cote': 'cote',
   'vue-dessus': 'dessus',
 };
+
+/** Ce qu'on montre de la couverture et du bardage. */
+type Enveloppe = 'masquee' | 'transparente' | 'opaque';
 
 /** Vue 3D interactive : orbite, sélection, isolement, coupe dynamique, mesure. */
 export function Vue3dPanel(): JSX.Element {
@@ -44,6 +50,7 @@ export function Vue3dPanel(): JSX.Element {
 
   const [selection, setSelection] = useState<string | null>(null);
   const [colorMode, setColorMode] = useState<ColorMode>('realiste');
+  const [enveloppe, setEnveloppe] = useState<Enveloppe>('masquee');
   const [masques, setMasques] = useState<ReadonlySet<string>>(new Set());
   const [isole, setIsole] = useState<{ readonly repere: string; readonly ids: ReadonlySet<string> } | null>(null);
   const [clip, setClip] = useState<ClipConfig | null>(null);
@@ -76,9 +83,12 @@ export function Vue3dPanel(): JSX.Element {
   }, []);
 
   const files = useMemo(() => filesDe(projet.grid), [projet.grid]);
+  const pans = useMemo(() => new Map(buildEnveloppe(projet).map((x) => [idDePan(x.id), x])), [projet]);
+  const habille = enveloppe !== 'masquee';
+  const habillage = useMemo(() => (habille ? piecesDHabillage(projet) : SANS_HABILLAGE), [projet, habille]);
 
   // L'état d'affichage — pièces masquées, coupe, sélection — survit au nouveau modèle.
-  useEffect(() => scene.current?.setModel(model, files), [model, files]);
+  useEffect(() => scene.current?.setModel(model, files, habillage), [model, files, habillage]);
 
   // Mode de couleur ou nouveau rapport : on reteint les pièces en place, sans
   // rien reconstruire — chaque modification du projet change aussi le rapport.
@@ -86,8 +96,10 @@ export function Vue3dPanel(): JSX.Element {
 
   useThemeDeScene(scene);
 
-  useEffect(() => scene.current?.setHidden(masques), [masques]);
-  useEffect(() => scene.current?.setIsolated(isole?.ids ?? null), [isole]);
+  useEffect(
+    () => scene.current?.montrer({ masques, isole: isole?.ids ?? null, transparent: enveloppe === 'transparente' }),
+    [masques, isole, enveloppe],
+  );
   useEffect(() => scene.current?.setSelected(selection), [selection]);
   useEffect(() => scene.current?.setClip(clip), [clip]);
   useEffect(() => scene.current?.setMeasureMode(modeMesure), [modeMesure]);
@@ -129,10 +141,19 @@ export function Vue3dPanel(): JSX.Element {
   const barre = selection ? barres.get(selection) : undefined;
   const jarret = selection ? jarrets.get(selection) : undefined;
   const tole = selection ? toles.get(selection) : undefined;
+  const pan = selection && habille ? pans.get(selection) : undefined;
+  const repere = (barre ?? jarret ?? tole)?.mark;
+
+  const survolee = useCallback(
+    (id: string) => {
+      const x = pans.get(id);
+      return x ? resumerPan(x, projet.enveloppe) : resumer(model, rapport, id);
+    },
+    [model, rapport, pans, projet],
+  );
 
   /** Isoler : ne garder en plein que les pièces portant le même repère que la sélection. */
   const isolerRepere = (): void => {
-    const repere = (barre ?? jarret ?? tole)?.mark;
     if (repere === undefined) return;
     const meme = [...model.members, ...model.haunches, ...model.plates].filter((x) => x.mark === repere);
     setIsole({ repere, ids: new Set(meme.map((x) => x.id)) });
@@ -178,6 +199,18 @@ export function Vue3dPanel(): JSX.Element {
             <option value="profil">par profil</option>
             <option value="taux">par taux de travail</option>
             <option value="uniforme">uniforme</option>
+          </select>
+        </label>
+
+        <label
+          className="etiquette"
+          title={pans.size > 0 ? 'La couverture et le bardage, avec leurs façonnés' : 'Ce projet n’a ni couverture ni bardage'}
+        >
+          Enveloppe
+          <select value={enveloppe} onChange={(e) => setEnveloppe(e.target.value as Enveloppe)} disabled={pans.size === 0}>
+            <option value="masquee">masquée</option>
+            <option value="transparente">transparente</option>
+            <option value="opaque">opaque</option>
           </select>
         </label>
 
@@ -237,7 +270,7 @@ export function Vue3dPanel(): JSX.Element {
         <div className="colonne-3d">
           <div ref={cadre} className="cadre-3d">
             <div ref={conteneur} className="canevas3d" />
-            <Infobulle surSurvol={surSurvol} model={model} rapport={rapport} />
+            <Infobulle surSurvol={surSurvol} resumer={survolee} />
             <CubeDeVues scene={scene} surRegard={surRegard} parallele={parallele} setParallele={setParallele} cadre={cadre} />
             <div className="bandeaux-3d">
               <BandeauFiltre isole={isole} masquees={masques.size} toutAfficher={toutAfficher} />
@@ -252,14 +285,16 @@ export function Vue3dPanel(): JSX.Element {
           </p>
         </div>
         <aside className="fiche-selection">
-          {selection && (barre || jarret || tole) && (
+          {selection && (repere !== undefined || pan) && (
             <div className="actions-selection" role="group" aria-label="Pièce sélectionnée">
               <button type="button" className="plat" onClick={() => scene.current?.cadrerSur(selection)} title="Ou double-cliquer la pièce dans la vue">
                 Cadrer dessus
               </button>
-              <button type="button" className="plat" onClick={isolerRepere}>
-                Isoler le repère
-              </button>
+              {repere !== undefined && (
+                <button type="button" className="plat" onClick={isolerRepere}>
+                  Isoler le repère
+                </button>
+              )}
               <button
                 type="button"
                 className="plat"
@@ -278,6 +313,8 @@ export function Vue3dPanel(): JSX.Element {
             <FicheJarret h={jarret} />
           ) : tole ? (
             <FicheTole pl={tole} />
+          ) : pan ? (
+            <FichePan pan={pan} reglages={projet.enveloppe} />
           ) : (
             <div className="fiche">
               <h3>Sélection</h3>

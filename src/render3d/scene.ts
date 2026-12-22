@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { StructuralModel } from '../core/build/types';
+import { etatDePiece, etatQuiSuit, TOUT_VOIR, type Affichage } from './affichage';
 import { changeDEchelle } from './cadrage';
 import { Calque, projection, tracerTous, type Traceur } from './calque';
 import type { ColorMode } from './colorMaps';
@@ -9,7 +10,7 @@ import { DIRECTIONS, vueDEnsemble, type Direction, type StandardView } from './e
 import { TraceDesFiles, type Files } from './files';
 import { fixationsDe } from './geometrie/boulon';
 import { emprise, Moteur, type Theme } from './gpu/moteur';
-import { ETAT, type Etat } from './gpu/table';
+import { ETAT } from './gpu/table';
 import { accrocher, Metre, type Mesure, type PointMesure } from './metre';
 import { Navigation } from './navigation';
 import { piecesDuModele, type PieceVue } from './pieces';
@@ -69,8 +70,7 @@ export class SteelScene {
   private taux: ReadonlyMap<string, number> | null = null;
   private selection: string | null = null;
   private survol: string | null = null;
-  private masques: ReadonlySet<string> = new Set();
-  private isole: ReadonlySet<string> | null = null;
+  private affichage: Affichage = TOUT_VOIR;
   private modeMesure = false;
   /** Le cadrage initial appartient à la scène, pas au composant qui l'affiche :
    *  React peut la monter, la démonter et la remonter sans qu'on perde la vue. */
@@ -179,11 +179,14 @@ export class SteelScene {
 
   /* ---------------- Modèle ---------------- */
 
-  /** Pose le bâtiment ; `files` : ses portiques et ses longs pans, à nommer au sol. */
-  setModel(model: StructuralModel, files: Files | null = null): void {
+  /**
+   * Pose le bâtiment. `files` : ses portiques et ses longs pans, à nommer au sol ;
+   * `habillage` : sa couverture et son bardage, quand on les montre.
+   */
+  setModel(model: StructuralModel, files: Files | null = null, habillage: readonly PieceVue[] = []): void {
     this.files.files = files;
-    this.pieces = piecesDuModele(model);
-    this.rangs = new Map(this.pieces.flatMap((p, k) => (p.famille === 'cordon' ? [] : [[p.id, k] as const])));
+    this.pieces = [...piecesDuModele(model), ...habillage];
+    this.rangs = new Map(this.pieces.flatMap((p, k) => (p.suit.length > 0 ? [] : [[p.id, k] as const])));
     const avant = this.moteur.boite.clone();
     this.moteur.poser(this.pieces, fixationsDe(model));
     this.cueillette.poser(this.pieces);
@@ -219,20 +222,16 @@ export class SteelScene {
     this.rythme.demander();
   }
 
-  setHidden(ids: ReadonlySet<string>): void {
-    this.masques = new Set(ids);
-    this.appliquerVisibilite();
-  }
-
-  /** N'isole pas en effaçant le reste, mais en l'estompant : on garde ses repères. */
-  setIsolated(ids: ReadonlySet<string> | null): void {
-    this.isole = ids;
+  /** Règle ce qu'on veut voir : pièces masquées, repère isolé, enveloppe transparente. */
+  montrer(a: Partial<Affichage>): void {
+    this.affichage = { ...this.affichage, ...a };
     this.appliquerVisibilite();
   }
 
   setSelected(id: string | null): void {
     this.selection = id;
-    this.pieces.forEach((p, k) => this.moteur.allumer(k, id !== null && p.id === id && p.famille !== 'cordon' ? 1 : 0));
+    const rang = id === null ? undefined : this.rangs.get(id);
+    this.pieces.forEach((_, k) => this.moteur.allumer(k, k === rang ? 1 : 0));
     this.entourer();
     this.rythme.demander();
   }
@@ -262,17 +261,11 @@ export class SteelScene {
     this.nav.fuir(!oui);
   }
 
-  private etatDe(id: string): Etat {
-    if (this.masques.has(id)) return ETAT.cache;
-    return this.isole === null || this.isole.has(id) ? ETAT.opaque : ETAT.fantome;
-  }
-
   private appliquerVisibilite(): void {
-    const suivre = (ids: readonly string[]): Etat =>
-      ids.some((id) => this.etatDe(id) === ETAT.opaque) ? ETAT.opaque : ETAT.cache;
-    const etats = this.pieces.map((p) => (p.suit.length > 0 ? suivre(p.suit) : this.etatDe(p.id)));
-    this.moteur.montrer(etats, (f) => suivre(f.pieces));
-    this.cueillette.filtrer((k) => etats[k] === ETAT.opaque && this.pieces[k]?.famille !== 'cordon');
+    const etats = this.pieces.map((p) => etatDePiece(p, this.affichage));
+    this.moteur.montrer(etats, (f) => etatQuiSuit(f.pieces, this.affichage));
+    // On désigne une pièce, jamais ce qui la suit : cordon ou façonné.
+    this.cueillette.filtrer((k) => etats[k] === ETAT.opaque && this.pieces[k]?.suit.length === 0);
     this.setSelected(this.selection);
   }
 
@@ -348,6 +341,12 @@ export class SteelScene {
   cadrerSur(id: string): boolean {
     const piece = this.pieces[this.rangs.get(id) ?? -1];
     if (!piece) return false;
+    if (piece.famille === 'enveloppe') {
+      // Un pan se regarde de face, avec le bâtiment qu'il ferme.
+      const { x, y, z } = piece.pose.x;
+      this.vuDepuis([x, y, z]);
+      return true;
+    }
     const boite = emprise(piece);
     // Une barre de dix mètres cadrée sur toute sa longueur ne montre rien de son
     // assemblage : on borne la distance pour rester à l'échelle d'un nœud.

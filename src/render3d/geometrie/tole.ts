@@ -2,7 +2,7 @@ import type { Plate } from '../../core/build/types';
 import { contourDeTrou } from '../../core/geometry/holes';
 import { cross, dot, normalize, scale, sub } from '../../core/math/vec3';
 import { mm, type Forme, type Pose } from './forme';
-import { taillerPrisme } from './prisme';
+import { droit, taillerPrisme } from './prisme';
 import { aire, cycleDe } from './region';
 import { NATURE, Tailleur } from './solide';
 
@@ -42,8 +42,8 @@ export function formeDeTole(pl: Plate): Forme {
         exterieur: aire(direct) > 0 ? direct : cycleDe([...pl.outline].reverse()),
         vides: pl.holes.map((h) => cycleDe(contourDeTrou(h, FACETTES), OUVERTURE_TROU)),
       },
-      { x: -e, py: 0, pz: 0 },
-      { x: e, py: 0, pz: 0 },
+      droit(-e),
+      droit(e),
     );
     for (const h of pl.holes) for (const x of [-e, e]) t.accroche(x, h.at.y, h.at.z, NATURE.centre);
     return t.solide();

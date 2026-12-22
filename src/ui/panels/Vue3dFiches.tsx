@@ -1,3 +1,4 @@
+import { hauteurDuPan, type PanneauEnveloppe } from '../../core/build/enveloppe';
 import { getProfile } from '../../core/catalog/index';
 import { designationDeTrou } from '../../core/geometry/holes';
 import { LIBELLE_TOLE, type Haunch, type Plate } from '../../core/build/types';
@@ -10,6 +11,7 @@ import {
   type Member,
 } from '../../core/geometry/member';
 import { RATIO_LABELS } from '../../core/checks/types';
+import { systemeEnveloppe, type EnveloppeParams } from '../../core/model/enveloppe';
 import { ratioColor, ROLE_LABELS } from '../../render3d/colorMaps';
 import { useChecksReport } from '../../state/derived';
 import { cm4, kg, mm, num } from '../format';
@@ -245,6 +247,44 @@ export function FicheJarret({ h }: { h: Haunch }): JSX.Element {
         <dd className="derive">{kg(haunchMassKg(h))} kg</dd>
       </dl>
       <VoirEn2d debit={h.mark} assemblage="" />
+    </div>
+  );
+}
+
+/** Pan de couverture ou de bardage : ce qu'on y pose, et ce qu'il mesure. */
+export function FichePan({ pan, reglages }: { pan: PanneauEnveloppe; reglages: EnveloppeParams }): JSX.Element {
+  const { systeme, teinte } = reglages[pan.nature];
+  const s = systemeEnveloppe(systeme);
+  const haut = Math.max(...pan.haut.map(([x]) => hauteurDuPan(pan, x)));
+  const percee = pan.surfaceBrute - pan.surfaceNette;
+  return (
+    <div className="fiche">
+      <h3>{pan.libelle}</h3>
+      <dl className="paires">
+        <dt>Système</dt>
+        <dd>{s.nom}</dd>
+        <dt>Teinte</dt>
+        <dd>{teinte}</dd>
+        <dt>Longueur</dt>
+        <dd className="derive">{mm(pan.largeur)} mm</dd>
+        <dt>{pan.nature === 'couverture' ? 'Rampant' : 'Hauteur'}</dt>
+        <dd className="derive">{mm(haut)} mm</dd>
+        <dt>Surface</dt>
+        <dd className="derive">{num(pan.surfaceNette, 1)} m²</dd>
+        {percee > 0.01 && (
+          <>
+            <dt>Ouvertures déduites</dt>
+            <dd className="derive">{num(percee, 1)} m²</dd>
+          </>
+        )}
+        <dt>Masse</dt>
+        <dd className="derive">{kg(pan.surfaceNette * s.masse)} kg</dd>
+        <dt>{pan.nature === 'couverture' ? 'Pannes' : 'Lisses'}</dt>
+        <dd className="derive">{pan.appuis.length}</dd>
+      </dl>
+      <p className="note" style={{ margin: '4px 0 0' }}>
+        Les éléments à commander et leur calepinage sont dans Fabriquer → Nomenclatures et sur les plans.
+      </p>
     </div>
   );
 }

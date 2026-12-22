@@ -1,8 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { buildEnveloppe } from '../../core/build/enveloppe';
 import { useThemeDeScene } from '../useThemeDeScene';
 import type { StandardView } from '../../render3d/ensemble';
+import { piecesDHabillage, SANS_HABILLAGE } from '../../render3d/habillage';
 import { SteelScene } from '../../render3d/scene';
-import { useEtatModele, useStructuralModel } from '../../state/derived';
+import { useEtatModele, useProjetEffectif, useStructuralModel } from '../../state/derived';
 
 /**
  * APERÇU 3D À CÔTÉ DE LA SAISIE.
@@ -22,7 +24,9 @@ const VUES: readonly (readonly [StandardView, string])[] = [
 
 export function Apercu3d(): JSX.Element {
   const model = useStructuralModel();
+  const projet = useProjetEffectif();
   const etat = useEtatModele();
+  const [habille, setHabille] = useState(false);
   const conteneur = useRef<HTMLDivElement>(null);
   const scene = useRef<SteelScene | null>(null);
 
@@ -37,7 +41,9 @@ export function Apercu3d(): JSX.Element {
   }, []);
 
   useThemeDeScene(scene);
-  useEffect(() => scene.current?.setModel(model), [model]);
+  const sansPan = useMemo(() => buildEnveloppe(projet).length === 0, [projet]);
+  const habillage = useMemo(() => (habille ? piecesDHabillage(projet) : SANS_HABILLAGE), [projet, habille]);
+  useEffect(() => scene.current?.setModel(model, null, habillage), [model, habillage]);
 
   return (
     <aside className="apercu3d" aria-label="Aperçu 3D">
@@ -47,6 +53,16 @@ export function Apercu3d(): JSX.Element {
             {l}
           </button>
         ))}
+        <button
+          type="button"
+          className="plat"
+          aria-pressed={habille}
+          disabled={sansPan}
+          onClick={() => setHabille(!habille)}
+          title={sansPan ? 'Ce projet n’a ni couverture ni bardage' : 'Montre la couverture et le bardage, dans leur système et leur teinte'}
+        >
+          Enveloppe
+        </button>
         <span className="compte">
           {model.stats.memberCount} barres · {Math.round(model.stats.massKg).toLocaleString('fr-FR')} kg
         </span>

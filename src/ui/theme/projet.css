@@ -144,6 +144,12 @@ button.lien:hover {
   font-size: 12px;
 }
 
+.apercu3d-outils button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-doux);
+  color: var(--accent);
+}
+
 .apercu3d-outils .compte {
   margin-left: auto;
   font-size: 11.5px;

@@ -83,6 +83,8 @@ export class Matieres {
 
   readonly fond: THREE.RawShaderMaterial;
   readonly surface: THREE.RawShaderMaterial;
+  /** Tôles de l'enveloppe : la même, sans le recul (voir `PLAQUER`). */
+  readonly tole: THREE.RawShaderMaterial;
   readonly boulons: THREE.RawShaderMaterial;
   readonly aretes: THREE.RawShaderMaterial;
   readonly sol: THREE.RawShaderMaterial;
@@ -93,14 +95,20 @@ export class Matieres {
   readonly pochoirs: readonly { readonly pieces: THREE.RawShaderMaterial; readonly boulons: THREE.RawShaderMaterial }[];
   readonly fantomeProfondeur: THREE.RawShaderMaterial;
   readonly fantome: THREE.RawShaderMaterial;
+  readonly aretesFantomes: THREE.RawShaderMaterial;
   readonly ombrePieces: THREE.RawShaderMaterial;
   readonly ombreBoulons: THREE.RawShaderMaterial;
 
-  constructor(private readonly u: Uniformes) {
+  constructor(
+    private readonly u: Uniformes,
+    /** L'image est calculée par le processeur, sans carte graphique. */
+    private readonly logiciel: boolean,
+  ) {
     this.fond = this.creer(SOMMET_ECRAN, PIXEL_FOND, { depthTest: false, depthWrite: false });
     // Les surfaces reculent d'un cheveu : leurs arêtes passent devant sans pointiller.
     const recul = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
     this.surface = this.coupable(SOMMET_SURFACE, PIXEL_SURFACE, recul);
+    this.tole = this.coupable(SOMMET_SURFACE, PIXEL_SURFACE, {});
     this.boulons = this.coupable(SOMMET_SURFACE, PIXEL_SURFACE, { boulons: true });
     const voile = { transparent: true, depthWrite: false, ...PREMULTIPLIE };
     this.aretes = this.coupable(SOMMET_ARETE, PIXEL_ARETE, voile);
@@ -135,6 +143,7 @@ export class Matieres {
     const fantome = { etat: ETAT.fantome, transparent: true, ...recul };
     this.fantomeProfondeur = this.coupable(SOMMET_SURFACE, PIXEL_FANTOME, { ...fantome, colorWrite: false });
     this.fantome = this.coupable(SOMMET_SURFACE, PIXEL_FANTOME, { ...fantome, ...voile });
+    this.aretesFantomes = this.coupable(SOMMET_ARETE, PIXEL_ARETE, { etat: ETAT.fantome, ...voile });
 
     // Des deux côtés : une tôle fine garde son ombre quand la lumière la rase.
     const ombre = { side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 2 };
@@ -148,7 +157,7 @@ export class Matieres {
       vertexShader: sommet,
       fragmentShader: pixel,
       uniforms: { ...this.u, uEtat: { value: etat } },
-      defines: boulons ? { BOULONS: 1 } : {},
+      defines: { ...(boulons && { BOULONS: 1 }), ...(this.logiciel && { LOGICIEL: 1 }) },
       ...r,
     });
     this.toutes.push(m);

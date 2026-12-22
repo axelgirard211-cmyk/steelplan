@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState, type MutableRefObject } from 'react';
 import { haunchMassKg, plateMassKg } from '../../core/build/buildProject';
+import type { PanneauEnveloppe } from '../../core/build/enveloppe';
 import { LIBELLE_TOLE, type StructuralModel } from '../../core/build/types';
 import { getProfile } from '../../core/catalog/index';
 import type { ChecksReport } from '../../core/checks/types';
 import { RATIO_LABELS } from '../../core/checks/types';
 import { cutLengths, memberMassKg } from '../../core/geometry/member';
+import { systemeEnveloppe, type EnveloppeParams } from '../../core/model/enveloppe';
 import { ratioColor } from '../../render3d/colorMaps';
 import { kg, mm, num } from '../format';
 
@@ -68,18 +70,30 @@ export function resumer(model: StructuralModel, rapport: Pick<ChecksReport, 'lin
   };
 }
 
+/** Ce que dit l'infobulle d'un pan de couverture ou de bardage. */
+export function resumerPan(pan: PanneauEnveloppe, reglages: EnveloppeParams): Resume {
+  const { systeme, teinte } = reglages[pan.nature];
+  const s = systemeEnveloppe(systeme);
+  return {
+    repere: pan.libelle,
+    nom: '',
+    position: `${s.court}, ${teinte}`,
+    mesures: `${num(pan.surfaceNette, 1)} m² · ${kg(pan.surfaceNette * s.masse)} kg`,
+    taux: null,
+  };
+}
+
 /** Place prise par la bulle : au-delà, elle passe de l'autre côté du pointeur. */
 const LARGEUR = 250;
 const HAUTEUR = 96;
 
 export function Infobulle({
   surSurvol,
-  model,
-  rapport,
+  resumer: decrire,
 }: {
   surSurvol: SurSurvol;
-  model: StructuralModel;
-  rapport: ChecksReport;
+  /** Ce qu'on dit de la pièce survolée. Change avec le modèle. */
+  resumer(id: string): Resume | null;
 }): JSX.Element | null {
   const [survol, setSurvol] = useState<Survol | null>(null);
   const [cadre, setCadre] = useState<HTMLDivElement | null>(null);
@@ -91,10 +105,10 @@ export function Infobulle({
     };
   }, [surSurvol]);
   // La pièce survolée peut disparaître avec une modification du projet.
-  useEffect(() => setSurvol(null), [model]);
+  useEffect(() => setSurvol(null), [decrire]);
 
   const id = survol?.id ?? null;
-  const r = useMemo(() => (id === null ? null : resumer(model, rapport, id)), [id, model, rapport]);
+  const r = useMemo(() => (id === null ? null : decrire(id)), [id, decrire]);
   const place = cadre?.getBoundingClientRect();
   return (
     <div ref={setCadre} className="survol-3d">

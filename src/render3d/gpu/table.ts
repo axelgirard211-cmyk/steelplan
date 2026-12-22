@@ -18,8 +18,11 @@ const PAR_LIGNE = 128;
 export const ETAT = { cache: 0, opaque: 1, fantome: 2 } as const;
 export type Etat = (typeof ETAT)[keyof typeof ETAT];
 
-/** Grain de surface, dessiné par la carte : zinc fleuri, vagues d'un cordon… */
-export const MOTIF = { peint: 0, zinc: 1, cordon: 2, nervure: 3 } as const;
+/**
+ * Grain de surface, dessiné par la carte : zinc fleuri, vagues d'un cordon… Les
+ * tôles de l'enveloppe ferment la liste : bac nervuré, puis façonné posé dessus.
+ */
+export const MOTIF = { peint: 0, zinc: 1, cordon: 2, bac: 3, faconne: 4 } as const;
 
 export interface Surface {
   /** Couleur d'affichage (sRGB, 0xRRGGBB). */

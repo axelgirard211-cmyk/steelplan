@@ -48,7 +48,7 @@ export interface PieceVue {
 }
 
 /** Hors du mode réaliste, une teinte mate : la couleur lue est celle de la légende. */
-const mate = (couleur: number): Surface => ({ couleur, metal: 0, rugosite: 0.75, motif: MOTIF.peint });
+export const mate = (couleur: number): Surface => ({ couleur, metal: 0, rugosite: 0.75, motif: MOTIF.peint });
 
 const surfaceDe = (m: Matiere): Surface => ({
   couleur: m.couleur,
@@ -67,7 +67,7 @@ const CORDON_MAT: Surface = { ...mate(0x7a7f85), motif: MOTIF.cordon };
 /** Boulonnerie zinguée. */
 export const SURFACE_BOULON: Surface = surfaceDe(ACIER_BOULON);
 
-function piece(id: string, famille: Famille, f: Forme, aspect: Aspect, suit: readonly string[] = []): PieceVue {
+export function piece(id: string, famille: Famille, f: Forme, aspect: Aspect, suit: readonly string[] = []): PieceVue {
   const solide = solideDe(f);
   // x est l'axe d'une barre et l'épaisseur d'une tôle : la largeur est en travers.
   const finesse = Math.min(solide.max[1] - solide.min[1], solide.max[2] - solide.min[2]);

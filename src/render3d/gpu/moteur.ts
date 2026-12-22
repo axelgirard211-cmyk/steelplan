@@ -48,12 +48,12 @@ export class Moteur {
   readonly affinable: boolean;
 
   private readonly u = creerUniformes();
-  private readonly matieres = new Matieres(this.u);
+  private readonly matieres: Matieres;
   private readonly table = new Table();
   private readonly lot = new Lot();
   private readonly boulonnerie = new Boulonnerie();
   private readonly ombres = new Ombres(this.u);
-  private readonly contour = new Contour(this.matieres);
+  private readonly contour: Contour;
   private readonly batiment = new THREE.Scene();
   private readonly aretes: THREE.LineSegments;
   private readonly fantomes: THREE.Object3D[];
@@ -79,10 +79,12 @@ export class Moteur {
     this.renderer.autoClear = false;
     const { extensions } = this.renderer;
     this.affinable = extensions.has('EXT_color_buffer_float') || extensions.has('EXT_color_buffer_half_float');
+    this.matieres = new Matieres(this.u, sansCarte(this.renderer.getContext()));
+    this.contour = new Contour(this.matieres);
 
     const { matieres: m, lot, boulonnerie, batiment } = this;
     this.ajouter(batiment, new THREE.Mesh(TRIANGLE, m.fond), RANG.fond);
-    this.ajouter(batiment, new THREE.Mesh(lot.surfaces, m.surface), RANG.pieces);
+    this.ajouter(batiment, new THREE.Mesh(lot.surfaces, [m.surface, m.tole]), RANG.pieces);
     for (const g of boulonnerie.formes) this.ajouter(batiment, new THREE.Mesh(g, m.boulons), RANG.boulons);
     m.pochoirs.forEach((p, k) => {
       const mailles = [new THREE.Mesh(lot.surfaces, p.pieces), ...boulonnerie.formes.map((g) => new THREE.Mesh(g, p.boulons))];
@@ -93,9 +95,11 @@ export class Moteur {
     this.aretes = this.ajouter(batiment, new THREE.LineSegments(lot.aretes, m.aretes), RANG.aretes);
     this.tranche = this.ajouter(batiment, new THREE.LineSegments(new THREE.BufferGeometry(), m.tranche), RANG.tranche);
     this.dansLaCoupe.push(this.capuchon, this.tranche);
-    this.fantomes = [m.fantomeProfondeur, m.fantome].map((x, k) =>
-      this.ajouter(batiment, new THREE.Mesh(lot.surfaces, x), RANG.fantomes + k),
-    );
+    this.fantomes = [
+      new THREE.Mesh(lot.surfaces, m.fantomeProfondeur),
+      new THREE.Mesh(lot.surfaces, m.fantome),
+      new THREE.LineSegments(lot.aretes, m.aretesFantomes),
+    ].map((x, k) => this.ajouter(batiment, x, RANG.fantomes + k));
     for (const x of [...this.dansLaCoupe, ...this.fantomes]) x.visible = false;
 
     this.ajouter(this.ombres.scene, new THREE.Mesh(lot.surfaces, m.ombrePieces), 0);
@@ -127,7 +131,8 @@ export class Moteur {
       this.table.affiner(k, p.finesse);
       if (p.famille !== 'cordon') this.boite.union(emprise(p));
     });
-    this.lot.composer(pieces.map((p) => p.solide));
+    const tole = pieces.findIndex((p) => p.famille === 'enveloppe');
+    this.lot.composer(pieces.map((p) => p.solide), tole < 0 ? pieces.length : tole);
     if (this.boulonnerie.composer(fixations)) this.u.uFixations.value = this.boulonnerie.texture;
     this.poserSol();
     this.couper(this.plan);
@@ -391,6 +396,12 @@ export function emprise({ solide: s, pose: { x, y, z, o } }: Pick<PieceVue, 'sol
     demi.z += (Math.abs(axe.z) * (b - a)) / 2;
   });
   return new THREE.Box3(milieu.clone().sub(demi), milieu.clone().add(demi));
+}
+
+/** Le navigateur dessine-t-il sans carte graphique — machine virtuelle, bureau à distance ? */
+function sansCarte(gl: WebGLRenderingContext | WebGL2RenderingContext): boolean {
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return info !== null && /swiftshader|llvmpipe|software|basic render/i.test(String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)));
 }
 
 function quadrilatere(): THREE.BufferGeometry {

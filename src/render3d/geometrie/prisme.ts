@@ -55,7 +55,8 @@ const OUVERTURE_TROU = 0.3;
 export const FACETTES_TROU = 16;
 
 const abscisse = (b: Bout, q: Pt2): number => b.x + b.py * q.y + b.pz * q.z;
-const plan = (x: number): Bout => ({ x, py: 0, pz: 0 });
+/** Bout d'équerre, à l'abscisse `x`. */
+export const droit = (x: number): Bout => ({ x, py: 0, pz: 0 });
 
 /**
  * Taille le prisme et rend les trous qu'il n'a PAS su percer — à cheval sur un
@@ -78,7 +79,7 @@ export function taillerPrisme(
     .sort((a, b) => a - b);
 
   // Une zone par tranche où la section ne change pas.
-  const bornes = [debut, ...coupes.map(plan), fin];
+  const bornes = [debut, ...coupes.map(droit), fin];
   const zones = bornes.slice(1).map((_, i) => {
     const de = coupes[i - 1] ?? plusLoin;
     const a = coupes[i] ?? plusPres;
