@@ -233,6 +233,12 @@ export function validateProject(p: ProjectParams): Issue[] {
       plafond('secondary.purlins.sagBars.rows', s.purlins.sagBars.rows, PLAFONDS.filesLiernes, `Au plus ${PLAFONDS.filesLiernes} files de liernes par travée.`);
     }
   }
+  for (const [path, v] of [
+    ['secondary.purlins.raideurPeau', s.purlins.raideurPeau],
+    ['secondary.rails.raideurPeau', s.rails.raideurPeau],
+  ] as const) {
+    if (v < 0) err(path, 'La raideur du maintien par la peau ne peut pas être négative (0 : déduite du système choisi).');
+  }
   if (s.rails.enabled) {
     profil('secondary.rails.profile', s.rails.profile);
     if (trameValide && s.rails.sillHeight >= g.eaveHeight) {

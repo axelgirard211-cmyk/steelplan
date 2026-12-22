@@ -55,7 +55,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 - **Analyse** : le portique courant et le portique de rive sont extraits de la maquette 3D et calculés par un solveur plan (méthode des rigidités). L'imperfection d'aplomb est ajoutée ; la sensibilité au second ordre est contrôlée par αcr, avec amplification si nécessaire.
 - **Barres, selon l'EN 1993-1-1** : classe de section, résistance, cisaillement, flambement, déversement, interaction N + M, flèches et déplacements en tête, élancement de bonne pratique.
 - **Ossature secondaire** :
-  - pannes et lisses formées à froid selon l'EN 1993-1-3 : section efficace, distorsion, semelle libre comprimée ;
+  - pannes et lisses formées à froid selon l'EN 1993-1-3 : section efficace, distorsion, semelle libre comprimée (flambement et flexion latérale), avec le maintien apporté par le bac quand sa raideur est connue ;
   - pannes, lisses, potelets, contreventements et liernes calculés analytiquement.
 - **Assemblages, selon l'EN 1993-1-8** :
   - genou et faîtage par la méthode des composants (§ 6.2), dans les deux sens de flexion : platine et semelle du poteau fléchies rangée par rangée et par groupes, âmes tendues, âme du poteau écrasée et cisaillée, raidisseurs, semelle comprimée, boulons et cordons. Trois exemples publiés (JRC, IDEA StatiCa, SCI P398) sont retrouvés à moins de 1 % dans les tests ;
@@ -271,7 +271,7 @@ SteelPlan est un outil de **pré-dimensionnement indicatif**. Chaque planche por
 - L'interaction N + M suit le § 6.3.3 avec les facteurs kij de l'annexe B (méthode 2) ; seule la colonne « charge répartie » du tableau B.3 est codée, et Cmz, CmLT valent 1. Pour Mcr, C1 = 1,0 ; It et Iw sont approchés.
 - La semelle comprimée est supposée maintenue par les pannes ou les lisses. Près du jarret et sous soulèvement, le bracon nécessaire n'est pas modélisé. L'inertie des jarrets est négligée.
 - Les sections laminées de classe 4 ne sont pas couvertes : elles sont signalées et le dimensionnement ne les propose jamais.
-- Profils formés à froid : ne sont pas couverts l'interaction N + M (§ 6.1.9), la flexion latérale de la semelle libre (§ 10.1.4.2, omission non conservative), la résistance aux charges locales sur appui (§ 6.1.7) ni la continuité par emboîtement des Z. Seule la flexion d'axe fort est calculée, la panne étant supposée maintenue par le bac (§ 10.1). Les dimensions des Z et C sont représentatives ; ce n'est pas le catalogue d'un fabricant.
+- Profils formés à froid : ne sont pas couverts l'interaction N + M (§ 6.1.9), la résistance aux charges locales sur appui (§ 6.1.7) ni la continuité par emboîtement des Z. Le maintien en rotation par la peau n'est compté que pour un bac d'au moins 0,66 mm vissé à chaque nervure (règle 130·p du § 10.1.5.2) ou sur une valeur saisie : la norme n'en donne pas pour un panneau sandwich ; les vis sont supposées au milieu de l'aile. Seule la flexion d'axe fort est calculée, la panne étant supposée maintenue par le bac (§ 10.1). Les dimensions des Z et C sont représentatives ; ce n'est pas le catalogue d'un fabricant.
 - Vent : le logiciel utilise les cpe,10 recommandés, sans les valeurs du tableau 7.4a modifiées par l'annexe nationale française, avec co = cdir = csaison = 1 et kI = 1 (coefficient de turbulence de l'annexe nationale non appliqué, du côté de la sécurité). En saisie manuelle, le vent n'est pas zoné.
 - Neige : ce = ct = 1, sans accumulation ni congère.
 - Contreventements : les efforts suivent un cheminement simplifié, sans raideur relative des palées.

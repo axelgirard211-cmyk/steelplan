@@ -1,4 +1,6 @@
 import { getProfile } from '../../core/catalog/index';
+import { maintienDeLaPeau } from '../../core/checks/semelleLibre';
+import { systemeEnveloppe, type EnveloppeParams } from '../../core/model/enveloppe';
 import type { SpacingMode } from '../../core/model/secondary';
 import { useStructuralModel } from '../../state/derived';
 import { useProjectStore } from '../../state/store';
@@ -103,6 +105,14 @@ export function SecondaireFiche(): JSX.Element {
             */}
             <dt>— entraxe réel obtenu</dt>
             <dd className="derive">{mm(model.spacings.purlins)} mm</dd>
+            <MaintienParLaPeau
+              profil={s.purlins.profile}
+              peau={project.enveloppe.couverture}
+              saisie={s.purlins.raideurPeau}
+              onChange={(v) =>
+                edit('Maintien des pannes par la couverture', (d) => void (d.secondary.purlins.raideurPeau = v))
+              }
+            />
             <ReglagesFins quoi="nuance, débord, sablière, faîtière, liernes">
               <dt>— nuance</dt>
               <dd>
@@ -248,6 +258,14 @@ export function SecondaireFiche(): JSX.Element {
             )}
             <dt>— entraxe réel obtenu</dt>
             <dd className="derive">{mm(model.spacings.rails)} mm</dd>
+            <MaintienParLaPeau
+              profil={s.rails.profile}
+              peau={project.enveloppe.bardage}
+              saisie={s.rails.raideurPeau}
+              onChange={(v) =>
+                edit('Maintien des lisses par le bardage', (d) => void (d.secondary.rails.raideurPeau = v))
+              }
+            />
             <ReglagesFins quoi="nuance, soubassement, pignons">
               <dt>— nuance</dt>
               <dd>
@@ -336,5 +354,37 @@ export function SecondaireFiche(): JSX.Element {
         )}
       </dl>
     </div>
+  );
+}
+
+/**
+ * Maintien d'une panne ou d'une lisse formée à froid par la peau qu'elle porte.
+ *
+ * ⚠ Une panne mince doit l'essentiel de sa tenue sous dépression au bac qui
+ * l'empêche de tourner : la même section passe de 0,87 à 1,97 selon qu'on le
+ * compte ou non. Le réglage n'apparaît donc que pour un Z ou un C, avec la valeur
+ * RETENUE et sa raison : un zéro inexpliqué ferait croire à un oubli.
+ */
+function MaintienParLaPeau(props: {
+  profil: string;
+  peau: EnveloppeParams['couverture'] | EnveloppeParams['bardage'];
+  saisie: number;
+  onChange: (v: number) => void;
+}): JSX.Element | null {
+  const profil = getProfile(props.profil);
+  if (profil.shape !== 'Z' && profil.shape !== 'C') return null;
+  const systeme = props.peau.enabled ? systemeEnveloppe(props.peau.systeme) : null;
+  const { cd, origine } = maintienDeLaPeau(props.saisie, systeme, Math.min(profil.aile, profil.aile2));
+  return (
+    <>
+      <dt>— raideur du maintien par la peau</dt>
+      <dd>
+        <ChampNombre valeur={props.saisie} pas={50} min={0} unite="N·m/m/rad" onChange={props.onChange} />
+      </dd>
+      <dt>— maintien retenu</dt>
+      <dd className="derive">
+        {cd > 0 ? `${mm(cd)} N·m/m/rad` : 'aucun'} ({origine})
+      </dd>
+    </>
   );
 }

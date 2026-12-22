@@ -49,6 +49,7 @@ const ENTREES: readonly Entree[] = [
   { cle: 'répartition', fiche: 'Ossature', texte: 'Entraxe imposé : les éléments sont posés au plus à l’entraxe demandé, l’entraxe réel est coté sur les plans. Nombre imposé : l’entraxe en découle.' },
   { cle: 'entraxe demandé', fiche: 'Ossature', texte: 'Distance maximale entre deux éléments voisins ; l’entraxe réel, un peu plus serré pour tomber juste, est coté sur les plans.' },
   { cle: 'Pannes — files de liernes', texte: 'Nombre de lignes de liernes par travée : 1 à mi-portée, 2 aux tiers.' },
+  { cle: 'raideur du maintien par la peau', texte: 'Profils Z et C seulement : résistance du bac à la rotation de la panne, en N·m par mètre et par radian, lue sur la fiche ou l’essai du fabricant. À 0, elle se déduit du système choisi dans « Couverture et bardage » (règle 130 par vis au mètre, bac d’au moins 0,66 mm).' },
   { cle: 'Lisses de bardage — arase du soubassement', texte: 'Hauteur de la première lisse au-dessus du sol : le dessus du soubassement maçonné ou béton, quand il y en a un.' },
   { cle: 'Lisses de bardage — lisses sur pignons', texte: 'Poser des lisses aussi sur les façades pignons, en plus des long-pans.' },
   { cle: 'Potelets de pignon', texte: 'Poteaux secondaires des pignons : ils reprennent le vent sur la façade et portent les lisses, entre les poteaux d’angle.' },

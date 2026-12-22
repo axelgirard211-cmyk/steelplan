@@ -37,6 +37,13 @@ export interface SystemeEnveloppe {
   readonly masse: number;
   /** Épaisseur hors tout, nervures non comprises (mm) : elle place les façonnés. */
   readonly epaisseur: number;
+  /**
+   * Épaisseur nominale de la tôle vissée sur les pannes ou les lisses (mm), ou 0
+   * quand la question ne se pose pas : un panneau sandwich n'est pas une tôle, et
+   * le plateau d'un double peau va de poteau à poteau. Elle dit si la peau peut
+   * compter comme maintien d'une panne mince (voir `checks/semelleLibre`).
+   */
+  readonly tole: number;
   /** Largeur utile d'un élément posé (mm), recouvrement déduit. */
   readonly largeurUtile: number;
   /** Plus grande longueur livrée (mm) ; au-delà, on recoupe sur un appui. */
@@ -62,9 +69,9 @@ export interface SystemeEnveloppe {
  * elle se lit sur la fiche du fabricant et n'est PAS vérifiée ici.
  */
 export const SYSTEMES_ENVELOPPE: readonly SystemeEnveloppe[] = [
-  bac('bac-63', 'Bac acier nervuré 63/100, simple peau', 'Bac 63/100', 6.03),
-  bac('bac-63-regulateur', 'Bac acier 63/100 avec régulateur de condensation', 'Bac 63/100 + régulateur', 6.2, ['couverture']),
-  bac('bac-75', 'Bac acier nervuré 75/100, simple peau', 'Bac 75/100', 7.18),
+  bac('bac-63', 'Bac acier nervuré 63/100, simple peau', 'Bac 63/100', 6.03, 0.63),
+  bac('bac-63-regulateur', 'Bac acier 63/100 avec régulateur de condensation', 'Bac 63/100 + régulateur', 6.2, 0.63, ['couverture']),
+  bac('bac-75', 'Bac acier nervuré 75/100, simple peau', 'Bac 75/100', 7.18, 0.75),
   panneau('sandwich-40', 40, 10.76),
   panneau('sandwich-60', 60, 11.52),
   panneau('sandwich-80', 80, 12.28),
@@ -77,6 +84,7 @@ export const SYSTEMES_ENVELOPPE: readonly SystemeEnveloppe[] = [
     emplois: ['bardage'],
     masse: 18,
     epaisseur: 150,
+    tole: 0,
     largeurUtile: 1000,
     longueurMax: 12000,
     recouvrement: 200,
@@ -91,6 +99,7 @@ export const SYSTEMES_ENVELOPPE: readonly SystemeEnveloppe[] = [
     emplois: ['couverture'],
     masse: 31,
     epaisseur: 150,
+    tole: 0.75,
     largeurUtile: 1000,
     longueurMax: 12000,
     recouvrement: 100,
@@ -105,6 +114,7 @@ function bac(
   nom: string,
   court: string,
   masse: number,
+  tole: number,
   emplois: readonly EmploiEnveloppe[] = ['couverture', 'bardage'],
 ): SystemeEnveloppe {
   return {
@@ -114,6 +124,7 @@ function bac(
     emplois,
     masse,
     epaisseur: 45,
+    tole,
     largeurUtile: 1000,
     longueurMax: 12000,
     recouvrement: 200,
@@ -131,6 +142,7 @@ function panneau(id: SystemeEnveloppeId, ep: number, masse: number): SystemeEnve
     emplois: ['couverture', 'bardage'],
     masse,
     epaisseur: ep,
+    tole: 0,
     largeurUtile: 1000,
     longueurMax: 13600,
     recouvrement: 200,
