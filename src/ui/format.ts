@@ -20,7 +20,7 @@ const signer = (texte: string): string => texte.replace(/^-(?=[0,]+$)/, '').repl
 const f0 = nf(0, 0);
 const f1 = nf(1, 1);
 const f2 = nf(2, 2);
-const f3 = nf(0, 3);
+const f3 = nf(3, 3);
 
 /** Nombre avec `d` décimales fixes. */
 export function num(v: number, d = 0): string {

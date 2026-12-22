@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { metres, mm, num } from '../format';
+import { m2parM, metres, mm, num } from '../format';
 
 describe('Nombres affichés à l’écran', () => {
   it('portent un vrai signe moins, comme les sollicitations d’à côté', () => {
@@ -19,5 +19,11 @@ describe('Nombres affichés à l’écran', () => {
   it('gardent le signe dès qu’un chiffre reste', () => {
     expect(num(-0.06, 1)).toBe('−0,1');
     expect(num(-0.0125, 3)).toBe('−0,013');
+  });
+
+  it('ont toujours leurs trois décimales : dans une colonne, « 0,06 » se perd parmi des « 0,056 »', () => {
+    expect(num(0.06, 3)).toBe('0,060');
+    expect(num(2, 3)).toBe('2,000');
+    expect(m2parM(1350)).toBe('1,350');
   });
 });

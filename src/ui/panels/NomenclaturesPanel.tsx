@@ -284,7 +284,7 @@ export function NomenclaturesPanel(): JSX.Element {
               </p>
             )}
             <p className="note">
-              {col.transport.libelle} — {mm(col.transport.longueurUtile)} utiles,{' '}
+              {col.transport.libelle} — {mm(col.transport.longueurUtile)} mm utiles,{' '}
               {num(col.transport.chargeUtile / 1000, 1)} t de charge.{' '}
               <strong>Acier de charpente {kg(masseALivrer(col))} kg</strong>, hors gabarit
               compris. La boulonnerie ({kg(bom.totals.massBolts)} kg) voyage en caisses et

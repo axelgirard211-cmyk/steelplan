@@ -357,8 +357,6 @@ table.profils thead th.groupe {
 table.profils td.designation,
 table.profils th.designation {
   text-align: left;
-  font-family: var(--mono);
-  font-size: 12px;
   position: sticky;
   left: 0;
   background: var(--fond-panneau);
@@ -369,15 +367,10 @@ table.profils thead th.designation {
   z-index: 1;
 }
 
-/* Une première colonne en toutes lettres se lit dans la police du texte. */
-table.profils td.lettres,
-table.profils th.lettres {
-  font-family: inherit;
-  font-size: inherit;
-}
-
-table.profils thead th.lettres {
-  font-size: 11px;
+/* Un repère se lit en chasse fixe ; l'en-tête, le total et une désignation sont des mots. */
+table.profils tbody tr:not(.total) td.designation:not(.lettres) {
+  font-family: var(--mono);
+  font-size: 12px;
 }
 
 table.profils tbody tr:hover td {
@@ -428,8 +421,9 @@ dl.paires {
   display: grid;
   /* Libellés jamais écrasés à un mot par ligne : un choix long (catégorie de
      terrain, traitement de surface) se tronque dans sa colonne au lieu de faire
-     déborder la fiche. */
-  grid-template-columns: minmax(7.5em, 1fr) auto;
+     déborder la fiche, et une valeur en toutes lettres passe à la ligne au lieu
+     de serrer tous les libellés. */
+  grid-template-columns: minmax(7.5em, 1fr) fit-content(62%);
   gap: 4px 12px;
   font-size: 13px;
 }
@@ -447,6 +441,24 @@ dl.paires dd {
 
 dl.paires dd select {
   max-width: 100%;
+}
+
+/* Une fiche qui a toute la page pour elle se lit sur deux colonnes : étirée, elle
+   mettait un mètre de blanc entre « Boulon posé » et son prix. */
+@media (min-width: 1100px) {
+  .principal > .fiche > dl.paires {
+    grid-template-columns: minmax(7.5em, 1fr) fit-content(30%) minmax(7.5em, 1fr) fit-content(30%);
+    column-gap: 32px;
+  }
+
+  /* Les champs partent du même bord ; les unités, de largeurs inégales, suivent. */
+  .principal > .fiche > dl.paires dd {
+    text-align: left;
+  }
+}
+
+.fiche > dl.paires + .barre-outils {
+  margin-top: 14px;
 }
 
 .derive {
