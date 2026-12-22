@@ -122,7 +122,7 @@ describe('implantation des tiges', () => {
     expect(t.filter((x) => x === '5000')).toHaveLength(8);
     expect(t).toContain('20000');
     // √(30² + 20²) = 36,056 m.
-    expect(t.some((x) => x.includes('A1–B6') && x.includes('36 056'))).toBe(true);
+    expect(t.some((x) => x.includes('A1–B6') && x.includes('36\u00a0056'))).toBe(true);
   });
 
   it('ne nomme chaque platine qu’une fois dans ses notes', () => {
