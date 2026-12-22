@@ -172,10 +172,12 @@ export function positionsDesAncrages(cb: BasePlateParams): { y: number; z: numbe
   const { bolt, dTrou } = tigeDAncrage(cb);
   const files = cb.anchorCount <= 2 ? 1 : 2;
   const rangees = Math.max(1, Math.round(cb.anchorCount / files));
-  const pince = Math.max(1.5 * dTrou, minEdgeDistance(bolt));
+  // Au millimètre depuis le bord : c'est de là que le traceur mesure.
+  const pince = Math.ceil(Math.max(1.5 * dTrou, minEdgeDistance(bolt)));
+  const entre = cb.length - 2 * pince;
   const out: { y: number; z: number }[] = [];
   for (let i = 0; i < rangees; i++) {
-    const z = rangees === 1 ? 0 : (i / (rangees - 1) - 0.5) * 2 * (cb.length / 2 - pince);
+    const z = rangees === 1 ? 0 : Math.round((i * entre) / (rangees - 1)) - entre / 2;
     for (let j = 0; j < files; j++) {
       out.push({ y: files === 1 ? 0 : (j - 0.5) * 2 * (cb.width / 2 - pince), z });
     }

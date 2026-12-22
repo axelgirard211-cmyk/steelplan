@@ -1,7 +1,8 @@
 import { decimal } from '../../math/nombre';
 import { roundMm } from '../../math/tolerance';
 import { coteLineaire } from '../dimension';
-import { pt, type DrawScene, type Pt } from '../scene';
+import { poserAuMieux } from '../encombrement';
+import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import type { Axial } from './axial';
 import { ECART_LISIBLE } from './axial';
 import type { Vue } from './vue';
@@ -142,4 +143,24 @@ export function coteDeLongueur(
     if (Math.abs(xm - milieu) < demiTexte) continue;
     s.ligne(pt(xm - 1, y - 1.5), pt(xm + 1, y + 1.5), 'cotation');
   }
+}
+
+/**
+ * « maxi — mini » : les fibres extrêmes d'une pièce coupée de biais, sous sa cote
+ * de longueur. Contre l'attache de l'about `x`, sans la toucher ; au-delà quand la
+ * pièce est plus courte que le texte.
+ */
+export function noterExtremes(
+  s: DrawScene,
+  x: number,
+  y: number,
+  l: { readonly max: number; readonly min: number },
+  hauteur: number,
+  fenetre: Bbox,
+): void {
+  if (Math.abs(l.max - l.min) <= 1) return;
+  const a = (dx: number, ancrage: 'droite' | 'gauche') => (b: DrawScene): void => {
+    b.texte(pt(x + dx, y), `maxi ${roundMm(l.max)} — mini ${roundMm(l.min)}`, { hauteur, ancrage });
+  };
+  poserAuMieux(s, [a(-1.2, 'droite'), a(1.2, 'gauche')], fenetre);
 }

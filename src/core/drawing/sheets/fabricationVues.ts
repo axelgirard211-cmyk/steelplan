@@ -4,9 +4,9 @@ import { plateFrame } from '../../build/connections/geom';
 import { cutLengths, fibreAbscissa, memberFrame, sectionPointAt, type Member } from '../../geometry/member';
 import { add, dot, scale } from '../../math/vec3';
 import { contourDeTrou } from '../../geometry/holes';
-import { roundMm } from '../../math/tolerance';
+import { coterBiais } from '../barre/angles';
 import { miseEnPageAxiale } from '../barre/axial';
-import { coteDeLongueur, cotesCumulees, type CoteCumulee } from '../barre/cotes';
+import { coteDeLongueur, cotesCumulees, noterExtremes, type CoteCumulee } from '../barre/cotes';
 import {
   dansLaBarre,
   dessinerVue,
@@ -15,8 +15,9 @@ import {
   type Accessoire,
   type Face,
 } from '../barre/vue';
+import { poserAuMieux } from '../encombrement';
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
-import { coterAngle, etendue, interetsDeLaBarre } from './debit';
+import { etendue, interetsDeLaBarre } from './debit';
 import { ordonnees, type Coupe, type PlanDeVues } from './coupes';
 import { bulleRepere, rayonDeBulle } from '../dimension';
 import { contourDansBarre, implantations, type ElementFabrication } from './element';
@@ -32,8 +33,16 @@ import { fenteDuPlat } from '../../build/connections/contreventement';
  * une échantignolle se positionne en long ET en travers.
  */
 
-const BANDE_COTES = 17;
 const BANDE_TITRE = 6;
+/** Au-dessus de la vue de face : traits de coupe, bulles de repère, cote de longueur. */
+const BANDE_DESSUS = 29.5;
+/** Sous une vue, jusqu'à la ligne de cotes ; davantage quand des traits de coupe y descendent. */
+const SOUS_LA_VUE = 7;
+const SOUS_LES_COUPES = 15;
+const SOUS_LES_PLATS = 20;
+/** Sous la ligne de cotes : ses valeurs écrites debout, et le blanc avant la vue suivante. */
+const VALEURS = 10;
+const ENTRE_VUES = 3;
 const MARGE_GAUCHE = 24;
 
 interface AccessoireRepere extends Accessoire {
@@ -72,8 +81,19 @@ export function dessinerVuesAssemblage(
   const etendues = faces.map((f) =>
     f === 'v' ? tMaxV - tMinV : Math.max(enc.yMax, ...accY) - Math.min(enc.yMin, ...accY),
   );
+  /*
+   * ⚠ Ce que prennent les cotes, au plus juste : la vue de dessus, qui n'a pas de
+   * trait de coupe sous elle, réservait la même place que la vue de face. Un
+   * demi-millimètre manquait à huit traverses, dessinées au 1:50 au lieu du 1:20.
+   */
+  const platsDeTube = e.toles.some((x) => x.kind === 'plat-tube');
+  const sousLaVue = (face: Face): number =>
+    face !== 'v' ? SOUS_LA_VUE : platsDeTube ? SOUS_LES_PLATS : coupes.length > 0 ? SOUS_LES_COUPES : SOUS_LA_VUE;
   const parVue =
-    zone.max.y - zone.min.y - 4 - BANDE_DESSUS - faces.length * (BANDE_TITRE + BANDE_COTES + 6);
+    zone.max.y -
+    zone.min.y -
+    BANDE_DESSUS -
+    faces.reduce((h, face) => h + BANDE_TITRE + sousLaVue(face) + VALEURS + ENTRE_VUES, 0);
   /*
    * ⚠ L'échelle se règle sur ce qui S'ASSEMBLE — tôles, jarrets, pièces
    * soudées, abouts —, et non sur chaque perçage : les trous des lisses,
@@ -117,6 +137,8 @@ export function dessinerVuesAssemblage(
     const yBas = yAxe + tMin * k;
     // Plus bas atteint par les cotes des plats de tube, sous la vue de face.
     let basPlats = Infinity;
+    // Lettres des coupes et des vues : écrites en dernier, là où rien ne passe.
+    const lettres: Essais[] = [];
 
     if (face === 'v') {
       // Les tôles vues de face montrent leurs perçages, à leur place.
@@ -149,36 +171,26 @@ export function dessinerVuesAssemblage(
         const sLibre = libreAGauche ? sMin : sMax;
         const sens = libreAGauche ? 1 : -1;
         const valeurs = [...sTrous, sAbout, libreAGauche ? sMax : sMin].map((x) => Math.round(sens * (x - sLibre)));
-        ordonnees(s, valeurs, (val) => v.P(sLibre + sens * val, zBord), v.P(sLibre, zBord), yBas - 20, 'h');
-        basPlats = Math.min(basPlats, yBas - 30);
+        ordonnees(s, valeurs, (val) => v.P(sLibre + sens * val, zBord), v.P(sLibre, zBord), yBas - SOUS_LES_PLATS, 'h');
+        basPlats = Math.min(basPlats, yBas - SOUS_LES_PLATS - VALEURS);
       }
       // Traits de coupe : à chaque endroit où se pose une pièce, sa lettre ;
       // deux traits voisins décalent leurs lettres pour ne pas se chevaucher.
       const traits = coupes.flatMap((c) => c.abscisses.map((sc) => ({ c, x: v.P(sc, 0).x }))).sort((a, b) => a.x - b.x);
       // Flèches de vue aux abouts qui ont leur vue de bout.
-      if (plan.gauche) flecheDeVue(s, v.P(sOrigine, 0).x, yHaut, 1, plan.gauche.lettre);
-      if (plan.gauche && plan.deuxBouts) flecheDeVue(s, v.P(sFin, 0).x, yHaut, -1, plan.gauche.lettre);
-      if (plan.droite) flecheDeVue(s, v.P(sFin, 0).x, yHaut, -1, plan.droite.lettre);
+      if (plan.gauche) lettres.push(flecheDeVue(s, v.P(sOrigine, 0).x, yHaut, 1, plan.gauche.lettre));
+      if (plan.gauche && plan.deuxBouts) lettres.push(flecheDeVue(s, v.P(sFin, 0).x, yHaut, -1, plan.gauche.lettre));
+      if (plan.droite) lettres.push(flecheDeVue(s, v.P(sFin, 0).x, yHaut, -1, plan.droite.lettre));
       let xPrec = -Infinity;
       let rang = 0;
       for (const t of traits) {
         rang = t.x - xPrec < 9 ? (rang + 1) % 3 : 0;
-        traitDeCoupe(s, t.x, yHaut, yBas, t.c, rang * 3.2);
+        lettres.push(...traitDeCoupe(s, t.x, yHaut, yBas, t.c, rang * 3.2));
         xPrec = t.x;
       }
-      bullesDeRepere(s, accessoires, (q) => v.P(q.s, q.z), yHaut + 18, zone.max.x - 4);
-      coteDeLongueur(s, v.P(sOrigine, 0), v.P(sFin, 0), yHaut + 26, l.axis, ax, xOrigine, '', 2.8);
-      if (Math.abs(l.max - l.min) > 1) {
-        // Contre l'attache de la cote de longueur, sans la toucher.
-        s.texte(pt(v.P(sFin, 0).x - 1.2, yHaut + 22.7), `maxi ${roundMm(l.max)} — mini ${roundMm(l.min)}`, {
-          hauteur: 1.9,
-          ancrage: 'droite',
-        });
-      }
-      const ab = (z: number, c: 'start' | 'end') =>
-        v.P(fibreAbscissa(f, m.start, c === 'start' ? m.cutStart : m.cutEnd, { y: 0, z }), z);
-      coterAngle(s, m, 'start', v.P(sOrigine, 0), ab(enc.zMin, 'start'), ab(enc.zMax, 'start'), ax.echelle);
-      coterAngle(s, m, 'end', v.P(sFin, 0), ab(enc.zMin, 'end'), ab(enc.zMax, 'end'), ax.echelle);
+      bullesDeRepere(s, accessoires, (q) => v.P(q.s, q.z), yHaut + 15.5, zone.max.x - 4);
+      coteDeLongueur(s, v.P(sOrigine, 0), v.P(sFin, 0), yHaut + 23.5, l.axis, ax, xOrigine, '', 2.8);
+      noterExtremes(s, v.P(sFin, 0).x, yHaut + 19.9, l, 1.9, zone);
     }
 
     /*
@@ -198,13 +210,13 @@ export function dessinerVuesAssemblage(
       s,
       { s: sOrigine, x: v.P(sOrigine, 0).x },
       points.map((p) => ({ ...p, vise: pt(p.vise.x, yBas) })),
-      yBas - 15,
+      yBas - sousLaVue(face),
       -1,
     );
     if (face === 'o') {
       /*
        * Position EN TRAVERS, depuis l'axe, de chaque repère qui se voit d'en haut :
-       * une fois par repère, à droite de sa première occurrence.
+       * une fois par repère, à côté de sa première occurrence.
        */
       s.ligne(v.P(sOrigine, 0), v.P(sFin, 0), 'axe');
       const vus = new Set<string>();
@@ -215,20 +227,18 @@ export function dessinerVuesAssemblage(
         const tt = a.points.map((q) => transversale(face, q));
         if (!tt.some((t) => Math.abs(t) > enc.yMax + 1)) continue;
         vus.add(a.repere);
-        const sDroite = Math.max(...a.points.map((q) => q.s));
-        const xDroite = Math.max(...a.points.map((q) => v.P(q.s, transversale(face, q)).x));
-        ordonnees(
-          s,
-          [...new Set([Math.min(...tt), Math.max(...tt)].map((t) => Math.round(t)))],
-          (t) => v.P(sDroite, t),
-          v.P(sDroite, 0),
-          xDroite + 3,
-          'v',
-          1,
-        );
+        const valeurs = [...new Set([Math.min(...tt), Math.max(...tt)].map((t) => Math.round(t)))];
+        const [sG, sD] = [Math.min(...a.points.map((q) => q.s)), Math.max(...a.points.map((q) => q.s))];
+        const echelleA = (bord: number, cote: 1 | -1, ecart: number) => (b: DrawScene): void =>
+          ordonnees(b, valeurs, (t) => v.P(bord, t), v.P(bord, 0), v.P(bord, 0).x + cote * ecart, 'v', cote);
+        // À droite de la pièce, sinon à gauche, sinon un cran plus loin : deux
+        // goussets voisins s'écrivaient leurs cotes l'un sur l'autre.
+        poserAuMieux(s, [3, 9, 15].flatMap((ecart) => [echelleA(sD, 1, ecart), echelleA(sG, -1, ecart)]), zone);
       }
     }
-    y = Math.min(bas, v.cadre.min.y - 9, basPlats) - 3;
+    for (const essais of lettres) poserAuMieux(s, essais);
+    coterBiais(s, m, v, { start: v.P(sOrigine, 0), end: v.P(sFin, 0) }, ax.echelle, zone);
+    y = Math.min(bas, v.cadre.min.y - 9, basPlats) - ENTRE_VUES;
   }
   // L'abscisse « raccourcie » de la vue de face, en mm de modèle — les vides
   // réduits à la longueur d'une interruption : la vue 3D les resserre comme elle.
@@ -242,31 +252,34 @@ const LIBELLE_ASSEMBLAGE: Readonly<Record<Face, string>> = {
   u: 'VUE DE DESSOUS',
 };
 
-/** Au-dessus de la vue de face : traits de coupe, bulles de repère, cote de longueur. */
-const BANDE_DESSUS = 32;
+/** Les places où écrire une lettre, de la préférée à la dernière. */
+type Essais = readonly ((b: DrawScene) => void)[];
 
 /**
- * Flèche de vue (ISO 128-30) : à l'about, pointée vers lui depuis l'extérieur,
- * avec la lettre de la vue de bout qui le montre.
+ * Flèche de vue (ISO 128-30) : à l'about, pointée vers lui depuis l'extérieur.
+ * Rend les places de sa lettre, celle de la vue de bout qui le montre.
  */
-function flecheDeVue(s: DrawScene, x: number, yHaut: number, sens: 1 | -1, lettre: string): void {
+function flecheDeVue(s: DrawScene, x: number, yHaut: number, sens: 1 | -1, lettre: string): Essais {
   const y = yHaut + 3.5;
   const pointe = pt(x - sens * 1.5, y);
   const queue = pt(x - sens * 11, y);
   s.ligne(queue, pointe, 'contour');
   s.remplissage([pointe, pt(pointe.x - sens * 2.4, y + 1), pt(pointe.x - sens * 2.4, y - 1)], [], 0, 'contour');
-  s.texte(pt(x - sens * 7, y + 1.6), lettre, { hauteur: 2.6, gras: true, ancrage: 'centre' });
+  return [7, 9.5, 5].map((d) => (b: DrawScene): void => {
+    b.texte(pt(x - sens * d, y + 1.6), lettre, { hauteur: 2.6, gras: true, ancrage: 'centre' });
+  });
 }
 
 /**
  * Trait de coupe : deux amorces fortes au-delà de la vue, la flèche dans le sens
- * où l'on regarde, et la lettre — comme on le trace à la main.
+ * où l'on regarde — comme on le trace à la main. Rend les places de ses deux
+ * lettres.
  */
-function traitDeCoupe(s: DrawScene, x: number, yHaut: number, yBas: number, c: Coupe, decalage = 0): void {
-  for (const [y0, y1] of [
+function traitDeCoupe(s: DrawScene, x: number, yHaut: number, yBas: number, c: Coupe, decalage = 0): Essais[] {
+  return ([
     [yHaut + 1.5, yHaut + 6 + decalage],
     [yBas - 1.5, yBas - 6 - decalage],
-  ] as const) {
+  ] as const).map(([y0, y1]) => {
     s.ligne(pt(x, y0), pt(x, y1), 'contour');
     const bout = pt(x + c.sens * 4, y1);
     s.ligne(pt(x, y1), bout, 'contour');
@@ -276,8 +289,11 @@ function traitDeCoupe(s: DrawScene, x: number, yHaut: number, yBas: number, c: C
       0,
       'contour',
     );
-    s.texte(pt(x + c.sens * 5.5, y1), c.lettre, { hauteur: 2.4, gras: true, ancrage: c.sens > 0 ? 'gauche' : 'droite', ligneDeBase: 'milieu' });
-  }
+    // Au bout de la flèche ; sinon de l'autre côté du trait, ou un peu plus loin.
+    return [5.5, -1.5, 7.5, -3.5].map((d) => (b: DrawScene): void => {
+      b.texte(pt(x + c.sens * d, y1), c.lettre, { hauteur: 2.4, gras: true, ancrage: c.sens * d > 0 ? 'gauche' : 'droite', ligneDeBase: 'milieu' });
+    });
+  });
 }
 
 /**

@@ -6,7 +6,7 @@ import { DEFAULT_PROJECT } from '../../model/defaults';
 import { TEMPLATES } from '../../model/templates';
 import type { ProjectParams } from '../../model/project';
 import { deg2rad } from '../../math/tolerance';
-import { coteLineaire } from '../dimension';
+import { chaineDeCotes, coteLineaire, coteRepetee } from '../dimension';
 import { DrawScene, pt, type DrawEntity, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
 import { sheetDebit } from '../sheets/debit';
@@ -193,4 +193,29 @@ describe('cote linéaire, quel que soit le sens où on la trace', () => {
       });
     }
   }
+});
+
+describe('cotes qui s’additionnent', () => {
+  const nombres = (s: DrawScene): string[] => s.entities.flatMap((e) => (e.kind === 'texte' ? [e.texte] : []));
+
+  it('une chaîne fait toujours son total, arrondis compris', () => {
+    // Pinces de 55,5 mm sur une platine de 700 : « 55 + 589 + 55 » faisait 699.
+    const s = new DrawScene();
+    chaineDeCotes(s, [0, 55.5, 644.5, 700].map((x) => pt(x, 0)), -10, [55.5, 589, 55.5], { decalageTotal: -20 });
+    const [a, b, c, total] = nombres(s).map(Number);
+    expect(total).toBe(700);
+    expect((a as number) + (b as number) + (c as number)).toBe(700);
+  });
+
+  it('des entraxes répétés ne disent jamais une égalité fausse', () => {
+    const repete = (n: number, e: number): string | undefined => {
+      const s = new DrawScene();
+      coteRepetee(s, pt(0, 0), pt(200, 0), 5, n, e);
+      return nombres(s)[0];
+    };
+    expect(repete(5, 122)).toBe('5 × 122 = 610');
+    // « 5 × 122 = 612 » : le lecteur qui refait le compte ne sait plus lequel croire.
+    expect(repete(5, 122.36)).toBe('5 × 122,4 = 612');
+    expect(repete(6, 6000)).toBe('6 × 6000 = 36000');
+  });
 });

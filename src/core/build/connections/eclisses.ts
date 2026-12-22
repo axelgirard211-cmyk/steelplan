@@ -64,7 +64,8 @@ export function eclisses(
       // Rangées réparties sur la hauteur d'âme utile, et DEUX files de boulons
       // de chaque côté du joint : une seule file ne transmettrait pas le moment.
       const hAme = profil.h - 2 * profil.tf;
-      const pitch = pitchFor(hAme, sp.rows, pince);
+      // Pair, pour que les rangées restent à des millimètres entiers de l'axe.
+      const pitch = 2 * Math.floor(pitchFor(hAme, sp.rows, pince) / 2);
       const rangees = boltGrid(sp.rows, 1, pitch, 0).map((g) => g.z);
       const distances = [pince, pince + pas]; // depuis le joint
 
@@ -81,7 +82,7 @@ export function eclisses(
 
       // Deux éclisses, une par face d'âme, à cheval sur le joint.
       const largeur = 2 * (pince + pas) + 2 * pince;
-      const hauteur = hAme - 4;
+      const hauteur = Math.floor(hAme - 4);
       const trousTole = rangees.flatMap((z) =>
         distances.flatMap((d) => [
           { at: { y: -d, z }, d: dTrou },

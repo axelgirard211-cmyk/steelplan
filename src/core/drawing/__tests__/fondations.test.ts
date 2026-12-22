@@ -171,8 +171,8 @@ describe('scellement des tiges', () => {
     expect(t.filter((x) => x === '230')).toHaveLength(2);
     expect(t).toContain('350');
     expect(t).toContain('550');
-    // Pied de potelet : 44 de part et d'autre de l'âme.
-    expect(t.filter((x) => x === '44')).toHaveLength(2);
+    // Pied de potelet : 45 de part et d'autre de l'âme.
+    expect(t.filter((x) => x === '45')).toHaveLength(2);
   });
 
   it('dit de quel côté tombe un montant d’ouverture, et de combien', () => {

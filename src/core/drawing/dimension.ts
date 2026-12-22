@@ -117,6 +117,9 @@ export function coteLineaire(
  *
  * La première se trace à rebours : trop courte pour son nombre, elle l'écrit
  * alors hors de la chaîne, et non sur la cote suivante.
+ *
+ * ⚠ Les valeurs s'arrondissent en CUMULÉ, depuis le début de la chaîne : chacune
+ * pour soi, « 55 + 589 + 55 » faisait 699 sous une platine de 700.
  */
 export function chaineDeCotes(
   s: DrawScene,
@@ -127,21 +130,26 @@ export function chaineDeCotes(
 ): void {
   if (points.length < 2) return;
   const { total: avecTotal, decalageTotal, ...cote } = opts;
+  let cumul = 0;
+  const entieres = valeurs.map((v) => {
+    const avant = roundMm(cumul);
+    cumul += v;
+    return roundMm(cumul) - avant;
+  });
   for (let i = 0; i < points.length - 1; i++) {
     const a = points[i] as Pt;
     const b = points[i + 1] as Pt;
     const options = { attaches: true, ...cote };
-    if (i === 0 && points.length > 2) coteLineaire(s, b, a, -decalage, valeurs[i] ?? 0, options);
-    else coteLineaire(s, a, b, decalage, valeurs[i] ?? 0, options);
+    if (i === 0 && points.length > 2) coteLineaire(s, b, a, -decalage, entieres[i] ?? 0, options);
+    else coteLineaire(s, a, b, decalage, entieres[i] ?? 0, options);
   }
   if (avecTotal !== false && points.length > 2) {
-    const total = valeurs.reduce((a, b) => a + b, 0);
     coteLineaire(
       s,
       points[0] as Pt,
       points[points.length - 1] as Pt,
       decalageTotal ?? decalage + 10,
-      total,
+      cumul,
       { ...cote, attaches: false },
     );
   }
@@ -150,6 +158,8 @@ export function chaineDeCotes(
 /**
  * Cote d'entraxes répétés, notée « n × entraxe = total ». Une seule cote
  * remplace n cotes identiques : c'est plus court à lire et sans ambiguïté.
+ *
+ * L'entraxe prend une décimale quand, au millimètre, l'égalité serait fausse.
  */
 export function coteRepetee(
   s: DrawScene,
@@ -161,7 +171,9 @@ export function coteRepetee(
   opts: CoteOptions = {},
 ): void {
   const total = nombre * entraxe;
-  coteLineaire(s, a, b, decalage, total, nombre > 1 ? { ...opts, texte: `${nombre} × ${roundMm(entraxe)} = ${roundMm(total)}` } : opts);
+  const juste = nombre * roundMm(entraxe) === roundMm(total);
+  const texte = `${nombre} × ${juste ? roundMm(entraxe) : decimal(entraxe, 1)} = ${roundMm(total)}`;
+  coteLineaire(s, a, b, decalage, total, nombre > 1 ? { ...opts, texte } : opts);
 }
 
 /** Cote angulaire : arc entre deux directions partant d'un sommet. */

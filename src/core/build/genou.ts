@@ -101,7 +101,7 @@ export function genou(
    * la couverture, et heurté l'échantignolle de la panne sablière.
    */
   const hauteurUtile = zHaut - zBas;
-  const hauteur = hauteurUtile + ep.overhang;
+  const hauteur = Math.ceil(hauteurUtile + ep.overhang);
   const centre = v3(
     travail.x,
     travail.y + signe * (po.h / 2 + ep.thickness / 2),
@@ -158,7 +158,7 @@ export function consoleDeDebord(
   const racine = surLAxeEnY(travail, d, yCoupe);
   const cosA = Math.max(0.2, Math.hypot(d.x, d.y));
   const hauteurUtile = tr.h / cosA;
-  const hauteur = hauteurUtile + ep.overhang;
+  const hauteur = Math.ceil(hauteurUtile + ep.overhang);
   const zHaut = racine.z + hauteurUtile / 2;
   return {
     coupe: { point: v3(travail.x, yCoupe, racine.z), normal: v3(0, -signe, 0) },

@@ -1,5 +1,5 @@
 import { coinsDuTexte } from './geometrie2d';
-import { pt, type DrawEntity, type DrawScene, type Pt } from './scene';
+import { DrawScene, pt, type Bbox, type DrawEntity, type Pt } from './scene';
 
 /**
  * ENCOMBREMENT D'UNE PLANCHE — ce qui s'y trouve déjà, textes et traits, pour
@@ -76,6 +76,37 @@ export function traitsDe(entites: readonly DrawEntity[]): Segment[] {
     if (e.layer === 'cadre' || e.layer === 'cartouche') return [];
     return lignesDe(e, PAS_DES_OBSTACLES).flatMap((l) => l.slice(1).map((q, i): Segment => [l[i] as Pt, q]));
   });
+}
+
+/** Ce qu'on paie, dans l'ordre où cela gêne : sortir du cadre, deux textes l'un sur l'autre, un trait sur un texte. */
+const GENE = { dehors: 1000, surUnTexte: 100, barre: 10 };
+
+/**
+ * Trace dans la planche le premier des `essais` qui n'y gêne rien : aucun de ses
+ * textes sur un autre ni sous un trait, aucun de ses traits sur un texte. À
+ * défaut, le moins gênant — l'ordre des essais dit la préférence.
+ */
+export function poserAuMieux(s: DrawScene, essais: readonly ((brouillon: DrawScene) => void)[], fenetre?: Bbox): void {
+  const textes = textesDeLaScene(s);
+  const traits = traitsDe(s.entities);
+  let choisi: DrawScene | null = null;
+  let moindre = Infinity;
+  for (const tracer of essais) {
+    const brouillon = new DrawScene();
+    tracer(brouillon);
+    let gene = 0;
+    for (const t of textesDeLaScene(brouillon)) {
+      if (fenetre && (t.x0 < fenetre.min.x || t.x1 > fenetre.max.x || t.y0 < fenetre.min.y || t.y1 > fenetre.max.y)) gene += GENE.dehors;
+      gene += GENE.surUnTexte * textes.filter((a) => chevauche(t, a, 0.4)).length;
+      gene += GENE.barre * traits.filter(([a, b]) => segmentCoupeBoite(a, b, t)).length;
+    }
+    const miens = traitsDe(brouillon.entities);
+    gene += GENE.barre * textes.filter((t) => miens.some(([a, b]) => segmentCoupeBoite(a, b, t))).length;
+    if (gene >= moindre) continue;
+    [choisi, moindre] = [brouillon, gene];
+    if (gene === 0) break;
+  }
+  if (choisi) s.fusionner(choisi);
 }
 
 /** Côté d'un carreau (mm papier) : de l'ordre d'une étiquette. */

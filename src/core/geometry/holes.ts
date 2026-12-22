@@ -108,6 +108,9 @@ export function semellesDerrierePlatine(
  * ou trop près pour la clé, saute au-dessus ou au-dessous, au plus près, sans
  * jamais se rapprocher de ses voisines à moins de 2,2 d0.
  *
+ * Les rangées sont à des millimètres ENTIERS depuis le haut : l'entraxe s'arrondit
+ * vers le bas, et la dernière pince prend le reste.
+ *
  * C'est la SEULE écriture : la platine, le perçage du porteur et le calcul de
  * l'assemblage la lisent tous ici.
  */
@@ -121,10 +124,10 @@ export function grilleDePlatine(o: {
   readonly semelles?: readonly (readonly [number, number])[];
 }): Pt2[] {
   const H = o.hauteurUtile;
-  const pas = pitchFor(H, o.rows, o.edgeDistance);
+  const pas = Math.floor(pitchFor(H, o.rows, o.edgeDistance) + 1e-6);
   const cle = (0.75 * o.bolt.d) / Math.cos(Math.PI / 6) + 2;
   const pasMini = 2.2 * holeDiameter(o.bolt);
-  const interdits = (o.semelles ?? []).map(([a, b]) => [a - cle, b + cle] as const);
+  const interdits = (o.semelles ?? []).map(([a, b]) => [Math.floor(a - cle), Math.ceil(b + cle)] as const);
   const dans = (d: number): (readonly [number, number]) | undefined => interdits.find(([a, b]) => d > a && d < b);
   const rangees: number[] = [];
   for (let i = 0; i < o.rows; i++) {

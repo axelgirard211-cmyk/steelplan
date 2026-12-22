@@ -1,7 +1,6 @@
 import { decimal } from '../../math/nombre';
 import { getProfile } from '../../catalog/index';
 import {
-  cutAngleDeg,
   cutLengths,
   fibreAbscissa,
   memberFrame,
@@ -10,9 +9,9 @@ import {
 } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { roundMm } from '../../math/tolerance';
-import { coteAngulaire } from '../dimension';
-import { miseEnPageAxiale, type Interet } from '../barre/axial';
-import { chaineTransversale, coteDeLongueur, cotesCumulees } from '../barre/cotes';
+import { biaiseDansLesSemelles, coterBiais, noterEquerres } from '../barre/angles';
+import { miseEnPageAxiale, type Axial, type Interet } from '../barre/axial';
+import { chaineTransversale, coteDeLongueur, cotesCumulees, noterExtremes } from '../barre/cotes';
 import {
   dessinerVue,
   encombrementSection,
@@ -65,29 +64,41 @@ export interface DebitOptions {
   readonly meta: CartoucheData['meta'];
 }
 
-export function sheetDebit(m: Member, opts: DebitOptions): Sheet {
-  // A4 d'abord ; une pièce percée sur ses trois faces passe en A3.
-  const faces = facesADessiner(m);
-  const format = opts.format ?? (faces.length >= 3 ? 'A3' : 'A4');
-  const profil = getProfile(m.profileId);
-  const l = cutLengths(m);
-  const f = memberFrame(m);
-  const fenetre = fenetreDe(format);
-  const s = new DrawScene();
+/** En deçà de cette hauteur papier (mm), un profil et ses trous ne se lisent plus. */
+const PROFIL_LISIBLE = 7;
 
-  /* ---------------- Mise en page axiale ---------------- */
+/** Fenêtre et vue interrompue de la pièce sur une feuille de ce format. */
+function miseEnPage(m: Member, faces: readonly Face[], format: SheetFormat): { fenetre: Bbox; ax: Axial; hauteur: number } {
+  const fenetre = fenetreDe(format);
   const e = encombrementSection(m);
-  const largeur = fenetre.max.x - fenetre.min.x - MARGE_GAUCHE - 8;
-  const hautVues = fenetre.max.y - BANDEAU - fenetre.min.y;
-  const parVue = hautVues / faces.length - BANDE_COTES - BANDE_TITRE - 6;
+  const hauteurProfil = Math.max(e.zMax - e.zMin, e.yMax - e.yMin);
   const ax = miseEnPageAxiale({
     ...etendue(m),
     interets: interetsDeLaBarre(m, []),
-    largeur,
-    hauteurProfil: Math.max(e.zMax - e.zMin, e.yMax - e.yMin),
-    hauteurMaxi: parVue,
-    marge: Math.max(80, 0.6 * Math.max(e.zMax - e.zMin, e.yMax - e.yMin)),
+    largeur: fenetre.max.x - fenetre.min.x - MARGE_GAUCHE - 8,
+    hauteurProfil,
+    hauteurMaxi: (fenetre.max.y - BANDEAU - fenetre.min.y) / faces.length - BANDE_COTES - BANDE_TITRE - 6,
+    marge: Math.max(80, 0.6 * hauteurProfil),
   });
+  return { fenetre, ax, hauteur: hauteurProfil / ax.echelle };
+}
+
+export function sheetDebit(m: Member, opts: DebitOptions): Sheet {
+  // A4 d'abord ; en A3 une pièce percée sur ses trois faces, ou si longue et si
+  // percée que l'A4 la réduirait à un trait — une membrure de 18 m, vingt-six trous.
+  const faces = facesADessiner(m);
+  let format = opts.format ?? (faces.length >= 3 ? 'A3' : 'A4');
+  let page = miseEnPage(m, faces, format);
+  if (!opts.format && format === 'A4' && page.hauteur < PROFIL_LISIBLE) {
+    const enA3 = miseEnPage(m, faces, 'A3');
+    if (enA3.ax.echelle < page.ax.echelle) [format, page] = ['A3', enA3];
+  }
+  const { fenetre, ax } = page;
+  const profil = getProfile(m.profileId);
+  const l = cutLengths(m);
+  const f = memberFrame(m);
+  const e = encombrementSection(m);
+  const s = new DrawScene();
   const k = 1 / ax.echelle;
   const sOrigine = fibreAbscissa(f, m.start, m.cutStart, { y: 0, z: 0 });
   const sFin = fibreAbscissa(f, m.start, m.cutEnd, { y: 0, z: 0 });
@@ -111,16 +122,7 @@ export function sheetDebit(m: Member, opts: DebitOptions): Sheet {
     if (face === 'v') {
       // Longueur de coupe à l'axe, et fibres extrêmes si une coupe est biaise.
       coteDeLongueur(s, v.P(sOrigine, 0), v.P(sFin, 0), yAxe + tMax * k + 9, l.axis, ax, xOrigine, '', 3);
-      if (Math.abs(l.max - l.min) > 1) {
-        s.texte(pt(v.P(sFin, 0).x - 1.2, yAxe + tMax * k + 4), `maxi ${roundMm(l.max)} — mini ${roundMm(l.min)}`, {
-          hauteur: 2,
-          ancrage: 'droite',
-        });
-      }
-      const ab = (z: number, c: 'start' | 'end'): Pt =>
-        v.P(fibreAbscissa(f, m.start, c === 'start' ? m.cutStart : m.cutEnd, { y: 0, z }), z);
-      coterAngle(s, m, 'start', v.P(sOrigine, 0), ab(tMin, 'start'), ab(tMax, 'start'), ax.echelle);
-      coterAngle(s, m, 'end', v.P(sFin, 0), ab(tMin, 'end'), ab(tMax, 'end'), ax.echelle);
+      noterExtremes(s, v.P(sFin, 0).x, yAxe + tMax * k + 4, l, 2, fenetre);
     }
 
     // Perçages vus en vraie forme sur cette face : cotes cumulées et chaîne
@@ -154,6 +156,9 @@ export function sheetDebit(m: Member, opts: DebitOptions): Sheet {
         });
       }
     }
+    const sommets = { start: v.P(sOrigine, 0), end: v.P(sFin, 0) };
+    if (face === 'v') noterEquerres(s, m, v, sommets, ax.echelle);
+    coterBiais(s, m, v, sommets, ax.echelle, fenetre);
     y = Math.min(bas, v.cadre.min.y) - 6;
   }
 
@@ -189,14 +194,13 @@ export function sheetDebit(m: Member, opts: DebitOptions): Sheet {
 
 /**
  * Faces à dessiner : toujours l'élévation, plus chaque semelle qui porte des
- * perçages. Une semelle sans trou n'a rien à dire de plus que l'élévation.
+ * perçages. Une semelle sans trou n'a rien à dire de plus que l'élévation, sauf
+ * si la coupe est biaise dans son plan : l'élévation la montre d'équerre — la
+ * tête d'un potelet de pignon.
  */
-export function facesADessiner(m: Member, accessoires = false): Face[] {
-  const faces: Face[] = ['v'];
-  for (const f of ['o', 'u'] as const) {
-    if (m.holes.some((h) => faceDuTrou(h) === f) || (accessoires && f === 'o')) faces.push(f);
-  }
-  return faces;
+export function facesADessiner(m: Member): Face[] {
+  const percees = (['o', 'u'] as const).filter((f) => m.holes.some((h) => faceDuTrou(h) === f));
+  return ['v', ...(percees.length === 0 && biaiseDansLesSemelles(m) ? (['o'] as const) : percees)];
 }
 
 /** Étendue du métal, toutes fibres confondues. */
@@ -233,39 +237,6 @@ export function interetsDeLaBarre(m: Member, accessoires: readonly (readonly { s
 export function marquerAxe(s: DrawScene, centre: Pt, taille: number): void {
   s.ligne(pt(centre.x - taille, centre.y), pt(centre.x + taille, centre.y), 'axe');
   s.ligne(pt(centre.x, centre.y - taille), pt(centre.x, centre.y + taille), 'axe');
-}
-
-export function coterAngle(
-  s: DrawScene,
-  m: Member,
-  cote: 'start' | 'end',
-  sommet: Pt,
-  traceBas: Pt,
-  traceHaut: Pt,
-  echelle: number,
-): void {
-  const ecart = cutAngleDeg(m, cote);
-  // Angle porté sur le plan : celui que fait la face de coupe avec l'axe de la
-  // pièce, donc 90° pour une coupe droite. C'est le réglage de la scie.
-  const surLaScie = 90 - ecart;
-
-  if (ecart < 0.05) {
-    s.texte(pt(sommet.x + (cote === 'start' ? -3 : 3), sommet.y - 6), '90°', {
-      hauteur: 2.2,
-      ancrage: cote === 'start' ? 'droite' : 'gauche',
-    });
-    return;
-  }
-
-  const r = Math.max(9, 140 / echelle);
-  // Direction de l'axe vers l'intérieur de la pièce, et trace de la coupe.
-  const axe = cote === 'start' ? 0 : Math.PI;
-  const trace = Math.atan2(traceHaut.y - traceBas.y, traceHaut.x - traceBas.x);
-  // On garde l'arc du côté du métal, en le ramenant dans le bon demi-tour.
-  let fin = trace;
-  while (fin - axe > Math.PI) fin -= Math.PI;
-  while (fin - axe < 0) fin += Math.PI;
-  coteAngulaire(s, sommet, axe, fin, r, surLaScie);
 }
 
 /**

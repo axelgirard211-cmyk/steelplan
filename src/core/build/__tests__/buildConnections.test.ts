@@ -133,17 +133,16 @@ describe('genou traverse-poteau', () => {
      *   racine du jarret : 6000 + 220 × 0,1           = 6022,0
      *   dessus           : 6022 + 180 / 0,99504       = 6202,9
      *   dessous          : 6022 − 180,9 − (700 − 360) = 5501,1
-     *   centre de la grille : 5852,0, sur 701,8 mm de bande utile.
+     *   entraxe          : (701,8 − 2 × 45) / 5 = 122,36, tracé à 122
+     *   rangées          : 6157,9 en tête, 5547,9 en bas.
      * ⚠ Ce n'est plus « sous la tête du poteau » : la grille était calée sous
      * une tête coupée sous la traverse, et la moitié des rangées tombait sous
      * le jarret, face à rien.
      */
-    const centre = (Math.min(...ss) + Math.max(...ss)) / 2;
-    expect(centre).toBeCloseTo(5852.0, 0);
+    expect(ss).toEqual([5548, 5670, 5792, 5914, 6036, 6158]);
+    // L'entraxe se déduit de la bande utile, au millimètre inférieur.
     const bande = 6202.9 - 5501.1;
-    // Étendue = (rows − 1) × entraxe, avec l'entraxe déduit de la bande utile.
-    const attendu = (ep.rows - 1) * pitchFor(bande, ep.rows, ep.edgeDistance);
-    expect(Math.max(...ss) - Math.min(...ss)).toBeCloseTo(attendu, 0);
+    expect(Math.floor(pitchFor(bande, ep.rows, ep.edgeDistance))).toBe(122);
   });
 
   it('respecte les entraxes minimaux de l’EN 1993-1-8', () => {

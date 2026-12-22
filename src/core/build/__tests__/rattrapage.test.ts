@@ -359,8 +359,8 @@ describe('planches de détail d’assemblage', () => {
     const t = textes('detail-genou');
     expect(t.some((x) => /VRAIE GRANDEUR$/.test(x))).toBe(true);
     expect(t.some((x) => /^\d+ × Ø\d+$/.test(x))).toBe(true);
-    // Les ordonnées cumulées des rangées, depuis le bord.
-    expect(t).toEqual(expect.arrayContaining(['0', '85']));
+    // Les ordonnées cumulées des rangées, depuis le bord bas : 742 − 45 − 5 × 122.
+    expect(t).toEqual(expect.arrayContaining(['0', '87', '209', '331', '453', '575', '697']));
   });
 
   it('repère les tôles par une bulle', () => {

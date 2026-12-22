@@ -32,7 +32,11 @@ describe('angles de coupe', () => {
         const faux: string[] = [];
         for (const s of planches) {
           for (const arc of arcsDeCote(s)) {
-            const nombre = [...angles(s)].sort((a, b) => Math.hypot(a.at.x - arc.c.x, a.at.y - arc.c.y) - Math.hypot(b.at.x - arc.c.x, b.at.y - arc.c.y))[0] as Texte;
+            // Le nombre qu'on lit sur un arc est celui qui le touche.
+            const points = Array.from({ length: 13 }, (_, i) => arc.a0 + ((arc.a1 - arc.a0) * i) / 12).map((a) => ({ x: arc.c.x + arc.r * Math.cos(a), y: arc.c.y + arc.r * Math.sin(a) }));
+            const distance = (t: Texte): number => Math.min(...points.map((q) => Math.hypot(t.at.x - q.x, t.at.y - q.y)));
+            const nombre = [...angles(s)].sort((a, b) => distance(a) - distance(b))[0] as Texte;
+            if (distance(nombre) > 6) faux.push(`${s.id} : ${nombre.texte} loin de son arc`);
             const ouvert = (Math.abs(arc.a1 - arc.a0) * 180) / Math.PI;
             vus++;
             if (Math.abs(ouvert - degres(nombre)) > 0.1) faux.push(`${s.id} : ${nombre.texte} sur un arc de ${ouvert.toFixed(1)}°`);
