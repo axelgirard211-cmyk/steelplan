@@ -288,8 +288,8 @@ export function Vue3dPanel(): JSX.Element {
         <aside className="fiche-selection">
           {selection && (repere !== undefined || pan) && (
             <div className="actions-selection" role="group" aria-label="Pièce sélectionnée">
-              <button type="button" className="plat" onClick={() => scene.current?.cadrerSur(selection)} title="Ou double-cliquer la pièce dans la vue">
-                Cadrer dessus
+              <button type="button" className="plat" onClick={() => scene.current?.cadrerSur(selection)} title="Amène la pièce au centre de la vue. Un double-clic sur elle fait de même">
+                Cadrer
               </button>
               {repere !== undefined && (
                 <button type="button" className="plat" onClick={isolerRepere}>

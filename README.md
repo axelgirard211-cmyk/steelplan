@@ -127,19 +127,22 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 - **Quatre étapes** dans l'ordre du travail : Concevoir, Vérifier, Plans, Fabriquer, avec leur état. Concevoir regroupe trois vues : Paramètres, Modèle 3D et Édition 3D / 2D. Le catalogue de profils s'ouvre depuis le menu ☰. Touches 1 à 4 pour les étapes, 5 et 6 pour le modèle 3D et l'édition, 7 pour le catalogue.
 - **Création d'un projet** : assistant en cinq étapes (bâtiment, dimensions, ossature et habillage, charges, récapitulatif), avec dimensionnement automatique des profils en option. On peut aussi partir d'un gabarit.
 - **Paramètres** (étape Concevoir) : affichage Essentiel (par défaut : trame, toiture, portique, pannes et lisses, ouvertures, couverture et bardage, site, contrôle, cartouche) ou Complet, qui ajoute contreventements, assemblages, charges et flèches, traitement de surface, atelier, chiffrage, barres libres et fichier projet. Une rubrique en anomalie reste toujours visible. Sommaire des rubriques avec compteurs d'erreurs, recherche de paramètre (touche `/`), aide intégrée sur les termes techniques, aperçu 3D à côté de la saisie.
-- **Vue 3D** (Three.js) :
-  - vues normalisées ;
+- **Vue 3D** :
+  - pièces à leur forme réelle : congés des laminés, plis des profils à froid, trous et oblongs percés, coupes d'about, cordons de soudure, boulons avec tête, rondelles et écrou ;
+  - couverture, bardage, gouttières et façonnés dans leur teinte RAL : masqués, transparents ou opaques ;
+  - rotation autour du point saisi, zoom sous le pointeur, cube de vues, vue sans perspective, files du bâtiment au sol ;
+  - coupe pleine, transversale, longitudinale ou horizontale, avec arrêt devant chaque portique ;
+  - mesure accrochée aux angles, aux centres des trous, aux milieux et aux arêtes ;
   - cinq modes de couleurs : réaliste, par type, par profil, par taux de travail, uniforme ;
-  - coupe dynamique, mesure, isolement d'un repère, masquage ;
-  - fiche de débit de la pièce sélectionnée ;
-  - export IFC.
+  - repère et profil au survol, fiche de débit et taux de travail de la pièce sélectionnée, isolement d'un repère, masquage ;
+  - image PNG à la taille d'une page et export IFC.
 - **Édition 3D / 2D** :
   - sélection d'une pièce : le profil d'une pièce générée se change pour tout son poste, et assemblages, calculs et plans suivent ;
   - ajout de barres libres par accrochage (extrémités et milieux des barres) ou par coordonnées, en chaîne ; chaque barre ajoutée se règle, se duplique ou se supprime ;
   - retouche des planches avec une ligne de commande de type DAO (ligne, polyligne, cercle, cote, décaler, ajuster, prolonger…, alias français et anglais), avec accrochage, ortho et calques ;
   - depuis une pièce en 3D, « Voir en 2D » ouvre les planches où elle figure.
 - **Historique** : annuler / rétablir sans limite.
-- **Raccourcis** : Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Maj+S ; Ctrl+Z / Ctrl+Maj+Z ; 1 à 4 pour les étapes, 5 à 7 pour le modèle 3D, l'édition et le catalogue ; `/` pour la recherche ; I, F, C, D et R pour les vues 3D ; F3 et F8 (accrochage, ortho) dans l'éditeur 2D. ⌘ remplace Ctrl sur Mac. Maj+? affiche la liste.
+- **Raccourcis** : Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Maj+S ; Ctrl+Z / Ctrl+Maj+Z ; 1 à 4 pour les étapes, 5 à 7 pour le modèle 3D, l'édition et le catalogue ; `/` pour la recherche ; I, F, C, D et R pour les vues 3D, P pour ôter la perspective, M pour mesurer ; F3 et F8 (accrochage, ortho) dans l'éditeur 2D. ⌘ remplace Ctrl sur Mac. Maj+? affiche la liste.
 - **Thème** clair, sombre ou celui du système.
 - **Sauvegarde** dans un fichier `.steelplan`, plus une sauvegarde automatique dans le navigateur ; la restauration est proposée au démarrage.
 
@@ -149,6 +152,10 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 <tr>
 <td width="50%"><img src="docs/captures/projet.jpg" alt="Étape Concevoir"><br><sub><b>Concevoir</b> : saisie par rubriques et aperçu 3D</sub></td>
 <td width="50%"><img src="docs/captures/vue-3d.jpg" alt="Modèle 3D"><br><sub><b>Modèle 3D</b> : rendu réaliste et fiche de la pièce sélectionnée</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/captures/vue-3d-assemblage.jpg" alt="Genou de portique en 3D"><br><sub><b>Assemblage</b> : platine d'about, raidisseurs, jarret, boulons et soudures d'un genou</sub></td>
+<td width="50%"><img src="docs/captures/vue-3d-coupe.jpg" alt="Coupe 3D devant un portique"><br><sub><b>Coupe</b> : arrêt devant le portique 3, couverture et bardage posés</sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/captures/verifications.jpg" alt="Vérifications"><br><sub><b>Vérifications</b> : verdict et taux de travail</sub></td>
@@ -176,7 +183,7 @@ Trois planches du dossier du gabarit « Projet vierge », telles que SteelPlan l
 
 ## Démarrage
 
-**Prérequis** : Node.js 18, ou 20 et plus (Vite 5 et Vitest 2 excluent Node 19), avec npm. L'application tourne entièrement dans le navigateur : il n'y a ni serveur ni compte.
+**Prérequis** : Node.js 18, ou 20 et plus (Vite 5 et Vitest 2 excluent Node 19), avec npm. L'application tourne entièrement dans le navigateur : il n'y a ni serveur ni compte. La vue 3D demande l'accès à la carte graphique (WebGL 2) ; sans lui, tout le reste fonctionne.
 
 ```bash
 npm install
@@ -228,7 +235,8 @@ src/
 │   └── math/            vecteurs 3D, tolérances, convention d'unités
 ├── export/              PDF (jsPDF), DXF des planches, DXF de découpe, DSTV, ZIP, IFC4 (ifc/)
 ├── render2d/            traduction d'une planche en SVG pour l'écran
-├── render3d/            scène Three.js : maillages, cordons de soudure, couleurs, cadrage, pointage
+├── render3d/            vue 3D : navigation, coupe, mesure, couleurs, habillage ; forme des pièces
+│                        (geometrie/) ; dessin par la carte graphique, avec Three.js (gpu/)
 ├── state/               store zustand avec historique par patches immer, état dérivé, navigation, affichage
 └── ui/                  panneaux des étapes, assistant, saisie, vue 3D, édition, éditeur 2D, thème CSS
 ```
@@ -256,7 +264,8 @@ Les tests (Vitest) sont rangés dans des dossiers `__tests__` à côté des modu
 - **la couverture et le bardage** : surface des pans contre un calcul à la main, façades et versants jointifs, éléments qui recouvrent exactement chaque pan, prix par lot dont la somme est le total ;
 - **le devis** : montants recalculés ligne à ligne sur tous les gabarits, sort de chaque lot, régimes de TVA, mentions manquantes, absence du déboursé et de la marge, marges de page et coupures avec des textes démesurés, en-tête relu comme une entrée non fiable ;
 - **les fichiers** : sérialisation et migrations, relecture de fichiers forgés (valeurs hors liste, clés d'`Object.prototype`, plafonds), sauvegarde automatique, grille de prix, et les exports DSTV (dont l'injection de texte dans l'en-tête), DXF de tôles, IFC (structure STEP, identifiants), contenu PDF et ZIP, ainsi que la tenue en charge de l'export d'un dossier complet ;
-- **le rendu et l'état** : cadrage et maillage 3D, cordons de soudure, historique d'annulation, état dérivé ;
+- **la vue 3D** : chaque pièce de chaque gabarit est un solide fermé, au volume de sa section moins ses trous ; soudures et boulons contre la nomenclature ; pans et façonnés contre la liste à commander ; cadrage, files, mesure et sélection ;
+- **l'état** : historique d'annulation, état dérivé ;
 - **la logique de l'interface** : raccourcis, commandes de l'éditeur 2D, rubriques, aide, garde-fou. Le rendu des composants n'est pas testé.
 
 ## Limites
