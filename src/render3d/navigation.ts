@@ -188,6 +188,8 @@ export class Navigation {
   private readonly surMouvement = (e: PointerEvent): void => {
     const avant = this.doigts.get(e.pointerId);
     if (!avant) return;
+    // Appuyé au bord et lâché dehors : la vue ne l'a pas su, et suivrait la main.
+    if (e.buttons === 0) return this.surLacher(e);
     const p = this.position(e);
     if (this.doigts.size === 2) {
       const [m0, l0] = [this.milieu(), this.ecart()];
