@@ -6,6 +6,7 @@ import { grilleDePlatine, semellesDerrierePlatine } from '../geometry/holes';
 import { defautsDesTravees, dilatation } from './bracing';
 import { leftSlopeRad, ridgeHeight, ridgeY, rightSlopeRad } from './grid';
 import { ETATS_MAX } from './etats';
+import { longueursTropCourtes } from './longueurs';
 import { barresEstimees, PLAFONDS } from './plafonds';
 import type { ProjectParams } from './project';
 import { CLASSES_EXECUTION } from './atelier';
@@ -78,11 +79,13 @@ export function validateProject(p: ProjectParams): Issue[] {
    * « doit être strictement positif » donnait « La portée doit être strictement
    * positif » — une faute dans le message même qui reproche une erreur de saisie.
    */
-  // ⚠ Sans rappeler la valeur : elle est en mm ici, et la portée se saisit en
-  // mètres — « saisi : −30000 » pour −30 tapé laissait croire à une autre faute.
   const positif = (path: string, v: number, label: string) => {
     if (!(v > 0)) err(path, `${label} : une valeur strictement positive est attendue.`);
   };
+
+  const courtes = longueursTropCourtes(p);
+  for (const { path, message } of courtes) err(path, message);
+  const dejaSignale = (path: string): boolean => out.some((i) => i.path === path);
 
   /* --- Atelier ----------------------------------------------------- */
   const at = p.atelier;
@@ -99,7 +102,7 @@ export function validateProject(p: ProjectParams): Issue[] {
   if (!(at.chuteMaxi > 0 && at.chuteMaxi <= 1)) {
     err('atelier.chuteMaxi', `La chute maximale est une part, entre 0 et 1 (saisi : ${at.chuteMaxi}).`);
   }
-  if (at.barreLaminee < 6000) {
+  if (at.barreLaminee < 6000 && !dejaSignale('atelier.barreLaminee')) {
     warn('atelier.barreLaminee', `Barres de ${at.barreLaminee} mm : les laminés se livrent couramment en 12 m.`);
   }
 
@@ -252,7 +255,8 @@ export function validateProject(p: ProjectParams): Issue[] {
    * entraxe de pannes de 1 mm sur 100 m de rampant en génère 100 000 par travée.
    * Le compte est estimé à partir des seuls paramètres, AVANT toute génération.
    */
-  if (trameValide) {
+  // Un entraxe trop court, déjà signalé à son champ, ferait compter des milliers de barres.
+  if (trameValide && !courtes.some((c) => c.path.startsWith('secondary.'))) {
     const { total, principal } = barresEstimees(p);
     if (!(total <= PLAFONDS.barres)) {
       err(principal, `Environ ${Number.isFinite(total) ? Math.round(total) : '∞'} barres à générer (au plus ${PLAFONDS.barres}) : augmenter l’entraxe ou réduire le nombre d’éléments.`);

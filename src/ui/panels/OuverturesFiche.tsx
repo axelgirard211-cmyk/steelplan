@@ -9,8 +9,18 @@ import {
   type TypeOuverture,
 } from '../../core/model/ouvertures';
 import { useProjectStore } from '../../state/store';
-import { Bascule, ChampNuance, ChampProfil } from '../champs';
+import { Bascule, ChampNombre, ChampNuance, ChampProfil } from '../champs';
 import { num } from '../format';
+
+/** Ce qui se change sur une ouverture, nommé dans l'annulation et aux lecteurs d'écran. */
+const NOMS = {
+  face: 'façade',
+  type: 'nature',
+  position: 'position',
+  largeur: 'largeur',
+  hauteur: 'hauteur',
+  allege: 'allège',
+} as const;
 
 /**
  * OUVERTURES DE FAÇADE — portails, portes et châssis.
@@ -48,8 +58,8 @@ export function OuverturesFiche(): JSX.Element {
     });
   };
 
-  const maj = <K extends keyof Ouverture>(id: string, champ: K, v: Ouverture[K]): void => {
-    edit(`${id} — ${champ}`, (d) => {
+  const maj = <K extends keyof typeof NOMS>(id: string, champ: K, v: Ouverture[K]): void => {
+    edit(`${id} — ${NOMS[champ]}`, (d) => {
       const x = d.ouvertures.items.find((y) => y.id === id);
       if (x) x[champ] = v;
     });
@@ -106,6 +116,7 @@ export function OuverturesFiche(): JSX.Element {
                     <td className="designation">{x.id}</td>
                     <td>
                       <select
+                        aria-label={`${x.id} — ${NOMS.face}`}
                         value={x.face}
                         onChange={(e) => maj(x.id, 'face', e.target.value as FaceOuverture)}
                       >
@@ -118,6 +129,7 @@ export function OuverturesFiche(): JSX.Element {
                     </td>
                     <td>
                       <select
+                        aria-label={`${x.id} — ${NOMS.type}`}
                         value={x.type}
                         onChange={(e) => maj(x.id, 'type', e.target.value as TypeOuverture)}
                       >
@@ -130,7 +142,13 @@ export function OuverturesFiche(): JSX.Element {
                     </td>
                     {(['position', 'largeur', 'hauteur', 'allege'] as const).map((champ) => (
                       <td key={champ} className="nombre">
-                        <Mm valeur={x[champ]} onChange={(v) => maj(x.id, champ, v)} />
+                        <ChampNombre
+                          valeur={x[champ]}
+                          pas={100}
+                          largeur={76}
+                          precision={`${x.id} — ${NOMS[champ]}`}
+                          onChange={(v) => maj(x.id, champ, v)}
+                        />
                       </td>
                     ))}
                     <td>
@@ -153,7 +171,7 @@ export function OuverturesFiche(): JSX.Element {
         {o.items.length > 0 && (
           <span className="compte">
             {' '}
-            façade la plus longue : {num(longueurFacade(project.grid, 'long-pan-gauche') / 1000, 2)} m
+            façade la plus longue : {num(longueurFacade(project.grid, 'long-pan-gauche') / 1000, 2)}{'\u00a0'}m
           </span>
         )}
       </p>
@@ -161,7 +179,7 @@ export function OuverturesFiche(): JSX.Element {
       {refus.size > 0 && (
         <ul className="anomalies">
           {[...refus].map(([id, raison]) => (
-            <li key={id} className="error">
+            <li key={id} className="erreur">
               <span className="chemin">{id}</span>
               {raison} — cette ouverture n’est ni percée ni dessinée.
             </li>
@@ -197,23 +215,4 @@ function nouvelle(existantes: readonly Ouverture[], entraxe: number): Ouverture 
     hauteur: 2100,
     allege: 0,
   };
-}
-
-function Mm({
-  valeur,
-  onChange,
-}: {
-  valeur: number;
-  onChange: (v: number) => void;
-}): JSX.Element {
-  return (
-    <input
-      type="number"
-      step={100}
-      value={valeur}
-      style={{ width: 76, textAlign: 'right' }}
-      onWheel={(e) => e.currentTarget.blur()}
-      onChange={(e) => onChange(Number(e.target.value) || 0)}
-    />
-  );
 }

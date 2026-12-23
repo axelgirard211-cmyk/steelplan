@@ -770,6 +770,12 @@ table.profils tr.total td {
 }
 
 /* Titre d'un groupe de lignes — un lot du chiffrage — avec son sous-total. */
+/* Une ligne refusée : son repère en rouge, comme la raison écrite sous le tableau. */
+table.profils tr.anomalie td.designation {
+  color: var(--erreur);
+  font-weight: 600;
+}
+
 table.profils tr.groupe td {
   border-top: 1px solid var(--bord-fort);
   font-weight: 600;

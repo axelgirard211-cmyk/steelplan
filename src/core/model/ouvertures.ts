@@ -1,6 +1,8 @@
 import { decimal } from '../math/nombre';
 import type { SteelGradeId } from '../catalog/types';
 import { buildingLength, roofZ, type GridParams } from './grid';
+import { tropCourte } from './longueurs';
+import { PLAFONDS } from './plafonds';
 
 /**
  * OUVERTURES DE FAÇADE — portails, portes et châssis.
@@ -111,6 +113,11 @@ export function refusOuverture(
   if (o.largeur <= 0 || o.hauteur <= 0) {
     return 'largeur et hauteur doivent être positives';
   }
+  const courte =
+    tropCourte('la largeur', o.largeur, 100, PLAFONDS.entraxe) ??
+    tropCourte('la hauteur', o.hauteur, 100, PLAFONDS.hauteur) ??
+    tropCourte('l’allège', o.allege, 10, PLAFONDS.hauteur);
+  if (courte) return courte;
   if (o.position < 0 || o.position + o.largeur > L) {
     return (
       `déborde de la façade : ${decimal(o.position / 1000, 2)} à ` +

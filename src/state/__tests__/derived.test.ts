@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PROJECT } from '../../core/model/defaults';
 import type { ProjectParams } from '../../core/model/project';
+import { isValid, validateProject } from '../../core/model/validate';
 import { checksReport, projetEffectif, structuralModel } from '../derived';
 import { useProjectStore } from '../store';
 
@@ -19,6 +20,9 @@ const avec = (grid: Partial<ProjectParams['grid']>): ProjectParams => ({
   grid: { ...DEFAULT_PROJECT.grid, ...grid },
 });
 
+/** Acceptés par la validation, et trop petits pour que toutes les pièces y trouvent leur place. */
+const aLEtroit: ProjectParams[] = [avec({ span: 3600 }), avec({ baySpacing: 1000 }), avec({ eaveHeight: 1500 })];
+
 describe('dérivation du modèle face aux saisies invalides', () => {
   it('ne lève JAMAIS, quelle que soit la saisie', () => {
     const absurdes: ProjectParams[] = [
@@ -28,12 +32,17 @@ describe('dérivation du modèle face aux saisies invalides', () => {
       avec({ baySpacing: 0 }),
       avec({ eaveHeight: 0 }),
       avec({ span: Number.NaN }),
-      avec({ span: 1 }), // valide pour la validation, dégénéré pour la géométrie
+      avec({ span: 1 }),
+      ...aLEtroit,
     ];
     for (const p of absurdes) {
       expect(() => structuralModel(p), JSON.stringify(p.grid)).not.toThrow();
       expect(() => checksReport(p), JSON.stringify(p.grid)).not.toThrow();
     }
+  });
+
+  it('génère vraiment les bâtiments les plus étroits : la validation les laisse passer', () => {
+    for (const p of aLEtroit) expect(isValid(validateProject(p)), JSON.stringify(p.grid)).toBe(true);
   });
 
   it('garde le DERNIER ÉTAT VALIDE pendant une saisie fautive', () => {

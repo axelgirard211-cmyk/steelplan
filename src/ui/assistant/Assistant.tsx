@@ -145,11 +145,12 @@ export function Assistant({
         {n === 2 && <EtapeOssature p={p} maj={maj} />}
         {n === 3 && <EtapeCharges p={p} maj={maj} />}
         {n === 4 && <Recapitulatif p={p} dimensionnerAuto={dimensionnerAuto} setDimensionnerAuto={setDimensionnerAuto} />}
+      </div>
 
-        {/* Région toujours présente : l'apparition d'une erreur est annoncée. */}
-        <div role="alert">
+      {/* Région toujours présente : l'apparition d'une erreur est annoncée. Hors du corps, qui défile. */}
+      <div role="alert" className="assistant-erreurs">
         {bloquantes.length > 0 && (
-          <ul className="anomalies" style={{ marginTop: 10 }}>
+          <ul className="anomalies">
             {bloquantes.map((i) => (
               <li key={i.path + i.message} className="erreur">
                 <span className="rubrique">{rubriqueDe(i.path)}</span>
@@ -163,7 +164,6 @@ export function Assistant({
             Dimensionnement impossible : {echec}. Décochez « Dimensionner automatiquement » pour créer le projet avec les profils du gabarit.
           </p>
         )}
-        </div>
       </div>
 
       {n === ETAPES.length - 1 && travauxEnCours > 0 && (

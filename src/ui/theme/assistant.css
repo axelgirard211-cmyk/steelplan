@@ -1,7 +1,16 @@
 /* ---- Assistant de démarrage ---- */
 
+/*
+ * Même hauteur à toutes les étapes, celle de la première : « Suivant » reste sous la
+ * souris, et l'étape défile au-dessus de lui quand l'écran est petit. ⚠ Le bouton montait
+ * et descendait de douze centimètres d'un clic à l'autre ; sur un téléphone, il fallait
+ * faire défiler les cinq gabarits pour le trouver.
+ */
 .dialogue.large {
+  display: flex;
+  flex-direction: column;
   width: min(880px, 100%);
+  height: min(728px, calc(100vh - 48px));
 }
 
 .assistant-etapes {
@@ -55,7 +64,19 @@
 }
 
 .assistant-corps {
-  min-height: 320px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Une longue liste d'erreurs défile aussi, sans pousser les boutons hors de l'écran. */
+.assistant-erreurs {
+  max-height: 30%;
+  overflow-y: auto;
+}
+
+.assistant-erreurs > * {
+  margin: 10px 0 0;
 }
 
 /* Le titre d'une fiche garde ici la marge qu'il a partout ailleurs. */

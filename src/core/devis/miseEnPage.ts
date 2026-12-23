@@ -37,7 +37,7 @@ export function pagesDevis(d: Devis, volume: ((s: DrawScene, zone: Bbox) => void
   const logo = entete(c, d);
   adresses(c, d);
   presentation(c, d, volume);
-  tableauDesLots(c, d, 'Prix', d.lots);
+  tableauDesLots(c, d, 'Prix', d.lots, hauteurDesTotaux(d));
   totaux(c, d);
   if (d.options.length > 0) tableauDesLots(c, d, 'Options, non comprises dans le total', d.options);
   enumeration(c, 'Non compris dans le prix', d.nonCompris);
@@ -172,7 +172,11 @@ function presentation(c: Composition, d: Devis, volume: ((s: DrawScene, zone: Bb
 /** Bords droits des colonnes chiffrées, de la droite vers la gauche. */
 const COL = { montant: DROITE - 2, prix: DROITE - 30, unite: DROITE - 53, quantite: DROITE - 62 } as const;
 
-function tableauDesLots(c: Composition, d: Devis, titre: string, lots: readonly LotDuDevis[]): void {
+/** Un dernier lot plus haut que cela se coupe : seule sa dernière ligne suit le total (mm). */
+const LOT_ENTIER = 60;
+
+/** `suivi` : hauteur de ce qui vient sous le tableau et ne se sépare pas de sa dernière ligne (mm). */
+function tableauDesLots(c: Composition, d: Devis, titre: string, lots: readonly LotDuDevis[], suivi = 0): void {
   const finTexte = d.prixUnitaires ? COL.quantite - 20 : COL.montant - 28;
   const l = finTexte - GAUCHE - 2;
   const hLigne = (x: LigneDevis): number =>
@@ -206,12 +210,15 @@ function tableauDesLots(c: Composition, d: Devis, titre: string, lots: readonly 
       c.page();
       tete();
     };
-    suite(8 + hLigne(lot.lignes[0] as LigneDevis));
+    // ⚠ Seul en haut d'une page, le total ne s'additionnait plus : son dernier lot l'accompagne.
+    const dernier = i === lots.length - 1;
+    const entier = lot.lignes.reduce((h, x) => h + hLigne(x), 0);
+    suite(8 + (dernier && entier <= LOT_ENTIER ? entier + suivi : hLigne(lot.lignes[0] as LigneDevis)));
     c.s.texte(pt(GAUCHE + 2, c.y - CORPS), `${i + 1}. ${lot.titre}`, { hauteur: CORPS, gras: true });
     c.s.texte(pt(COL.montant, c.y - CORPS), argent(lot.montant), { hauteur: CORPS, gras: true, ancrage: 'droite' });
     c.y -= CORPS * INTERLIGNE + 0.8;
-    for (const x of lot.lignes) {
-      suite(hLigne(x));
+    for (const [k, x] of lot.lignes.entries()) {
+      suite(hLigne(x) + (dernier && k === lot.lignes.length - 1 ? suivi : 0));
       const y0 = c.y;
       if (d.prixUnitaires) {
         const cel = (xx: number, t: string): void => {
@@ -232,21 +239,27 @@ function tableauDesLots(c: Composition, d: Devis, titre: string, lots: readonly 
   c.y -= 2;
 }
 
-function totaux(c: Composition, d: Devis): void {
-  const t = d.totaux;
-  const sansTva = t.tva === null;
-  const lignes: [string, string][] = [
+/** Ce qui s'écrit au-dessus du total : remise, hors taxe et TVA. */
+function sousTotaux({ totaux: t }: Devis): [string, string][] {
+  return [
     ...(t.remise
       ? ([
           ['Total HT avant remise', argent(t.lots)],
           [`Remise ${taux(t.remise.taux)}`, `- ${argent(t.remise.montant)}`],
         ] as [string, string][])
       : []),
-    ...(sansTva ? [] : ([['Total HT', argent(t.netHt)], [`TVA ${taux(t.tva?.taux ?? 0)}`, argent(t.tva?.montant ?? 0)]] as [string, string][])),
+    ...(t.tva === null ? [] : ([['Total HT', argent(t.netHt)], [`TVA ${taux(t.tva.taux)}`, argent(t.tva.montant)]] as [string, string][])),
   ];
+}
+
+const hauteurDesTotaux = (d: Devis): number => sousTotaux(d).length * CORPS * INTERLIGNE + 14;
+
+function totaux(c: Composition, d: Devis): void {
+  const t = d.totaux;
+  const sansTva = t.tva === null;
   const pas = CORPS * INTERLIGNE;
-  c.reserver(lignes.length * pas + 14);
-  for (const [cle, valeur] of lignes) {
+  c.reserver(hauteurDesTotaux(d));
+  for (const [cle, valeur] of sousTotaux(d)) {
     c.s.texte(pt(DROITE - 42, c.y - CORPS), cle, { hauteur: CORPS, ancrage: 'droite' });
     c.s.texte(pt(COL.montant, c.y - CORPS), valeur, { hauteur: CORPS, ancrage: 'droite' });
     c.y -= pas;
