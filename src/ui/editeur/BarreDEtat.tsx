@@ -29,7 +29,7 @@ function aQuelleEchelle(session: Session, v: Visee2d | null): string {
   const { sheet, regle } = session.planche();
   const { demande } = session.lire();
   const { echelle, sansEchelle } = v ? regle.annonce(demande?.lieu ?? demande?.base ?? v.p) : sheet;
-  return sansEchelle ? 'Vue sans échelle' : `Échelle 1:${enMm(echelle)}`;
+  return sansEchelle ? 'Sans échelle' : `Échelle 1:${enMm(echelle)}`;
 }
 
 export const BarreDEtat = forwardRef<Etat, { session: Session }>(function BarreDEtat({ session }, ref) {

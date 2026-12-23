@@ -37,6 +37,18 @@ describe('sur un vrai dossier', () => {
     e.clic(trou.c.x + 20, trou.c.y + 20);
     expect(lu(e)).toBe(`Ø${platine?.holes[0]?.d}`);
   });
+
+  it('ce que l’on cote sur la perspective d’une pièce prévient qu’elle n’est pas à l’échelle', () => {
+    const s = dossier.find((x) => x.kind === 'fabrication') as Sheet;
+    const vue = s.scene.vues.find((v) => v.sansEchelle) as { de: number };
+    const arete = s.scene.entities.slice(vue.de).find((x) => x.kind === 'ligne') as Extract<DrawEntity, { kind: 'ligne' }>;
+    const e = essai(s);
+    e.tape('COT', `#${arete.a.x};${arete.a.y}`, `#${arete.b.x};${arete.b.y}`);
+    expect(e.journal()).toMatch(/pas à l’échelle/);
+    e.s.echapper();
+    e.tape('DI', `#${arete.a.x};${arete.a.y}`, `#${arete.b.x};${arete.b.y}`);
+    expect(e.journal()).toMatch(/Distance : cette vue n’est pas à l’échelle/);
+  });
 });
 
 describe('ce que l’on tape', () => {

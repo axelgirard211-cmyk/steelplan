@@ -88,7 +88,9 @@ export function* mesurer(poste: Poste): Commande {
   if (a.type !== 'point') return;
   const b = yield* point(poste, { invite: 'Distance — second point', base: a.p, apercu: (v) => ({ aides: [[a.p, v.p]], texte: `${mm(distance(poste, a.p, v.p))} mm` }) });
   if (b.type !== 'point') return;
-  const { x, y } = poste.planche().regle.chemin(a.p, b.p);
+  const { regle } = poste.planche();
+  if (regle.annonce(a.p).sansEchelle) return poste.dire(`Distance : cette vue n’est pas à l’échelle. ${mm(ecart(a.p, b.p))} mm sur le papier.`);
+  const { x, y } = regle.chemin(a.p, b.p);
   const angle = (Math.atan2(b.p.y - a.p.y, b.p.x - a.p.x) * 180) / Math.PI;
   poste.dire(`Distance ${mm(Math.hypot(x, y))} mm — ΔX ${mm(x)}, ΔY ${mm(y)}, angle ${mm(angle)}°, ${mm(ecart(a.p, b.p))} mm sur le papier.`);
 }

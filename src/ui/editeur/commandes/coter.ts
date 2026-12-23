@@ -19,6 +19,11 @@ function* demanderLeTexte(e: Annotation): Dialogue<string> {
   return (yield* texte({ invite: `Cote — texte à inscrire [Entrée pour garder la mesure, ${mesure}]` })) ?? '';
 }
 
+/** ⚠ Une perspective n'a pas d'échelle : ce que l'on y cote ne vaudrait rien à l'atelier. */
+function prevenir(poste: Poste, nom: string, p: Pt): void {
+  if (poste.planche().regle.annonce(p).sansEchelle) poste.dire(`⚠ ${nom} : cette vue n’est pas à l’échelle. Le chiffre y est en millimètres de papier : imposez le texte.`);
+}
+
 /* ---------------- Longueurs ---------------- */
 
 /** Horizontale, verticale, ou dans l'alignement de ses deux points ; `null` : selon l'endroit où l'on pose la ligne. */
@@ -72,6 +77,7 @@ function* longueur(poste: Poste, nom: string, depart: Sens): Commande {
   const o = yield* origines(poste, nom);
   if (!o) return;
   const [a, b] = o;
+  prevenir(poste, nom, a);
   let sens = depart;
   let impose = '';
   const sur = (p: Pt): CoteDessin => poste.planche().regle.mesurer(coteEntre(a, b, sens ?? sensMontre(a, b, p), p, impose));
@@ -146,6 +152,7 @@ function* rayon(poste: Poste, nom: string, diametre: boolean): Commande {
   const { source } = o.objet;
   const { c, r, reel } = source as { readonly c: Pt; readonly r: number; readonly reel?: number };
   const echelle = poste.planche().regle.de(source);
+  prevenir(poste, nom, o.p);
   let impose = '';
   const sur = (vers: Pt): CoteDeRayon => ({ kind: 'cote-rayon', c, r, ...(reel === undefined ? {} : { reel }), vers, diametre, texte: impose, layer: 'cotation', echelle });
   for (;;) {

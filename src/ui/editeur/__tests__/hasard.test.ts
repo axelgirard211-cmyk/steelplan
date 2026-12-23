@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { plancheAVues } from '../../../core/drawing/__tests__/plancheAVues';
 import { appliquerRetouches, type RetouchesDePlanche } from '../../../core/drawing/retouches';
 import { pt, type DrawEntity } from '../../../core/drawing/scene';
 import type { Sheet } from '../../../core/drawing/sheet';
@@ -54,8 +55,8 @@ function dessin(): DrawEntity[] {
 function mener(graine: number, combien: number): { readonly e: Essai; readonly trace: string[] } {
   const r = alea(graine * 7919);
   const un = <T,>(l: readonly T[]): T => l[Math.floor(r() * l.length)] as T;
-  const planches: readonly Sheet[] = [feuille(dessin(), 20, 'un'), feuille([cadre(20, 20, 60, 40)], 5, 'deux')];
-  const e = essai(planches[0] as Sheet);
+  const planches: readonly Sheet[] = [feuille(dessin(), 20, 'un'), feuille([cadre(20, 20, 60, 40)], 5, 'deux'), plancheAVues('trois')];
+  const e = essai(un(planches));
   const trace: string[] = [];
   /** Un pointeur mené là, vu comme l'écran le verrait. */
   const vise = (): Visee2d => {
@@ -66,7 +67,7 @@ function mener(graine: number, combien: number): { readonly e: Essai; readonly t
     return viseeDe(e.planche(), demande, { p: pres, k: 0.2, doigt: r() < 0.1, maj: r() < 0.1, verrou: null }, { ortho, accrochage });
   };
   for (let i = 0; i < combien; i++) {
-    if (r() < 0.08) e.s.ouvrir(un(planches));
+    if (r() < 0.12) e.s.ouvrir(un(planches));
     const { objets } = e.planche();
     e.s.choisir(Array.from({ length: Math.floor(r() * 4) }, () => (objets.length > 0 ? un(objets).cle : '')));
     if (r() < 0.1) e.s.copierAuPressePapiers();
@@ -118,7 +119,6 @@ describe('commandes des planches menées au hasard', () => {
     expect(e.depot.faites().length, trace.join(' > ')).toBeGreaterThan(5);
     // Et l'on revient au départ, retouche par retouche.
     while (e.depot.annuler() !== null);
-    expect(e.depot.retouches('un')).toBeUndefined();
-    expect(e.depot.retouches('deux')).toBeUndefined();
+    for (const id of ['un', 'deux', 'trois']) expect(e.depot.retouches(id)).toBeUndefined();
   });
 });
