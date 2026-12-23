@@ -62,7 +62,7 @@ ne vaut que pour la vue principale : s'y fier donnait Ø44 à un trou de 22 dans
 - `core/drawing/regle.ts` est seul à passer du papier au millimètre vrai : distances, cotes, rayons, valeurs tapées. Un
   point appartient à la vue qui l'entoure, sinon à la plus proche.
 - Un objet sorti de sa vue garde son échelle ; collé dans une autre, il prend la sienne, à taille réelle égale.
-- Une perspective n'a pas d'échelle : la cote y est refusée en vrais millimètres, et le dit.
+- Une perspective n'a pas d'échelle : une cote y compte des millimètres de papier, et la ligne de commande prévient.
 - `chaqueCote.test.ts` relit avec cette règle toutes les cotes et tous les trous des plans types. Une vue nouvelle qui
   oublierait de s'enregistrer y échoue.
 
