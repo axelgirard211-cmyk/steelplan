@@ -69,6 +69,61 @@
   border-radius: 0;
 }
 
+/* À droite de la vue : ce qu'on fait de la pièce choisie, sa fiche, et la légende. */
+.vue3d .fiche-selection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vue3d .fiche-selection > * {
+  flex: none;
+  margin: 0;
+}
+
+/* Les quatre actions tiennent sur une ligne, à côté de la barre de défilement. */
+.vue3d .actions-selection button {
+  flex: 1 0 auto;
+  padding-inline: 8px;
+}
+
+/*
+ * Fenêtre étroite : la vue prend toute la largeur, et les fiches passent dessous.
+ * À côté d'elles, sur une tablette en portrait, elle n'avait plus que la moitié de l'écran.
+ */
+@media (max-width: 760px), (max-width: 960px) and (orientation: portrait) {
+  .principal.vue3d {
+    overflow-y: auto;
+  }
+
+  .vue3d .scene-et-fiche {
+    flex: none;
+    flex-direction: column;
+  }
+
+  .vue3d .colonne-3d {
+    flex: none;
+    height: clamp(300px, 56vh, 640px);
+  }
+
+  .vue3d .fiche-selection {
+    width: auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+    align-items: start;
+    overflow: visible;
+  }
+
+  .vue3d .actions-selection {
+    grid-column: 1 / -1;
+  }
+
+  .vue3d .actions-selection button {
+    flex: none;
+    padding-inline: 14px;
+  }
+}
+
 /* ---- Cube de vues ---- */
 
 .orientation-3d {
@@ -137,6 +192,25 @@
   font-weight: 600;
   color: var(--texte);
   pointer-events: none;
+}
+
+/* Vue d'un téléphone : à sa taille ordinaire, le cube en cachait le tiers. */
+@container (max-width: 480px) {
+  .orientation-3d {
+    align-items: flex-end;
+    top: 6px;
+    right: 6px;
+  }
+
+  .cube-3d {
+    margin: 0 0 -45px -45px;
+    transform: scale(0.62);
+    transform-origin: top right;
+  }
+
+  .cube-3d-face span {
+    font-size: 16px;
+  }
 }
 
 .boutons-3d {

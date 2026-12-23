@@ -206,14 +206,6 @@ a {
   .principal {
     padding: 12px;
   }
-
-  .fiche-selection {
-    width: auto;
-  }
-
-  .scene-et-fiche {
-    flex-direction: column;
-  }
 }
 
 /*

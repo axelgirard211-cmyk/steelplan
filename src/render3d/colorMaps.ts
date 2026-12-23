@@ -39,7 +39,7 @@ export const ROLE_LABELS: Readonly<Record<MemberRole, string>> = {
   diagonale: 'Diagonales',
   contreventement: 'Contreventements',
   lierne: 'Liernes',
-  attache: 'Cornières d’attache',
+  attache: 'Échantignolles',
   equerre: 'Équerres de lisse',
   libre: 'Barres libres',
 };

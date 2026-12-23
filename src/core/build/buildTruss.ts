@@ -232,15 +232,15 @@ function ferme(out: Member[], p: ProjectParams, x: number, i: number, file: stri
   const onglet = (q: Vec3, versSoi: Vec3, versVoisin: Vec3): CutPlane =>
     miterCut(q, normalize(versSoi), normalize(versVoisin));
   if (g.roofType === 'monopente') {
-    emettre(`${i}-MS`, 'membrure-sup', t.topChordProfile, rive(T0, sub(TN, T0)), TN, `${file} — arbalétrier`);
+    emettre(`${i}-MS`, 'membrure-sup', t.topChordProfile, rive(T0, sub(TN, T0)), TN, `${file} — membrure supérieure`);
   } else {
     const F = noeud(T, iFaitage);
     const G0 = rive(T0, sub(F, T0));
     const D0 = rive(TN, sub(F, TN));
-    emettre(`${i}-MSG`, 'membrure-sup', t.topChordProfile, G0, F, `${file} — arbalétrier gauche`, {
+    emettre(`${i}-MSG`, 'membrure-sup', t.topChordProfile, G0, F, `${file} — membrure supérieure gauche`, {
       coupes: { fin: onglet(F, sub(G0, F), sub(D0, F)) },
     });
-    emettre(`${i}-MSD`, 'membrure-sup', t.topChordProfile, F, D0, `${file} — arbalétrier droit`, {
+    emettre(`${i}-MSD`, 'membrure-sup', t.topChordProfile, F, D0, `${file} — membrure supérieure droite`, {
       coupes: { debut: onglet(F, sub(D0, F), sub(G0, F)) },
     });
   }
@@ -254,18 +254,18 @@ function ferme(out: Member[], p: ProjectParams, x: number, i: number, file: stri
   const profilPoteau = pignon && p.frame.distinctGableFrame ? p.frame.gableColumnProfile : p.frame.columnProfile;
   const appui = getProfile(profilPoteau).h / 2;
   if (t.straightTie || g.roofType === 'monopente') {
-    emettre(`${i}-MI`, 'membrure-inf', t.bottomChordProfile, B[0] as Vec3, noeud(B, N), `${file} — entrait`, {
+    emettre(`${i}-MI`, 'membrure-inf', t.bottomChordProfile, B[0] as Vec3, noeud(B, N), `${file} — membrure inférieure`, {
       ebout: { debut: -appui, fin: -appui },
     });
   } else {
     const F = noeud(B, iFaitage);
     const B0 = B[0] as Vec3;
     const BN = noeud(B, N);
-    emettre(`${i}-MIG`, 'membrure-inf', t.bottomChordProfile, B0, F, `${file} — entrait gauche`, {
+    emettre(`${i}-MIG`, 'membrure-inf', t.bottomChordProfile, B0, F, `${file} — membrure inférieure gauche`, {
       ebout: { debut: -appui, fin: 0 },
       coupes: { fin: onglet(F, sub(B0, F), sub(BN, F)) },
     });
-    emettre(`${i}-MID`, 'membrure-inf', t.bottomChordProfile, F, BN, `${file} — entrait droit`, {
+    emettre(`${i}-MID`, 'membrure-inf', t.bottomChordProfile, F, BN, `${file} — membrure inférieure droite`, {
       ebout: { debut: 0, fin: -appui },
       coupes: { debut: onglet(F, sub(BN, F), sub(B0, F)) },
     });
