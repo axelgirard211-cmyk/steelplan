@@ -9,7 +9,7 @@ import { courseDeTete } from '../../build/secondaire/facades';
 import type { ProjectParams } from '../../model/project';
 import { designationBoulon, fbRd, fvRd } from '../boulons';
 import { resistanceParMm } from '../soudures';
-import type { AppuiPotelet } from '../types';
+import type { PiedDeFacade } from '../types';
 import { assembler, verif, type AssemblageCheck } from './types';
 
 /**
@@ -91,7 +91,7 @@ export function releverCourses(
 export function verifierTetesDePotelets(
   p: ProjectParams,
   model: StructuralModel,
-  appuis: readonly AppuiPotelet[],
+  appuis: readonly PiedDeFacade[],
   courses: ReadonlyMap<string, CoursePotelet> = new Map(),
 ): AssemblageCheck[] {
   const bolt = p.connections.gusset.bolt;

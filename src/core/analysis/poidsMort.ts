@@ -36,7 +36,10 @@ export interface PoidsMort {
 /** Une pièce à moins d'un mètre d'une paroi en fait partie. */
 const PRES = 1_000;
 
-/** Barres dont le calcul applique déjà le poids propre, et barres libres, sans rôle connu. */
+/**
+ * Barres dont le calcul applique déjà le poids propre — un chevêtre descend par ses
+ * montants —, et barres libres, sans rôle connu.
+ */
 const A_PART: ReadonlySet<MemberRole> = new Set<MemberRole>([
   'poteau',
   'traverse',
@@ -46,6 +49,7 @@ const A_PART: ReadonlySet<MemberRole> = new Set<MemberRole>([
   'montant',
   'diagonale',
   'potelet',
+  'chevetre',
   'libre',
 ]);
 const EN_TOITURE: ReadonlySet<MemberRole> = new Set<MemberRole>(['panne', 'lierne', 'attache']);
@@ -78,7 +82,11 @@ export function poidsMort(p: ProjectParams, model: StructuralModel): PoidsMort {
     if (A_PART.has(m.role)) continue;
     kg[EN_TOITURE.has(m.role) ? 'toiture' : zone(midPoint(m))] += memberMassKg(m);
   }
-  for (const pl of model.plates) kg[(TOLES_DU_PORTIQUE.has(pl.kind) ? zoneDuPortique : zone)(pl.origin)] += plateMassKg(pl);
+  const chevetres = new Set(model.members.filter((m) => m.role === 'chevetre').map((m) => m.id));
+  for (const pl of model.plates) {
+    if (chevetres.has(pl.porteur ?? '')) continue;
+    kg[(TOLES_DU_PORTIQUE.has(pl.kind) ? zoneDuPortique : zone)(pl.origin)] += plateMassKg(pl);
+  }
   for (const h of model.haunches) kg[zoneDuPortique(h.root)] += haunchMassKg(h);
 
   // La couverture est dans la charge permanente saisie ; le bardage n'est saisi nulle part.

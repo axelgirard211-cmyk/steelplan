@@ -26,7 +26,7 @@ import { designationDesPieds, sheetsScellement } from './fondationsScellement';
 export function sheetsFondations(model: StructuralModel, p: ProjectParams, rapport: ChecksReport, opts: FondationsOptions): Sheet[] {
   const types = scellements(model, p);
   if (types.length === 0) return [];
-  return [sheetImplantation(model, p, types, opts), ...sheetsScellement(types, p, opts), ...sheetsDescenteDeCharges(model, p, rapport, opts)];
+  return [sheetImplantation(model, p, types, opts), ...sheetsScellement(types, p, opts), ...sheetsDescenteDeCharges(model, rapport, opts)];
 }
 
 export interface FondationsOptions {

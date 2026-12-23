@@ -73,10 +73,10 @@ describe('plan d’assemblage d’un montant en U', () => {
   const textes = (planche?.scene.entities ?? []).flatMap((e) => (e.kind === 'texte' ? [e.texte] : []));
 
   it('cote sa platine depuis le dos de l’âme, qu’on touche', () => {
-    // 260 de large, percée à 84 de son milieu : « 130, 84, 84, 130 » partait du centre de
-    // gravité, à 22,7 mm du dos, que rien ne marque sur la barre.
+    // Elle le déborde de 10 vers le passage, et ses deux tiges tombent à 41 et 139 du côté du
+    // bardage. Partir du centre de gravité, à 22,7 mm du dos, ne se retrouve pas sur la barre.
     expect(textes).toContain('VUES DE BOUT ET COUPES — cotes depuis le dos de l’âme');
-    for (const t of ['107', '61', '153']) expect(textes, t).toContain(t);
+    for (const t of ['10', '41', '139', '190']) expect(textes, t).toContain(t);
   });
 
   it('le dit dans ses notes', () => {

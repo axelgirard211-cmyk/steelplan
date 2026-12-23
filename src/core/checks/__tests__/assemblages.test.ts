@@ -279,7 +279,7 @@ describe('attaches de tête de potelet', () => {
   const tete = R.assemblages.find((a) => a.id === 'tete-PT1');
 
   it('reprend la réaction de tête : celle du pied, même vent', () => {
-    const pied = R.piedsPotelets.find((a) => a.mark === 'PT1');
+    const pied = R.piedsDeFacade.find((a) => a.mark === 'PT1');
     expect(tete?.sollicitations).toContain((pied?.v ?? 0).toFixed(1).replace('.', ','));
   });
 

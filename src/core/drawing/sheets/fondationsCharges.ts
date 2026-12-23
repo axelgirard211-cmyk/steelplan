@@ -1,10 +1,8 @@
 import type { StructuralModel } from '../../build/types';
-import { piedsDuBatiment } from '../../bom/scellements';
 import { groupesDAppuis, listeDeReperes, MOMENT_NUL, type GroupeDAppuis, type Torseur } from '../../checks/fondations';
 import { souleve } from '../../checks/reactions';
 import type { ChecksReport } from '../../checks/types';
 import { decimal } from '../../math/nombre';
-import type { ProjectParams } from '../../model/project';
 import { fleche } from '../dimension';
 import { fenetreDe, type CartoucheData } from '../layout';
 import { couperEnLignes } from '../metriques';
@@ -25,15 +23,15 @@ import { bordsDesColonnes, dessinerTableau, HAUTEUR_LIGNE, HAUTEUR_TETE, type Co
  * ⚠ Aucun pied ne manque en silence : le tableau s'arrêtait quand la feuille
  * était pleine, et un bâtiment de huit travées perdait ses derniers poteaux.
  */
-export function sheetsDescenteDeCharges(model: StructuralModel, p: ProjectParams, rapport: ChecksReport, opts: { readonly meta: CartoucheData['meta'] }): Sheet[] {
+export function sheetsDescenteDeCharges(model: StructuralModel, rapport: ChecksReport, opts: { readonly meta: CartoucheData['meta'] }): Sheet[] {
   if (rapport.reactions.length === 0) return [];
   const k = new Curseur(fenetreDe('A3'));
   const groupes = groupesDAppuis(rapport.reactions);
   const moment = groupes.some((g) => [...g.actions, ...g.enveloppe].some((t) => Math.abs(t.m) >= MOMENT_NUL));
   parAction(k, groupes, moment);
   enveloppes(k, groupes, moment);
-  coteACote(k, potelets(model, rapport), palees(rapport));
-  notes(k, model, p, rapport, moment);
+  coteACote(k, piedsDeFacade(model, rapport), palees(rapport));
+  notes(k, rapport, moment);
   return planchesDe(k, 'fondations-charges', 'Descente de charges', opts.meta, 'fondations');
 }
 
@@ -81,13 +79,15 @@ interface Tableau {
   readonly lignes: readonly (readonly string[])[];
 }
 
-/** Pieds de potelets : le poids descend, le vent de pignon pousse dans les deux sens. */
-function potelets(model: StructuralModel, rapport: ChecksReport): Tableau {
+/** Potelets et montants d'ouverture : le poids descend, le vent de façade pousse dans les deux sens. */
+function piedsDeFacade(model: StructuralModel, rapport: ChecksReport): Tableau {
+  const potelets = rapport.piedsDeFacade.some((a) => a.role === 'potelet');
+  const montants = rapport.piedsDeFacade.some((a) => a.role === 'chevetre');
   return {
-    titre: 'Pieds de potelets',
+    titre: `Pieds de ${[...(potelets ? ['potelets'] : []), ...(montants ? ['montants d’ouverture'] : [])].join(' et de ')}`,
     colonnes: [{ titre: 'Pieds', poids: 30 }, nombre('Nombre'), nombre('G : N (kN)', 13), nombre('W : V (kN)', 13), nombre('ELU : N (kN)', 14), nombre('ELU : V (kN)', 14), { titre: 'Combinaison', poids: 34 }],
-    lignes: rapport.piedsPotelets.map((a) => {
-      const pieces = model.members.filter((m) => m.role === 'potelet' && m.mark === a.mark);
+    lignes: rapport.piedsDeFacade.map((a) => {
+      const pieces = model.members.filter((m) => m.role === a.role && m.mark === a.mark);
       return [[...new Set(pieces.map((m) => m.assemblage || m.mark))].sort().join(', '), String(pieces.length), kN(a.poids), alterne(a.ventSeul), kN(a.n), alterne(a.v), a.combinaison];
     }),
   };
@@ -135,11 +135,10 @@ function coteACote(k: Curseur, gauche: Tableau, droite: Tableau): void {
 const CROQUIS = { largeur: 86, hauteur: 38 } as const;
 
 /** Signes, soulèvement, et ce que le tableau ne couvre pas. */
-function notes(k: Curseur, model: StructuralModel, p: ProjectParams, rapport: ChecksReport, moment: boolean): void {
+function notes(k: Curseur, rapport: ChecksReport, moment: boolean): void {
   const tires = rapport.reactions.filter(souleve).map((a) => a.repere);
   // Par zones, le vent de pignon charge aussi les portiques ; saisi, il n'y souffle que de travers.
   const pignons = (rapport.reactions[0]?.elementaires ?? []).map((e) => e.combinaison).filter((c) => c.startsWith('W (pignon'));
-  const montants = [...new Set(piedsDuBatiment(model, p).filter((q) => q.porteur.role === 'chevetre').map((q) => q.repere))];
   const phrases = [
     tires.length > 0
       ? `Soulèvement : ${listeDeReperes(tires)}. Le poids du massif et l’ancrage doivent l’équilibrer.`
@@ -154,7 +153,6 @@ function notes(k: Curseur, model: StructuralModel, p: ProjectParams, rapport: Ch
       : []),
     'Le défaut d’aplomb des poteaux (EN 1993-1-1 § 5.3.2) est compris dans l’enveloppe ELU ; il ne figure pas dans les actions seules.',
     'Poids des massifs, longrines, terres et dallage non compris.',
-    ...(montants.length > 0 ? [`Montants d’ouverture ${montants.join(', ')} : leurs efforts ne sont pas calculés, à évaluer avec le vent sur l’ouverture.`] : []),
   ];
   const { min, max } = k.fenetre;
   const largeur = max.x - min.x - CROQUIS.largeur - 8;

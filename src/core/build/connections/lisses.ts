@@ -28,7 +28,6 @@ export function attachesDeLisses(
   ajouter: (memberId: string, h: Hole[]) => void,
 ): Map<string, string> {
   const porteurs = new Map<string, string>();
-  if (!p.secondary.rails.enabled) return porteurs;
   const bolt = p.connections.secondaryBolt;
 
   const appuis = members.filter((m) => m.role === 'poteau' || m.role === 'potelet');

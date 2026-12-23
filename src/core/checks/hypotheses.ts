@@ -2,9 +2,11 @@ import { decimal } from '../math/nombre';
 import { hypothesesClimat } from '../climat/index';
 import type { StructuralModel } from '../build/types';
 import type { ProjectParams } from '../model/project';
+import type { ActionIntensities } from '../analysis/loadCases';
 import type { PoidsMort } from '../analysis/poidsMort';
 import type { SensibiliteSecondOrdre } from '../analysis/secondOrdre';
 import { kFlambementPlan } from './buckling';
+import { hypothesesDesOuvertures } from './chevetres';
 import { hypothesesFroid } from './froid';
 
 /**
@@ -19,6 +21,7 @@ export function hypotheses(
   p: ProjectParams,
   model: StructuralModel,
   poids: PoidsMort,
+  q: ActionIntensities,
   sens: SensibiliteSecondOrdre | null = null,
 ): string[] {
   const pied = p.frame.baseFixity === 'encastre' ? 'encastrés' : 'articulés';
@@ -80,6 +83,7 @@ export function hypotheses(
   }
 
   h.push(
+    ...hypothesesDesOuvertures(p, q),
     'Interaction flambement + flexion : EN 1993-1-1 § 6.3.3, équations 6.61 et 6.62 avec les ' +
       'facteurs kyy, kyz, kzy, kzz de l’annexe B (méthode 2). Cmy est tiré du diagramme de ' +
       'moment des poteaux et traverses (tableau B.3), 0,95 pour les pannes et lisses ; Cmz et ' +
