@@ -3,9 +3,11 @@ import { frameStations } from '../model/grid';
 import { lettreDeCoupe } from './coupeRepere';
 import type { ProjectParams } from '../model/project';
 import { sheetDebit } from './sheets/debit';
+import { sheetsJarrets } from './sheets/jarret';
 import { sheetsCalepinage } from './sheets/calepinage';
 import { calepiner } from '../bom/calepinage';
 import { imbriquer } from '../bom/imbrication';
+import { jarretsHorsProfil } from '../bom/jarrets';
 import { sheetsTolerie } from './sheets/tolerie';
 import { sheetsCommande } from './sheets/commande';
 import { sheetsPeinture } from './sheets/peinture';
@@ -170,11 +172,12 @@ export function buildSheets(
    */
   const calepinage = calepiner(model, p.atelier);
   const imbrication = imbriquer(model, p.atelier);
-  if (bom) sheets.push(...sheetsCommande(calepinage, imbrication, bom.bolts, model.stats.massKg, p.meta));
+  if (bom) sheets.push(...sheetsCommande(calepinage, imbrication, bom.bolts, model.stats.massKg, p.meta, jarretsHorsProfil(model)));
   sheets.push(...sheetsCalepinage(calepinage, { meta: p.meta }));
   for (const { membre, quantite } of pieces) {
     sheets.push(sheetDebit(membre, { ...sansNumero, quantite }));
   }
+  sheets.push(...sheetsJarrets(model, p.atelier.traitDeScie, sansNumero));
   // La tôlerie découpe les platines avant que l'assemblage ne les soude.
   if (model.plates.length > 0) {
     sheets.push(...sheetsTolerie(imbrication, model.plates, p.meta));

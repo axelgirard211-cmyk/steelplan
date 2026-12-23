@@ -1,3 +1,4 @@
+import { jarretsParRepere } from '../core/bom/jarrets';
 import type { StructuralModel } from '../core/build/types';
 import { piecesDeDebit } from '../core/drawing/sheets/element';
 import type { ProjectMeta } from '../core/model/project';
@@ -23,7 +24,10 @@ export interface Archive {
 }
 
 export function lotDstvDuModele(model: StructuralModel, meta: ProjectMeta): LotDstv {
-  return lotDstv(piecesDeDebit(model), { meta });
+  const lot = lotDstv(piecesDeDebit(model), { meta });
+  // ⚠ Les jarrets n'ont pas de fichier : le lot doit le dire, sinon l'atelier les croit partis à la machine.
+  const jarrets = jarretsParRepere(model).map(({ jarret }) => ({ mark: jarret.mark, raison: 'jarret, à tracer et à découper dans son profil' }));
+  return { ...lot, ecartes: [...lot.ecartes, ...jarrets] };
 }
 
 /** « LN1, LN2 (tige à fileter) ; CV1 (fente à scier) » : chaque raison une fois, avec ses repères. */

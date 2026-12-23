@@ -1,10 +1,12 @@
-import { decimal, enMetres } from '../../math/nombre';
+import { decimal, enMetres, milliers } from '../../math/nombre';
 import { getProfile } from '../../catalog/index';
 import { tauxDeChute, type CalepinageProfil } from '../../bom/calepinage';
 import type { ImbricationEpaisseur } from '../../bom/imbrication';
 import type { BoltLine } from '../../bom/index';
+import type { jarretsHorsProfil } from '../../bom/jarrets';
 import { roundMm } from '../../math/tolerance';
 import { fenetreDe, type CartoucheData } from '../layout';
+import { couperEnLignes } from '../metriques';
 import { pt } from '../scene';
 import type { Sheet } from '../sheet';
 import { Curseur, planchesDe, tableauAuFil } from './curseur';
@@ -75,6 +77,7 @@ export function sheetsCommande(
   boulons: readonly BoltLine[],
   masseNette: number,
   meta: CartoucheData['meta'],
+  horsProfil: ReturnType<typeof jarretsHorsProfil> = [],
 ): Sheet[] {
   const fenetre = fenetreDe('A3');
   const k = new Curseur(fenetre);
@@ -95,11 +98,21 @@ export function sheetsCommande(
         c.grade,
         barresDe(false).map(([l, n]) => `${n} × ${enMetres(l)}`).join(' + ') || '—',
         aLongueur.join(' + ') || '—',
-        String(roundMm(c.masseCommandee)),
+        milliers(c.masseCommandee),
         `${decimal(tauxDeChute(c) * 100, 1)} %`,
       ];
     }),
   );
+  if (horsProfil.length > 0) {
+    const lots = horsProfil.map(({ mark, nombre, profil }) => `${nombre} jarret${nombre > 1 ? 's' : ''} ${mark} (${profil})`);
+    const lignes = couperEnLignes(`Non commandés, plus hauts que leur profil et à reconstituer en tôle : ${lots.join(' ; ')}`, fenetre.max.x - fenetre.min.x, 2.2);
+    k.reserver(lignes.length * 3.6 + 4);
+    for (const ligne of lignes) {
+      k.s.texte(pt(fenetre.min.x, k.y), ligne, { hauteur: 2.2 });
+      k.y -= 3.6;
+    }
+    k.y -= 4;
+  }
   tableauAuFil(
     k,
     'TÔLES',
@@ -109,7 +122,7 @@ export function sheetsCommande(
       e.grade,
       `${e.longueur} × ${e.largeur}`,
       String(e.toles),
-      String(roundMm(e.masseCommandee)),
+      milliers(e.masseCommandee),
       e.horsFormat.length > 0 ? [...new Set(e.horsFormat)].join(', ') : '—',
     ]),
   );
@@ -124,14 +137,14 @@ export function sheetsCommande(
   const achete =
     barres.reduce((t, c) => t + c.masseCommandee, 0) + toles.reduce((t, e) => t + e.masseCommandee, 0);
   k.reserver(14);
-  k.s.texte(pt(fenetre.min.x, k.y), `Acier commandé : ${roundMm(achete)} kg — acier livré : ${roundMm(masseNette)} kg`, {
+  k.s.texte(pt(fenetre.min.x, k.y), `Acier commandé : ${milliers(achete)} kg — acier livré : ${milliers(masseNette)} kg`, {
     hauteur: 2.8,
     gras: true,
   });
   k.y -= 5;
   k.s.texte(
     pt(fenetre.min.x, k.y),
-    `Chutes et tombées : ${roundMm(achete - masseNette)} kg (${decimal(((achete - masseNette) / Math.max(1, achete)) * 100, 1)} %) — ` +
+    `Chutes et tombées : ${milliers(achete - masseNette)} kg (${decimal(((achete - masseNette) / Math.max(1, achete)) * 100, 1)} %) — ` +
       `boulonnerie : réserve de ${RESERVE_BOULONS * 100} % incluse`,
     { hauteur: 2.2 },
   );

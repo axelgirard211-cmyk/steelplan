@@ -399,6 +399,11 @@ function ficheTechnique(s: DrawScene, m: Member, quantite: number, fenetre: Bbox
       ? ([['Grugeages', `${m.notches.length}${m.notches[0]?.reason ? ` — ${m.notches[0].reason}` : ''}`]] as [string, string][])
       : []),
   ];
+  ecrireFiche(s, lignes, fenetre);
+}
+
+/** La fiche technique d'une pièce, rubrique par rubrique. */
+export function ecrireFiche(s: DrawScene, lignes: readonly (readonly [string, string])[], fenetre: Bbox): void {
   const x = fenetre.min.x + 18;
   let y = fenetre.max.y - 6;
   for (const [k, v] of lignes) {

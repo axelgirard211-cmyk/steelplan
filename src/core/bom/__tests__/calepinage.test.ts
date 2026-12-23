@@ -7,7 +7,7 @@ import { calepiner, calepinerProfil, tauxDeChute, type Coupe } from '../calepina
 const A = ATELIER_PAR_DEFAUT; // barres de 12 m, trait 3 mm, tombée 10 mm
 // Sans seuil d'abandon : pour vérifier le rangement lui-même, chute comprise.
 const SANS_SEUIL = { ...A, chuteMaxi: 1 };
-const coupe = (longueur: number, mark = 'X1'): Coupe => ({ mark, longueur, angleDebut: 0, angleFin: 0 });
+const coupe = (longueur: number, mark = 'X1'): Coupe => ({ mark, longueur });
 const n = (k: number, l: number): Coupe[] => Array.from({ length: k }, () => coupe(l));
 
 describe('calepinage — ce que la scie peut vraiment sortir d’une barre', () => {
@@ -86,6 +86,12 @@ describe('calepinage — ce que la scie peut vraiment sortir d’une barre', () 
     expect(long.aLongueur).toHaveLength(2);
   });
 
+  it('ne confond pas deux barres dont l’une donne deux jarrets et l’autre un seul, dans la même longueur', () => {
+    const jarret = (jarrets: 1 | 2): Coupe => ({ mark: 'JA1', longueur: 1588, jarrets });
+    const c = calepinerProfil('IPE 360', 'S235', [...n(2, 9845), jarret(2), jarret(1)], A);
+    expect(c.schemas.map((s) => [s.nombre, s.coupes.map((x) => x.jarrets ?? 0)])).toEqual([[1, [0, 2]], [1, [0, 1]]]);
+  });
+
   it('commande à longueur ce qui dépasse toute barre, et les profils formés à froid', () => {
     const long = calepinerProfil('IPE 600', 'S355', n(1, 30000), A);
     expect(long.aLongueur).toHaveLength(1);
@@ -98,11 +104,8 @@ describe('calepinage — ce que la scie peut vraiment sortir d’une barre', () 
   it('ne perd ni ne double aucune pièce, et ne dépasse jamais la capacité d’une barre', () => {
     const M = buildProject(DEFAULT_PROJECT);
     const tout = calepiner(M, A);
-    const placees = tout.reduce(
-      (t, c) => t + c.aLongueur.length + c.schemas.reduce((u, s) => u + s.coupes.length * s.nombre, 0),
-      0,
-    );
-    expect(placees).toBe(M.members.length);
+    const placees = tout.flatMap((c) => [...c.aLongueur, ...c.schemas.flatMap((s) => Array.from({ length: s.nombre }, () => s.coupes).flat())]);
+    expect(placees.filter((x) => !x.jarrets)).toHaveLength(M.members.length);
     for (const c of tout) {
       for (const s of c.schemas) {
         const occupe = s.coupes.reduce((t, x) => t + x.longueur, 0) + (s.coupes.length - 1) * A.traitDeScie;

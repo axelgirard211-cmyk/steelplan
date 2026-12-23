@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { plateMassKg, buildProject } from '../../build/buildProject';
 import { groupByMark } from '../../build/marks';
+import type { Haunch } from '../../build/types';
 import { getProfile } from '../../catalog/index';
 import { buildSheets } from '../../drawing/buildSheets';
+import { contourJarret } from '../../geometry/jarret';
 import { cutLengths, memberMassKg, type Member } from '../../geometry/member';
+import { dot, length, sub, type Vec3 } from '../../math/vec3';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
 import { TEMPLATES } from '../../model/templates';
@@ -45,6 +48,16 @@ describe('liste de débit', () => {
     const ligne = (mark: string) => BOM.debit.find((l) => l.mark === mark);
     expect([ligne('PO1')?.angleStart, ligne('PO1')?.angleEnd]).toEqual([90, 84.3]);
     expect([ligne('TR1')?.angleStart, ligne('TR1')?.angleEnd]).toEqual([84.3, 84.3]);
+  });
+
+  it('donne au jarret les deux angles de son tracé : la racine et la pointe, sur sa semelle', () => {
+    const { haut, bas, pointe } = contourJarret(M.haunches[0] as Haunch);
+    const angle = (a: Vec3, b: Vec3, c: Vec3): number =>
+      (Math.acos(dot(sub(b, a), sub(c, a)) / (length(sub(b, a)) * length(sub(c, a)))) * 180) / Math.PI;
+    const ligne = BOM.debit.find((l) => l.mark === 'JA1');
+    expect(ligne?.angleStart).toBeCloseTo(angle(bas, haut, pointe), 1);
+    expect(ligne?.angleEnd).toBeCloseTo(angle(pointe, haut, bas), 1);
+    expect(ligne?.angleStart).toBeGreaterThan(60);
   });
 
   it('boucle les masses : la somme des lignes fait la masse des barres', () => {

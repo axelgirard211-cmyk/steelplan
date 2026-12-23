@@ -10,7 +10,7 @@ import { sheetsCommande } from '../sheets/commande';
 
 const META = DEFAULT_PROJECT.meta;
 const n = (k: number, mark: string, longueur: number): Coupe[] =>
-  Array.from({ length: k }, () => ({ mark, longueur, angleDebut: 0, angleFin: 0 }));
+  Array.from({ length: k }, () => ({ mark, longueur }));
 const calepinage = (profil: string, ...coupes: Coupe[][]) => calepinerProfil(profil, 'S235', coupes.flat(), ATELIER_PAR_DEFAUT);
 
 const textes = (sheets: readonly Sheet[]): Extract<DrawEntity, { kind: 'texte' }>[] =>
@@ -47,6 +47,13 @@ describe('commande matière — ce que lit l’acheteur', () => {
     expect(ligne(s, 'L 80x80x8').slice(2, 4)).toEqual(['—', '1 × 2000 à recouper']);
   });
 
+  it('nomme les jarrets que leur profil ne peut pas donner : ils ne sont pas dans la commande', () => {
+    const sans = textes(sheetsCommande([], [], [], 0, META)).map((e) => e.texte);
+    expect(sans.filter((t) => /jarret/i.test(t))).toEqual([]);
+    const avec = sheetsCommande([], [], [], 0, META, [{ mark: 'JA1', nombre: 12, profil: 'IPE 360' }, { mark: 'JA2', nombre: 1, profil: 'IPE 360' }]);
+    expect(textes(avec).map((e) => e.texte)).toContain('Non commandés, plus hauts que leur profil et à reconstituer en tôle : 12 jarrets JA1 (IPE 360) ; 1 jarret JA2 (IPE 360)');
+  });
+
   it('commande un boulon en une ligne, quel que soit le nombre de ses emplois', () => {
     // 90 + 91 = 181 boulons, + 5 % = 190,05 : 191. Ligne par ligne, on en commandait 95 + 96 sans le voir.
     const bolts = [boulon('M12×40 8.8', 'attaches de pannes', 90), boulon('M12×45 8.8', 'attaches de lisses', 160), boulon('M12×40 8.8', 'attaches de lisses', 91)];
@@ -72,8 +79,25 @@ describe('calepinage de débit — ce que lit le scieur', () => {
     expect(textes(s).map((e) => e.texte)).toContain('× 1 — longueur de 2,8 m');
   });
 
+  it('montre deux jarrets tête-bêche dans leur longueur : leur nom, et la coupe qui les sépare', () => {
+    const jarrets = (k: number, longueur: number, nombre: 1 | 2): Coupe[] => Array.from({ length: k }, () => ({ mark: 'JA1', longueur, jarrets: nombre }));
+    // Au large, l'étiquette se lit dans la barre ; à l'étroit, au-dessus, une fois pour la suite.
+    const large = sheetsCalepinage([calepinage('IPE 360', n(1, 'TR1', 9845), jarrets(1, 1588, 2))], { meta: META });
+    const serre = sheetsCalepinage([calepinage('IPE 360', n(1, 'TR1', 9845), jarrets(3, 600, 2))], { meta: META });
+    expect(textes(large).map((e) => e.texte)).toContain('2 JA1 tête-bêche · 1588');
+    expect(textes(serre).map((e) => e.texte)).toContain('3 × 2 JA1 tête-bêche · 600');
+    // La coupe biaise de chaque paire : d'une semelle à l'autre, d'un bout à l'autre de la longueur.
+    const biaises = (sheets: readonly Sheet[]) =>
+      sheets.flatMap((s) => s.scene.entities.flatMap((e) => (e.kind === 'ligne' && e.layer === 'contour-fin' && e.a.x !== e.b.x && e.a.y !== e.b.y ? [e] : [])));
+    expect(biaises(serre)).toHaveLength(3);
+    for (const e of biaises(serre)) expect(Math.abs(e.b.y - e.a.y)).toBeCloseTo(6, 6);
+    // Un jarret seul garde son nom de pièce.
+    const seul = sheetsCalepinage([calepinage('IPE 360', n(1, 'TR1', 9845), jarrets(1, 1588, 1))], { meta: META });
+    expect(textes(seul).map((e) => e.texte)).toContain('JA1 · 1588');
+  });
+
   it('annonce « à longueur » le profil dont aucune barre du commerce ne se débite', () => {
     const s = sheetsCalepinage([calepinage('IPE 160', n(75, 'PA1', 6000))], { meta: META });
-    expect(textes(s).map((e) => e.texte)).toContain('à longueur — 7110 kg commandés — chute 0,0 %');
+    expect(textes(s).map((e) => e.texte.replace(/\s/g, ' '))).toContain('à longueur — 7 110 kg commandés — chute 0,0 %');
   });
 });

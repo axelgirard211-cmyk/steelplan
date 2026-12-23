@@ -114,7 +114,8 @@ describe('une seule longueur, d’une pointe à l’autre', () => {
       });
 
       it('se cote d’une pointe à l’autre du dessin', () => {
-        for (const s of planches.filter((x) => x.kind === 'debit' || x.kind === 'fabrication')) {
+        const jarrets = new Set(model.haunches.map((h) => `debit-${h.mark}`));
+        for (const s of planches.filter((x) => (x.kind === 'debit' && !jarrets.has(x.id)) || x.kind === 'fabrication')) {
           const mark = s.kind === 'debit' ? s.id.replace('debit-', '') : (elementsAFabriquer(model).find((e) => `fabrication-${e.repere}` === s.id)?.membre.mark as string);
           const v = elevation(s);
           const cote = textes(s).filter((x) => x.texte === `${vraie.get(mark)}` && x.at.y > v.y1).sort((a, b) => a.at.y - b.at.y)[0];
