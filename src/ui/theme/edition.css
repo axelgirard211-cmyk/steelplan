@@ -21,29 +21,15 @@
   gap: 10px;
 }
 
-.segments {
-  display: inline-flex;
-  border: 1px solid var(--bord-fort);
-  border-radius: 6px;
-  overflow: hidden;
+/* Le titre d'une planche est long : au téléphone, la liste s'arrête au bord. */
+.edition-entete .etiquette {
+  min-width: 0;
+  max-width: 100%;
 }
 
-.segments button {
-  background: var(--fond-panneau);
-  color: var(--texte);
-  border: none;
-  padding: 6px 14px;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.segments button + button {
-  border-left: 1px solid var(--bord-fort);
-}
-
-.segments button[aria-pressed='true'] {
-  background: var(--accent);
-  color: #fff;
+.edition-entete select {
+  min-width: 0;
+  max-width: 360px;
 }
 
 .edition-corps {

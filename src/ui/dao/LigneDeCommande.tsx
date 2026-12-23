@@ -15,6 +15,8 @@ export interface Ligne {
   readonly champ: HTMLInputElement | null;
   /** Rien n'y est écrit. */
   readonly vide: boolean;
+  /** On n'y a touché à rien : vide, ou telle que la commande l'a remplie. */
+  readonly intacte: boolean;
   effacer(): void;
   /** Entrée : la suggestion choisie, la réponse, ou la dernière commande. */
   valider(): void;
@@ -50,8 +52,20 @@ export const LigneDeCommande = forwardRef<Ligne, Props>(function LigneDeCommande
     setRang(0);
     surEcrit?.(t);
   };
-  // Une autre question : ce qui était tapé pour la précédente n'y répond pas.
-  useEffect(() => ecrire(''), [demande]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Une autre question : ce qui était tapé pour la précédente n'y répond pas. Un texte à
+  // corriger, lui, s'y trouve déjà, tout choisi : taper le remplace, une flèche y place le trait.
+  const depart = demande?.depart ?? '';
+  const aChoisir = useRef(false);
+  useEffect(() => {
+    ecrire(depart);
+    aChoisir.current = depart !== '';
+  }, [demande]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    if (!aChoisir.current || texte !== depart) return;
+    aChoisir.current = false;
+    champ.current?.focus({ preventScroll: true });
+    champ.current?.select();
+  });
 
   const valider = (t = texte): void => {
     const choisie = suggestions[rang];
@@ -65,7 +79,8 @@ export const LigneDeCommande = forwardRef<Ligne, Props>(function LigneDeCommande
       return champ.current;
     },
     vide: texte === '',
-    effacer: () => ecrire(''),
+    intacte: texte === depart,
+    effacer: () => ecrire(depart),
     valider: () => valider(),
     parcourir: (touche) => {
       if (suggestions.length === 0) return false;

@@ -8,7 +8,8 @@ import { DIRECTIONS } from '../../ensemble';
 import { ETAT } from '../../gpu/table';
 import { enVecteur } from '../accrochage';
 import { boulonSous, boulonsVisibles } from '../boulons';
-import { aboutsDansLaFenetre, dansLaFenetre, fenetreEntre, piecesDansLaFenetre, traverse, type Fenetre } from '../fenetre';
+import { fenetreEntre, traverse, type Fenetre } from '../../../render2d/cadre';
+import { aboutsDansLaFenetre, dansLaFenetre, piecesDansLaFenetre } from '../fenetre';
 import { approcher, vueDEssai, type Vue } from './essai';
 
 /** FENÊTRE, CAPTURE ET BOULONS : ce que prend la main, d'un seul geste. */

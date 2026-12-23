@@ -15,10 +15,10 @@ import { percer as percerLesPieces } from '../../../core/edition3d/percer';
 import { planDeFace, type PlanDeTravail } from '../../../core/edition3d/plan';
 import { contourRogne, rogner, sommetsDe, type RefusDeContour } from '../../../core/edition3d/tracer';
 import type { PieceVisee, Visee } from '../../../core/edition3d/visee';
+import { lireNombre, lireNombres } from '../../dao/saisie';
 import type { Apercu, Commande, Dialogue, Poste } from './conversation';
 import { choisies, ecrire, nombre, piece, point, pointOuNombre, texte, type Choisie, type Designee, type Fin, type Nombre, type Point } from './demandes';
 import { aboutProche, barreEtiree } from './mouvoir';
-import { lireNombre, lireNombres } from './saisie';
 
 /**
  * AJUSTER, RACCORDER, COUPER, JOINDRE, PERCER, GRUGER, changer de LONGUEUR.

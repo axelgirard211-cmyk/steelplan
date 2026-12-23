@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Sheet, SheetKind } from '../../core/drawing/sheet';
 import { Editeur } from '../editeur/Editeur';
+import type { Cible } from '../editeur/seance';
 import { LIBELLES } from '../panels/PlansPanel';
 import { useNavigation } from '../../state/navigation';
 import { useDossier } from '../useDossier';
@@ -31,7 +32,7 @@ export function EditionPanel(): JSX.Element {
    * la pièce.
    */
   const demande = useNavigation((s) => s.demande2d);
-  const [cible, setCible] = useState<{ reperes: readonly string[]; n: number } | null>(null);
+  const [cible, setCible] = useState<Cible | null>(null);
   useEffect(() => {
     if (!demande) return;
     setPlancheId(demande.planche);
@@ -81,7 +82,6 @@ export function EditionPanel(): JSX.Element {
                   setPlancheId(e.target.value);
                   setCible(null);
                 }}
-                style={{ maxWidth: 360 }}
               >
                 {groupes.map(([kind, l]) => (
                   <optgroup key={kind} label={LIBELLES[kind]}>
@@ -113,13 +113,9 @@ export function EditionPanel(): JSX.Element {
         </div>
         {mode === '2d' &&
           (planche ? (
-            <Editeur
-              key={`${planche.id}|${cible?.n ?? 0}`}
-              sheet={planche}
-              retouches={retouches.get(planche.id)}
-              fondClair={fondClair}
-              {...(cible ? { cible: cible.reperes } : {})}
-            />
+            <div className="edition-mode dao-poste">
+              <Editeur sheet={planche} fondClair={fondClair} cible={cible} />
+            </div>
           ) : (
             <p className="note">Aucune planche dans le dossier.</p>
           ))}

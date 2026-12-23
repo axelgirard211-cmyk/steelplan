@@ -13,11 +13,11 @@ import { pt, type DrawScene, type Pt } from './scene';
  */
 
 /** Dimensions d'habillage, constantes sur le papier quelle que soit l'échelle. */
-const FLECHE_L = 3.2;
+export const FLECHE_L = 3.2;
 const FLECHE_D = 1.0;
 const JEU_ATTACHE = 1.5;
 const DEPASSEMENT = 2.0;
-const HAUTEUR_TEXTE = 2.5;
+export const HAUTEUR_TEXTE = 2.5;
 
 export interface CoteOptions {
   readonly hauteurTexte?: number;
@@ -86,11 +86,7 @@ export function coteLineaire(
     fleche(s, b2, ux, uy);
   }
 
-  // Rotation ramenée dans (−90°, 90°] : une cote se lit toujours de gauche à
-  // droite ou de bas en haut, jamais tête en bas.
-  let angle = rad2deg(Math.atan2(uy, ux));
-  while (angle > 90) angle -= 180;
-  while (angle <= -90) angle += 180;
+  const angle = angleLisible(ux, uy);
   const milieu = placeInterieure
     ? pt((a2.x + b2.x) / 2, (a2.y + b2.y) / 2)
     : pt(b2.x + ux * (FLECHE_L * 2 + 1), b2.y + uy * (FLECHE_L * 2 + 1));
@@ -102,6 +98,41 @@ export function coteLineaire(
     ligneDeBase: placeInterieure ? 'bas' : 'milieu',
     rotation: angle,
   });
+}
+
+/**
+ * Angle (degrés) d'un texte posé le long de (ux, uy), ramené dans (−90°, 90°] : une
+ * cote se lit toujours de gauche à droite ou de bas en haut, jamais tête en bas.
+ */
+export function angleLisible(ux: number, uy: number): number {
+  let angle = rad2deg(Math.atan2(uy, ux));
+  while (angle > 90) angle -= 180;
+  while (angle <= -90) angle += 180;
+  return angle;
+}
+
+/**
+ * Cote mesurée le long d'une direction imposée — l'horizontale, la verticale — entre
+ * deux points qui n'y sont pas alignés : chaque ligne d'attache a sa longueur.
+ */
+export function coteProjetee(s: DrawScene, a: Pt, b: Pt, direction: number, decalage: number, valeur: number, opts: CoteOptions = {}): void {
+  const [ux, uy] = [Math.cos(direction), Math.sin(direction)];
+  const [nx, ny] = [-uy, ux];
+  const ecart = (b.x - a.x) * nx + (b.y - a.y) * ny;
+  const a2 = pt(a.x + nx * decalage, a.y + ny * decalage);
+  const b2 = pt(b.x + nx * (decalage - ecart), b.y + ny * (decalage - ecart));
+  for (const [p, p2] of [
+    [a, a2],
+    [b, b2],
+  ] as const) {
+    const long = (p2.x - p.x) * nx + (p2.y - p.y) * ny;
+    const signe = Math.sign(long) || Math.sign(decalage) || 1;
+    if (Math.abs(long) <= JEU_ATTACHE) continue;
+    s.ligne(pt(p.x + nx * signe * JEU_ATTACHE, p.y + ny * signe * JEU_ATTACHE), pt(p2.x + nx * signe * DEPASSEMENT, p2.y + ny * signe * DEPASSEMENT), 'cotation');
+  }
+  // La ligne de cote va toujours dans le sens de la direction : le texte reste du même côté.
+  const direct = (b2.x - a2.x) * ux + (b2.y - a2.y) * uy >= 0;
+  coteLineaire(s, direct ? a2 : b2, direct ? b2 : a2, 0, valeur, { ...opts, attaches: false });
 }
 
 /**
@@ -225,8 +256,8 @@ export function bulleRepere(
   });
 }
 
-/** Pointe de flèche pleine, orientée par (ux, uy). */
-function fleche(s: DrawScene, at: Pt, ux: number, uy: number): void {
+/** Pointe de flèche pleine, en `at`, dont le corps part vers (ux, uy). */
+export function fleche(s: DrawScene, at: Pt, ux: number, uy: number): void {
   const bx = at.x + ux * FLECHE_L;
   const by = at.y + uy * FLECHE_L;
   const nx = -uy * FLECHE_D;

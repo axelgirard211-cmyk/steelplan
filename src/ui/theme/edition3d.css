@@ -106,44 +106,24 @@
 }
 
 .pieces3d,
-.grugeages3d,
-.articles3d,
-.remarques3d {
+.grugeages3d {
   margin: 0;
   padding: 0;
   list-style: none;
   font-size: 13px;
 }
 
-.grugeages3d li,
-.articles3d li,
-.remarques3d li {
+.grugeages3d li {
   display: flex;
   align-items: baseline;
   gap: 12px;
   padding: 4px 0;
 }
 
-.grugeages3d li > :first-child,
-.articles3d p,
-.remarques3d p {
+.grugeages3d li > :first-child {
   flex: 1;
   min-width: 0;
   margin: 0;
-}
-
-.articles3d li + li,
-.remarques3d li + li {
-  border-top: 1px solid var(--bord);
-}
-
-.articles3d strong {
-  font-weight: 600;
-}
-
-.articles3d p span {
-  display: block;
-  color: var(--texte-doux);
 }
 
 /* « Voir en 2D » vient d'une autre page : ici, il se présente comme les autres rubriques. */

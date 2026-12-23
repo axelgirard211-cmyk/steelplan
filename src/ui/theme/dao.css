@@ -497,10 +497,44 @@
   color: var(--texte-doux);
 }
 
-
 .dao-palette-corps > button.plat,
 .dao-rubrique > button.plat {
   margin-top: 12px;
+}
+
+/* Ce que la main a changé, et ce qu'il faut revoir : une ligne par sorte, et ce que l'on peut y faire. */
+.dao-articles {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.dao-articles li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.dao-articles li + li {
+  border-top: 1px solid var(--bord);
+}
+
+.dao-articles p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.dao-articles strong {
+  font-weight: 600;
+}
+
+.dao-articles p span {
+  display: block;
+  color: var(--texte-doux);
 }
 
 /* ---- Écran étroit : la palette passe dessous, les outils sur une bande que l'on fait glisser ---- */

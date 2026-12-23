@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { planDuBatiment } from '../../../core/edition3d/plan';
 import { distance, v3, type Vec3 } from '../../../core/math/vec3';
-import { lireNombre, lireNombres, lireSaisie, pointSaisi } from '../commandes/saisie';
+import { lireNombre, lireNombres, lireSaisie } from '../../dao/saisie';
+import { pointSaisi } from '../commandes/saisie';
 
 const SOL = planDuBatiment('horizontal', v3(0, 0, 0));
 const PORTIQUE = planDuBatiment('portique', v3(6000, 0, 0));

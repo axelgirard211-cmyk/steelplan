@@ -5,8 +5,9 @@ import { ChampNuance } from '../../champs';
 import { kg } from '../../format';
 import { combien } from '../commandes/mouvoir';
 import type { Session } from '../session';
-import { Ligne } from './Champs';
-import { commun, type Tri } from './tri';
+import { Ligne } from '../../dao/Champs';
+import { commun } from '../../dao/valeurs';
+import type { Tri } from './tri';
 
 /** DES OBJETS DE PLUSIEURS SORTES : ce qu'ils ont tous, une nuance et un poids. Le reste se règle sorte par sorte. */
 export function Ensemble({ session, ids, tri }: { session: Session; ids: readonly string[]; tri: Tri }): JSX.Element {

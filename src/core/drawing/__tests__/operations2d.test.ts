@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ajuster, arcPar3Points, decaler, poigneesDe, prolonger } from '../operations2d';
+import { arcPar3Points, decaler, poigneesDe } from '../operations2d';
 import { pt, type DrawEntity } from '../scene';
 
 const ligne = (x0: number, y0: number, x1: number, y1: number): Extract<DrawEntity, { kind: 'ligne' }> => ({ kind: 'ligne', a: pt(x0, y0), b: pt(x1, y1), layer: 'contour' });
@@ -46,37 +46,6 @@ describe('arc par trois points', () => {
   });
 });
 
-describe('ajuster et prolonger', () => {
-  const croix = [ligne(3, -5, 3, 5), ligne(7, -5, 7, 5)];
-
-  it('retire le tronçon cliqué entre les deux traits qui l’encadrent', () => {
-    const r = ajuster(ligne(0, 0, 10, 0), pt(5, 0.2), croix);
-    expect(r).toHaveLength(2);
-    expect(r?.[0]).toMatchObject({ a: { x: 0 }, b: { x: 3 } });
-    expect(r?.[1]).toMatchObject({ a: { x: 7 }, b: { x: 10 } });
-  });
-
-  it('retire un bout qui dépasse', () => {
-    const r = ajuster(ligne(0, 0, 10, 0), pt(9, 0), croix);
-    expect(r).toEqual([{ kind: 'ligne', a: pt(0, 0), b: pt(7, 0), layer: 'contour' }]);
-  });
-
-  it('ne fait rien sans trait qui coupe', () => {
-    expect(ajuster(ligne(0, 20, 10, 20), pt(5, 20), [ligne(0, 0, 10, 0)])).toBeNull();
-  });
-
-  it('prolonge jusqu’au premier trait rencontré, par le bout le plus proche du clic', () => {
-    expect(prolonger(ligne(4, 0, 5, 0), pt(4.9, 0), croix)).toMatchObject({ a: { x: 4 }, b: { x: 7 } });
-    expect(prolonger(ligne(4, 0, 5, 0), pt(4.1, 0), croix)).toMatchObject({ a: { x: 3 }, b: { x: 5 } });
-    expect(prolonger(ligne(8, 0, 9, 0), pt(8.9, 0), croix)).toBeNull();
-  });
-
-  it('prolonge jusqu’à un cercle', () => {
-    const r = prolonger(ligne(0, 0, 1, 0), pt(0.9, 0), [{ kind: 'cercle', c: pt(10, 0), r: 2, layer: 'contour' }]);
-    expect(r?.b.x).toBeCloseTo(8, 9);
-  });
-});
-
 describe('poignées', () => {
   it('étire une ligne par son bout, la déplace par son milieu', () => {
     const [a, , m] = poigneesDe(ligne(0, 0, 10, 0));
@@ -94,5 +63,37 @@ describe('poignées', () => {
     const p = poigneesDe({ kind: 'cote', a: pt(0, 0), b: pt(10, 0), decalage: 5, texte: '', layer: 'cotation' });
     expect(p[2]?.p).toEqual(pt(5, 5));
     expect(p[2]?.vers(pt(5, 9))).toMatchObject({ decalage: 9 });
+  });
+
+  it('élargit un rectangle par le milieu d’un côté', () => {
+    const r: DrawEntity = { kind: 'polyligne', points: [pt(0, 0), pt(10, 0), pt(10, 5), pt(0, 5)], fermee: true, layer: 'contour' };
+    const droite = poigneesDe(r).find((x) => x.cote && x.p.x === 10);
+    expect(droite?.vers(pt(14, 2.5))).toMatchObject({ points: [pt(0, 0), pt(14, 0), pt(14, 5), pt(0, 5)] });
+  });
+
+  it('dit de chaque sommet le plus long côté qui y touche ; le plus long de tous se tire toujours', () => {
+    const trait = poigneesDe({ kind: 'polyligne', points: [pt(0, 0), pt(10, 0), pt(10, 2), pt(9, 2)], fermee: false, layer: 'contour' }).map((x) => x.trait);
+    expect(trait).toEqual([Infinity, Infinity, 2, 1, Infinity, 2, 1]);
+    // Fermée, le dernier côté compte aussi.
+    expect(poigneesDe({ kind: 'hachure', contour: [pt(0, 0), pt(3, 0), pt(3, 4)], trous: [], angle: 45, pas: 2, layer: 'hachure' }).map((x) => x.trait)).toEqual([Infinity, 4, Infinity, 3, 4, Infinity]);
+  });
+
+  it('tire un arc par un bout sans lâcher l’autre', () => {
+    const [, a] = poigneesDe({ kind: 'arc', c: pt(0, 0), r: 10, a0: 0, a1: Math.PI, layer: 'contour' });
+    const t = a?.vers(pt(12, 3)) as Extract<DrawEntity, { kind: 'arc' }>;
+    const sur = (x: number) => [t.c.x + t.r * Math.cos(x), t.c.y + t.r * Math.sin(x)];
+    expect(sur(t.a0)[0]).toBeCloseTo(12, 9);
+    expect(sur(t.a0)[1]).toBeCloseTo(3, 9);
+    expect(sur(t.a1)[0]).toBeCloseTo(-10, 9);
+    expect(sur(t.a1)[1]).toBeCloseTo(0, 9);
+  });
+
+  it('déplace le chiffre d’un rayon, et la branche d’un angle', () => {
+    const rayon = poigneesDe({ kind: 'cote-rayon', c: pt(0, 0), r: 5, vers: pt(8, 8), diametre: false, texte: '', layer: 'cotation' });
+    expect(rayon).toHaveLength(1);
+    expect(rayon[0]?.vers(pt(-9, 1))).toMatchObject({ vers: pt(-9, 1), r: 5 });
+    const angle = poigneesDe({ kind: 'cote-angle', sommet: pt(0, 0), a: pt(10, 0), b: pt(0, 10), r: 8, texte: '', layer: 'cotation' });
+    expect(angle[3]?.p.x).toBeCloseTo(8 * Math.SQRT1_2, 9);
+    expect(angle[3]?.vers(pt(3, 4))).toMatchObject({ r: 5 });
   });
 });

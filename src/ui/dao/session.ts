@@ -136,6 +136,14 @@ export abstract class SessionDeDessin<D extends Question, R extends { readonly t
     return this.existants(this.avant);
   }
 
+  /** Des objets ont changé de nom en changeant de forme : ce qui était choisi le reste. */
+  protected renommer(suite: ReadonlyMap<string, readonly string[]>): void {
+    const suivis = (l: readonly string[]): readonly string[] => (l.some((id) => suite.has(id)) ? l.flatMap((id) => suite.get(id) ?? [id]) : l);
+    this.avant = suivis(this.avant);
+    const l = suivis(this.etat.selection);
+    if (l !== this.etat.selection) this.noter({ selection: l });
+  }
+
   /** Écrit une ligne dans le journal. */
   dire(message: string): void {
     this.noter({ journal: [...this.etat.journal.slice(1 - JOURNAL_MAXI), message] });
@@ -191,12 +199,20 @@ export abstract class SessionDeDessin<D extends Question, R extends { readonly t
     return this.derniere;
   }
 
-  /** Ce que l'on éditait n'est plus là : ni sélection, ni commande, ni journal ne vaut pour la suite. */
-  vider(): void {
+  /** On passe à autre chose : ni la sélection, ni la commande en cours n'y valent. */
+  protected oublier(): void {
     this.dUnBloc(() => {
       this.interrompre();
       this.avant = [];
-      this.noter({ selection: [], journal: [] });
+      this.noter({ selection: [] });
+    });
+  }
+
+  /** Ce que l'on éditait n'est plus là : le journal non plus n'en parle plus. */
+  vider(): void {
+    this.dUnBloc(() => {
+      this.oublier();
+      this.noter({ journal: [] });
     });
   }
 

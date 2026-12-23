@@ -16,6 +16,8 @@ export interface Question {
   readonly libre?: true;
   /** Ce que vaut Entrée. */
   readonly defaut?: string;
+  /** Déjà écrit dans le champ : un texte se corrige, il ne se retape pas. */
+  readonly depart?: string;
 }
 
 export interface Option {
@@ -69,8 +71,10 @@ export const sansAccent = (s: string): string =>
     .replace(/[̀-ͯ]/g, '')
     .toUpperCase();
 
-/** L'option que désigne ce qui a été tapé : son initiale, ou son nom. */
+/** L'option que désigne ce qui a été tapé : sa lettre ; ou le début de son nom, s'il n'en désigne qu'une. */
 export function optionDe(options: readonly Option[] | undefined, texte: string): string | null {
   const t = sansAccent(texte.trim());
-  return options?.find((x) => sansAccent(x.mot) === t || sansAccent(x.libelle) === t)?.mot ?? null;
+  if (!options || t === '') return null;
+  const parLeNom = options.filter((x) => sansAccent(x.libelle).startsWith(t));
+  return (options.find((x) => sansAccent(x.mot) === t) ?? (parLeNom.length === 1 ? parLeNom[0] : undefined))?.mot ?? null;
 }

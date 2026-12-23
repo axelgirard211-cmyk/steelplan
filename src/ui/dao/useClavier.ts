@@ -58,7 +58,7 @@ export function useClavier(session: SessionALEcran, actif: boolean, m: SousLaMai
           break;
         case 'echap':
           if (m.lacher()) break;
-          if (ligne.vide) session.echapper();
+          if (ligne.intacte) session.echapper();
           else ligne.effacer();
           break;
         case 'effacer':

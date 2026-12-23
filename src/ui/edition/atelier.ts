@@ -11,10 +11,11 @@ import type { Champ } from '../../render3d/champ';
 import { enVec3, enVecteur, pieceSous, reperesDe, type Repere } from '../../render3d/edition/accrochage';
 import { boulonSous, boulonsVisibles } from '../../render3d/edition/boulons';
 import { Dessin, RIEN } from '../../render3d/edition/dessin';
-import { aboutsDansLaFenetre, dansLaFenetre, fenetreEntre, piecesDansLaFenetre, type Fenetre } from '../../render3d/edition/fenetre';
+import { fenetreEntre, type Fenetre } from '../../render2d/cadre';
+import { aboutsDansLaFenetre, dansLaFenetre, piecesDansLaFenetre } from '../../render3d/edition/fenetre';
 import { viserUnPoint, type Quete } from '../../render3d/edition/viseur';
 import type { Files } from '../../render3d/files';
-import { GLISSE } from '../../render3d/gestes';
+import { GLISSE } from '../../render2d/gestes';
 import type { Glisse, SurSouris, Touches } from '../dao/souris';
 import { poigneesDe, solidaires, type Poignee } from './commandes/poignees';
 import { nommer } from './nommer';
@@ -191,7 +192,8 @@ export class Atelier implements SurSouris {
   private pointer(x: number, y: number, t: Touches): void {
     this.ici = { x, y, t };
     const { demande } = this.session.lire();
-    this.surPoignee = demande || this.fenetre ? null : this.poigneeSous(x, y);
+    // Avec Maj, on retire de la sélection : une poignée sous la main n'y change rien.
+    this.surPoignee = demande || this.fenetre || t.maj ? null : this.poigneeSous(x, y);
     const v = this.viser(x, y, t);
     const id = v.sous?.id ?? null;
     this.vise = { v, sous: id === null ? null : nommer(this.m, id) };
@@ -281,8 +283,8 @@ export class Atelier implements SurSouris {
     this.redessiner();
   }
 
-  doubleClic(x: number, y: number): void {
-    if (!this.session.lire().demande) this.scene.approcherDe(x, y);
+  doubleClic(x: number, y: number): boolean {
+    return this.session.lire().demande === null && this.scene.approcherDe(x, y);
   }
 
   /** Dans une commande, le clic droit vaut Entrée ; au repos, il ouvre le menu, sur la pièce montrée. */

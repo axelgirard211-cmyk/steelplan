@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { buildProject } from '../../../../core/build/buildProject';
 import { boulonsDe } from '../../../../core/edition3d/ensemble';
 import { DEFAULT_PROJECT } from '../../../../core/model/defaults';
-import { commun, coteCommune, enNombre, groupesDe, sortesDe, trier } from '../tri';
+import { commun, coteCommune, enNombre } from '../../../dao/valeurs';
+import { groupesDe, sortesDe, trier } from '../tri';
 
 const M = buildProject(DEFAULT_PROJECT);
 const [BOULON] = boulonsDe(M).keys();

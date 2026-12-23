@@ -2,16 +2,16 @@ import { diametreNominal, type BoltPlacement } from '../../core/build/bolts';
 import type { Apercu } from '../../core/edition3d/apercu';
 import type { Mouvement } from '../../core/edition3d/mouvement';
 import { AXES_DU_BATIMENT, LIBELLE_NATURE, type Visee } from '../../core/edition3d/visee';
+import { enMm } from '../../core/math/nombre';
 import { add, distance, scale, sub, type Vec3 } from '../../core/math/vec3';
+import type { Cadre, Fenetre } from '../../render2d/cadre';
+import { etiqueter, lettre, marquerFenetre, marquerNature, marquerPoignee, TEINTE, type Px, type SorteDePoignee } from '../../render2d/marques';
 import type { Projeter, Traceur } from '../calque';
 import type { Champ } from '../champ';
-import { enMm } from '../metre';
 import type { PieceVue } from '../pieces';
 import { enVecteur } from './accrochage';
 import { barreFuture, cercle, contour, piecesMenees } from './fantome';
-import type { Fenetre } from './fenetre';
-import { etiqueter, lettre, marquerFenetre, marquerNature, marquerPoignee, TEINTE, tracerSegments, type Px, type SorteDePoignee } from './marques';
-import { traceur, type Cadre, type Segment, type Tracer } from './traits';
+import { tracerSegments, traceur, type Segment, type Tracer } from './traits';
 
 /**
  * DESSIN PAR-DESSUS LA VUE, pendant que l'on modifie le modèle.

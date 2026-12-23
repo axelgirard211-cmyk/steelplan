@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  accrocher,
+  coinsDuTexte,
   contenuDans,
   distanceA,
   homothetie,
-  ortho,
   rotationAutour,
   symetrie,
   toucheLaFenetre,
@@ -28,13 +27,42 @@ describe('transformations', () => {
     expect(c).toMatchObject({ c: { x: 30, y: 0 }, r: 6 });
   });
 
-  it('tourne un texte avec la sélection, mais ne le retourne pas en miroir', () => {
-    // ⚠ Un texte symétrisé serait illisible : seul son point suit le miroir.
-    const t: EntiteDessin = { kind: 'texte', at: pt(10, 5), texte: 'TR1', hauteur: 2.5, ancrage: 'gauche', ligneDeBase: 'bas', rotation: 0, gras: false, layer: 'texte' };
-    expect(transformer(t, rotationAutour(pt(0, 0), Math.PI / 2))).toMatchObject({ rotation: 90 });
-    const m = transformer(t, symetrie(pt(0, 0), pt(0, 10)));
-    expect(m).toMatchObject({ at: { x: -10, y: 5 }, rotation: 0 });
-    expect(transformer(t, homothetie(pt(0, 0), 2))).toMatchObject({ hauteur: 5 });
+  const texte: Extract<DrawEntity, { kind: 'texte' }> = { kind: 'texte', at: pt(10, 5), texte: 'TR1', hauteur: 2.5, ancrage: 'gauche', ligneDeBase: 'bas', rotation: 0, gras: false, layer: 'texte' };
+
+  it('tourne un texte avec la sélection, et l’agrandit avec elle', () => {
+    expect(transformer(texte, rotationAutour(pt(0, 0), Math.PI / 2))).toMatchObject({ rotation: 90 });
+    expect(transformer(texte, homothetie(pt(0, 0), 2))).toMatchObject({ hauteur: 5 });
+  });
+
+  it('écrit à l’endroit un texte symétrisé, et le tient par l’autre côté', () => {
+    // Axe vertical : à droite de son point, il passe à gauche. Axe horizontal : au-dessus, il passe au-dessous.
+    expect(transformer(texte, symetrie(pt(0, 0), pt(0, 10)))).toMatchObject({ at: { x: -10, y: 5 }, rotation: 0, ancrage: 'droite', ligneDeBase: 'bas' });
+    expect(transformer(texte, symetrie(pt(0, 0), pt(10, 0)))).toMatchObject({ at: { x: 10, y: -5 }, rotation: 0, ancrage: 'gauche', ligneDeBase: 'haut' });
+    // Le long d'une barre qui monte à 30°, il suit la barre symétrique, qui descend.
+    expect(transformer({ ...texte, rotation: 30 }, symetrie(pt(0, 0), pt(0, 10)))).toMatchObject({ rotation: -30, ancrage: 'droite', ligneDeBase: 'bas' });
+    // Écrit de bas en haut, il le reste.
+    expect(transformer({ ...texte, rotation: 90 }, symetrie(pt(0, 0), pt(0, 10)))).toMatchObject({ rotation: 90, ancrage: 'gauche', ligneDeBase: 'haut' });
+  });
+
+  it('un texte symétrisé occupe la place exacte de son reflet', () => {
+    for (const rotation of [0, 30, 90, -45, 180, 210]) {
+      for (const ancrage of ['gauche', 'centre', 'droite'] as const) {
+        for (const ligneDeBase of ['bas', 'milieu', 'haut'] as const) {
+          for (const axe of [symetrie(pt(0, 0), pt(0, 1)), symetrie(pt(0, 0), pt(1, 0)), symetrie(pt(3, -2), pt(8, 5))]) {
+            const t = { ...texte, rotation, ancrage, ligneDeBase };
+            const m = transformer(t, axe) as typeof texte;
+            const quoi = `${rotation} ${ancrage} ${ligneDeBase}`;
+            const coins = (l: readonly { x: number; y: number }[]): string[] => l.map((p) => `${(Math.round(p.x * 1e6) / 1e6 + 0).toFixed(5)},${(Math.round(p.y * 1e6) / 1e6 + 0).toFixed(5)}`).sort();
+            expect(coins(coinsDuTexte(m)), quoi).toEqual(coins(coinsDuTexte(t).map(axe.point)));
+            expect(m.rotation > -90 && m.rotation <= 90, quoi).toBe(true);
+            // Deux fois retourné, il est revenu d'où il venait.
+            const deux = transformer(m, axe) as typeof texte;
+            proche(deux.at.x, t.at.x);
+            proche(deux.at.y, t.at.y);
+          }
+        }
+      }
+    }
   });
 
   it('inverse le sens d’un arc en miroir, sans changer son balayage', () => {
@@ -79,23 +107,5 @@ describe('désignation au pointeur', () => {
     expect(toucheLaFenetre(traversante, f)).toBe(true);
     expect(contenuDans([ligne(2, 2, 8, 8)], f)).toBe(true);
     expect(toucheLaFenetre([ligne(20, 20, 30, 30)], f)).toBe(false);
-  });
-});
-
-describe('accrochage', () => {
-  const traits = [ligne(0, 0, 10, 0), ligne(5, -5, 5, 5)];
-
-  it('s’accroche à l’extrémité, au milieu et à l’intersection', () => {
-    expect(accrocher(pt(9.6, 0.3), traits, 1)).toMatchObject({ mode: 'extremite', p: { x: 10, y: 0 } });
-    expect(accrocher(pt(5.2, 4.7), traits, 1)).toMatchObject({ mode: 'extremite' });
-    const x = accrocher(pt(5.3, 0.2), traits, 1);
-    expect(x?.p).toEqual(pt(5, 0));
-    expect(['milieu', 'intersection']).toContain(x?.mode);
-    expect(accrocher(pt(50, 50), traits, 1)).toBeNull();
-  });
-
-  it('ramène le point à l’horizontale ou à la verticale en ortho', () => {
-    expect(ortho(pt(0, 0), pt(10, 2))).toEqual(pt(10, 0));
-    expect(ortho(pt(0, 0), pt(1, -8))).toEqual(pt(0, -8));
   });
 });

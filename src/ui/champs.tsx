@@ -196,11 +196,14 @@ export function ChampTexte({
   largeur = 220,
   placeholder,
   precision,
+  exige = false,
 }: {
   valeur: string;
   onChange: (v: string) => void;
   largeur?: number | string;
   placeholder?: string;
+  /** Il faut un texte : vidé, le champ rend celui qu'il avait. */
+  exige?: boolean;
   /** Précise l'étiquette accessible quand plusieurs champs partagent une ligne. */
   precision?: string;
 }): JSX.Element {
@@ -217,7 +220,8 @@ export function ChampTexte({
       return;
     }
     const v = brouillon.trim();
-    if (v !== valeur) onChange(v);
+    if (v === '' && exige) setBrouillon(valeur);
+    else if (v !== valeur) onChange(v);
   };
   return (
     <input

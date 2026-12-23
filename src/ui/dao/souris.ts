@@ -1,4 +1,4 @@
-import { GLISSE, type Geste } from '../../render3d/gestes';
+import { GLISSE, type Geste } from '../../render2d/gestes';
 
 /**
  * SOURIS — ce que fait la main quand le bouton gauche dessine.
@@ -29,7 +29,8 @@ export interface SurSouris {
   survol(x: number, y: number, t: Touches): void;
   sortie(): void;
   clic(x: number, y: number, t: Touches): void;
-  doubleClic(x: number, y: number): void;
+  /** Le second de deux clics ; faux s'il n'y a rien à en faire : c'est alors un clic comme un autre. */
+  doubleClic(x: number, y: number): boolean;
   clicDroit(x: number, y: number): void;
   /** Le bouton gauche glisse depuis ce point ; `null` s'il n'y a rien à tirer. */
   prend(x: number, y: number, t: Touches): Glisse | null;
@@ -46,8 +47,8 @@ export function gesteDeVue(e: Pick<PointerEvent, 'pointerType' | 'buttons' | 'sh
   return e.altKey ? inverse('tourner') : null;
 }
 
-/** Deux clics du milieu en moins de temps que cela n'en font qu'un (ms). */
-const DOUBLE = 400;
+/** Deux clics au même endroit en moins de temps que cela n'en font qu'un (ms). */
+const DOUBLE = 450;
 
 interface Appui {
   readonly x: number;
@@ -55,12 +56,25 @@ interface Appui {
   readonly touches: Touches;
 }
 
+/** Reconnaît le second de deux clics rapprochés. */
+class Doublet {
+  private avant = { t: -Infinity, x: 0, y: 0 };
+
+  est({ timeStamp }: Event, p: { readonly x: number; readonly y: number }): boolean {
+    const double = timeStamp - this.avant.t < DOUBLE && ecart(p, this.avant) <= GLISSE;
+    // Le troisième clic en commence un autre.
+    this.avant = { t: double ? -Infinity : timeStamp, x: p.x, y: p.y };
+    return double;
+  }
+}
+
 const touches = (e: MouseEvent): Touches => ({ maj: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, doigt: (e as Partial<PointerEvent>).pointerType === 'touch' });
 
 export class Souris {
   private gauche: Appui | null = null;
   private droit: Appui | null = null;
-  private milieu = { t: -Infinity, x: 0, y: 0 };
+  private readonly clics = new Doublet();
+  private readonly milieux = new Doublet();
   private glisse: Glisse | null = null;
 
   constructor(
@@ -72,7 +86,6 @@ export class Souris {
     dom.addEventListener('pointerup', this.surLacher);
     dom.addEventListener('pointercancel', this.surAbandon);
     dom.addEventListener('pointerleave', this.surSortie);
-    dom.addEventListener('dblclick', this.surDoubleClic);
     dom.addEventListener('contextmenu', this.surMenu);
   }
 
@@ -99,11 +112,7 @@ export class Souris {
     const p = this.position(e);
     if (e.button === 0) this.gauche = { ...p, touches: touches(e) };
     else if (e.button === 2) this.droit = { ...p, touches: touches(e) };
-    else if (e.button === 1) {
-      const double = e.timeStamp - this.milieu.t < DOUBLE && ecart(p, this.milieu) <= GLISSE;
-      this.milieu = { t: double ? -Infinity : e.timeStamp, ...p };
-      if (double) this.sur.toutCadrer();
-    }
+    else if (e.button === 1 && this.milieux.est(e, p)) this.sur.toutCadrer();
   };
 
   private readonly surMouvement = (e: PointerEvent): void => {
@@ -129,9 +138,12 @@ export class Souris {
       const [g, a] = [this.glisse, this.gauche];
       this.glisse = null;
       this.gauche = null;
-      if (g) g.lacher(p.x, p.y, touches(e));
+      if (g) return g.lacher(p.x, p.y, touches(e));
       // Alt appuyé, c'est la vue que l'on tenait.
-      else if (a && !e.altKey) this.sur.clic(a.x, a.y, touches(e));
+      if (!a || e.altKey) return;
+      // ⚠ Le premier clic a choisi l'objet, et ses poignées sont apparues : le second en
+      // attraperait une. Il va d'abord au double-clic.
+      if (!(this.clics.est(e, a) && this.sur.doubleClic(a.x, a.y))) this.sur.clic(a.x, a.y, touches(e));
     } else if (e.button === 2) {
       const a = this.droit;
       this.droit = null;
@@ -146,11 +158,6 @@ export class Souris {
 
   private readonly surSortie = (): void => {
     if (!this.glisse) this.sur.sortie();
-  };
-
-  private readonly surDoubleClic = (e: MouseEvent): void => {
-    const p = this.position(e);
-    this.sur.doubleClic(p.x, p.y);
   };
 
   /** Ctrl et clic sur un Mac : le système demande le menu, sans bouton droit. */
@@ -170,7 +177,6 @@ export class Souris {
     d.removeEventListener('pointerup', this.surLacher);
     d.removeEventListener('pointercancel', this.surAbandon);
     d.removeEventListener('pointerleave', this.surSortie);
-    d.removeEventListener('dblclick', this.surDoubleClic);
     d.removeEventListener('contextmenu', this.surMenu);
   }
 }

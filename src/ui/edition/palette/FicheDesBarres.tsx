@@ -20,10 +20,10 @@ import { vueDuProjet } from '../seance';
 import type { Session } from '../session';
 import type { SuiviDesTaux } from '../useTaux';
 import { VoirEn2d } from '../VoirEn2d';
-import { Cote, Ligne, Rubrique } from './Champs';
+import { Cote, Ligne, Rubrique } from '../../dao/Champs';
 import { changerLePoste, posteDe } from './poste';
 import { Taux } from './Taux';
-import { auDixieme, commun, coteCommune } from './tri';
+import { auDixieme, commun, coteCommune } from '../../dao/valeurs';
 import { Trous } from './Trous';
 
 const NOM_DU_BOUT: Readonly<Record<Bout, string>> = { start: 'Départ', end: 'Fin' };

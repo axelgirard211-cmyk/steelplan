@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLISSE, type Geste } from './gestes';
+import { GLISSE, type Geste } from '../render2d/gestes';
 import { Regard } from './regard';
 
 /**

@@ -1,7 +1,7 @@
 import { ratioColor } from '../../../render3d/colorMaps';
 import { enPhrase, num } from '../../format';
 import type { SuiviDesTaux } from '../useTaux';
-import { Rubrique } from './Champs';
+import { Rubrique } from '../../dao/Champs';
 
 /**
  * TAUX DE TRAVAIL des barres choisies : celui de la plus chargée, et ce qui la gouverne.

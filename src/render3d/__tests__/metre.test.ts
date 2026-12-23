@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { buildProject } from '../../core/build/buildProject';
+import { enMm } from '../../core/math/nombre';
 import { DEFAULT_PROJECT } from '../../core/model/defaults';
 import { projection } from '../calque';
 import { emprise } from '../gpu/moteur';
-import { accrocher, enMm, Metre, placeDeLaCote, type PointMesure } from '../metre';
+import { accrocher, Metre, placeDeLaCote, type PointMesure } from '../metre';
 import { piecesDuModele, type PieceVue } from '../pieces';
 
 const model = buildProject(DEFAULT_PROJECT);

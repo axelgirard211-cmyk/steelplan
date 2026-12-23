@@ -1,0 +1,280 @@
+import { emprise } from '../../core/drawing/geometrie2d';
+import { poigneesDe } from '../../core/drawing/operations2d';
+import { reecrire, rendre as rendreALaPlanche, retouchesVides, valider, type EntiteDessin, type RetouchesDePlanche } from '../../core/drawing/retouches';
+import { DrawScene, pt, type Bbox, type Layer, type Pt } from '../../core/drawing/scene';
+import { texteDe } from '../../core/drawing/proprietes2d';
+import type { Sheet } from '../../core/drawing/sheet';
+import { seRelit } from '../../core/io/lireRetouches';
+import type { Cadrage } from '../../render2d/vue';
+import { AU_DEPART, SessionDeDessin, type EtatDeDessin, type Geste } from '../dao/session';
+import { REPERTOIRE, type Changement, type Commande2d, type Demande, type Ecrit, type Papiers, type Poste, type Reglages, type Reponse, type Visee2d } from './commandes/index';
+import { tirer, type PoigneeDObjet } from './commandes/poignees';
+import { Planche } from './planche';
+
+/**
+ * SESSION SUR UNE PLANCHE — une session de dessin (`dao/session.ts`) sur la planche
+ * ouverte : ses objets, ce que vise le pointeur, et les retouches que l'on y écrit.
+ * Les commandes la reçoivent pour `Poste`.
+ */
+
+/** Où sont gardées les retouches des planches. */
+export interface Depot {
+  retouches(planche: string): RetouchesDePlanche | undefined;
+  ecrire(sheet: Sheet, libelle: string, r: RetouchesDePlanche): void;
+  /** Rend le libellé de ce qui vient d'être défait, ou refait. */
+  annuler(): string | null;
+  retablir(): string | null;
+}
+
+/** Ce que la vue sait faire pour une commande. */
+export interface VueDeSession {
+  /** Cadre ce rectangle de la feuille, seul ou avec ce qui l'entoure ; ou la feuille. */
+  cadrer(b: Bbox | null, cadrage?: Cadrage): void;
+}
+
+export interface EtatDeSession extends EtatDeDessin<Demande> {
+  readonly reglages: Reglages;
+  /** Calques que l'on ne montre pas, le temps de travailler : ils s'impriment. */
+  readonly masques: ReadonlySet<Layer>;
+}
+
+const REGLAGES: Reglages = {
+  calque: 'contour',
+  hauteurTexte: 2.5,
+  angleTexte: 0,
+  rayon: 10,
+  pan: [10, 10],
+  decalage: 20,
+  hachure: { pas: 2, angle: 45 },
+  cotes: 6,
+};
+
+const AUCUN: ReadonlySet<Layer> = new Set();
+/** Avant que l'on ouvre une planche. */
+const FEUILLE_VIERGE: Sheet = { id: '', kind: 'detail', titre: '', format: 'A3', echelle: 1, scene: new DrawScene() };
+
+const memes = (a: EntiteDessin, b: EntiteDessin): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+export class Session extends SessionDeDessin<Demande, Reponse, EtatDeSession, Commande2d> implements Poste {
+  private feuille: Sheet = FEUILLE_VIERGE;
+  private sous: Planche | null = null;
+  private papiers: Papiers | null = null;
+  private pointeur: Visee2d | null = null;
+  private cotee: string | null = null;
+
+  constructor(
+    private readonly depot: Depot,
+    private readonly ecran: VueDeSession,
+    reglages: Partial<Reglages> = {},
+  ) {
+    super({ ...AU_DEPART, reglages: { ...REGLAGES, ...reglages }, masques: AUCUN }, REPERTOIRE);
+  }
+
+  protected ouvrirLaCommande(c: Commande2d): Generator<Demande, void, Reponse> {
+    return c.faire(this);
+  }
+
+  protected temoin(): Planche {
+    return this.planche();
+  }
+
+  protected existants(cles: readonly string[]): readonly string[] {
+    const planche = this.planche();
+    return cles.filter((cle) => planche.objet(cle));
+  }
+
+  protected defaire(): string | null {
+    return this.depot.annuler();
+  }
+
+  protected refaire(): string | null {
+    return this.depot.retablir();
+  }
+
+  /**
+   * Ouvre une planche ; ou la même, que le modèle vient de redessiner. ⚠ Ce que Ctrl+C
+   * a retenu passe de l'une à l'autre : c'est ainsi que l'on copie un détail.
+   */
+  ouvrir(sheet: Sheet): void {
+    if (sheet === this.feuille) return;
+    const autre = sheet.id !== this.feuille.id;
+    this.dUnBloc(() => {
+      if (autre) this.oublier();
+      this.feuille = sheet;
+      if (autre) this.cotee = null;
+      this.changer(autre ? { masques: AUCUN } : {});
+    });
+  }
+
+  /* ---------------- Poste ---------------- */
+
+  planche(): Planche {
+    const [retouches, { masques }] = [this.depot.retouches(this.feuille.id), this.lire()];
+    if (this.sous?.sheet !== this.feuille || this.sous.retouches !== retouches || this.sous.masques !== masques) this.sous = new Planche(this.feuille, retouches, masques);
+    return this.sous;
+  }
+
+  readonly vue: Poste['vue'] = {
+    cadrer: (quoi, cadrage = 'large') => {
+      if (quoi === null || 'min' in quoi) return this.ecran.cadrer(quoi);
+      const traits = quoi.flatMap((cle) => this.planche().objet(cle)?.traits ?? []);
+      if (traits.length > 0) this.ecran.cadrer(emprise(traits), cadrage);
+    },
+  };
+
+  ecrire(libelle: string, changements: readonly Changement[], nouvelles: readonly EntiteDessin[] = []): Ecrit | null {
+    const planche = this.planche();
+    const vrais = changements.flatMap(({ cle, par }) => {
+      const el = planche.element(cle);
+      const [seul] = par;
+      return el && !(par.length === 1 && seul && memes(seul, el.source)) ? [{ el, par }] : [];
+    });
+    if (vrais.length + nouvelles.length === 0) return null;
+    if (![...vrais.flatMap((x) => x.par), ...nouvelles].every(seRelit)) {
+      this.dire(`⚠ ${libelle} : refusé. Un texte ou un rayon y deviendrait trop grand, ou trop petit, pour être gardé.`);
+      return null;
+    }
+    const { retouches, suite, neuves } = reecrire(this.retouches(), vrais, nouvelles);
+    this.enregistrer(libelle, retouches);
+    this.renommer(suite);
+    const cote = neuves.filter((_, i) => nouvelles[i]?.kind === 'cote').at(-1);
+    this.cotee = cote ?? suite.get(this.cotee ?? '')?.[0] ?? this.cotee;
+    return { neuves, suite };
+  }
+
+  private retouches(): RetouchesDePlanche {
+    return this.planche().retouches ?? retouchesVides(this.feuille.id);
+  }
+
+  private enregistrer(libelle: string, r: RetouchesDePlanche): void {
+    this.depot.ecrire(this.feuille, libelle, r);
+    this.dire(`✓ ${libelle}`);
+  }
+
+  rendre(cles: readonly string[]): number {
+    const ids = new Set(this.planche().avecLeurFond(cles).flatMap(({ ref }) => (ref.type === 'ajout' ? [ref.id] : [])));
+    return this.remettre(this.retouches().ajouts.flatMap((a) => (ids.has(a.id) && a.origine !== '' ? [a.origine] : [])));
+  }
+
+  /** Remet d'origine ces entités de la planche, changées ou effacées ; combien l'ont été. */
+  remettre(origines: readonly string[]): number {
+    const l = [...new Set(origines)];
+    if (l.length === 0) return 0;
+    this.dUnBloc(() => {
+      this.enregistrer(`Remettre d’origine ${l.length === 1 ? '1 objet' : `${l.length} objets`}`, rendreALaPlanche(this.retouches(), l));
+      this.choisir(this.existants(l.map((cle) => `g:${cle}`)));
+    });
+    return l.length;
+  }
+
+  /** Les retouches que le modèle a laissées sans support sont bonnes : elles deviennent des objets comme les autres. */
+  verifier(): void {
+    this.enregistrer('Retouches vérifiées', valider(this.retouches(), this.feuille));
+  }
+
+  /** Défait tout ce que la main a fait sur cette planche. */
+  repartirDeZero(): void {
+    this.dUnBloc(() => {
+      this.interrompre();
+      this.enregistrer('Revenir à la planche générée', retouchesVides(this.feuille.id));
+    });
+  }
+
+  visee(): Visee2d | null {
+    return this.pointeur;
+  }
+
+  reglages(): Reglages {
+    return this.lire().reglages;
+  }
+
+  regler(x: Partial<Reglages>): void {
+    this.changer({ reglages: { ...this.lire().reglages, ...x } });
+  }
+
+  pressePapiers(): Papiers | null {
+    return this.papiers;
+  }
+
+  derniereCote(): string | null {
+    return this.cotee;
+  }
+
+  /** Montre ces calques, ou les cache. */
+  masquer(masques: ReadonlySet<Layer>): void {
+    this.changer({ masques });
+  }
+
+  /** Les repères de ces pièces, venues de la 3D : on les choisit, et l'on s'en approche. */
+  trouver(reperes: readonly string[]): void {
+    const l = this.planche().objets.filter((x) => reperes.includes(texteDe(x.source) ?? ''));
+    // ⚠ La nomenclature porte aussi le repère : ceux du dessin d'abord, sinon la vue s'éloignerait de la pièce.
+    // Et le plan d'une seule pièce ne le porte qu'en tête : la montrer, c'est montrer la planche.
+    const dessines = l.filter((x) => x.source.layer === 'reperage');
+    const cles = (dessines.length > 0 ? dessines : l).map((x) => x.cle);
+    const noms = reperes.join(', ');
+    if (cles.length === 0) return this.dire(`${noms} : aucun repère sur cette planche.`);
+    this.dUnBloc(() => {
+      this.choisir(cles);
+      this.vue.cadrer(dessines.length > 0 ? cles : null);
+      this.dire(`${noms} : ${cles.length === 1 ? '1 repère choisi' : `${cles.length} repères choisis`} sur cette planche.`);
+    });
+  }
+
+  /* ---------------- Les gestes ---------------- */
+
+  /** Où vise le pointeur. Rien ne se redessine pour autant : la vue le lit quand elle en a besoin. */
+  viser(v: Visee2d | null): void {
+    this.pointeur = v;
+  }
+
+  /** Un clic. `v.sous` manque dans le vide. */
+  cliquer(v: Visee2d, geste: Geste): void {
+    const d = this.lire().demande;
+    this.pointeur = v;
+    if (d && d.attend !== 'selection') return d.attend === 'valeur' ? undefined : this.repondre({ type: 'point', visee: v });
+    if (v.sous) this.prendre([v.sous.cle], geste);
+    else if (!d && geste !== 'retirer') this.choisir([]);
+  }
+
+  /** Une fenêtre tirée. Elle prend ce qu'elle contient ; ou, si elle capture, ce qu'elle touche. */
+  fenetre(f: Bbox, capture: boolean, geste: Geste): void {
+    const d = this.lire().demande;
+    // Une commande qui tire des sommets veut savoir tout ce que la fenêtre touche, d'où qu'on la tire.
+    if (d?.attend === 'fenetre') return this.repondre({ type: 'fenetre', f, objets: this.planche().dansLaFenetre(f, true) });
+    if (!d || d.attend === 'selection') this.prendre(this.planche().dansLaFenetre(f, capture), geste);
+  }
+
+  /** Attrape des poignées ; elles se posent au clic suivant. */
+  attraper(l: readonly PoigneeDObjet[]): void {
+    this.interrompre();
+    this.suivre('Poignée', () => tirer(this, l));
+  }
+
+  override vider(): void {
+    this.dUnBloc(() => {
+      super.vider();
+      this.papiers = this.pointeur = this.cotee = null;
+      this.changer({ masques: AUCUN });
+    });
+  }
+
+  copierAuPressePapiers(): void {
+    const planche = this.planche();
+    const l = this.selection().flatMap((cle) => planche.objet(cle) ?? []);
+    if (l.length === 0) return this.dire('Copier : choisissez d’abord des objets.');
+    this.papiers = {
+      copies: l.map((x) => ({ entite: x.source, fond: planche.fondDe(x.cle)?.source ?? null })),
+      base: coinBas(l.map((x) => x.source), emprise(l.flatMap((x) => x.traits))),
+      echelle: this.feuille.echelle,
+    };
+    this.dire(`${l.length} objet${l.length > 1 ? 's' : ''} copié${l.length > 1 ? 's' : ''}. Ctrl+V pour les poser, sur cette planche ou sur une autre.`);
+  }
+}
+
+/** Le point de ces objets le plus proche de leur coin bas gauche : par là qu'on les tient quand on les colle. */
+function coinBas(l: readonly EntiteDessin[], { min }: Bbox): Pt {
+  const points = l.flatMap((e) => poigneesDe(e).map((q) => q.p));
+  const loin = (p: Pt): number => Math.hypot(p.x - min.x, p.y - min.y);
+  return points.reduce((a, b) => (loin(b) < loin(a) ? b : a), points[0] ?? pt(min.x, min.y));
+}

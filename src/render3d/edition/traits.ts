@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { rogner, type Cadre, type Ligne } from '../../render2d/cadre';
+import { passer } from '../../render2d/marques';
 import type { Champ } from '../champ';
 import type { PieceVue } from '../pieces';
 import { enVecteur } from './accrochage';
@@ -14,24 +16,9 @@ import { enVecteur } from './accrochage';
 /** Plan le plus proche de l'œil où un trait se dessine encore (mm). */
 const NEZ = 10;
 
-export interface Ligne {
-  readonly ax: number;
-  readonly ay: number;
-  readonly bx: number;
-  readonly by: number;
-}
-
 export interface Trait extends Ligne {
   /** Rien n'en est caché derrière l'œil. */
   readonly entier: boolean;
-}
-
-/** Rectangle de l'écran (px). */
-export interface Cadre {
-  readonly x0: number;
-  readonly y0: number;
-  readonly x1: number;
-  readonly y1: number;
 }
 
 /** Un segment de l'espace, en pixels ; `null` s'il est tout entier derrière l'œil. */
@@ -76,24 +63,17 @@ export function* aretesDe({ solide: { aretes: l }, pose }: Pick<PieceVue, 'solid
   for (let k = 0; k < l.length; k += 6) yield [le(n(k), n(k + 1), n(k + 2)), le(n(k + 3), n(k + 4), n(k + 5))];
 }
 
-/** Ce qu'un cadre laisse voir d'une ligne, rognée côté par côté ; `null` s'il n'en reste rien. */
-export function rogner(f: Cadre, { ax, ay, bx, by }: Ligne): Ligne | null {
-  let [t0, t1] = [0, 1];
-  for (const [p, q] of [
-    [ax - bx, ax - f.x0],
-    [bx - ax, f.x1 - ax],
-    [ay - by, ay - f.y0],
-    [by - ay, f.y1 - ay],
-  ] as const) {
-    if (p === 0) {
-      if (q < 0) return null;
-      continue;
-    }
-    const t = q / p;
-    if (p < 0) t0 = Math.max(t0, t);
-    else t1 = Math.min(t1, t);
-    if (t0 > t1) return null;
+/** Trace des segments d'un seul chemin : c'est ce qui permet d'en suivre des milliers à la main. */
+export function tracerSegments(ctx: CanvasRenderingContext2D, segments: Iterable<Segment>, tracer: Tracer, cadre: Cadre, style: { readonly couleur: string; readonly largeur?: number; readonly tirets?: readonly number[]; readonly lisere?: boolean }): void {
+  const large = { x0: cadre.x0 - 50, y0: cadre.y0 - 50, x1: cadre.x1 + 50, y1: cadre.y1 + 50 };
+  ctx.beginPath();
+  for (const [a, b] of segments) {
+    const t = tracer(a, b);
+    // ⚠ Rogné au cadre : passé près de l'œil, un trait s'étend sur des millions de pixels, et ses tirets avec lui.
+    const l = t && rogner(large, t);
+    if (!l) continue;
+    ctx.moveTo(l.ax, l.ay);
+    ctx.lineTo(l.bx, l.by);
   }
-  const [dx, dy] = [bx - ax, by - ay];
-  return { ax: ax + t0 * dx, ay: ay + t0 * dy, bx: ax + t1 * dx, by: ay + t1 * dy };
+  passer(ctx, style);
 }

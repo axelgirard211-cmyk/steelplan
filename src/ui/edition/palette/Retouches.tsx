@@ -11,8 +11,8 @@ import { nomDuGenre } from '../nommer';
 import { vueDuProjet } from '../seance';
 import { enPhrase } from '../../format';
 import type { Session } from '../session';
-import { Rubrique } from './Champs';
-import { enNombre } from './tri';
+import { Rubrique } from '../../dao/Champs';
+import { enNombre } from '../../dao/valeurs';
 
 /**
  * CE QUE LA MAIN A CHANGÉ, et ce que le modèle n'a pas pu tenir.
@@ -56,7 +56,7 @@ export function Retouches({ session, m, articles }: { session: Session; m: Struc
     <>
       {remarques.length > 0 && (
         <Rubrique titre="À revoir">
-          <ul className="remarques3d">
+          <ul className="dao-articles">
             {remarques.map(({ message, pieces }) => {
               const la = pieces.filter((id) => existe(m, id));
               return (
@@ -86,7 +86,7 @@ export function Retouches({ session, m, articles }: { session: Session; m: Struc
         if (l.length === 0) return null;
         return (
           <Rubrique key={etat} titre={titre}>
-            <ul className="articles3d">
+            <ul className="dao-articles">
               {l.map((a) => (
                 <Ligne key={`${a.ids[0]}|${a.ids.length}`} a={a} montrer={() => montrer(a.ids)} faire={faire} />
               ))}

@@ -7,7 +7,7 @@ import { memberFrame, type Member } from '../../../core/geometry/member';
 import { scale, type Vec3 } from '../../../core/math/vec3';
 import { vueDuProjet } from '../seance';
 import type { Session } from '../session';
-import { Cote, Rubrique } from './Champs';
+import { Cote, Rubrique } from '../../dao/Champs';
 
 /** Au-delà, la liste se replie : une traverse porte cinquante trous, et l'on en cherche un. */
 const VISIBLES = 8;

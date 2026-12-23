@@ -3,7 +3,7 @@ import type { MemberRole } from '../../../core/geometry/member';
 import { NOM_DU_ROLE, ROLES_TRACES } from '../commandes/tracer';
 import type { Session } from '../session';
 import { auClavier } from '../../dao/useClavier';
-import { Ligne, Rubrique } from './Champs';
+import { Ligne, Rubrique } from '../../dao/Champs';
 
 /**
  * RIEN DE CHOISI : ce que l'on peut faire, et ce que prendront les prochaines pièces.

@@ -1,5 +1,6 @@
 import type { RefObject } from 'react';
-import { enMm, type Mesure } from '../../render3d/metre';
+import { enMm } from '../../core/math/nombre';
+import type { Mesure } from '../../render3d/metre';
 import type { ClipConfig } from '../../render3d/coupe';
 import type { SteelScene } from '../../render3d/scene';
 import { mm } from '../format';

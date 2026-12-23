@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { StructuralModel } from '../../../core/build/types';
 import { rendreAuGenerateur } from '../../../core/edition3d/effacer';
 import { estUnBoulon } from '../../../core/edition3d/ensemble';
 import { estAjoutee, FAMILLES_DE_FICHES } from '../../../core/model/retouches3d';
 import { useProjetEffectif } from '../../../state/derived';
+import { Choix, usePartie } from '../../dao/Choix';
 import { combien } from '../commandes/mouvoir';
 import type { Session } from '../session';
 import type { SuiviDesTaux } from '../useTaux';
@@ -12,7 +13,7 @@ import { FicheDesBoulons, FicheDesJarrets, FicheDesSoudures, FicheDesToles } fro
 import { Ensemble } from './Ensemble';
 import { ReglagesDeTrace } from './ReglagesDeTrace';
 import { Retouches, useInventaire } from './Retouches';
-import { enNombre, groupesDe, sortesDe, trier } from './tri';
+import { groupesDe, sortesDe, trier } from './tri';
 
 /**
  * PALETTE — les propriétés de ce qui est choisi, et la liste de ce que la main a changé.
@@ -47,15 +48,10 @@ function Proprietes({ session, m, suivi }: { session: Session; m: StructuralMode
   useSyncExternalStore(session.ecouter, session.lire);
   const p = useProjetEffectif();
   const choisies = session.selection();
-  const [partie, setPartie] = useState('');
   const groupes = useMemo(() => groupesDe(m, choisies), [m, choisies]);
-  const groupe = groupes.length > 1 ? groupes.find((g) => g.nom === partie) : undefined;
-  const ids = groupe?.ids ?? choisies;
+  const [partie, regarder] = usePartie(groupes);
+  const ids = partie?.ids ?? choisies;
   const tri = useMemo(() => trier(m, ids), [m, ids]);
-  // Une autre sélection : la partie que l'on regardait n'y est peut-être plus.
-  useEffect(() => {
-    if (partie !== '' && !groupes.some((g) => g.nom === partie)) setPartie('');
-  }, [groupes, partie]);
 
   if (choisies.length === 0) return <ReglagesDeTrace session={session} />;
 
@@ -63,38 +59,13 @@ function Proprietes({ session, m, suivi }: { session: Session; m: StructuralMode
   const changees = ids.filter((id) => !estUnBoulon(id) && !estAjoutee(id) && FAMILLES_DE_FICHES.some((k) => r[k][id] !== undefined));
   const ajoutees = ids.filter(estAjoutee);
   const sortes = sortesDe(tri);
-  const [seul] = ids.length === 1 ? groupes : [];
-  const une = seul ? (tri.barres[0] ?? tri.toles[0] ?? tri.jarrets[0]) : undefined;
+  const une = ids.length === 1 ? (tri.barres[0] ?? tri.toles[0] ?? tri.jarrets[0]) : undefined;
 
   return (
     <>
       <header className="dao-choix">
-        {seul ? (
-          <h3>
-            {seul.nom}
-            {une && ` ${('assemblage' in une && une.assemblage) || une.mark}`}
-          </h3>
-        ) : groupes.length === 1 ? (
-          <h3>{enNombre(groupes[0]?.nom ?? '', choisies.length)}</h3>
-        ) : (
-          <label>
-            <span className="visually-hidden">Partie de la sélection</span>
-            <select value={partie} onChange={(e) => setPartie(e.target.value)}>
-              <option value="">Toute la sélection ({choisies.length})</option>
-              {groupes.map((g) => (
-                <option key={g.nom} value={g.nom}>
-                  {enNombre(g.nom, g.ids.length)}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+        <Choix groupes={groupes} partie={partie} regarder={regarder} precision={une && (('assemblage' in une && une.assemblage) || une.mark) || ''} quoi="ces pièces" garder={(l) => session.choisir(l)} />
         {une && <p>{une.position}</p>}
-        {groupe && (
-          <button type="button" className="dao-mot" onClick={() => session.choisir(groupe.ids)}>
-            Ne garder que ces pièces
-          </button>
-        )}
         {ajoutees.length > 0 && <p>{ids.length === 1 ? 'Ajoutée à la main.' : ajoutees.length === ids.length ? 'Ajoutées à la main.' : `Dont ${ajoutees.length} à la main.`}</p>}
         {changees.length > 0 && (
           <p>

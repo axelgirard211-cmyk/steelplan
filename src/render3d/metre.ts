@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { enMm } from '../core/math/nombre';
 import type { Projeter, Traceur } from './calque';
 import type { Champ } from './champ';
 import type { Touche } from './cueillette';
@@ -165,11 +166,6 @@ function mesurer(a: PointMesure, b: PointMesure, face: THREE.Vector3 | null): Me
   const p = face ? b.p.clone().addScaledVector(face, a.p.clone().sub(b.p).dot(face)) : b.p;
   return { a, b: { ...b, p }, distance: a.p.distanceTo(p), face };
 }
-
-const nombre = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
-
-/** Millimètres, au dixième seulement quand il dit quelque chose. */
-export const enMm = (v: number): string => nombre.format(Math.abs(v - Math.round(v)) < 0.05 ? Math.round(v) : v);
 
 const TRAIT = '#e0452f';
 

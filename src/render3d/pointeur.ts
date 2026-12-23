@@ -1,4 +1,4 @@
-import { GLISSE } from './gestes';
+import { GLISSE } from '../render2d/gestes';
 
 /**
  * POINTEUR — ce que la main désigne, quand elle ne déplace pas la vue.

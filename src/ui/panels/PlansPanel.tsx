@@ -309,7 +309,9 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
         )}
 
         {edition ? (
-          <Editeur key={generee.id} sheet={generee} retouches={parPlanche.get(generee.id)} fondClair={fondClair} onQuitter={() => setEdition(false)} />
+          <div className="dao-poste">
+            <Editeur sheet={generee} fondClair={fondClair} onQuitter={() => setEdition(false)} />
+          </div>
         ) : (
           <Visionneuse svg={svg} largeur={taille.largeur} hauteur={taille.hauteur} cle={sheet.id} />
         )}

@@ -1,6 +1,6 @@
 import type { Ajout, EntiteDessin, RetouchesDePlanche } from '../drawing/retouches';
 import { LAYER_STYLES, type Layer, type Pt } from '../drawing/scene';
-import { borne, booleen, echec, liste, nombre, objet, parmi, texte } from './lecture';
+import { borne, booleen, echec, facultatif, liste, nombre, objet, parmi, texte } from './lecture';
 
 /**
  * RELECTURE DES RETOUCHES — à la frontière du système.
@@ -28,6 +28,7 @@ function entite(v: unknown, path: string): EntiteDessin {
   const layer = (): Layer => calque(o['layer'], `${path}.layer`);
   const n = (k: string): number => nombre(o[k], `${path}.${k}`);
   const p = (k: string): Pt => point(o[k], `${path}.${k}`);
+  const ecrit = (): string => texte(o['texte'], `${path}.texte`);
   switch (o['kind']) {
     case 'ligne':
       return { kind: 'ligne', a: p('a'), b: p('b'), layer: layer() };
@@ -41,7 +42,7 @@ function entite(v: unknown, path: string): EntiteDessin {
       return {
         kind: 'texte',
         at: p('at'),
-        texte: texte(o['texte'], `${path}.texte`),
+        texte: ecrit(),
         hauteur: borne(o['hauteur'], `${path}.hauteur`, 0.1, 500),
         ancrage: parmi(o['ancrage'], ['gauche', 'centre', 'droite'] as const, `${path}.ancrage`),
         ligneDeBase: parmi(o['ligneDeBase'], ['bas', 'milieu', 'haut'] as const, `${path}.ligneDeBase`),
@@ -67,9 +68,28 @@ function entite(v: unknown, path: string): EntiteDessin {
         layer: layer(),
       };
     case 'cote':
-      return { kind: 'cote', a: p('a'), b: p('b'), decalage: n('decalage'), texte: texte(o['texte'], `${path}.texte`), layer: 'cotation' };
+      return { kind: 'cote', a: p('a'), b: p('b'), decalage: n('decalage'), texte: ecrit(), layer: 'cotation', ...facultatif(o, 'direction', path, nombre) };
+    case 'cote-rayon':
+      return { kind: 'cote-rayon', c: p('c'), r: borne(o['r'], `${path}.r`, 1e-6, 1e6), vers: p('vers'), diametre: booleen(o['diametre'], `${path}.diametre`), texte: ecrit(), layer: 'cotation' };
+    case 'cote-angle':
+      return { kind: 'cote-angle', sommet: p('sommet'), a: p('a'), b: p('b'), r: borne(o['r'], `${path}.r`, 1e-3, 1e6), texte: ecrit(), layer: 'cotation' };
+    case 'repere':
+      return { kind: 'repere', points: points(o['points'], `${path}.points`), texte: ecrit(), hauteur: borne(o['hauteur'], `${path}.hauteur`, 0.1, 500), layer: 'texte' };
     default:
       throw echec(`${path}.kind`, 'une nature d’entité connue', o['kind']);
+  }
+}
+
+/**
+ * Cette entité se relirait-elle, une fois enregistrée ? ⚠ À demander AVANT de l'écrire :
+ * un texte agrandi cinq cents fois serait refusé à l'ouverture, et le projet avec lui.
+ */
+export function seRelit(e: EntiteDessin): boolean {
+  try {
+    entite(JSON.parse(JSON.stringify(e)), '');
+    return true;
+  } catch {
+    return false;
   }
 }
 

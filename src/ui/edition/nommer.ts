@@ -4,7 +4,7 @@ import { getProfile } from '../../core/catalog/index';
 import { boulonsDe } from '../../core/edition3d/ensemble';
 import type { Genre } from '../../core/edition3d/inventaire';
 import { lexique } from '../../core/edition3d/lexique';
-import { enMm } from '../../render3d/metre';
+import { enMm } from '../../core/math/nombre';
 import { NOM_DU_ROLE } from './commandes/tracer';
 
 /** NOM COURT d'un objet, tel qu'il se lit près du pointeur : son repère, et ce qu'il est. */

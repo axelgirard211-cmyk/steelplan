@@ -1,9 +1,9 @@
 import { forwardRef, useImperativeHandle, useRef, useSyncExternalStore } from 'react';
 import { LIBELLE_PLAN } from '../../core/edition3d/plan';
 import { AXES_DU_BATIMENT, type Visee } from '../../core/edition3d/visee';
+import { enMm } from '../../core/math/nombre';
 import { ecartLisible } from '../../render3d/edition/dessin';
 import type { ColorMode } from '../../render3d/colorMaps';
-import { enMm } from '../../render3d/metre';
 import { Resistance } from './Resistance';
 import { vueDuProjet } from './seance';
 import type { Session } from './session';

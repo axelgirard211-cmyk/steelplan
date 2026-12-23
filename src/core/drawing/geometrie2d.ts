@@ -1,3 +1,4 @@
+import { largeurTexte } from './metriques';
 import type { EntiteDessin } from './retouches';
 import { pt, type Bbox, type DrawEntity, type Pt } from './scene';
 
@@ -6,7 +7,7 @@ import { pt, type Bbox, type DrawEntity, type Pt } from './scene';
  *
  * Transformations (déplacer, tourner, symétriser, mettre à l'échelle), distance
  * d'un point à une entité pour la désigner au pointeur, emprise pour la
- * sélection par fenêtre, et points d'accrochage. Rien ici ne connaît l'écran.
+ * sélection par fenêtre. Rien ici ne connaît l'écran.
  */
 
 export type Transfo = (p: Pt) => Pt;
@@ -44,6 +45,22 @@ export function homothetie(c: Pt, k: number): Affine {
   return { point: (p) => pt(c.x + (p.x - c.x) * k, c.y + (p.y - c.y) * k), rotation: 0, facteur: Math.abs(k), miroir: false };
 }
 
+type Texte = Extract<EntiteDessin, { kind: 'texte' }>;
+
+/**
+ * Un texte symétrisé, à la place exacte de son reflet mais écrit à l'endroit : `reflet`
+ * est la direction où irait sa ligne (degrés).
+ *
+ * ⚠ C'est le côté par lequel il est tenu qui change. À droite d'un trou, le repère passe
+ * à gauche du trou symétrique ; son seul point d'insertion reporté, il tomberait dessus.
+ */
+function lisible({ ancrage, ligneDeBase }: Texte, reflet: number): Pick<Texte, 'rotation' | 'ancrage' | 'ligneDeBase'> {
+  const a = Math.round((reflet - 360 * Math.round(reflet / 360)) * 1e9) / 1e9;
+  // On lit de gauche à droite, ou de bas en haut depuis le bord droit de la feuille.
+  if (a > -90 && a <= 90) return { rotation: a + 0, ancrage, ligneDeBase: ({ bas: 'haut', haut: 'bas', milieu: 'milieu' } as const)[ligneDeBase] };
+  return { rotation: a > 0 ? a - 180 : a + 180, ancrage: ({ gauche: 'droite', droite: 'gauche', centre: 'centre' } as const)[ancrage], ligneDeBase };
+}
+
 /** Symétrie par rapport à la droite (a, b). */
 export function symetrie(a: Pt, b: Pt): Affine {
   const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
@@ -61,6 +78,20 @@ export function symetrie(a: Pt, b: Pt): Affine {
     facteur: 1,
     miroir: true,
   };
+}
+
+/**
+ * Amène `a` en `a2`, et la direction de `b` sur celle de `b2` ; avec l'échelle, `b` y
+ * tombe aussi. `null` si l'un des deux couples se confond.
+ */
+export function similitude(a: Pt, a2: Pt, b: Pt, b2: Pt, echelle: boolean): Affine | null {
+  const [u, v] = [pt(b.x - a.x, b.y - a.y), pt(b2.x - a2.x, b2.y - a2.y)];
+  const [lu, lv] = [Math.hypot(u.x, u.y), Math.hypot(v.x, v.y)];
+  if (lu < 1e-9 || lv < 1e-9) return null;
+  const angle = Math.atan2(v.y, v.x) - Math.atan2(u.y, u.x);
+  const k = echelle ? lv / lu : 1;
+  const [cs, sn] = [k * Math.cos(angle), k * Math.sin(angle)];
+  return { point: (p) => pt(a2.x + (p.x - a.x) * cs - (p.y - a.y) * sn, a2.y + (p.x - a.x) * sn + (p.y - a.y) * cs), rotation: angle, facteur: k, miroir: false };
 }
 
 const DEG = 180 / Math.PI;
@@ -84,15 +115,10 @@ export function transformer(e: EntiteDessin, t: Affine): EntiteDessin {
       const balayage = (e.a1 - e.a0) * (t.miroir ? -1 : 1);
       return { ...e, c, r: e.r * t.facteur, a0, a1: a0 + balayage };
     }
-    case 'texte':
-      // ⚠ Une symétrie ne retourne pas le texte : il resterait illisible.
-      // Comme le réglage par défaut des logiciels de DAO, seul son point suit.
-      return {
-        ...e,
-        at: P(e.at),
-        hauteur: e.hauteur * t.facteur,
-        rotation: t.miroir ? e.rotation : e.rotation + t.rotation * DEG,
-      };
+    case 'texte': {
+      const tourne = { ...e, at: P(e.at), hauteur: e.hauteur * t.facteur, rotation: e.rotation + t.rotation * DEG };
+      return t.miroir ? { ...tourne, ...lisible(e, t.rotation * DEG - e.rotation) } : tourne;
+    }
     case 'hachure':
       return {
         ...e,
@@ -104,9 +130,18 @@ export function transformer(e: EntiteDessin, t: Affine): EntiteDessin {
     case 'remplissage':
       return { ...e, contour: e.contour.map(P), trous: e.trous.map((r) => r.map(P)) };
     case 'cote':
+      // Une symétrie échange la gauche et la droite : la ligne de cote reste du bon côté
+      // si l'on parcourt la cote dans l'autre sens.
+      if (e.direction !== undefined) return { ...e, a: P(e.a), b: P(e.b), decalage: e.decalage * t.facteur, direction: t.miroir ? t.rotation - e.direction + Math.PI : e.direction + t.rotation };
       return t.miroir
         ? { ...e, a: P(e.b), b: P(e.a), decalage: e.decalage * t.facteur }
         : { ...e, a: P(e.a), b: P(e.b), decalage: e.decalage * t.facteur };
+    case 'cote-rayon':
+      return { ...e, c: P(e.c), r: e.r * t.facteur, vers: P(e.vers) };
+    case 'cote-angle':
+      return { ...e, sommet: P(e.sommet), a: P(t.miroir ? e.b : e.a), b: P(t.miroir ? e.a : e.b), r: e.r * t.facteur };
+    case 'repere':
+      return { ...e, points: e.points.map(P), hauteur: e.hauteur * t.facteur };
   }
 }
 
@@ -114,12 +149,9 @@ export function transformer(e: EntiteDessin, t: Affine): EntiteDessin {
 /* Emprise et désignation                                              */
 /* ------------------------------------------------------------------ */
 
-/** Largeur moyenne d'un caractère, en fraction de la hauteur de texte. */
-const LARGEUR_CARACTERE = 0.62;
-
 /** Les quatre coins d'un texte sur le papier. */
 export function coinsDuTexte(e: Extract<DrawEntity, { kind: 'texte' }>): Pt[] {
-  const l = e.texte.length * LARGEUR_CARACTERE * e.hauteur;
+  const l = largeurTexte(e.texte, e.hauteur, e.gras);
   const h = e.hauteur;
   const x0 = e.ancrage === 'gauche' ? 0 : e.ancrage === 'centre' ? -l / 2 : -l;
   const y0 = e.ligneDeBase === 'bas' ? 0 : e.ligneDeBase === 'milieu' ? -h / 2 : -h;
@@ -168,6 +200,15 @@ export function emprise(traits: readonly DrawEntity[]): Bbox {
   return { min: pt(x0, y0), max: pt(x1, y1) };
 }
 
+/** Le fond qui détache un texte du dessin garde ses marges quand ce texte change de taille. */
+export function suivreLeTexte(fond: EntiteDessin, avant: Bbox, apres: Bbox): EntiteDessin {
+  if (fond.kind !== 'remplissage') return fond;
+  const va = (v: number, a0: number, a1: number, b0: number, b1: number): number =>
+    v <= a0 || a1 - a0 < 1e-9 || Math.abs(a1 - a0 - (b1 - b0)) < 1e-9 ? v + b0 - a0 : v >= a1 ? v + b1 - a1 : b0 + ((v - a0) * (b1 - b0)) / (a1 - a0);
+  const P = (p: Pt): Pt => pt(va(p.x, avant.min.x, avant.max.x, apres.min.x, apres.max.x), va(p.y, avant.min.y, avant.max.y, apres.min.y, apres.max.y));
+  return { ...fond, contour: fond.contour.map(P), trous: fond.trous.map((l) => l.map(P)) };
+}
+
 export function distanceAuSegment(p: Pt, a: Pt, b: Pt): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
@@ -176,11 +217,22 @@ export function distanceAuSegment(p: Pt, a: Pt, b: Pt): number {
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }
 
-function segmentsDe(l: readonly Pt[], fermee: boolean): [Pt, Pt][] {
+export function segmentsDe(l: readonly Pt[], fermee: boolean): [Pt, Pt][] {
   const out: [Pt, Pt][] = [];
   for (let i = 0; i + 1 < l.length; i++) out.push([l[i] as Pt, l[i + 1] as Pt]);
   if (fermee && l.length > 2) out.push([l[l.length - 1] as Pt, l[0] as Pt]);
   return out;
+}
+
+/** Le côté droit d'une entité le plus proche d'un point ; `null` si elle n'en a pas. */
+export function segmentDe(e: EntiteDessin, p: Pt): readonly [Pt, Pt] | null {
+  const l = e.kind === 'ligne' ? [[e.a, e.b] as const] : e.kind === 'polyligne' ? segmentsDe(e.points, e.fermee) : [];
+  let [mieux, dMin]: [readonly [Pt, Pt] | null, number] = [null, Infinity];
+  for (const s of l) {
+    const d = distanceAuSegment(p, s[0], s[1]);
+    if (d < dMin) [mieux, dMin] = [s, d];
+  }
+  return mieux;
 }
 
 function dansLePolygone(p: Pt, poly: readonly Pt[]): boolean {
@@ -267,50 +319,7 @@ export function toucheLaFenetre(traits: readonly DrawEntity[], f: Bbox): boolean
   return false;
 }
 
-/* ------------------------------------------------------------------ */
-/* Accrochage                                                          */
-/* ------------------------------------------------------------------ */
-
-export type ModeAccrochage = 'extremite' | 'milieu' | 'centre' | 'intersection' | 'quadrant' | 'insertion';
-
-export interface PointAccroche {
-  readonly p: Pt;
-  readonly mode: ModeAccrochage;
-}
-
-/** Points remarquables d'une entité, ceux sur lesquels le pointeur s'accroche. */
-export function pointsRemarquables(e: DrawEntity): PointAccroche[] {
-  const milieu = (a: Pt, b: Pt): PointAccroche => ({ p: pt((a.x + b.x) / 2, (a.y + b.y) / 2), mode: 'milieu' });
-  switch (e.kind) {
-    case 'ligne':
-      return [{ p: e.a, mode: 'extremite' }, { p: e.b, mode: 'extremite' }, milieu(e.a, e.b)];
-    case 'polyligne':
-      return [
-        ...e.points.map((p) => ({ p, mode: 'extremite' as const })),
-        ...segmentsDe(e.points, e.fermee).map(([a, b]) => milieu(a, b)),
-      ];
-    case 'cercle':
-      return [
-        { p: e.c, mode: 'centre' },
-        ...[0, 1, 2, 3].map((k) => ({ p: pt(e.c.x + e.r * Math.cos((k * Math.PI) / 2), e.c.y + e.r * Math.sin((k * Math.PI) / 2)), mode: 'quadrant' as const })),
-      ];
-    case 'arc': {
-      const sur = (a: number): Pt => pt(e.c.x + e.r * Math.cos(a), e.c.y + e.r * Math.sin(a));
-      return [
-        { p: e.c, mode: 'centre' },
-        { p: sur(e.a0), mode: 'extremite' },
-        { p: sur(e.a1), mode: 'extremite' },
-        { p: sur((e.a0 + e.a1) / 2), mode: 'milieu' },
-      ];
-    }
-    case 'texte':
-      return [{ p: e.at, mode: 'insertion' }];
-    case 'hachure':
-    case 'remplissage':
-      return e.contour.map((p) => ({ p, mode: 'extremite' as const }));
-  }
-}
-
+/** Point commun à deux segments, bouts compris. */
 export function intersectionSegments(a: Pt, b: Pt, c: Pt, d: Pt): Pt | null {
   const r = pt(b.x - a.x, b.y - a.y);
   const s = pt(d.x - c.x, d.y - c.y);
@@ -320,46 +329,4 @@ export function intersectionSegments(a: Pt, b: Pt, c: Pt, d: Pt): Pt | null {
   const u = ((c.x - a.x) * r.y - (c.y - a.y) * r.x) / den;
   if (t < -1e-9 || t > 1 + 1e-9 || u < -1e-9 || u > 1 + 1e-9) return null;
   return pt(a.x + t * r.x, a.y + t * r.y);
-}
-
-/** Segments droits d'une entité, pour les intersections. */
-export function segmentsDeLEntite(e: DrawEntity): [Pt, Pt][] {
-  if (e.kind === 'ligne') return [[e.a, e.b]];
-  if (e.kind === 'polyligne') return segmentsDe(e.points, e.fermee);
-  return [];
-}
-
-/**
- * Meilleur point d'accrochage près du pointeur, ou `null`.
- *
- * Priorité au plus proche ; à distance égale, extrémité et intersection passent
- * devant le milieu — c'est l'ordre dans lequel un dessinateur vise.
- */
-export function accrocher(p: Pt, traits: readonly DrawEntity[], tolerance: number): PointAccroche | null {
-  let meilleur: PointAccroche | null = null;
-  let dMin = tolerance;
-  const essayer = (q: PointAccroche): void => {
-    const d = Math.hypot(q.p.x - p.x, q.p.y - p.y);
-    if (d < dMin - 1e-9) {
-      dMin = d;
-      meilleur = q;
-    }
-  };
-  const proches = traits.filter((t) => distanceA(p, t) <= tolerance * 3);
-  for (const t of proches) for (const q of pointsRemarquables(t)) essayer(q);
-  const segs = proches.flatMap(segmentsDeLEntite).filter(([a, b]) => distanceAuSegment(p, a, b) <= tolerance);
-  for (let i = 0; i < segs.length && i < 60; i++) {
-    for (let j = i + 1; j < segs.length && j < 60; j++) {
-      const [a, b] = segs[i] as [Pt, Pt];
-      const [c, d] = segs[j] as [Pt, Pt];
-      const x = intersectionSegments(a, b, c, d);
-      if (x) essayer({ p: x, mode: 'intersection' });
-    }
-  }
-  return meilleur;
-}
-
-/** Contrainte orthogonale : le point est ramené à l'horizontale ou à la verticale de la base. */
-export function ortho(base: Pt, p: Pt): Pt {
-  return Math.abs(p.x - base.x) >= Math.abs(p.y - base.y) ? pt(p.x, base.y) : pt(base.x, p.y);
 }

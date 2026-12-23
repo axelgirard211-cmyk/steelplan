@@ -2,12 +2,11 @@ import type * as THREE from 'three';
 import { boutVisible } from '../../core/edition3d/barres';
 import type { AboutDesigne } from '../../core/edition3d/mouvoir';
 import type { Member } from '../../core/geometry/member';
+import { traverse, type Cadre, type Fenetre } from '../../render2d/cadre';
 import type { Champ } from '../champ';
 import type { PieceVue } from '../pieces';
 import { enVecteur } from './accrochage';
-import { aretesDe, coteDeBoite, rogner, traceur, type Cadre, type Tracer } from './traits';
-
-export type { Cadre } from './traits';
+import { aretesDe, coteDeBoite, traceur, type Tracer } from './traits';
 
 /**
  * FENÊTRE — désigner tout ce que l'on entoure.
@@ -16,23 +15,7 @@ export type { Cadre } from './traits';
  * qu'elle touche. ⚠ Elle traverse le bâtiment, comme en DAO : de face, un poteau
  * entouré emmène ceux qui sont derrière lui. Pour n'en prendre qu'un, on isole.
  */
-export interface Fenetre extends Cadre {
-  /** Tirée vers la gauche : elle prend tout ce qu'elle touche. */
-  readonly capture: boolean;
-}
-
-export const fenetreEntre = (a: { readonly x: number; readonly y: number }, b: { readonly x: number; readonly y: number }): Fenetre => ({
-  x0: Math.min(a.x, b.x),
-  y0: Math.min(a.y, b.y),
-  x1: Math.max(a.x, b.x),
-  y1: Math.max(a.y, b.y),
-  capture: b.x < a.x,
-});
-
 const dedans = (f: Cadre, x: number, y: number): boolean => x >= f.x0 && x <= f.x1 && y >= f.y0 && y <= f.y1;
-
-/** Le segment entre-t-il dans le cadre ? */
-export const traverse = (f: Cadre, ax: number, ay: number, bx: number, by: number): boolean => rogner(f, { ax, ay, bx, by }) !== null;
 
 function prise(p: PieceVue, f: Fenetre, tracer: Tracer): boolean {
   // Sa boîte d'abord : elle règle presque tous les cas en douze traits.

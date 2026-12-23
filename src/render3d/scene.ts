@@ -12,7 +12,7 @@ import { TraceDesFiles, type Files } from './files';
 import { fixationsDe } from './geometrie/boulon';
 import { emprise, Moteur, type Theme } from './gpu/moteur';
 import { Metre, type Mesure } from './metre';
-import type { Geste } from './gestes';
+import type { Geste } from '../render2d/gestes';
 import { Navigation } from './navigation';
 import { photographier } from './photo';
 import { piecesDuModele, type PieceVue } from './pieces';

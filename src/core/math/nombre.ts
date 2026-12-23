@@ -25,3 +25,11 @@ export function auMillimetre(v: number): number {
 
 /** Longueur en mètres, sans zéro inutile : « 12 m », « 2,8 m ». */
 export const enMetres = (mm: number): string => `${String(mm / 1000).replace('.', ',')} m`;
+
+const aLEcran = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
+
+/** Millimètres lus à l'écran, au dixième seulement quand il dit quelque chose : « 1 250 », « 12,5 ». */
+export const enMm = (v: number): string => aLEcran.format(Math.abs(v - Math.round(v)) < 0.05 ? Math.round(v) + 0 : v).replace(/^-/, '−');
+
+/** Une surface réelle (mm²) : en mètres carrés dès qu'elle en vaut le dixième d'un. */
+export const enSurface = (mm2: number): string => (mm2 >= 1e5 ? `${decimal(mm2 / 1e6, 3)} m²` : `${decimal(mm2 / 100, 1)} cm²`);

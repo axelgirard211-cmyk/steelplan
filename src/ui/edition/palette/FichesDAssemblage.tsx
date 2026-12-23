@@ -16,8 +16,8 @@ import { combien } from '../commandes/mouvoir';
 import { nommer } from '../nommer';
 import type { Session } from '../session';
 import { VoirEn2d } from '../VoirEn2d';
-import { Ligne, Rubrique } from './Champs';
-import { commun, coteCommune } from './tri';
+import { Ligne, Rubrique } from '../../dao/Champs';
+import { commun, coteCommune } from '../../dao/valeurs';
 import { Trous } from './Trous';
 
 /**

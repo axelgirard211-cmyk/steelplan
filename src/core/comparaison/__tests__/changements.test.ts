@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ajouter, retouchesVides } from '../../drawing/retouches';
+import { reecrire, retouchesVides } from '../../drawing/retouches';
 import { pt } from '../../drawing/scene';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
@@ -29,7 +29,7 @@ describe('changements entre deux états', () => {
 
   it('réémet la planche que le dessinateur a retouchée, et elle seule', () => {
     const note = { kind: 'ligne', a: pt(20, 20), b: pt(60, 20), layer: 'contour' } as const;
-    const c = changements(D, { ...D, retouches: [ajouter(retouchesVides('plan'), [note])] });
+    const c = changements(D, { ...D, retouches: [reecrire(retouchesVides('plan'), [], [note]).retouches] });
     expect(c.planches.planches.map((x) => x.id)).toEqual(['plan']);
     expect(c.planches.planches.map((x) => x.statut)).toEqual(['modifiee']);
   });

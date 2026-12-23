@@ -401,6 +401,11 @@ button.icone-seule {
   .sous-barre .segmente span {
     display: none;
   }
+
+  /* ⚠ Le point d'« Enregistrer • » faisait passer les boutons à la ligne : tout descendait à la première retouche. */
+  .entete-droite button.primaire {
+    padding-inline: 11px;
+  }
 }
 
 /* ---- Nomenclatures : les mots à gauche, les nombres à droite ---- */

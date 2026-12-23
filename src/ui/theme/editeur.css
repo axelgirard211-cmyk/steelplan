@@ -1,147 +1,118 @@
-/* ---- Éditeur de planche ---- */
+/* ---- Ce que l'écran d'édition d'une planche ajoute au poste de dessin (dao.css) ---- */
 
-.editeur {
-  flex: 1;
+.table-vue {
+  position: relative;
   min-height: 0;
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.editeur-outils {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.editeur-outils button.plat {
-  padding: 4px 9px;
-  font-size: 12.5px;
-}
-
-button.plat.actif {
-  background: var(--accent-doux);
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.editeur-corps {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  gap: 10px;
 }
 
 /*
  * ⚠ Fond gris autour de la feuille, comme l'espace papier d'un logiciel de DAO :
- * on voit où s'arrête le format, et l'on ne dessine pas hors du cadre sans le
- * savoir. Le pointeur système est masqué : le réticule le remplace.
+ * on voit où s'arrête le format, et l'on ne dessine pas hors du cadre sans le savoir.
  */
-.editeur-cadre {
+.table {
   position: relative;
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--bord);
-  border-radius: 6px;
   background: #5b6270;
-  cursor: none;
-  touch-action: none;
   user-select: none;
 }
 
-.editeur-fond,
-.editeur-calque {
+.table-feuille,
+.table-calque {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
 }
 
-.editeur-fond svg {
+.table-feuille svg {
   display: block;
 }
 
-.editeur-calque {
+.table-calque {
   pointer-events: none;
-  overflow: visible;
 }
 
-.editeur-panneau {
-  width: 290px;
-  flex: none;
-  overflow-y: auto;
+.dao-outils .dao-fin {
+  align-self: center;
+  /* La bande d'outils défile au téléphone ; la sortie reste sous le doigt. */
+  position: sticky;
+  right: 0;
+  margin-left: auto;
+  padding: 4px 11px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+/* Au téléphone, la liste des planches laisse sa place à celle que l'on modifie. */
+@media (max-width: 760px) {
+  .laterale:has(+ .plans .dao) {
+    display: none;
+  }
+}
+
+.dao-etat .echelle {
+  padding: 0 4px 0 8px;
+  white-space: nowrap;
+}
+
+/* ⚠ Le violet même de la planche (render2d/marques.ts) : la pastille dit ce que ce trait signale. */
+.a-revoir::before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: #9333b8;
+}
+
+/* Une ligne par calque : ce qu'il montre, le trait qu'il imprime, ce qu'il porte. */
+.calques2d {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.calques2d li {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 10px;
+  padding: 3px 0;
 }
 
-.editeur-panneau code {
-  font-family: var(--mono);
-  font-size: 11px;
+.calques2d li + li {
+  border-top: 1px solid var(--bord);
 }
 
-.editeur-commande {
-  font-family: var(--mono);
-  font-size: 12px;
-  border: 1px solid var(--bord);
-  border-radius: 6px;
-  background: var(--fond-panneau);
-  padding: 6px 8px;
-}
-
-.editeur-commande .journal {
-  color: var(--texte-doux);
-  min-height: 1.2em;
-  max-height: 5em;
-  overflow: hidden;
-}
-
-.ligne-de-commande {
+.calques2d label {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.ligne-de-commande .invite {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 60%;
+.calques2d svg {
+  flex: none;
 }
 
-.ligne-de-commande input {
+.calques2d .nom {
   flex: 1;
-  min-width: 80px;
-  font-family: var(--mono);
-  font-size: 12px;
+  min-width: 0;
 }
 
-.editeur-commande .etat {
+.calques2d .compte {
   color: var(--texte-doux);
-  margin-top: 2px;
   font-variant-numeric: tabular-nums;
 }
 
-.groupe-outils {
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+.calques2d .dao-mot:disabled {
   color: var(--texte-doux);
-  margin: 0 2px 0 4px;
-}
-
-.calques-affiches {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 2px;
-  font-size: 12.5px;
-}
-
-.calques-affiches .compte {
-  color: var(--texte-doux);
-  font-size: 11px;
+  background: none;
+  opacity: 0.6;
+  cursor: default;
 }

@@ -8,11 +8,11 @@ import { planDeFace, planPar, projeterSurPlan, type PlanDeTravail } from '../../
 import { coiffer, platineUsuelle, raidir } from '../../../core/edition3d/poser';
 import { cordonProbable, souder as souderLesPieces } from '../../../core/edition3d/souder';
 import { tracerBarre, tracerTole } from '../../../core/edition3d/tracer';
+import { lireNombres } from '../../dao/saisie';
 import type { BarreDApercu, Commande, Dialogue, Option, Poste, Reglages } from './conversation';
 import { ecrire, nombre, piece, point, texte, type Choisie, type Fin, type Point } from './demandes';
 import { abscisse, ou, traitDeScie, uneBarre } from './faconner';
 import { aboutProche } from './mouvoir';
-import { lireNombres } from './saisie';
 
 /**
  * TRACER : barres, tôles, platines, raidisseurs, soudures. Et mesurer.
