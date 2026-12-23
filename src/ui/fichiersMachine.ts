@@ -26,6 +26,13 @@ export function lotDstvDuModele(model: StructuralModel, meta: ProjectMeta): LotD
   return lotDstv(piecesDeDebit(model), { meta });
 }
 
+/** « LN1, LN2 (tige à fileter) ; CV1 (fente à scier) » : chaque raison une fois, avec ses repères. */
+export function reperesParRaison(l: readonly { readonly mark: string; readonly raison: string }[]): string {
+  const parRaison = new Map<string, string[]>();
+  for (const { mark, raison } of l) parRaison.set(raison, [...(parRaison.get(raison) ?? []), mark]);
+  return [...parRaison].map(([raison, reperes]) => `${reperes.join(', ')} (${raison})`).join(' ; ');
+}
+
 export function archiveDstv(lot: LotDstv, projet: string): Archive {
   return {
     blob: zip(lot.fichiers.map((f) => ({ nom: f.nom, contenu: f.contenu }))),

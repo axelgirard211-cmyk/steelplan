@@ -12,7 +12,7 @@ import {
 } from '../../core/bom/index';
 import { colisage, masseALivrer } from '../../core/bom/colisage';
 import { valoriser } from '../../core/bom/valorisation';
-import { archiveDstv, archiveDxfToles, lotDstvDuModele } from '../fichiersMachine';
+import { archiveDstv, archiveDxfToles, lotDstvDuModele, reperesParRaison } from '../fichiersMachine';
 import { SAISIE_INVALIDE, useEtatModele, useProjetEffectif, useStructuralModel } from '../../state/derived';
 import { useNavigation, type VueFabriquer } from '../../state/navigation';
 import { useProjectStore } from '../../state/store';
@@ -308,9 +308,15 @@ export function NomenclaturesPanel(): JSX.Element {
 
         {lot.ecartes.length > 0 && onglet === 'debit' && (
           <p className="note alerte">
-            <strong>Écartés du lot DSTV :</strong>{' '}
-            {lot.ecartes.map((e) => `${e.mark} — ${e.raison}`).join(' · ')}. Ces repères sont à
+            <strong>Écartés du lot DSTV :</strong> {reperesParRaison(lot.ecartes)}. Ces repères sont à
             débiter d’après les plans.
+          </p>
+        )}
+        {lot.aFinir.length > 0 && onglet === 'debit' && (
+          <p className="note">
+            <strong>À finir après la machine :</strong> {reperesParRaison(lot.aFinir)}. Le format DSTV ne
+            décrit pas ces opérations : elles sont rappelées dans l’en-tête du fichier et cotées sur le
+            plan de la pièce.
           </p>
         )}
 
