@@ -8,6 +8,7 @@ import { decimal } from '../../math/nombre';
 import { distance, dot, length, sub, type Vec3 } from '../../math/vec3';
 import { TEMPLATES } from '../../model/templates';
 import { buildSheets } from '../buildSheets';
+import { destinataires } from '../postes';
 import type { DrawEntity, Pt } from '../scene';
 import type { Sheet } from '../sheet';
 
@@ -56,6 +57,8 @@ describe('plan de découpe des jarrets', () => {
         expect(debits.map((s) => s.id)).toEqual([...lots.keys()].map((m) => `debit-${m}`));
         for (const [mark, jarrets] of lots) {
           expect(planche(mark).kind, mark).toBe('debit');
+          // Sans trou ni fichier machine : la perceuse n'a rien à en faire.
+          expect(destinataires(planche(mark)), mark).toEqual(['debit']);
           expect(rubrique(planche(mark), 'Quantité'), mark).toBe(`${jarrets.length}`);
         }
       });

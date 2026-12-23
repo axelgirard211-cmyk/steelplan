@@ -82,7 +82,7 @@ function sheetJarret(lot: LotDeJarrets, profil: IProfile, trait: number, opts: O
   ecrireFiche(s, rubriques(lot, couche, profil, paire), fenetre);
   const titre = `Jarret ${jarret.mark} — ${profil.id}`;
   dessinerCadre(s, page.format, { meta: opts.meta, titre, echelle: page.vue, page: opts.page, total: opts.total });
-  return { id: `debit-${jarret.mark}`, kind: 'debit', titre, format: page.format, echelle: page.vue, scene: s };
+  return { id: `debit-${jarret.mark}`, kind: 'debit', titre, format: page.format, echelle: page.vue, scene: s, postes: ['debit'] };
 }
 
 /** Échelles de la vue cotée et de la figure tête-bêche : les plus grandes qui tiennent ensemble sur la feuille. */
