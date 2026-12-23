@@ -66,6 +66,7 @@ describe('échelle des plans de pièce et d’assemblage', () => {
       for (const s of buildSheets(model, p, buildBom(p, model), runChecks(p, model))) {
         if (s.kind !== 'debit' && s.kind !== 'fabrication') continue;
         const repere = s.id.replace(/^[a-z]+-/, '');
+        if (model.haunches.some((h) => h.mark === repere)) continue; // un jarret n'est pas une barre
         const m = model.members.find((x) => (s.kind === 'debit' ? x.mark : x.assemblage) === repere);
         expect(m, s.id).toBeDefined();
         const h = getProfile(m?.profileId ?? '').h / s.echelle;

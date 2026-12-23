@@ -176,7 +176,7 @@ describe('cartouche', () => {
 
 describe('dossier de plans', () => {
   it('produit les plans d’ensemble, puis un plan de débit par repère', () => {
-    const reperes = groupByMark(M.members).size;
+    const reperes = groupByMark(M.members).size + new Set(M.haunches.map((h) => h.mark)).size;
     /*
      * Vue en plan, PLANCHE D'ÉLÉVATION réunissant les quatre faces, puis les
      * quatre façades détaillées, 2 coupes, 3 détails d'assemblage, puis les
@@ -208,7 +208,7 @@ describe('dossier de plans', () => {
      * Une pièce nue n'en a pas : le dossier éditait pour elle deux planches
      * identiques, la même barre avec les mêmes trous.
      */
-    const reperesDeDebit = new Set(M.members.map((m) => m.mark));
+    const reperesDeDebit = new Set([...M.members, ...M.haunches].map((x) => x.mark));
     const pieces = SHEETS.filter((s) => s.kind === 'debit');
     expect(new Set(pieces.map((s) => s.id))).toEqual(new Set([...reperesDeDebit].map((r) => `debit-${r}`)));
     const soudes = elementsAFabriquer(M).filter((e) => e.toles.length + e.jarrets.length + e.pieces.length > 0);
