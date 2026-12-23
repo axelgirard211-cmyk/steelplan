@@ -63,13 +63,6 @@ export function surfaceDe(e: EntiteDessin): number | null {
 /** Direction de `a` vers `b`, de 0 à 360°. */
 export const inclinaisonDe = (e: De<'ligne'>): number => tour(Math.atan2(e.b.y - e.a.y, e.b.x - e.a.x) * DEG);
 
-/** À cette longueur : son départ reste où il est, et sa direction aussi. */
-export function deLongueur(e: De<'ligne'>, l: number): De<'ligne'> {
-  const l0 = longueurDe(e) as number;
-  if (l0 < 1e-9) return { ...e, b: pt(e.a.x + l, e.a.y) };
-  return { ...e, b: pt(e.a.x + ((e.b.x - e.a.x) * l) / l0, e.a.y + ((e.b.y - e.a.y) * l) / l0) };
-}
-
 /** Dans cette direction, de la même longueur, depuis son départ. */
 export function dInclinaison(e: De<'ligne'>, degres: number): De<'ligne'> {
   const [u, l] = [cap(degres), longueurDe(e) as number];

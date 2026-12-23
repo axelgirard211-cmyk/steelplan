@@ -137,6 +137,8 @@ describe('un objet qui a gardé son échelle', () => {
     const l: Extract<EntiteDessin, { kind: 'ligne' }> = { kind: 'ligne', a: pt(200, 0), b: pt(200, 50), layer: 'contour', echelle: 5 };
     expect(longueurDe(r.enVrai(l))).toBeCloseTo(250, 9);
     proches(r.deLongueur(l, 100).b, pt(200, 20));
+    // Réduite à un point, elle repart vers la droite.
+    proches(r.deLongueur({ ...l, b: l.a }, 100).b, pt(220, 0));
     expect(r.de({ ...l, echelle: 7 })).toBe(7);
   });
 });

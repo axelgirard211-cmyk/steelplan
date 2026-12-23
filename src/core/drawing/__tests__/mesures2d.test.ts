@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { valeurDe, type CoteDessin } from '../annotations';
-import { dInclinaison, deLongueur, dOuverture, inclinaisonDe, longueurDe, mesuree, ouvertureDe, placeDe, placeeEn, sensDe, surfaceDe } from '../mesures2d';
+import { dInclinaison, dOuverture, inclinaisonDe, longueurDe, mesuree, ouvertureDe, placeDe, placeeEn, sensDe, surfaceDe } from '../mesures2d';
 import { poigneesDe } from '../operations2d';
 import { pt, type DrawEntity } from '../scene';
 
@@ -27,13 +27,8 @@ describe('longueur et aire', () => {
   });
 });
 
-describe('une ligne prend la mesure que l’on écrit', () => {
-  it('sa longueur, sans bouger son départ ni tourner', () => {
-    expect(deLongueur(ligne(1, 1, 4, 5), 10)).toEqual(ligne(1, 1, 7, 9));
-    expect(deLongueur(ligne(2, 2, 2, 2), 5)).toEqual(ligne(2, 2, 7, 2));
-  });
-
-  it('sa direction, et un quart de tour tombe juste', () => {
+describe('une ligne prend la direction que l’on écrit', () => {
+  it('et un quart de tour tombe juste', () => {
     expect(inclinaisonDe(ligne(0, 0, 0, -5))).toBe(270);
     expect(inclinaisonDe(ligne(0, 0, 5, -1e-13))).toBe(0);
     expect(dInclinaison(ligne(1, 1, 11, 1), 90)).toEqual(ligne(1, 1, 1, 11));

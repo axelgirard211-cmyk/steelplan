@@ -51,7 +51,7 @@ export function Nombre<E extends EntiteDessin>({ nom, l, changer, lire, ecrire, 
       <ChampNombre
         valeur={commun(l.map((e) => net(lire(e))))}
         unite={UNITE[en]}
-        largeur={72}
+        largeur={84}
         pas={pas}
         {...(min === undefined ? {} : { min })}
         {...(max === undefined ? {} : { max })}
@@ -102,7 +102,7 @@ const aires = <E extends Trace>({ l, regle }: Fiche<E>): string[] => l.map((e) =
 function Echelle<E extends Trace>({ l, regle, changer }: Fiche<E>): JSX.Element {
   return (
     <Ligne nom="Échelle">
-      1:
+      {'1:\u00a0'}
       <ChampNombre valeur={commun(l.map((e) => net(regle.de(e))))} largeur={56} min={0.01} onChange={(v) => v > 0 && changer('Échelle', (e) => ({ ...e, echelle: v }))} />
     </Ligne>
   );
