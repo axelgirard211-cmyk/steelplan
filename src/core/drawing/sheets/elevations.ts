@@ -1,6 +1,5 @@
 import type { StructuralModel } from '../../build/types';
 import type { Member } from '../../geometry/member';
-import { v3 } from '../../math/vec3';
 import { buildingLength, frameStations } from '../../model/grid';
 import type { FaceOuverture } from '../../model/ouvertures';
 import type { ProjectParams } from '../../model/project';
@@ -10,16 +9,20 @@ import { bulleDeFile, etiqueterPieces } from '../reperage';
 import { ECHELLES } from '../scale';
 import { DrawScene, pt, unionBbox, type Bbox, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
+import { embrasser, emprise, silhouette, tracer } from '../silhouette';
 import {
   appliquer,
   cadrer,
   project,
   VUE_LONG_PAN,
+  VUE_LONG_PAN_ARRIERE,
+  VUE_PIGNON_OUEST,
   VUE_TRANSVERSALE,
   type Transform2D,
   type ViewDir,
 } from '../view';
-import { emprise, silhouette, tracer, type EnsembleOptions } from './ensemble';
+import type { EnsembleOptions } from './ensemble';
+import { contoursDesJarrets, tracerJarrets } from './reperageVues';
 
 /**
  * PLANCHE D'ÉLÉVATIONS — toutes les faces du bâtiment sur UNE feuille.
@@ -48,23 +51,11 @@ interface Vue {
   /** Façade correspondante : c'est par elle qu'on retrouve ses ouvertures. */
   readonly face: FaceOuverture;
   readonly membres: readonly Member[];
+  /** Les jarrets du portique qu'on voit de face, sur un pignon. */
+  readonly jarrets: readonly (readonly Pt[])[];
   /** Positions des bulles de file, en coordonnées du modèle projetées. */
   readonly files: readonly { readonly x: number; readonly libelle: string }[];
 }
-
-/** Long pan ARRIÈRE vu de l'extérieur : on regarde vers les y décroissants. */
-const VUE_LONG_PAN_ARRIERE: ViewDir = {
-  origin: v3(0, 0, 0),
-  right: v3(-1, 0, 0),
-  up: v3(0, 0, 1),
-};
-
-/** Pignon OUEST vu de l'extérieur : on regarde vers les x croissants. */
-const VUE_PIGNON_OUEST: ViewDir = {
-  origin: v3(0, 0, 0),
-  right: v3(0, -1, 0),
-  up: v3(0, 0, 1),
-};
 
 export function sheetElevations(
   model: StructuralModel,
@@ -74,21 +65,16 @@ export function sheetElevations(
   const format = opts.format ?? 'A1';
   const vues = vuesDe(model, p);
 
-  const s = new DrawScene();
-  dessinerCadre(s, format, {
-    meta: opts.meta,
-    titre: 'Plan d’élévation',
-    echelle: 0, // remplacé plus bas : l'échelle n'est connue qu'après cadrage
-    page: opts.page,
-    total: opts.total,
-  });
-
+  // ⚠ L'échelle se choisit AVANT le cadre : le cartouche annonçait « 1:0 ».
   const { echelle, cases } = mettreEnPage(fenetreDe(format), vues);
+  const s = new DrawScene();
+  dessinerCadre(s, format, { meta: opts.meta, titre: 'Plan d’élévation', echelle, page: opts.page, total: opts.total });
 
   for (const [i, vue] of vues.entries()) {
     const cellule = cases[i] as Bbox;
     const t = cadrer(empriseAvecMarge(vue), cellule, echelle);
-    tracerVue(s, t, vue, cellule, echelle, p);
+    tracerJarrets(s, t, vue.jarrets, false);
+    tracerVue(s, t, vue, cellule, echelle, p, fenetreDe(format));
   }
 
   return {
@@ -111,7 +97,7 @@ export function sheetElevations(
  * dessiné plus grand, la marge de papier reste la même.
  */
 function empriseAvecMarge(vue: Vue): Bbox {
-  const e = emprise(vue.membres, vue.v);
+  const e = embrasser(emprise(vue.membres, vue.v), vue.jarrets.flat());
   return {
     min: pt(e.min.x - 1200, e.min.y - 2600),
     max: pt(e.max.x + 1200, e.max.y + 900),
@@ -187,12 +173,14 @@ function mettreEnPage(f: Bbox, vues: readonly Vue[]): { echelle: number; cases: 
   let y = f.max.y - Math.max(0, (H - hauteurBloc) / 2);
   for (const [r, indices] of rangees.entries()) {
     const h = hauteurs[r] as number;
-    const largeurRangee = L / indices.length;
-    for (const [k, i] of indices.entries()) {
-      cases[i] = {
-        min: pt(f.min.x + largeurRangee * k, y - h),
-        max: pt(f.min.x + largeurRangee * (k + 1), y),
-      };
+    // ⚠ Le vide se partage également, pas la rangée : deux moitiés de feuille ne
+    // vont qu'à deux pignons pareils, et le plus large sortait de la sienne.
+    const vide = (L - indices.reduce((somme, i) => somme + largeurDe(i, echelle), 0)) / indices.length;
+    let x = f.min.x;
+    for (const i of indices) {
+      const l = largeurDe(i, echelle) + vide;
+      cases[i] = { min: pt(x, y - h), max: pt(x + l, y) };
+      x += l;
     }
     y -= h + respiration;
   }
@@ -209,6 +197,7 @@ function tracerVue(
   cellule: Bbox,
   echelle: number,
   p: ProjectParams,
+  fenetre: Bbox,
 ): void {
   for (const m of vue.membres) {
     const fort = m.role === 'poteau' || m.role === 'potelet';
@@ -247,6 +236,7 @@ function tracerVue(
 
   etiqueterPieces(s, t, vue.v, vue.membres, {
     hauteur: 1.8,
+    fenetre,
     occupe: [
       { x0: cellule.min.x - 20, y0: yBulle - 14, x1: cellule.max.x + 20, y1: yBulle + 5 },
     ],
@@ -287,6 +277,7 @@ function vuesDe(model: StructuralModel, p: ProjectParams): Vue[] {
       v: VUE_PIGNON_OUEST,
       face: 'pignon-ouest',
       membres: model.members.filter((m) => m.start.x < L / 2 && m.end.x < L / 2),
+      jarrets: contoursDesJarrets(model, 0, VUE_PIGNON_OUEST),
       files: filesTransversales,
     },
     {
@@ -294,6 +285,7 @@ function vuesDe(model: StructuralModel, p: ProjectParams): Vue[] {
       v: VUE_TRANSVERSALE,
       face: 'pignon-est',
       membres: model.members.filter((m) => m.start.x > L / 2 && m.end.x > L / 2),
+      jarrets: contoursDesJarrets(model, L, VUE_TRANSVERSALE),
       files: filesTransversales,
     },
     {
@@ -301,6 +293,7 @@ function vuesDe(model: StructuralModel, p: ProjectParams): Vue[] {
       v: VUE_LONG_PAN,
       face: 'long-pan-gauche',
       membres: model.members.filter((m) => m.start.y < g.span / 2 && m.end.y < g.span / 2),
+      jarrets: [],
       files: filesLongitudinales,
     },
     {
@@ -308,6 +301,7 @@ function vuesDe(model: StructuralModel, p: ProjectParams): Vue[] {
       v: VUE_LONG_PAN_ARRIERE,
       face: 'long-pan-droit',
       membres: model.members.filter((m) => m.start.y > g.span / 2 && m.end.y > g.span / 2),
+      jarrets: [],
       files: filesLongitudinales,
     },
   ];

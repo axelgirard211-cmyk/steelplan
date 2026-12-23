@@ -1,5 +1,7 @@
+import { poserCoupe } from '../geometry/coupeDAbout';
 import {
   cutLengths,
+  memberFrame,
   memberMassKg,
   memberPaintM2,
   squareCut,
@@ -9,19 +11,25 @@ import {
 import { RHO_ACIER, deg2rad } from '../math/tolerance';
 import { defaultUp, normalize, rotateAround, sub } from '../math/vec3';
 import type { ProjectParams } from '../model/project';
+import { grugeage, PREFIXE, rienDeRetouche } from '../model/retouches3d';
 import { polygonArea } from '../geometry/section';
 import type { Fente } from '../geometry/member';
 import { longueurDeposee, type Weld } from '../geometry/weld';
-import { buildBracing } from './buildBracing';
+import { accrocherLesDiagonales, buildBracing } from './buildBracing';
 import { buildConnections } from './buildConnections';
-import { fenteDuPlat } from './connections/contreventement';
+import { engageDansSonTube, fenteDuPlat } from './connections/contreventement';
+import { longueurAxe } from './connections/geom';
 import { buildColumns, buildSolidRafters } from './buildFrame';
 import { buildSecondary } from './buildSecondary';
 import { buildTruss } from './buildTruss';
 import { compterBoulons as compter } from './bolts';
 import { haunchMassKg, haunchPaintM2 } from './jarret';
 import { assignAssemblyMarks, assignHaunchMarks, assignMarks, assignPlateMarks } from './marks';
-import type { Haunch, ModelStats, Plate, RoleStat, StructuralModel } from './types';
+import { sansObjet } from './retouches/assemblages';
+import { piecesLointaines } from './retouches/lointaines';
+import { retoucherOssature } from './retouches/ossature';
+import { sansVisAVis } from './retouches/visAVis';
+import type { Constat, Haunch, ModelStats, Plate, RoleStat, StructuralModel } from './types';
 
 /**
  * ⚠ POINT D'ENTRÉE UNIQUE DU GÉNÉRATEUR.
@@ -36,40 +44,44 @@ export function buildProject(p: ProjectParams): StructuralModel {
 
   // Les poteaux existent dans tous les cas ; seule la toiture change de nature.
   const poteaux = buildColumns(p);
-  const { members: traverses, haunches: jarrets } = buildSolidRafters(p);
+  const { members: traverses, haunches: jarretsBruts } = buildSolidRafters(p);
   const fermes = buildTruss(p);
   const secondaire = buildSecondary(p);
-  const contreventements = buildBracing(p, [...poteaux, ...traverses, ...fermes, ...secondaire.members]);
-  const libres = buildFreeMembers(p);
+  const generee = { ossature: [...poteaux, ...traverses, ...fermes, ...secondaire.members], jarrets: jarretsBruts, libres: buildFreeMembers(p) };
+  /*
+   * La main passe sur les PIÈCES avant leurs assemblages : platines, goussets,
+   * trous et cordons se posent sur ce qu'elle en a fait. Sans retouche, rien de
+   * tout cela n'est parcouru.
+   */
+  const r = rienDeRetouche(p.retouches3d) && generee.libres.length === 0 ? null : retoucherOssature(p, generee);
+  const { ossature, jarrets } = r ?? generee;
+  const porteurs = r ? [...ossature, ...r.libres] : ossature;
+  const contreventements = buildBracing(p, porteurs, jarrets, r?.suivre);
+  const ajoutees = accrocherLesDiagonales(p, r?.libres ?? [], porteurs, jarrets);
 
-  const brutes = [
-    ...poteaux,
-    ...traverses,
-    ...fermes,
-    ...secondaire.members,
-    ...contreventements.members,
-    ...libres,
-  ];
+  const brutes = [...ossature, ...contreventements.members, ...ajoutees.members];
 
   // Les assemblages lisent la géométrie déjà construite et renvoient les
   // perçages à porter : le repérage vient APRÈS, pour que deux pièces percées
   // différemment ne partagent jamais un repère.
-  const assemblages = buildConnections(p, brutes, jarrets, contreventements.attaches);
+  const assemblages = buildConnections(p, brutes, jarrets, [...contreventements.attaches, ...ajoutees.attaches], r?.origines);
   // Fentes d'about des tubes : lues sur les plats que l'assemblage y a engagés.
   const fentes = new Map<string, Fente[]>();
   const parId = new Map(brutes.map((m) => [m.id, m]));
   for (const pl of assemblages.plates) {
     const tube = pl.kind === 'plat-tube' && pl.porteur ? parId.get(pl.porteur) : undefined;
-    if (!tube) continue;
+    if (!tube || !engageDansSonTube(tube, pl)) continue;
     const f = fenteDuPlat(tube, pl);
     fentes.set(tube.id, [...(fentes.get(tube.id) ?? []), { about: f.about, longueur: f.longueur, largeur: pl.thickness + 2 }]);
   }
   const percees = brutes.map((m) => {
     const h = assemblages.holes.get(m.id);
     const fe = fentes.get(m.id);
+    const e = p.retouches3d.barres[m.id]?.entailles;
     return {
       ...m,
       holes: h && h.length > 0 ? h : m.holes,
+      ...(e ? { notches: [...m.notches, ...e.map((x) => grugeage(x, longueurAxe(m)))] } : {}),
       porteur: assemblages.porteurs.get(m.id) ?? null,
       ...(fe ? { fentes: fe.sort((a, b) => a.about.localeCompare(b.about)) } : {}),
     };
@@ -90,6 +102,8 @@ export function buildProject(p: ProjectParams): StructuralModel {
    * dimensionnement automatique, qui génère le modèle des dizaines de fois.
    */
   let stats: ReturnType<typeof computeStats> | null = null;
+  // De même des remarques : chercher les trous que la main a laissés sans vis-à-vis apparie aussi les boulons.
+  let constats: readonly Constat[] | null = r ? null : [];
   return {
     members,
     haunches,
@@ -103,24 +117,44 @@ export function buildProject(p: ProjectParams): StructuralModel {
       purlins: secondaire.purlinSpacing,
       rails: secondaire.railSpacing,
     },
+    get constats() {
+      constats ??= [
+        ...sansObjet(p, p.retouches3d.barres, new Set([...generee.ossature, ...brutes].map((m) => m.id).concat(...contreventements.noms)), 'La barre'),
+        ...sansObjet(p, p.retouches3d.jarrets, new Set(jarretsBruts.map((h) => h.id)), 'Le jarret'),
+        ...(r?.constats ?? []),
+        ...contreventements.constats,
+        ...assemblages.constats,
+        ...sansVisAVis(p, members, plates),
+        ...piecesLointaines(p.grid, { members, haunches, plates }),
+      ];
+      return constats;
+    },
+    origines: r?.origines ?? SANS_ORIGINE,
+    clos: r?.clos ?? SANS_NOEUD,
     buildMs: performance.now() - t0,
   };
 }
 
-/** Barres ajoutées à la main : coupes droites aux deux abouts. */
+const SANS_ORIGINE: ReadonlyMap<string, Member> = new Map();
+const SANS_NOEUD: ReadonlySet<string> = new Set();
+
+/**
+ * Barres ajoutées à la main. Sans rôle ni coupe donnés, elles sont « libres » et
+ * sciées d'équerre ; recopiées d'une pièce de la charpente, elles en gardent la
+ * nature et les coupes.
+ */
 function buildFreeMembers(p: ProjectParams): Member[] {
   return p.freeMembers.map((m) => {
     const axe = normalize(sub(m.end, m.start));
-    const up = rotateAround(defaultUp(axe), axe, deg2rad(m.rotation));
-    return {
-      id: `LIBRE-${m.id}`,
-      role: 'libre' as MemberRole,
+    const nue: Member = {
+      id: `${PREFIXE.barre}${m.id}`,
+      role: m.role ?? 'libre',
       profileId: m.profile,
       grade: m.grade,
       start: m.start,
       end: m.end,
-      up,
-      mirrored: false,
+      up: rotateAround(defaultUp(axe), axe, deg2rad(m.rotation)),
+      mirrored: m.miroir ?? false,
       holes: [],
       notches: [],
       porteur: null,
@@ -129,6 +163,13 @@ function buildFreeMembers(p: ProjectParams): Member[] {
       mark: '',
       assemblage: '',
       position: m.label || 'barre libre',
+    };
+    if (!m.coupeDebut && !m.coupeFin) return nue;
+    const f = memberFrame(nue);
+    return {
+      ...nue,
+      ...(m.coupeDebut ? { cutStart: poserCoupe(f, nue.start, 'start', m.coupeDebut) } : {}),
+      ...(m.coupeFin ? { cutEnd: poserCoupe(f, nue.end, 'end', m.coupeFin) } : {}),
     };
   });
 }

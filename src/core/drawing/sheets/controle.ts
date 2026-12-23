@@ -1,13 +1,14 @@
+import { decimal } from '../../math/nombre';
 import { getProfile } from '../../catalog/index';
 import type { StructuralModel } from '../../build/types';
 import { cutLengths } from '../../geometry/member';
-import { designationSoudure } from '../../geometry/weld';
 import { roundMm } from '../../math/tolerance';
 import type { AtelierParams } from '../../model/atelier';
 import { designationFinition, epaisseurTotale, type FinitionParams } from '../../model/finition';
 import { fenetreDe, type CartoucheData } from '../layout';
 import { pt } from '../scene';
 import type { Sheet } from '../sheet';
+import { cordonsDesPieces, phraseDesCordons } from './cordons';
 import { Curseur, planchesDe } from './curseur';
 import { elementsAFabriquer, implantations, type ElementFabrication } from './element';
 import { dessinerTableau, HAUTEUR_LIGNE, HAUTEUR_TETE, type Colonne } from './nomenclature';
@@ -74,36 +75,37 @@ function pointsDeControle(e: ElementFabrication, f: FinitionParams): string[][] 
   const m = e.membre;
   const l = cutLengths(m);
   const vide = ['', '', ''];
-  const rep = `${e.repere} ×${e.quantite}`;
+  const rep = `${e.repere} × ${e.quantite}`;
   const out: string[][] = [
     // ± (2 + L/5000) : la tolérance de longueur des pièces fabriquées.
-    [rep, 'Longueur hors-tout', `${roundMm(l.max)} mm`, `± ${(2 + l.max / 5000).toFixed(1).replace('.', ',')} mm`, ...vide],
-    ['', 'Rectitude', '—', `L/750 = ${Math.round(l.max / 750)} mm`, ...vide],
+    [rep, 'Longueur hors tout', `${roundMm(l.horsTout)} mm`, `± ${decimal(2 + l.horsTout / 5000, 1)} mm`, ...vide],
+    ['', 'Rectitude', '—', `L/750 = ${Math.round(l.horsTout / 750)} mm`, ...vide],
   ];
   if (m.holes.length > 0) {
     out.push(['', `Perçages (${m.holes.length} trous) — position`, 'plan de pièce', '± 2 mm', ...vide]);
   }
+  // Deux raidisseurs de part et d'autre de l'âme se contrôlent d'un seul coup de mètre.
+  const poses = new Map<string, { mark: string; ou: string; tolerance: string; nombre: number }>();
   for (const im of implantations(e)) {
     const nomAbout = im.about === 'origine' ? 'origine' : 'extrémité';
-    out.push([
-      '',
-      `Implantation ${im.pl.mark}`,
-      im.fente
-        ? `saillie ${roundMm(im.fente.saillie)} hors de l’about ${nomAbout}`
-        : im.about === null
-          ? `à ${roundMm(im.depuisAbout)} de l’about`
-          : `sur l’about ${nomAbout}`,
-      im.about === null || im.fente ? '± 2 mm' : 'équerrage',
-      ...vide,
-    ]);
+    const ou = im.fente
+      ? `saillie ${roundMm(im.fente.saillie)} hors de l’about ${nomAbout}`
+      : im.about === null
+        ? `à ${roundMm(im.depuisAbout)} de l’about`
+        : `sur l’about ${nomAbout}`;
+    const cle = `${im.pl.mark}|${ou}`;
+    const tolerance = im.about === null || im.fente ? '± 2 mm' : 'équerrage';
+    poses.set(cle, { mark: im.pl.mark, ou, tolerance, nombre: (poses.get(cle)?.nombre ?? 0) + 1 });
+  }
+  for (const x of poses.values()) {
+    out.push(['', `Implantation ${x.mark}${x.nombre > 1 ? ` × ${x.nombre}` : ''}`, x.ou, x.tolerance, ...vide]);
   }
   const pieces = new Map<string, number>();
   for (const x of e.pieces) pieces.set(x.mark, (pieces.get(x.mark) ?? 0) + 1);
   for (const [mark, n] of pieces) {
-    out.push(['', `Implantation ${mark} × ${n}`, 'cotes cumulées du plan', '± 2 mm', ...vide]);
+    out.push(['', `Implantation ${mark}${n > 1 ? ` × ${n}` : ''}`, 'cotes cumulées du plan', '± 2 mm', ...vide]);
   }
-  const cordons = [...new Set(e.soudures.map((w) => designationSoudure(w)))];
-  for (const c of cordons) out.push(['', `Soudure ${c}`, 'contrôle visuel', 'gorge ≥ nominale', ...vide]);
+  for (const c of cordonsDesPieces(e)) out.push(['', `Soudures ${phraseDesCordons(c)}`, 'aspect visuel', 'gorge ≥ nominale', ...vide]);
   if (f.type !== 'brut') {
     out.push([
       '',

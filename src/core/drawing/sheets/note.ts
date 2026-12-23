@@ -1,5 +1,8 @@
+import { decimal, milliers } from '../../math/nombre';
 import { AVERTISSEMENT, RATIO_LABELS, horsDomaineSecondOrdre, type ChecksReport } from '../../checks/types';
 import { dessinerCadre, fenetreDe, type CartoucheData } from '../layout';
+import { couperEnLignes, largeurTexte } from '../metriques';
+import { SANS_ECHELLE } from '../scale';
 import { DrawScene, pt } from '../scene';
 import type { Sheet } from '../sheet';
 import {
@@ -51,25 +54,7 @@ const COLONNES: Colonne[] = [
   { titre: 'Combinaison', poids: 20 },
 ];
 
-const n = (v: number, d = 0): string =>
-  v.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
-const taux = (v: number): string => (v <= 0 ? '—' : v.toFixed(2).replace('.', ','));
-
-/**
- * Largeur d'un caractère, en fraction de la hauteur de texte.
- *
- * ⚠ Mesurée sur le rendu réel, pas estimée : 1,356 mm pour une hauteur de 2,2 mm,
- * soit 0,616. Une valeur trop faible fait croire qu'une ligne tient alors qu'elle
- * dépasse le cadre — et ce qui déborde ici, ce sont les hypothèses de calcul,
- * précisément ce qu'on ne peut pas se permettre de perdre à l'impression. La marge
- * portée à 0,65 couvre les chaînes riches en majuscules.
- */
-export const LARGEUR_CARACTERE = 0.65;
-
-/** Nombre de caractères qui tiennent sur une largeur donnée. */
-export function caracteresParLigne(largeur: number, hauteur = TEXTE): number {
-  return Math.max(10, Math.floor(largeur / (hauteur * LARGEUR_CARACTERE)));
-}
+const taux = (v: number): string => (v <= 0 ? '—' : decimal(v, 2));
 
 export function sheetsNote(rapport: ChecksReport, opts: NoteOptions): Sheet[] {
   const format = 'A3' as const;
@@ -80,17 +65,17 @@ export function sheetsNote(rapport: ChecksReport, opts: NoteOptions): Sheet[] {
     l.profileId,
     l.grade,
     String(l.cls),
-    n(l.nEd),
-    n(l.myEd, 1),
-    n(l.mzEd, 2),
-    n(l.vEd),
+    milliers(l.nEd),
+    milliers(l.myEd, 1),
+    milliers(l.mzEd, 2),
+    milliers(l.vEd),
     taux(l.ratios.section),
     taux(l.ratios.cisaillement),
     taux(l.ratios.flambement),
     taux(l.ratios.stabilite),
     taux(l.ratios.fleche),
     taux(l.ratios.elancement),
-    l.ratio.toFixed(2).replace('.', ','),
+    decimal(l.ratio, 2),
     RATIO_LABELS[l.gouverne],
     l.combinaison,
   ]);
@@ -108,7 +93,7 @@ export function sheetsNote(rapport: ChecksReport, opts: NoteOptions): Sheet[] {
     dessinerCadre(s, format, {
       meta: opts.meta,
       titre,
-      echelle: 1,
+      ...SANS_ECHELLE,
       page: page++,
       total: opts.total,
     });
@@ -118,155 +103,104 @@ export function sheetsNote(rapport: ChecksReport, opts: NoteOptions): Sheet[] {
       kind: 'nomenclature',
       titre,
       format,
-      echelle: 1,
+      ...SANS_ECHELLE,
       scene: s,
     });
   }
 
-  if (rapport.assemblages.length > 0) {
-    out.push(planchAssemblages(rapport, { ...opts, page: page++ }));
-  }
-  out.push(planchHypotheses(rapport, { ...opts, page: page++ }));
+  const suite = (planches: Sheet[]): void => {
+    out.push(...planches);
+    page += planches.length;
+  };
+  if (rapport.assemblages.length > 0) suite(planchesAssemblages(rapport, { ...opts, page }));
+  suite(planchesHypotheses(rapport, { ...opts, page }));
   return out;
 }
 
 /* ------------------------------------------------------------------ */
 
 /**
- * Planche des assemblages.
+ * Planches des assemblages, sur deux colonnes.
  *
- * ⚠ Elle porte TOUTES les vérifications de chaque assemblage, et la liste de ce
- * que le calcul ne couvre pas. Le taux gouvernant seul dirait « 0,93 » sans dire
- * s'il faut épaissir la platine, grossir les boulons ou allonger les cordons.
+ * ⚠ Elles portent TOUTES les vérifications de chaque assemblage, et la liste de
+ * ce que le calcul ne couvre pas. Le taux gouvernant seul dirait « 0,93 » sans
+ * dire s'il faut épaissir la platine, grossir les boulons ou allonger les cordons.
  * Et une planche qui tairait les modes non examinés laisserait croire
  * l'assemblage entièrement vérifié — ce qu'il n'est pas.
+ *
+ * ⚠⚠ Elles n'étaient qu'UNE, et s'arrêtaient au bas de la feuille sans le dire :
+ * sur le projet par défaut, le genou et le pied de poteau n'y figuraient pas.
  */
-function planchAssemblages(rapport: ChecksReport, opts: NoteOptions): Sheet {
-  const format = 'A3' as const;
-  const fenetre = fenetreDe(format);
-  const s = new DrawScene();
-  const titre = 'Note de pré-dimensionnement — assemblages (EN 1993-1-8)';
-  dessinerCadre(s, format, {
-    meta: opts.meta,
-    titre,
-    echelle: 1,
-    page: opts.page,
-    total: opts.total,
+function planchesAssemblages(rapport: ChecksReport, opts: NoteOptions): Sheet[] {
+  const largeur = largeurDeColonne(2);
+  const blocs = rapport.assemblages.map((a): Bloc => {
+    const texte = (t: string, x = 0, gras = false): Ligne[] =>
+      couperEnLignes(t, largeur - x, TEXTE, gras).map((morceau) => ({
+        avance: HAUTEUR_LIGNE,
+        tracer: (s, x0, y) => s.texte(pt(x0 + x, y), morceau, { hauteur: TEXTE, gras }),
+      }));
+    return [
+      ...couperEnLignes(`${a.libelle} — ${a.boulon}`, largeur, TEXTE * 1.25, true).map(
+        (morceau, i): Ligne => ({
+          avance: HAUTEUR_LIGNE * (i === 0 ? 1.6 : 1.2),
+          tracer: (s, x0, y) => s.texte(pt(x0, y), morceau, { hauteur: TEXTE * 1.25, gras: true }),
+        }),
+      ),
+      { avance: 1.5, tracer: (s, x0, y) => s.ligne(pt(x0, y), pt(x0 + largeur, y), 'contour') },
+      ...texte(`${a.sollicitations} — sous ${a.combinaison}`),
+      ...texte(`Taux ${taux2(a.ratio)} — gouverné par : ${a.gouverne}`, 0, true),
+      ...a.verifs.map(
+        (v): Ligne => ({
+          avance: HAUTEUR_LIGNE,
+          tracer: (s, x0, y) => {
+            s.texte(pt(x0 + 4, y), v.nom, { hauteur: TEXTE });
+            // Sans unité, c'est un taux ou un élancement : une décimale ne le dirait pas.
+            const d = v.unite === '—' ? 2 : 1;
+            s.texte(pt(x0 + largeur * 0.88, y), `${milliers(v.ed, d)} / ${milliers(v.rd, d)}${v.unite === '—' ? '' : ` ${v.unite}`}`, {
+              hauteur: TEXTE,
+              ancrage: 'droite',
+            });
+            s.texte(pt(x0 + largeur - 1, y), taux2(v.ratio), { hauteur: TEXTE, gras: v.ratio > 1, ancrage: 'droite' });
+          },
+        }),
+      ),
+      ...a.nonCouvert.flatMap((nc) =>
+        texte(`⚠ non couvert : ${nc}`, 4),
+      ),
+    ];
   });
-
-  const largeur = fenetre.max.x - fenetre.min.x;
-  let y = fenetre.max.y - HAUTEUR_TETE;
-  const ligne = (x: number, t: string, gras = false, hauteur = TEXTE): void => {
-    s.texte(pt(fenetre.min.x + x, y), t, { hauteur, gras });
-  };
-
-  for (const a of rapport.assemblages) {
-    if (y < fenetre.min.y + HAUTEUR_LIGNE * 6) break;
-
-    y -= HAUTEUR_LIGNE * 1.6;
-    ligne(0, `${a.libelle} — ${a.boulon}`, true, TEXTE * 1.25);
-    y -= 1.5;
-    s.ligne(pt(fenetre.min.x, y), pt(fenetre.max.x, y), 'contour');
-
-    y -= HAUTEUR_LIGNE;
-    ligne(0, `${a.sollicitations}   sous ${a.combinaison}`);
-    y -= HAUTEUR_LIGNE;
-    ligne(
-      0,
-      `Taux ${a.ratio.toFixed(2).replace('.', ',')} — gouverné par : ${a.gouverne}`,
-      true,
-    );
-
-    for (const v of a.verifs) {
-      y -= HAUTEUR_LIGNE;
-      ligne(4, v.nom);
-      s.texte(pt(fenetre.min.x + largeur * 0.62, y), `${n(v.ed, 1)} / ${n(v.rd, 1)} ${v.unite}`, {
-        hauteur: TEXTE,
-        ancrage: 'droite',
-      });
-      s.texte(pt(fenetre.min.x + largeur * 0.72, y), v.ratio.toFixed(2).replace('.', ','), {
-        hauteur: TEXTE,
-        gras: v.ratio > 1,
-        ancrage: 'droite',
-      });
-    }
-
-    for (const nc of a.nonCouvert) {
-      const cars = caracteresParLigne(largeur - 8);
-      for (const [i, morceau] of couper(nc, cars).entries()) {
-        y -= HAUTEUR_LIGNE;
-        ligne(4, i === 0 ? `⚠ non couvert : ${morceau}` : `   ${morceau}`);
-      }
-    }
-  }
-
-  return { id: 'note-assemblages', kind: 'nomenclature', titre, format, echelle: 1, scene: s };
+  return enPlanches('note-assemblages', 'Note de pré-dimensionnement — assemblages (EN 1993-1-8)', blocs, 2, opts);
 }
 
-/** Découpe un texte à la largeur utile, aux espaces. */
-function couper(texte: string, cars: number): string[] {
-  const out: string[] = [];
-  let ligne = '';
-  for (const mot of texte.split(' ')) {
-    if (ligne.length + mot.length + 1 > cars) {
-      if (ligne) out.push(ligne);
-      ligne = mot;
-    } else ligne = ligne ? `${ligne} ${mot}` : mot;
-  }
-  if (ligne) out.push(ligne);
-  return out;
-}
+const taux2 = (v: number): string => decimal(v, 2);
 
 /* ------------------------------------------------------------------ */
 
-/** Planche des hypothèses, des combinaisons et des pièces non vérifiées. */
-function planchHypotheses(rapport: ChecksReport, opts: NoteOptions): Sheet {
-  const format = 'A3' as const;
-  const fenetre = fenetreDe(format);
-  const s = new DrawScene();
-  const titre = 'Note de pré-dimensionnement — hypothèses et combinaisons';
-  dessinerCadre(s, format, {
-    meta: opts.meta,
-    titre,
-    echelle: 1,
-    page: opts.page,
-    total: opts.total,
-  });
-
-  const largeur = fenetre.max.x - fenetre.min.x;
-  let y = fenetre.max.y - HAUTEUR_TETE;
-
+/** Planches des hypothèses, des combinaisons et des pièces non vérifiées. */
+function planchesHypotheses(rapport: ChecksReport, opts: NoteOptions): Sheet[] {
+  const largeur = largeurDeColonne(1);
+  const blocs: Bloc[] = [];
+  // Le titre d'une section ne reste jamais seul en bas de feuille : il voyage
+  // avec son premier paragraphe.
+  let titre: Ligne[] = [];
   const section = (t: string): void => {
-    y -= HAUTEUR_LIGNE * 1.4;
-    s.texte(pt(fenetre.min.x, y), t, { hauteur: TEXTE * 1.3, gras: true });
-    y -= 1.5;
-    s.ligne(pt(fenetre.min.x, y), pt(fenetre.max.x, y), 'contour');
-    y -= HAUTEUR_LIGNE * 0.4;
+    titre = [
+      { avance: HAUTEUR_LIGNE * 1.4, tracer: (s, x0, y) => s.texte(pt(x0, y), t, { hauteur: TEXTE * 1.3, gras: true }) },
+      { avance: 1.5, tracer: (s, x0, y) => s.ligne(pt(x0, y), pt(x0 + largeur, y), 'contour') },
+      { avance: HAUTEUR_LIGNE * 0.4 },
+    ];
   };
-
   const paragraphe = (texte: string, puce = '—'): void => {
-    // Découpe à la largeur utile. Les lignes de continuation sont décalées de
-    // 4 mm : la largeur disponible en est réduite d'autant.
-    const cars = caracteresParLigne(largeur - 4);
-    const mots = texte.split(' ');
-    let ligne = '';
-    let premiere = true;
-    for (const mot of mots) {
-      if (ligne.length + mot.length + 1 > cars) {
-        y -= HAUTEUR_LIGNE;
-        s.texte(pt(fenetre.min.x + (premiere ? 0 : 4), y), (premiere ? `${puce} ` : '') + ligne, {
-          hauteur: TEXTE,
-        });
-        premiere = false;
-        ligne = mot;
-      } else ligne = ligne ? `${ligne} ${mot}` : mot;
-    }
-    if (ligne) {
-      y -= HAUTEUR_LIGNE;
-      s.texte(pt(fenetre.min.x + (premiere ? 0 : 4), y), (premiere ? `${puce} ` : '') + ligne, {
-        hauteur: TEXTE,
-      });
-    }
+    // Les lignes de continuation sont décalées de 4 mm : la largeur disponible
+    // en est réduite d'autant.
+    const lignes = couperEnLignes(texte, largeur - 4, TEXTE).map(
+      (morceau, i): Ligne => ({
+        avance: HAUTEUR_LIGNE,
+        tracer: (s, x0, y) => s.texte(pt(x0 + (i === 0 ? 0 : 4), y), i === 0 ? `${puce} ${morceau}` : morceau, { hauteur: TEXTE }),
+      }),
+    );
+    blocs.push([...titre, ...lignes]);
+    titre = [];
   };
 
   section('Avertissement');
@@ -281,28 +215,114 @@ function planchHypotheses(rapport: ChecksReport, opts: NoteOptions): Sheet {
 
   section('Synthèse');
   paragraphe(
-    `Taux de travail maximal ${rapport.maxRatio.toFixed(2).replace('.', ',')} sur ` +
+    `Taux de travail maximal ${taux2(rapport.maxRatio)} sur ` +
       `${rapport.lines.length} repères vérifiés ; ${rapport.nonVerifies} repère(s) au-delà de 1,00.`,
   );
   // ⚠ Juste sous les taux, qu'il invalide : plus bas, dans les hypothèses, il passait inaperçu.
   const horsDomaine = horsDomaineSecondOrdre(rapport);
   if (horsDomaine) paragraphe(horsDomaine, '⚠');
+  const sansTaux = rapport.horsCalcul.length;
+  if (sansTaux > 0) paragraphe(`${sansTaux} portique(s) retouché(s) à la main sans aucun taux : la raison est en tête des hypothèses.`, '⚠');
 
   section('Hypothèses de calcul');
   for (const h of rapport.hypotheses) paragraphe(h);
 
+  // En colonnes : une par ligne, les trente combinaisons du mode Eurocode
+  // prenaient à elles seules plus de la moitié d'une feuille.
   section('Combinaisons examinées');
-  for (const c of rapport.combinations) {
-    paragraphe(
-      `${c.id} : ${c.label}${c.windDirection < 0 && !c.vent ? ' (vent en sens inverse)' : ''}`,
-      '·',
-    );
-  }
+  const libelles = rapport.combinations.map((c) => `· ${c.id} : ${c.label}${c.windDirection < 0 && !c.vent ? ' (vent en sens inverse)' : ''}`);
+  const plusLong = Math.max(0, ...libelles.map((t) => largeurTexte(t, TEXTE)));
+  const parRang = [3, 2].find((k) => plusLong <= largeur / k - 2) ?? 1;
+  const rangs = Math.ceil(libelles.length / parRang);
+  // De haut en bas, puis colonne suivante : l'ordre des numéros se suit de l'œil,
+  // à condition que le tableau ne soit pas partagé entre deux feuilles.
+  blocs.push([
+    ...titre,
+    ...Array.from({ length: rangs }, (_, i): Ligne => ({
+      avance: HAUTEUR_LIGNE,
+      tracer: (s, x0, y) => {
+        for (let c = 0; c < parRang; c++) {
+          const t = libelles[c * rangs + i];
+          if (t) s.texte(pt(x0 + (c * largeur) / parRang, y), t, { hauteur: TEXTE });
+        }
+      },
+    })),
+  ]);
+  titre = [];
 
   if (rapport.nonVerifiables.length > 0) {
     section('Pièces non vérifiées par le logiciel');
     for (const x of rapport.nonVerifiables) paragraphe(`${x.mark} : ${x.raison}`);
   }
 
-  return { id: 'note-hypotheses', kind: 'nomenclature', titre, format, echelle: 1, scene: s };
+  return enPlanches('note-hypotheses', 'Note de pré-dimensionnement — hypothèses et combinaisons', blocs, 1, opts);
+}
+
+/* ------------------------------------------------------------------ */
+/* Mise en pages                                                       */
+/* ------------------------------------------------------------------ */
+
+/** Une ligne de la note : de combien descendre, puis ce qu'elle trace. */
+interface Ligne {
+  readonly avance: number;
+  readonly tracer?: (s: DrawScene, x: number, y: number) => void;
+}
+
+/** Un ensemble de lignes qu'on ne sépare pas : un assemblage, un paragraphe. */
+type Bloc = readonly Ligne[];
+
+/** Blanc entre deux colonnes (mm). */
+const GOUTTIERE = 8;
+/** Une ligne qui tient au ras ne passe pas à la page suivante pour un arrondi. */
+const EPS = 1e-6;
+
+function largeurDeColonne(colonnes: number): number {
+  const f = fenetreDe('A3');
+  return (f.max.x - f.min.x - (colonnes - 1) * GOUTTIERE) / colonnes;
+}
+
+/**
+ * Répartit des blocs sur autant de feuilles qu'il en faut, colonne après colonne.
+ *
+ * ⚠ Rien n'est jamais abandonné : une note qui s'arrête au bas de la feuille est
+ * pire qu'une note absente, parce qu'elle a l'air complète.
+ */
+function enPlanches(id: string, titre: string, blocs: readonly Bloc[], colonnes: number, opts: NoteOptions): Sheet[] {
+  const format = 'A3' as const;
+  const fenetre = fenetreDe(format);
+  const hauteur = fenetre.max.y - HAUTEUR_TETE - fenetre.min.y;
+  const cols: Ligne[][] = [[]];
+  let reste = hauteur;
+  for (const bloc of blocs) {
+    const besoin = bloc.reduce((t, l) => t + l.avance, 0);
+    if (besoin > reste + EPS && reste < hauteur) {
+      cols.push([]);
+      reste = hauteur;
+    }
+    for (const l of bloc) {
+      // Un bloc plus haut qu'une colonne entière se poursuit dans la suivante.
+      if (l.avance > reste + EPS) {
+        cols.push([]);
+        reste = hauteur;
+      }
+      (cols[cols.length - 1] as Ligne[]).push(l);
+      reste -= l.avance;
+    }
+  }
+
+  const pages = Math.ceil(cols.length / colonnes);
+  const largeur = largeurDeColonne(colonnes);
+  return Array.from({ length: pages }, (_, i) => {
+    const t = pages > 1 ? `${titre} (${i + 1}/${pages})` : titre;
+    const s = new DrawScene();
+    dessinerCadre(s, format, { meta: opts.meta, titre: t, ...SANS_ECHELLE, page: opts.page + i, total: opts.total });
+    for (const [c, lignes] of cols.slice(i * colonnes, (i + 1) * colonnes).entries()) {
+      let y = fenetre.max.y - HAUTEUR_TETE;
+      for (const l of lignes) {
+        y -= l.avance;
+        l.tracer?.(s, fenetre.min.x + c * (largeur + GOUTTIERE), y);
+      }
+    }
+    return { id: pages > 1 ? `${id}-${i + 1}` : id, kind: 'nomenclature', titre: t, format, ...SANS_ECHELLE, scene: s };
+  });
 }

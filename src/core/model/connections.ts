@@ -43,12 +43,34 @@ export function minEdgeDistance(b: BoltSpec): number {
   return 1.2 * holeDiameter(b);
 }
 
+/**
+ * Entraxe usuel de deux boulons : trois diamètres de trou, porté au nombre PAIR de
+ * millimètres au-dessus. ⚠ 3 × 13 = 39 posait chaque trou d'une semelle à 19,5 mm de
+ * l'axe : le traceur lisait « 19 » d'un côté et « 20 » de l'autre.
+ */
+export function entraxeDesBoulons(b: BoltSpec): number {
+  return 2 * Math.ceil(1.5 * holeDiameter(b));
+}
+
 export function minPitch(b: BoltSpec): number {
   return 2.2 * holeDiameter(b);
 }
 
 export function minGauge(b: BoltSpec): number {
   return 2.4 * holeDiameter(b);
+}
+
+/** Diamètre extérieur des rondelles plates, ISO 7089 (mm). */
+const RONDELLE: Readonly<Record<BoltDiameter, number>> = { 12: 24, 14: 28, 16: 30, 20: 37, 22: 39, 24: 44, 27: 50, 30: 56 };
+
+export const rayonDeRondelle = (b: BoltSpec): number => RONDELLE[b.d] / 2;
+
+/**
+ * Entraxe minimal de deux files de boulons de part et d'autre de l'âme d'un
+ * laminé (mm) : la rondelle s'assoit sur le plat de la semelle, hors du congé.
+ */
+export function entraxeSurSemelle(profil: { readonly tw: number; readonly r: number }, b: BoltSpec): number {
+  return Math.ceil((profil.tw + 2 * profil.r + RONDELLE[b.d]) / 5) * 5;
 }
 
 /** Platine d'about (traverse–poteau, faîtage). */
@@ -71,6 +93,21 @@ export interface EndPlateParams {
    * pas à transmettre l'effort.
    */
   readonly soudureSemelles: SoudureSemelles;
+}
+
+/**
+ * Raidisseurs de l'âme du poteau au genou : une tôle de chaque côté de l'âme,
+ * entre les semelles.
+ *
+ * ⚠ Repérés par leur NIVEAU, non par leur rôle : sous la neige le bas est
+ * comprimé et le haut tendu, sous un vent de soulèvement c'est l'inverse.
+ */
+export interface RaidisseursParams {
+  /** Au droit de la semelle du jarret — de la semelle basse de la traverse sans jarret. */
+  readonly bas: boolean;
+  /** En tête de poteau, dans le prolongement de la semelle haute de la traverse. */
+  readonly haut: boolean;
+  readonly epaisseur: number;
 }
 
 /**
@@ -123,7 +160,10 @@ export interface BasePlateParams {
 export type ClasseTige = '4.6' | '5.6' | '8.8';
 export const CLASSES_TIGE: readonly ClasseTige[] = ['4.6', '5.6', '8.8'];
 
-/** Tige d'ancrage d'un pied de poteau, et son trou volontairement généreux. */
+/**
+ * Tige d'ancrage d'un pied de poteau, et son trou volontairement généreux. Seul
+ * le diamètre compte ici ; la classe commandée est `anchorClass`.
+ */
 export function tigeDAncrage(cb: BasePlateParams): { bolt: BoltSpec; dTrou: number } {
   const bolt: BoltSpec = { d: Math.min(30, Math.max(12, cb.anchorDiameter)) as BoltSpec['d'], cls: '8.8' };
   return { bolt, dTrou: holeDiameter(bolt) + 4 };
@@ -141,10 +181,12 @@ export function positionsDesAncrages(cb: BasePlateParams): { y: number; z: numbe
   const { bolt, dTrou } = tigeDAncrage(cb);
   const files = cb.anchorCount <= 2 ? 1 : 2;
   const rangees = Math.max(1, Math.round(cb.anchorCount / files));
-  const pince = Math.max(1.5 * dTrou, minEdgeDistance(bolt));
+  // Au millimètre depuis le bord : c'est de là que le traceur mesure.
+  const pince = Math.ceil(Math.max(1.5 * dTrou, minEdgeDistance(bolt)));
+  const entre = cb.length - 2 * pince;
   const out: { y: number; z: number }[] = [];
   for (let i = 0; i < rangees; i++) {
-    const z = rangees === 1 ? 0 : (i / (rangees - 1) - 0.5) * 2 * (cb.length / 2 - pince);
+    const z = rangees === 1 ? 0 : Math.round((i * entre) / (rangees - 1)) - entre / 2;
     for (let j = 0; j < files; j++) {
       out.push({ y: files === 1 ? 0 : (j - 0.5) * 2 * (cb.width / 2 - pince), z });
     }
@@ -183,6 +225,8 @@ export interface CleatParams {
 export interface ConnectionParams {
   /** Assemblage traverse–poteau. */
   readonly rafterToColumn: EndPlateParams;
+  /** Raidisseurs du poteau au genou. */
+  readonly raidisseurs: RaidisseursParams;
   /** Assemblage de faîtage. */
   readonly ridge: EndPlateParams;
   readonly columnBase: BasePlateParams;

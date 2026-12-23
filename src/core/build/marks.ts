@@ -1,18 +1,15 @@
-import { getProfile } from '../catalog/index';
-import { holeSignature } from '../geometry/holes';
-import { notchSignature } from '../geometry/notches';
-import { cutAngleDeg, cutLengths, memberFrame, type Member, type MemberRole } from '../geometry/member';
-import { dot, scale, add, sub, type Vec3 } from '../math/vec3';
+import type { Member, MemberRole } from '../geometry/member';
+import { ecrireAssemblage, piecesSoudees, signatureDeBarre, signatureDeJarret, signatureDeTole } from './signatures';
 import type { Haunch, Plate } from './types';
 
 /**
  * Repérage automatique.
  *
  * Deux pièces portent le même repère si et seulement si elles sont
- * INTERCHANGEABLES en atelier : même profil, même nuance, même longueur de
- * débit et mêmes angles de coupe. Le nombre de repères distincts est donc
- * exactement le nombre de pièces différentes à fabriquer — c'est la donnée qui
- * pilote la liste de débit.
+ * INTERCHANGEABLES en atelier : l'une se retourne sur l'établi et vient se
+ * superposer à l'autre. Le nombre de repères distincts est donc exactement le
+ * nombre de pièces différentes à fabriquer — c'est la donnée qui pilote la liste
+ * de débit. `signatures.ts` dit ce qui fait qu'une pièce est la même qu'une autre.
  */
 const PREFIXES: Readonly<Record<MemberRole, string>> = {
   poteau: 'PO',
@@ -34,35 +31,6 @@ const PREFIXES: Readonly<Record<MemberRole, string>> = {
   libre: 'LB',
 };
 
-/** Tolérance de regroupement : 1 mm sur les longueurs, 0,1° sur les angles. */
-function signature(m: Member): string {
-  const l = cutLengths(m);
-  // La mise en miroir ne compte que sur une section dissymétrique : deux
-  // cornières dos à dos sont deux pièces différentes, deux IPE non.
-  const forme = getProfile(m.profileId).shape;
-  const miroir = (forme === 'L' || forme === 'U') && m.mirrored ? 'M' : '';
-  // Sections doublement symétriques : la pièce peut être retournée d'un demi-tour
-  // autour de son axe sans changer de nature.
-  const doublementSymetrique =
-    forme === 'I' || forme === 'CHS' || forme === 'BOX' || forme === 'RECT' || forme === 'ROND';
-  return [
-    m.role,
-    m.profileId + miroir,
-    m.grade,
-    Math.round(l.max),
-    Math.round(l.min),
-    cutAngleDeg(m, 'start').toFixed(1),
-    cutAngleDeg(m, 'end').toFixed(1),
-    // Deux pièces percées différemment ne sont pas interchangeables, même si
-    // elles sortent de la même barre à la même longueur.
-    holeSignature(m.holes, { demiTourAutourDeLAxe: doublementSymetrique }),
-    // Deux pièces grugées différemment ne sont pas non plus interchangeables.
-    notchSignature(m.notches),
-    // Ni deux tubes fendus différemment.
-    (m.fentes ?? []).map((f) => `${f.about}:${Math.round(f.longueur)}x${f.largeur}`).join(','),
-  ].join('|');
-}
-
 /**
  * Attribue les repères. Les pièces sont numérotées dans leur ordre
  * d'apparition, ce qui rend le repérage stable : ajouter une travée ne
@@ -73,7 +41,7 @@ export function assignMarks(members: readonly Member[]): Member[] {
   const compteurs = new Map<string, number>();
 
   return members.map((m) => {
-    const sig = signature(m);
+    const sig = signatureDeBarre(m);
     let mark = parSignature.get(sig);
     if (!mark) {
       const prefixe = PREFIXES[m.role];
@@ -86,15 +54,11 @@ export function assignMarks(members: readonly Member[]): Member[] {
   });
 }
 
-/** Même principe pour les jarrets, regroupés sur profil + longueur + hauteur. */
 export function assignHaunchMarks(haunches: readonly Haunch[]): Haunch[] {
   const parSignature = new Map<string, string>();
   let n = 0;
   return haunches.map((h) => {
-    const l = Math.round(
-      Math.hypot(h.tip.x - h.root.x, h.tip.y - h.root.y, h.tip.z - h.root.z),
-    );
-    const sig = `${h.profileId}|${h.grade}|${l}|${Math.round(h.rootDepth)}`;
+    const sig = signatureDeJarret(h);
     let mark = parSignature.get(sig);
     if (!mark) {
       n += 1;
@@ -105,16 +69,6 @@ export function assignHaunchMarks(haunches: readonly Haunch[]): Haunch[] {
   });
 }
 
-/**
- * Repérage des tôles. Deux tôles sont la même pièce si elles ont mêmes
- * dimensions, même épaisseur, même nuance ET même perçage — À RETOURNEMENT PRÈS.
- *
- * ⚠ Une tôle plane se retourne : le gousset du pied gauche d'une croix est celui
- * du pied droit, posé l'autre face en avant. Comparés dans leur repère de pose,
- * ils prenaient deux repères, deux fichiers de découpe et deux lignes de
- * commande pour une seule pièce. La signature est donc prise dans la plus petite
- * des huit présentations de la tôle — retournée, tournée d'un quart de tour.
- */
 export function assignPlateMarks(plates: readonly Plate[]): Plate[] {
   const prefixes: Record<Plate['kind'], string> = {
     'platine-about': 'PL',
@@ -125,12 +79,14 @@ export function assignPlateMarks(plates: readonly Plate[]): Plate[] {
     'plat-tube': 'PC',
     'gousset-tete': 'GT',
     'attache-lisse': 'AL',
+    raidisseur: 'RD',
+    libre: 'TO',
   };
   const parSignature = new Map<string, string>();
   const compteurs = new Map<string, number>();
 
   return plates.map((pl) => {
-    const sig = `${pl.kind}|${pl.grade}|${pl.thickness}|${formeCanonique(pl)}`;
+    const sig = signatureDeTole(pl);
     let mark = parSignature.get(sig);
     if (!mark) {
       const prefixe = prefixes[pl.kind];
@@ -143,40 +99,6 @@ export function assignPlateMarks(plates: readonly Plate[]): Plate[] {
   });
 }
 
-/** Contour et perçage d'une tôle, dans la plus petite de ses huit présentations. */
-function formeCanonique(pl: Plate): string {
-  const vues: ((y: number, z: number) => [number, number])[] = [
-    (y, z) => [y, z],
-    (y, z) => [-y, z],
-    (y, z) => [y, -z],
-    (y, z) => [-y, -z],
-    (y, z) => [z, y],
-    (y, z) => [-z, y],
-    (y, z) => [z, -y],
-    (y, z) => [-z, -y],
-  ];
-  return vues
-    .map((t) => {
-      const c = pl.outline.map((q) => t(q.y, q.z));
-      const y0 = Math.min(...c.map((q) => q[0]));
-      const z0 = Math.min(...c.map((q) => q[1]));
-      const cle = (y: number, z: number): string => `${Math.round(y - y0)},${Math.round(z - z0)}`;
-      const contour = c.map(([y, z]) => cle(y, z)).sort().join(';');
-      // Un oblong tourne avec la tôle : un quart de tour change son axe.
-      const tourne = t(1, 0)[0] === 0;
-      const trous = pl.holes
-        .map((h) => {
-          const [y, z] = t(h.at.y, h.at.z);
-          const o = h.oblong ? `,${Math.round(h.oblong.longueur)}${(h.oblong.sens === 'y') !== tourne ? 'y' : 'z'}` : '';
-          return `${cle(y, z)},${h.d}${o}`;
-        })
-        .sort()
-        .join(';');
-      return `${contour}|${trous}`;
-    })
-    .sort()[0] as string;
-}
-
 /**
  * REPÈRES D'ASSEMBLAGE — ce qui est peint sur la pièce finie.
  *
@@ -187,11 +109,11 @@ function formeCanonique(pl: Plate): string {
  * première barre du repère pour représenter toutes les autres, décrivait
  * pourtant leurs tôles et leurs pièces soudées comme si elles l'étaient.
  *
- * Signature : le repère de débit, plus chaque tôle, jarret et pièce soudés,
- * avec sa position dans le repère de la barre. Si toutes les barres d'un repère
- * de débit ont la même, le repère d'assemblage EST le repère de débit — c'est le
- * cas courant, et il ne change rien aux plans. Sinon, chaque variante reçoit une
- * lettre : TR1A, TR1B.
+ * Signature : la barre, plus chaque tôle, jarret et pièce soudés à leur place, le
+ * tout retourné d'un seul geste. Si toutes les barres d'un repère de débit ont la
+ * même, le repère d'assemblage EST le repère de débit — c'est le cas courant, et
+ * il ne change rien aux plans. Sinon, chaque variante reçoit une lettre : TR1A,
+ * TR1B.
  */
 export function assignAssemblyMarks(
   members: readonly Member[],
@@ -199,35 +121,11 @@ export function assignAssemblyMarks(
   haunches: readonly Haunch[],
 ): Member[] {
   const signatures = new Map<string, string>();
+  const soudees = piecesSoudees(members, plates, haunches);
   for (const m of members) {
     if (m.porteur !== null) continue;
-    const f = memberFrame(m);
-    const local = (q: Vec3): [number, number, number] => {
-      const d = sub(q, m.start);
-      return [dot(d, f.ax), dot(d, f.ay), dot(d, f.az)].map((v) => Math.round(v)) as [number, number, number];
-    };
-    const pieces = [
-      ...plates.filter((pl) => pl.porteur === m.id).map((pl) => [pl.mark, local(pl.origin)] as const),
-      ...haunches.filter((h) => h.porteur === m.id).map((h) => [h.mark, local(h.root)] as const),
-      ...members
-        .filter((x) => x.porteur === m.id)
-        .map((x) => [x.mark, local(scale(add(x.start, x.end), 0.5))] as const),
-    ];
-    /*
-     * Un profil doublement symétrique se retourne d'un demi-tour autour de son
-     * axe sans changer de nature : (y, z) et (−y, −z) décrivent alors la même
-     * pièce. On retient la plus petite des deux écritures.
-     */
-    const ecrire = (sens: 1 | -1): string =>
-      pieces
-        .map(([mark, [s0, y, z]]) => `${mark}@${s0},${sens * y},${sens * z}`)
-        .sort()
-        .join(';');
-    const forme = getProfile(m.profileId).shape;
-    const retournable = forme === 'I' || forme === 'CHS' || forme === 'BOX' || forme === 'RECT' || forme === 'ROND';
-    const a = ecrire(1);
-    const b = retournable ? ecrire(-1) : a;
-    signatures.set(m.id, `${m.mark}|${a < b ? a : b}`);
+    const pieces = soudees.get(m.id);
+    signatures.set(m.id, pieces ? `${m.mark}|${ecrireAssemblage(m, pieces, (x) => x.mark)}` : m.mark);
   }
 
   /*
@@ -258,7 +156,7 @@ export function assignAssemblyMarks(
   const repere = (m: Member): string => {
     const l = variantes.get(m.mark) ?? [];
     if (l.length <= 1) return m.mark;
-    return `${m.mark}${String.fromCharCode(65 + l.indexOf(signatures.get(m.id) ?? ''))}`;
+    return `${m.mark}${lettre(l.indexOf(signatures.get(m.id) ?? ''))}`;
   };
 
   const principales = new Map(members.filter((m) => m.porteur === null).map((m) => [m.id, repere(m)]));
@@ -269,13 +167,51 @@ export function assignAssemblyMarks(
   }));
 }
 
-/** Regroupe les barres par repère, dans l'ordre d'apparition des repères. */
-export function groupByMark(members: readonly Member[]): Map<string, Member[]> {
-  const m = new Map<string, Member[]>();
-  for (const b of members) {
-    const l = m.get(b.mark);
-    if (l) l.push(b);
-    else m.set(b.mark, [b]);
+/** A, B… Z, puis AA, AB… : comme les colonnes d'un tableur. */
+function lettre(rang: number): string {
+  return `${rang < 26 ? '' : lettre(Math.floor(rang / 26) - 1)}${String.fromCharCode(65 + (rang % 26))}`;
+}
+
+/** PO1AA : ses lettres, son numéro, sa variante. */
+function decouper(repere: string): readonly [famille: string, numero: number, variante: string] {
+  const [, famille = '', numero = '0', variante = ''] = /^(\D*)(\d*)(.*)$/.exec(repere) ?? [];
+  return [famille, Number(numero), variante];
+}
+
+/** L'ordre dans lequel un repère se cherche : PO2 avant PO10, TR1B avant TR1C, PO1Z avant PO1AA. */
+export function compareReperes(a: string, b: string): number {
+  const [fa, na, va] = decouper(a);
+  const [fb, nb, vb] = decouper(b);
+  return fa.localeCompare(fb) || na - nb || va.length - vb.length || va.localeCompare(vb);
+}
+
+/**
+ * Range par famille de repères (PO, TR, CV…), chacune dans l'ordre de ses repères.
+ * Les familles gardent l'ordre dans lequel elles se présentent.
+ */
+export function parFamille<T>(liste: readonly T[], repere: (x: T) => string): T[][] {
+  const familles = new Map<string, T[]>();
+  for (const x of liste) {
+    const [f] = decouper(repere(x));
+    const l = familles.get(f);
+    if (l) l.push(x);
+    else familles.set(f, [x]);
   }
-  return m;
+  return [...familles.values()].map((l) => l.sort((a, b) => compareReperes(repere(a), repere(b))));
+}
+
+/** Regroupe par repère, famille par famille : l'ordre des listes et du dossier. */
+export function grouperParRepere<T>(liste: readonly T[], repere: (x: T) => string): [string, T[]][] {
+  const m = new Map<string, T[]>();
+  for (const x of liste) {
+    const l = m.get(repere(x));
+    if (l) l.push(x);
+    else m.set(repere(x), [x]);
+  }
+  return parFamille([...m], ([r]) => r).flat();
+}
+
+/** Les barres par repère de débit. */
+export function groupByMark(members: readonly Member[]): Map<string, Member[]> {
+  return new Map(grouperParRepere(members, (m) => m.mark));
 }

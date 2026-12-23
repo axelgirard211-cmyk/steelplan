@@ -7,6 +7,7 @@ import type { ProjectParams } from '../../model/project';
 import { buildProject } from '../buildProject';
 import { gablePostStations, purlinSpacing, purlinStations, railLevels, saillieDeLierne } from '../buildSecondary';
 import { groupByMark } from '../marks';
+import { riveDeToiture } from '../secondaire/pannes';
 
 /** Projet par défaut, contreventements coupés : on teste l'ossature secondaire. */
 const P: ProjectParams = {
@@ -37,9 +38,9 @@ describe('pannes', () => {
 
   it('pose une panne à l’égout, une au faîtage et une en rive de débord', () => {
     const ys = purlinStations(P, 'gauche');
-    // 6 intervalles + 1, plus la panne de rive au débord de 300 mm.
+    // 6 intervalles + 1, plus la panne de rive, logée derrière le bardage.
     expect(ys).toHaveLength(8);
-    expect(ys[0]).toBeCloseTo(-P.secondary.purlins.eaveOverhang, 6);
+    expect(ys[0]).toBeCloseTo(-riveDeToiture(P).panne, 6);
     expect(ys[1]).toBeCloseTo(0, 6);
     expect(ys[ys.length - 1]).toBeCloseTo(ridgeY(G), 6);
   });
@@ -186,11 +187,11 @@ describe('liernes', () => {
 });
 
 describe('lisses de bardage', () => {
-  it('les répartit du soubassement à l’égout', () => {
+  it('les répartit du soubassement à la panne de rive', () => {
     const niveaux = railLevels(P);
-    // 5 000 mm utiles (1 000 → 6 000), entraxe 1 500 ⇒ 4 intervalles de 1 250
-    expect(niveaux).toEqual([1000, 2250, 3500, 4750]);
-    expect(M.spacings.rails).toBeCloseTo(1250, 6);
+    // 5 332 mm utiles (1 000 → 6 332), entraxe 1 500 ⇒ 4 intervalles de 1 333, au centimètre au-dessus.
+    expect(niveaux).toEqual([1000, 2340, 3680, 5020]);
+    expect(M.spacings.rails).toBe(1340);
   });
 
   it('les débite d’appui à appui : sur les portiques, puis sur les potelets', () => {
@@ -202,8 +203,9 @@ describe('lisses de bardage', () => {
     const longPan = lisses.filter((b) => Math.abs(b.start.x - b.end.x) > 1);
     const pignon = lisses.filter((b) => Math.abs(b.start.x - b.end.x) < 1);
     expect(longPan).toHaveLength(2 * 4 * 5); // 2 façades × 4 niveaux × 5 travées
-    // 3 potelets par pignon ⇒ 4 travées de lisse.
-    expect(pignon).toHaveLength(2 * 4 * 4);
+    // 3 potelets par pignon ⇒ 4 travées de lisse, et un rang de plus dans les deux du milieu,
+    // où le mur monte encore de 2 m au-dessus de la quatrième.
+    expect(pignon).toHaveLength(2 * (4 + 5 + 5 + 4));
     for (const b of longPan) expect(cutLengths(b).axis).toBeCloseTo(G.baySpacing, 6);
 
     const entraxePotelets = G.span / (P.secondary.gablePosts.count + 1);
@@ -264,20 +266,31 @@ describe('potelets de pignon', () => {
      * Au faîtage, sous les platines : elles affleurent le dessus des traverses,
      * coupées à 20 mm du faîtage, et débordent de 40 mm sous leur semelle basse.
      *   7000 − (20 × tan α + 360 / 2 / cos α + 40) − 55 = 6722,1
-     * plus haut que les rives.
+     * et la tôle se coupe au millimètre : 6722. Plus haut que les rives.
      */
     const sousPlatines = 7000 - (20 * Math.tan(a) + 360 / 2 / Math.cos(a) + 40) - 55;
     expect(sousPlatines).toBeCloseTo(6722.1, 1);
     const auFaitage = potelets.filter((x) => Math.abs(x.start.y - 10000) < 1);
     expect(auFaitage.length).toBeGreaterThan(0);
-    for (const po of auFaitage) expect(po.end.z).toBeCloseTo(sousPlatines, 6);
-    expect(Math.max(...potelets.map((po) => po.end.z))).toBeCloseTo(sousPlatines, 6);
+    for (const po of auFaitage) expect(po.end.z).toBeCloseTo(6722, 6);
+    expect(Math.max(...potelets.map((po) => po.end.z))).toBeCloseTo(6722, 6);
   });
 
-  it('donne le même repère aux potelets symétriques', () => {
-    const groupes = groupByMark(parRole('potelet'));
-    // 3 positions distinctes, mais les deux rives sont à la même hauteur.
-    expect(groupes.size).toBe(2);
+  it('distingue le potelet de gauche de celui de droite, et les retrouve sur l’autre pignon', () => {
+    /*
+     * ⚠ De part et d'autre du faîtage, deux potelets de même longueur ont leur
+     * biaise du même angle, mais de l'autre côté de la semelle où se boulonnent
+     * les lisses. L'un est le REFLET de l'autre : sous un seul repère, les deux
+     * sortaient du plan du premier, et l'un des deux montait de travers.
+     */
+    const repere = (x: number, y: number): string | undefined =>
+      parRole('potelet').find((m) => Math.abs(m.start.x - x) < 200 && Math.abs(m.start.y - y) < 1)?.mark;
+    const L = P.grid.nBays * P.grid.baySpacing;
+    const [gauche, axe, droite] = [5000, 10_000, 15_000].map((y) => repere(0, y));
+    expect(new Set([gauche, axe, droite]).size).toBe(3);
+    // Le pignon d'en face est celui-ci retourné : sa gauche est notre droite.
+    expect([5000, 10_000, 15_000].map((y) => repere(L, y))).toEqual([droite, axe, gauche]);
+    expect(groupByMark(parRole('potelet')).size).toBe(3);
   });
 
   it('passe en entraxe imposé quand on le demande', () => {

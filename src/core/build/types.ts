@@ -23,6 +23,11 @@ export interface Haunch {
   /** Hauteur du renfort à la racine, sous la semelle inférieure de la traverse (mm). */
   readonly rootDepth: number;
   /**
+   * De l'axe de la traverse à sa semelle basse (mm), quand le jarret n'est PAS
+   * taillé dans le même profil qu'elle ; absent, c'est la demi-hauteur du sien.
+   */
+  readonly sousAxe?: number;
+  /**
    * Traverse sous laquelle le renfort est SOUDÉ — identifiant de barre.
    *
    * ⚠ Établi une fois, à la construction du modèle, par la géométrie : racine ET
@@ -43,7 +48,10 @@ export type PlateKind =
   | 'gousset-cv'
   | 'plat-tube'
   | 'gousset-tete'
-  | 'attache-lisse';
+  | 'attache-lisse'
+  | 'raidisseur'
+  /** Tôle dessinée à la main : elle ne vient d'aucun assemblage. */
+  | 'libre';
 
 /**
  * Désignation de chaque nature de tôle, telle qu'elle s'imprime partout.
@@ -60,6 +68,8 @@ export const LIBELLE_TOLE: Readonly<Record<PlateKind, string>> = {
   'plat-tube': 'Plat d’about de tube',
   'gousset-tete': 'Gousset de tête de potelet',
   'attache-lisse': 'Plat d’attache de chevêtre',
+  raidisseur: 'Raidisseur de poteau',
+  libre: 'Tôle',
 };
 
 /** Perçage d'une tôle : position dans son plan, traversant l'épaisseur. */
@@ -156,6 +166,18 @@ export interface ActualSpacings {
   readonly rails: number;
 }
 
+/**
+ * Ce qu'une retouche à la main n'a pas pu tenir : la pièce qu'elle visait n'existe
+ * plus, un nœud s'est ouvert, un trou n'a plus de vis-à-vis. Rien n'est défait :
+ * c'est dit, et la main décide.
+ */
+export interface Constat {
+  /** Identifiant de la pièce, de la tôle ou du cordon concerné. */
+  readonly piece: string;
+  readonly nature: 'orpheline' | 'impossible' | 'noeud' | 'sans-vis-a-vis' | 'volante' | 'hors-du-metal' | 'au-bord' | 'lointaine';
+  readonly message: string;
+}
+
 export interface StructuralModel {
   readonly members: readonly Member[];
   readonly haunches: readonly Haunch[];
@@ -163,6 +185,17 @@ export interface StructuralModel {
   readonly welds: readonly Weld[];
   readonly stats: ModelStats;
   readonly spacings: ActualSpacings;
+  /** Retouches à la main que le modèle n'a pas pu tenir ; vide sans retouche. */
+  readonly constats: readonly Constat[];
+  /**
+   * Barres du générateur que la main a retouchées, telles qu'il les posait.
+   *
+   * C'est d'elles que se comptent les déplacements d'about : la pièce affichée a
+   * pu, elle, être recoupée par son nœud.
+   */
+  readonly origines: ReadonlyMap<string, Member>;
+  /** Abouts qu'un nœud a repris après une retouche, « 2-TG|start » : leur coupe est la sienne. */
+  readonly clos: ReadonlySet<string>;
   /** Durée de génération (ms), affichée pour tenir l'objectif de régénération. */
   readonly buildMs: number;
 }

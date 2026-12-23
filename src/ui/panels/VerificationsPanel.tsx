@@ -1,13 +1,13 @@
 import { useId, useState } from 'react';
-import { AVERTISSEMENT, RATIO_LABELS, horsDomaineSecondOrdre, type CheckLine } from '../../core/checks/types';
-import { ratioColor } from '../../render3d/colorMaps';
+import { AVERTISSEMENT, RATIO_LABELS, horsDomaineSecondOrdre, resumerVerifications, type CheckLine } from '../../core/checks/types';
 import { AssemblagesVerif } from './AssemblagesVerif';
 import { DimensionnementFiche } from './DimensionnementFiche';
+import { Taux } from './Taux';
 import { useChecksReport } from '../../state/derived';
 import { useProjectStore } from '../../state/store';
 import { useNavigation } from '../../state/navigation';
 import { chargesClimatiques } from '../../core/climat/index';
-import { num } from '../format';
+import { enPhrase, num } from '../format';
 
 /**
  * VÉRIFICATIONS EUROCODE 3.
@@ -30,6 +30,9 @@ export function VerificationsPanel(): JSX.Element {
   const aReprendre = rapport.nonVerifies + assemblagesKo;
   // Ossature sous αcr = 3 : aucun taux n'y vaut vérification, le verdict le dit d'abord.
   const horsDomaine = horsDomaineSecondOrdre(rapport);
+  const { tombent, horsCalcul } = resumerVerifications(rapport);
+  // Pièces posées à la main que rien ne vérifie : le verdict des autres ne les couvre pas.
+  const aLaMain = rapport.nonVerifiables.filter((x) => x.retouche).length;
   const l = project.loads.loads;
   const f = project.loads.deflection;
 
@@ -40,15 +43,26 @@ export function VerificationsPanel(): JSX.Element {
         * mêmes que ceux du projet — et la réponse à la seule question qu'on vient
         * poser ici, « ça tient ? », attendait trois fiches plus bas.
         */}
-      <div className={`verdict ${aReprendre === 0 && !horsDomaine ? 'ok' : 'ko'}`} role="status">
+      <div className={`verdict ${aReprendre + rapport.horsCalcul.length === 0 && !horsDomaine ? 'ok' : 'ko'}`} role="status">
         <div>
           <div className="verdict-titre">
-            {horsDomaine
-              ? 'Ossature hors domaine — non vérifiée'
-              : aReprendre === 0
-                ? 'Bâtiment vérifié'
-                : `${aReprendre} élément${aReprendre > 1 ? 's' : ''} à reprendre`}
+            {tombent > 0
+              ? tombent === 1
+                ? 'Un portique ne tient pas'
+                : `${tombent} portiques ne tiennent pas`
+              : horsDomaine
+                ? 'Ossature hors domaine — non vérifiée'
+                : aReprendre > 0
+                  ? `${aReprendre} élément${aReprendre > 1 ? 's' : ''} à reprendre`
+                  : horsCalcul > 0
+                    ? 'Bâtiment vérifié en partie'
+                    : 'Bâtiment vérifié'}
           </div>
+          {rapport.horsCalcul.map((x) => (
+            <div key={x.raison} className="verdict-detail">
+              {enPhrase(x.raison)} Ses pièces n’ont pas de taux.
+            </div>
+          ))}
           {horsDomaine ? <div className="verdict-detail">{horsDomaine}</div> : null}
           <div className="verdict-detail">
             Barres : taux maximal {num(rapport.maxRatio, 2)}
@@ -56,6 +70,11 @@ export function VerificationsPanel(): JSX.Element {
             {num(tauxAssemblages, 2)}
             {assemblagesKo > 0 ? ` — ${assemblagesKo} au-delà de 1,00` : ''} · {rapport.combinations.length} combinaisons
           </div>
+          {aLaMain > 0 && (
+            <div className="verdict-detail">
+              {aLaMain === 1 ? 'Un repère modifié à la main n’est pas vérifié' : `${aLaMain} repères modifiés à la main ne sont pas vérifiés`} : <a href="#pieces-non-verifiees">voir pourquoi</a>.
+            </div>
+          )}
         </div>
         {aReprendre > 0 && (
           <button type="button" className="primaire" onClick={() => document.getElementById('dimensionnement')?.scrollIntoView({ behavior: 'smooth' })}>
@@ -132,10 +151,10 @@ export function VerificationsPanel(): JSX.Element {
             </button>
           </div>
         </div>
-      </div>
 
-      <div id="dimensionnement">
-        <DimensionnementFiche />
+        <div id="dimensionnement" className="sur-deux">
+          <DimensionnementFiche />
+        </div>
       </div>
 
       <AssemblagesVerif />
@@ -148,11 +167,11 @@ export function VerificationsPanel(): JSX.Element {
               <th>Rep.</th>
               <th>Profil</th>
               <th>Nuance</th>
-              <th>Cl.</th>
-              <th className="nombre">N (kN)</th>
-              <th className="nombre">My (kN·m)</th>
-              <th className="nombre">Mz (kN·m)</th>
-              <th className="nombre">V (kN)</th>
+              <th className="nombre">Cl.</th>
+              <th className="nombre grandeur">N (kN)</th>
+              <th className="nombre grandeur">My (kN·m)</th>
+              <th className="nombre grandeur">Mz (kN·m)</th>
+              <th className="nombre grandeur">V (kN)</th>
               <th className="nombre">Section</th>
               <th className="nombre">Cis.</th>
               <th className="nombre">Flamb.</th>
@@ -176,35 +195,41 @@ export function VerificationsPanel(): JSX.Element {
         </table>
       </div>
 
-      {rapport.nonVerifiables.length > 0 ? (
-        <>
-          <h3 id="pieces-non-verifiees">Pièces non vérifiées</h3>
+      <div className="grille-fiches">
+        {rapport.nonVerifiables.length > 0 && (
+          <div className="fiche" id="pieces-non-verifiees">
+            <h3>Pièces non vérifiées</h3>
+            <ul className="liste-hypotheses">
+              {rapport.nonVerifiables.map((x) => (
+                <li key={x.mark}>
+                  <strong>{x.mark}</strong> — {x.raison}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className="fiche">
+          <h3>Combinaisons examinées</h3>
           <ul className="liste-hypotheses">
-            {rapport.nonVerifiables.map((x) => (
-              <li key={x.mark}>
-                <strong>{x.mark}</strong> — {x.raison}
+            {rapport.combinations.map((c) => (
+              <li key={c.id}>
+                <strong>{c.id}</strong> — {c.label}
+                {c.windDirection < 0 && !c.vent ? ' (vent en sens inverse)' : ''}
               </li>
             ))}
           </ul>
-        </>
-      ) : null}
+        </div>
 
-      <h3>Combinaisons examinées</h3>
-      <ul className="liste-hypotheses">
-        {rapport.combinations.map((c) => (
-          <li key={c.id}>
-            <strong>{c.id}</strong> — {c.label}
-            {c.windDirection < 0 && !c.vent ? ' (vent en sens inverse)' : ''}
-          </li>
-        ))}
-      </ul>
-
-      <h3>Hypothèses de calcul</h3>
-      <ul className="liste-hypotheses">
-        {rapport.hypotheses.map((h) => (
-          <li key={h}>{h}</li>
-        ))}
-      </ul>
+        <div className="fiche sur-deux">
+          <h3>Hypothèses de calcul</h3>
+          <ul className="liste-hypotheses">
+            {rapport.hypotheses.map((h) => (
+              <li key={h}>{h}</li>
+            ))}
+          </ul>
+        </div>
+      </div>
     </section>
   );
 }
@@ -220,7 +245,6 @@ function Ligne({
   ouvert: boolean;
   onToggle: () => void;
 }): JSX.Element {
-  const pastille = `#${ratioColor(l.ratio).toString(16).padStart(6, '0')}`;
   const idDetail = useId();
   return (
     <>
@@ -229,7 +253,7 @@ function Ligne({
         * ne reçoit ni le focus ni Entrée : le vrai déclencheur est le bouton de
         * la première cellule, seul à porter l'état ouvert/fermé.
         */}
-      <tr onClick={onToggle} className={l.ratio > 1 ? 'depasse' : ''} style={{ cursor: 'pointer' }}>
+      <tr onClick={onToggle} className={l.ratio > 1 ? 'depliable depasse' : 'depliable'}>
         <td>
           <button
             type="button"
@@ -270,15 +294,14 @@ function Ligne({
         <td className="nombre">{num(l.myEd, 1)}</td>
         <td className="nombre">{num(l.mzEd, 2)}</td>
         <td className="nombre">{num(l.vEd, 0)}</td>
-        <Taux v={l.ratios.section} />
-        <Taux v={l.ratios.cisaillement} />
-        <Taux v={l.ratios.flambement} />
-        <Taux v={l.ratios.stabilite} />
-        <Taux v={l.ratios.fleche} />
-        <Taux v={l.ratios.elancement} />
+        <TauxPartiel v={l.ratios.section} />
+        <TauxPartiel v={l.ratios.cisaillement} />
+        <TauxPartiel v={l.ratios.flambement} />
+        <TauxPartiel v={l.ratios.stabilite} />
+        <TauxPartiel v={l.ratios.fleche} />
+        <TauxPartiel v={l.ratios.elancement} />
         <td className="nombre">
-          <span className="pastille" style={{ background: pastille }} />{' '}
-          <strong>{num(l.ratio, 2)}</strong>
+          <Taux v={l.ratio} />
         </td>
         <td>{RATIO_LABELS[l.gouverne]}</td>
       </tr>
@@ -309,18 +332,8 @@ function Ligne({
   );
 }
 
-/** Un taux, grisé quand la vérification ne s'applique pas. */
-function Taux({ v }: { v: number }): JSX.Element {
+/** Un des taux de la ligne, grisé quand la vérification ne s'applique pas. */
+function TauxPartiel({ v }: { v: number }): JSX.Element {
   if (v <= 0) return <td className="nombre sansobjet">—</td>;
-  return (
-    <td className="nombre" style={v > 1 ? { color: '#b3241f', fontWeight: 600 } : undefined}>
-      {num(v, 2)}
-    </td>
-  );
+  return <td className={v > 1 ? 'nombre au-dela' : 'nombre'}>{num(v, 2)}</td>;
 }
-
-/**
- * Une ligne de saisie, dans la même présentation que les autres panneaux :
- * une paire dt/dd d'une liste de définitions. Réinventer une mise en page pour
- * ce panneau seul le ferait détonner du reste de l'application.
- */

@@ -30,7 +30,7 @@ export function LegendeTaux(): JSX.Element {
     rapport.lines.filter((l) => l.ratio > min && l.ratio <= max).length;
 
   return (
-    <div className="fiche" style={{ marginTop: 12 }}>
+    <div className="fiche">
       <h3>Taux de travail</h3>
       <table className="legende">
         <tbody>
@@ -78,7 +78,7 @@ export function Legende(): JSX.Element {
     .sort((a, b) => (b[1]?.massKg ?? 0) - (a[1]?.massKg ?? 0));
 
   return (
-    <div className="fiche" style={{ marginTop: 12 }}>
+    <div className="fiche">
       <h3>Composition</h3>
       <table className="legende">
         <tbody>

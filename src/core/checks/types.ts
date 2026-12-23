@@ -1,3 +1,5 @@
+import { decimal } from '../math/nombre';
+import { depasse } from '../math/tolerance';
 import type { SteelGradeId } from '../catalog/types';
 import type { MemberRole } from '../geometry/member';
 import type { Combination } from '../analysis/loadCases';
@@ -99,14 +101,47 @@ export interface NonVerifie {
   readonly mark: string;
   readonly role: MemberRole;
   readonly raison: string;
+  /** C'est une retouche à la main qui la met hors du calcul, pas sa nature. */
+  readonly retouche?: true;
 }
 
-/** Réaction d'un pied de potelet (kN). */
-export interface AppuiPotelet {
+/** Résultat d'une pièce désignée par son identifiant : sa ligne, ou pourquoi elle n'en a pas. */
+export type TauxDePiece =
+  | { readonly ligne: CheckLine }
+  /** `tombe` : telle qu'elle est dessinée, rien ne la tient. Ce n'est pas un calcul qui manque. */
+  | { readonly ligne: null; readonly raison: string; readonly tombe?: true };
+
+/** Un portique dont aucune pièce n'a de taux, et pourquoi. */
+export interface PortiqueHorsCalcul {
+  readonly raison: string;
+  /** Il ne tient pas tel qu'il est dessiné ; sinon, c'est le calcul qui ne sait pas le lire. */
+  readonly tombe: boolean;
+}
+
+/** Réaction d'un pied de façade, articulé : potelet de pignon ou montant d'ouverture (kN). */
+export interface PiedDeFacade {
   readonly mark: string;
+  readonly role: 'potelet' | 'chevetre';
   readonly n: number;
   readonly v: number;
   readonly combinaison: string;
+  /** Poids de la barre et de ce qu'elle porte, sans coefficient. */
+  readonly poids: number;
+  /** Réaction du vent de façade, sans coefficient. */
+  readonly ventSeul: number;
+}
+
+/**
+ * Ce qu'une palée de long-pan rend à ses deux pieds sous le vent de pignon,
+ * sans coefficient et dans les deux sens (kN).
+ */
+export interface ReactionPalee {
+  /** Repères des deux pieds de la travée contreventée. */
+  readonly pieds: readonly [string, string];
+  /** Effort horizontal le long du long-pan, au pied de la diagonale tendue. */
+  readonly h: number;
+  /** Soulèvement de ce pied, et compression de l'autre. */
+  readonly n: number;
 }
 
 export interface ChecksReport {
@@ -120,14 +155,16 @@ export interface ChecksReport {
    */
   readonly reactions: readonly EnveloppeAppui[];
   /**
-   * Pieds de potelets, articulés : l'effort tranchant MAXIMAL sur toutes les
-   * combinaisons ELU, avec celle qui le produit.
+   * Pieds de potelets et de montants d'ouverture, articulés : l'effort tranchant
+   * MAXIMAL sur toutes les combinaisons ELU, avec celle qui le produit.
    *
    * ⚠ Pas l'effort de la ligne de vérification : celle-ci garde la combinaison
    * qui gouverne le TAUX — l'élancement, pour un potelet court, qui ne dépend
    * d'aucune — et annonçait alors au maçon un pied sans effort de vent.
    */
-  readonly piedsPotelets: readonly AppuiPotelet[];
+  readonly piedsDeFacade: readonly PiedDeFacade[];
+  /** Pieds des travées contreventées en long-pan, sous le vent de pignon. */
+  readonly palees: readonly ReactionPalee[];
   /**
    * Vérification des ASSEMBLAGES, distincte de celle des barres.
    *
@@ -138,6 +175,22 @@ export interface ChecksReport {
   readonly nonVerifiables: readonly NonVerifie[];
   /** Taux de travail par repère : la vue 3D s'en sert pour colorer les pièces. */
   readonly byMark: ReadonlyMap<string, number>;
+  /**
+   * Pièce par pièce, dans un modèle retouché à la main ; vide sinon.
+   *
+   * ⚠ Deux pièces de même repère sont interchangeables à l'atelier, plus au
+   * calcul : le poteau d'en face d'un poteau allégé porte davantage que ses
+   * jumeaux des autres files. La ligne du rapport garde la plus chargée ; la vue
+   * 3D et la fiche disent celle que l'on regarde.
+   */
+  readonly parPiece: ReadonlyMap<string, TauxDePiece>;
+  /**
+   * Portiques sans aucun taux, retouchés à la main.
+   *
+   * ⚠ Rien d'autre ne les signale : un poteau effacé laissait un bâtiment « vérifié »,
+   * au taux des portiques encore debout.
+   */
+  readonly horsCalcul: readonly PortiqueHorsCalcul[];
   readonly combinations: readonly Combination[];
   /** Hypothèses de calcul, imprimées avec le rapport. */
   readonly hypotheses: readonly string[];
@@ -173,13 +226,37 @@ export const AVERTISSEMENT =
 export function horsDomaineSecondOrdre(rapport: Pick<ChecksReport, 'secondOrdre'>): string | null {
   const s = rapport.secondOrdre;
   if (s?.classe !== 'instable') return null;
-  const alpha = s.alphaCr > 0 ? `αcr = ${s.alphaCr.toFixed(1).replace('.', ',')}` : 'αcr non calculable';
+  const alpha = s.alphaCr > 0 ? `αcr = ${decimal(s.alphaCr, 1)}` : 'αcr non calculable';
   return (
     `Ossature hors domaine (${alpha}, sous le seuil de 3) : l’EN 1993-1-1 exige une analyse au ` +
     'second ordre, que SteelPlan ne fait pas. Les taux du portique sont ceux du premier ordre, ' +
     'sans amplification : ils ne valent pas vérification. Raidir l’ossature — pieds encastrés, ' +
     'jarrets, traverse plus haute — la ramène dans le domaine couvert.'
   );
+}
+
+/** Ce qu'on retient d'un rapport quand il n'y a la place que d'un chiffre. */
+export function resumerVerifications(rapport: ChecksReport): {
+  /** Taux maximal des barres et des assemblages. */
+  readonly tauxMax: number;
+  /** Repères et assemblages au-delà de 1,00. */
+  readonly enDefaut: number;
+  /** Ossature sous αcr = 3 : aucun de ses taux n'est une vérification. */
+  readonly horsDomaine: boolean;
+  /** Portiques qui ne tiennent pas, tels qu'ils sont dessinés. */
+  readonly tombent: number;
+  /** Portiques que le calcul ne sait pas lire : leurs pièces ne sont pas vérifiées. */
+  readonly horsCalcul: number;
+} {
+  const assemblages = rapport.assemblages.map((a) => a.ratio);
+  const tombent = rapport.horsCalcul.filter((x) => x.tombe).length;
+  return {
+    tombent,
+    horsCalcul: rapport.horsCalcul.length - tombent,
+    tauxMax: Math.max(rapport.maxRatio, ...assemblages, 0),
+    enDefaut: rapport.nonVerifies + assemblages.filter((r) => r > 1).length,
+    horsDomaine: horsDomaineSecondOrdre(rapport) !== null,
+  };
 }
 
 /**
@@ -191,8 +268,9 @@ export function horsDomaineSecondOrdre(rapport: Pick<ChecksReport, 'secondOrdre'
  * que la ligne la plus défavorable ferait disparaître la flèche du rapport — la
  * vérification aurait bien eu lieu, mais son résultat serait invisible.
  *
- * Chaque taux garde la trace de la combinaison qui l'a produit : celle affichée
- * est celle du taux gouvernant.
+ * La combinaison affichée est celle du taux gouvernant. ⚠ L'élancement ne dépend
+ * d'aucune : la ligne montre alors celle qui sollicite le plus la barre, au lieu de la
+ * première venue — un potelet sortait à « My = 0 » sous une charge de toiture.
  */
 export function fusionner(a: CheckLine, b: CheckLine): CheckLine {
   const ratios: Ratios = {
@@ -204,8 +282,9 @@ export function fusionner(a: CheckLine, b: CheckLine): CheckLine {
     elancement: Math.max(a.ratios.elancement, b.ratios.elancement),
   };
   const { ratio, gouverne } = pire(ratios);
-  const source = b.ratios[gouverne] > a.ratios[gouverne] ? b : a;
-  const cotéFleche = b.ratios.fleche > a.ratios.fleche ? b : a;
+  const juge = (r: Ratios): number => (gouverne === 'elancement' ? Math.max(r.section, r.cisaillement, r.flambement, r.stabilite) : r[gouverne]);
+  const source = depasse(juge(b.ratios), juge(a.ratios)) ? b : a;
+  const cotéFleche = depasse(b.ratios.fleche, a.ratios.fleche) ? b : a;
   return {
     ...source,
     ratios,
@@ -227,4 +306,25 @@ export function pire(r: Ratios): { ratio: number; gouverne: keyof Ratios } {
     }
   }
   return { ratio: Math.max(0, ratio), gouverne };
+}
+
+/**
+ * Le résultat d'une pièce : le sien quand le modèle est retouché, celui de son
+ * repère sinon. `raison` dit pourquoi il n'y en a pas.
+ */
+export function resultatDe(r: Pick<ChecksReport, 'lines' | 'nonVerifiables' | 'parPiece'>, m: { readonly id: string; readonly mark: string }): { readonly ligne: CheckLine | null; readonly raison: string | null } {
+  const sien = r.parPiece.get(m.id);
+  if (sien) return { ligne: sien.ligne, raison: sien.ligne ? null : sien.raison };
+  const ligne = r.lines.find((l) => l.mark === m.mark) ?? null;
+  return { ligne, raison: ligne ? null : (r.nonVerifiables.find((n) => n.mark === m.mark)?.raison ?? null) };
+}
+
+/** Taux d'une pièce, pour la colorer ; `undefined` si elle n'est pas vérifiée. */
+export type TauxDUnePiece = (id: string, mark: string) => number | undefined;
+
+export function tauxParPiece(r: Pick<ChecksReport, 'byMark' | 'parPiece'>): TauxDUnePiece {
+  return (id, mark) => {
+    const sien = r.parPiece.get(id);
+    return sien ? sien.ligne?.ratio : r.byMark.get(mark);
+  };
 }

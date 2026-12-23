@@ -10,8 +10,10 @@ import type { ProjectParams } from './project';
  * l'utilisateur à ignorer les taux de travail dès sa première ouverture — c'est
  * exactement le contraire de ce qu'on veut.
  *
- * Les profils retenus ci-dessous sont ceux qui sortent vérifiés du module de
- * calcul avec les charges du gabarit ; un test le contrôle à chaque exécution.
+ * Les profils ET les assemblages retenus ci-dessous sont ceux qui sortent
+ * vérifiés du module de calcul avec les charges du gabarit ; un test le contrôle
+ * à chaque exécution. ⚠ Il ne regardait que les barres : le bâtiment industriel
+ * s'ouvrait sur des pieds de poteaux à 2,06, tiges d'ancrage en traction.
  */
 
 export interface Template {
@@ -41,8 +43,13 @@ function derive(patch: {
     gable?: Partial<ProjectParams['bracing']['gable']>;
   };
   loads?: { loads?: Partial<ProjectParams['loads']['loads']> };
+  enveloppe?: {
+    couverture?: Partial<ProjectParams['enveloppe']['couverture']>;
+    bardage?: Partial<ProjectParams['enveloppe']['bardage']>;
+  };
   columnBase?: Partial<ProjectParams['connections']['columnBase']>;
   rafterToColumn?: Partial<ProjectParams['connections']['rafterToColumn']>;
+  gusset?: Partial<ProjectParams['connections']['gusset']>;
 }): ProjectParams {
   const d = DEFAULT_PROJECT;
   return {
@@ -65,10 +72,15 @@ function derive(patch: {
       gable: { ...d.bracing.gable, ...patch.bracing?.gable },
     },
     loads: { ...d.loads, loads: { ...d.loads.loads, ...patch.loads?.loads } },
+    enveloppe: {
+      couverture: { ...d.enveloppe.couverture, ...patch.enveloppe?.couverture },
+      bardage: { ...d.enveloppe.bardage, ...patch.enveloppe?.bardage },
+    },
     connections: {
       ...d.connections,
       columnBase: { ...d.connections.columnBase, ...patch.columnBase },
       rafterToColumn: { ...d.connections.rafterToColumn, ...patch.rafterToColumn },
+      gusset: { ...d.connections.gusset, ...patch.gusset },
     },
     freeMembers: [],
   };
@@ -102,9 +114,10 @@ export const TEMPLATES: readonly Template[] = [
         },
         secondary: {
           purlins: { profile: 'IPE 140', spacing: 1700 },
-          // Long pans ouverts : pas de lisses, mais le pignon reste bardé.
+          // Hangar ouvert : ni lisses, ni bardage.
           rails: { enabled: false },
         },
+        enveloppe: { bardage: { enabled: false } },
         loads: { loads: { permanent: 0.15, neige: 0.45, ventPression: 0.5, ventDepression: 0.8 } },
       }),
   },
@@ -136,10 +149,16 @@ export const TEMPLATES: readonly Template[] = [
           wall: { profile: 'CHS 88.9x4' },
           gable: { profile: 'CHS 88.9x4' },
         },
+        // Bâtiment chauffé : panneaux isolants en toiture et en façade.
+        enveloppe: { couverture: { systeme: 'sandwich-100' }, bardage: { systeme: 'sandwich-80' } },
         // Équipements suspendus : ponts, gaines, éclairage.
         loads: { loads: { permanent: 0.4, exploitation: 0.4, neige: 0.55 } },
         // Sous un HEA 500, la platine de 550 mm mettait les tiges sous la semelle.
-        columnBase: { length: 700, width: 400 },
+        // Le moment d'encastrement tire sur les tiges : M30 de classe 8.8.
+        columnBase: { length: 700, width: 400, thickness: 40, anchorDiameter: 30, anchorClass: '8.8' },
+        // Le congé d'un HEA 500 est large : à 100 mm, la rondelle portait dessus.
+        rafterToColumn: { gauge: 110 },
+        gusset: { thickness: 12, bolt: { d: 20, cls: '8.8' } },
       }),
   },
 
@@ -207,18 +226,19 @@ export const TEMPLATES: readonly Template[] = [
           columnProfile: 'IPE 270',
           rafterProfile: 'IPE 240',
           baseFixity: 'encastre',
-          haunch: { enabled: false, length: 800, depth: 400 },
+          // Sans jarret, l'âme mince d'un IPE 270 ne passait pas le cisaillement du genou.
+          haunch: { enabled: true, length: 800, depth: 400 },
         },
         secondary: {
           purlins: { profile: 'IPE 160', spacing: 1300, sagBars: { enabled: true, rows: 1, diameter: 16 } },
           rails: { profile: 'UPE 160', spacing: 1300, onGables: false },
           gablePosts: { enabled: false, profile: 'IPE 200', mode: 'nombre', spacing: 4000, count: 1 },
         },
+        enveloppe: { bardage: { longPanGauche: false, pignonOuest: false, pignonEst: false } },
         // Toiture légère très sensible au soulèvement.
         loads: { loads: { permanent: 0.12, neige: 0.45, ventPression: 0.7, ventDepression: 1.1 } },
-        // Sans jarret, la platine n'a que la hauteur d'un IPE 240 : six rangées de
-        // M20 s'y seraient touchées (30 mm d'entraxe pour 48 au minimum).
-        rafterToColumn: { rows: 4 },
+        // Semelle de 135 mm : des M20 à 100 mm d'entraxe s'y perçaient à 17 mm du bord.
+        rafterToColumn: { rows: 4, thickness: 15, gauge: 75, bolt: { d: 16, cls: '10.9' } },
       }),
   },
 ];

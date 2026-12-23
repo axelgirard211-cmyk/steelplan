@@ -3,8 +3,9 @@ import { getProfile } from '../../catalog/index';
 import { memberFrame, sectionPointAt } from '../../geometry/member';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { TEMPLATES } from '../../model/templates';
-import { listerBoulons } from '../bolts';
+import { listerBoulons, trousSeuls } from '../bolts';
 import { buildProject } from '../buildProject';
+import { projetsDEpreuve } from '../retouches/__tests__/outils';
 
 /**
  * IMPLANTATION DE LA BOULONNERIE.
@@ -110,5 +111,28 @@ describe('tiges d’ancrage', () => {
     const poteaux = model.members.filter((m) => m.role === 'poteau').length;
     expect(ancrages.length % poteaux).toBe(0);
     for (const a of ancrages) expect(a.at.z).toBeLessThan(200);
+  });
+});
+
+describe('un boulon serre au moins deux pièces', () => {
+  it('ou scelle une platine de pied ; aucun projet du générateur ne laisse un trou seul', () => {
+    for (const [nom, p] of projetsDEpreuve()) {
+      const m = buildProject(p);
+      expect(trousSeuls(m.members, m.plates), nom).toEqual([]);
+      for (const b of listerBoulons(m.members, m.plates)) if (b.kind === 'boulon') expect(new Set(b.pieces).size, nom).toBeGreaterThan(1);
+    }
+  });
+
+  it('et n’en fait qu’un à travers la cale : la lisse de pignon passe à trente millimètres du potelet', () => {
+    const p = TEMPLATES.find((t) => t.id === 'ferme-treillis')?.build();
+    if (!p) throw new Error('gabarit');
+    const m = buildProject(p);
+    const l = listerBoulons(m.members, m.plates).filter((b) => b.pieces.length === 2 && b.pieces.some((x) => x.startsWith('PT-')));
+    const deLisse = l.filter((b) => b.pieces.some((x) => m.members.find((y) => y.id === x)?.role === 'lisse'));
+    expect(deLisse.length).toBeGreaterThan(0);
+    // Sa longueur franchit le vide : semelle, cale et tôle de la lisse.
+    const espaces = deLisse.filter((b) => b.grip > 35);
+    expect(espaces.length).toBeGreaterThan(0);
+    for (const b of espaces) expect(b.grip).toBeLessThan(60);
   });
 });

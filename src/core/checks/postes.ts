@@ -1,7 +1,10 @@
-import { PROFILES, type ProfileFamily } from '../catalog/index';
-import type { SteelGradeId } from '../catalog/types';
+import { LISSE_DE_TETE } from '../build/secondaire/facades';
+import { ouverturesValides } from '../build/secondaire/ouvertures';
+import { getProfile, PROFILES, profilesByFamily, type ProfileFamily } from '../catalog/index';
+import type { Profile, SteelGradeId } from '../catalog/types';
 import type { Member } from '../geometry/member';
 import type { ProjectParams } from '../model/project';
+import { estAjoutee } from '../model/retouches3d';
 import type { CheckLine } from './types';
 
 /**
@@ -52,19 +55,37 @@ export interface Poste {
 }
 
 /**
- * Les chevêtres d'ouverture suivent les lisses.
+ * Les chevêtres d'ouverture suivent la hauteur des lisses.
  *
  * ⚠ Même hauteur imposée (bardage plan, attaches plaquées) : une lisse allégée
  * d'UPE 160 en UPE 140 rendait le projet invalide, la recherche l'écartait, et
  * les lisses restaient bloquées à leur hauteur sans que rien ne dise pourquoi.
+ * Le chevêtre garde sa famille quand elle a cette hauteur, et prend sinon le
+ * profil des lisses ; son propre poste le renforce ensuite, s'il le faut.
  */
-const chevetresSuivent = (p: ProjectParams): boolean =>
-  p.ouvertures.enabled && p.ouvertures.items.length > 0;
+function chevetreALaHauteurDe(p: ProjectParams, lisse: string): string {
+  const actuel = getProfile(p.ouvertures.profile);
+  const convient = (q: Profile): boolean => Math.abs(q.h - getProfile(lisse).h) <= 0.5;
+  if (convient(actuel)) return actuel.id;
+  return profilesByFamily(actuel.family).find(convient)?.id ?? lisse;
+}
+
+const perce = (p: ProjectParams): boolean => ouverturesValides(p).length > 0;
+
+/** Ce que commande le profil des chevêtres : montants, linteaux, et la lisse qui tient leur tête. */
+const estAuChevetre = (m: Member): boolean => m.role === 'chevetre' || (m.role === 'lisse' && m.position.startsWith(LISSE_DE_TETE));
 
 const POTEAU: readonly ProfileFamily[] = ['HEA', 'HEB', 'HEM', 'IPE'];
 const TRAVERSE: readonly ProfileFamily[] = ['IPE', 'HEA', 'HEB'];
-const PANNE: readonly ProfileFamily[] = ['IPE', 'UPE'];
-const LISSE: readonly ProfileFamily[] = ['UPE', 'UPN'];
+/*
+ * ⚠ Les profils formés à froid y sont : sans eux, un projet en pannes Z sortait
+ * du dimensionnement en IPE, « aucun profil de la famille ne tenant » — alors
+ * qu'aucun n'avait été essayé. Le Z reste aux pannes, le C aux deux.
+ */
+const PANNE: readonly ProfileFamily[] = ['IPE', 'UPE', 'Z', 'C'];
+const LISSE: readonly ProfileFamily[] = ['UPE', 'UPN', 'C'];
+/** À la hauteur des lisses, un HEB est ce qui renforce un U. */
+const CHEVETRE: readonly ProfileFamily[] = ['UPE', 'UPN', 'IPE', 'HEA', 'HEB', 'C'];
 const TREILLIS: readonly ProfileFamily[] = ['L', 'LI', 'CHS', 'SHS', 'RHS'];
 const DIAGONALE: readonly ProfileFamily[] = ['CHS', 'L', 'SHS'];
 
@@ -108,12 +129,27 @@ export function postesActifs(p: ProjectParams): Poste[] {
       poser: (x, v) => ({
         ...x,
         secondary: { ...x.secondary, rails: { ...x.secondary.rails, profile: v } },
-        ouvertures: chevetresSuivent(x) ? { ...x.ouvertures, profile: v } : x.ouvertures,
+        ouvertures: perce(x) ? { ...x.ouvertures, profile: chevetreALaHauteurDe(x, v) } : x.ouvertures,
       }),
-      concerne: (m) => m.role === 'lisse',
+      concerne: (m) => m.role === 'lisse' && !estAuChevetre(m),
       monotone: true,
       perimetre: 'secondaire',
-      entraine: (x) => (chevetresSuivent(x) ? 'chevêtres d’ouverture (même hauteur que les lisses)' : null),
+      entraine: (x) => (perce(x) ? 'chevêtres d’ouverture (même hauteur que les lisses)' : null),
+    });
+  }
+
+  if (perce(p)) {
+    out.push({
+      id: 'chevetre',
+      libelle: 'Chevêtres d’ouverture',
+      // Un tube n'a pas d'aile où boulonner une lisse : il ne se propose qu'à qui l'a choisi.
+      familles: [...new Set([...CHEVETRE, getProfile(p.ouvertures.profile).family])],
+      profil: (x) => x.ouvertures.profile,
+      nuance: (x) => x.ouvertures.grade,
+      poser: (x, v) => ({ ...x, ouvertures: { ...x.ouvertures, profile: v } }),
+      concerne: estAuChevetre,
+      monotone: true,
+      perimetre: 'secondaire',
     });
   }
 
@@ -219,7 +255,14 @@ export function postesActifs(p: ProjectParams): Poste[] {
     perimetre: 'portique',
   });
 
-  return out;
+  /*
+   * ⚠ Une pièce dont la MAIN a choisi le profil n'obéit plus au projet : changer
+   * le profil des poteaux ne l'allège ni ne la renforce. La garder dans le poste
+   * faisait parcourir tout le catalogue pour un taux qui ne bouge pas, et
+   * conclure qu'aucun poteau ne tient.
+   */
+  const choisie = (id: string): boolean => estAjoutee(id) || p.retouches3d.barres[id]?.profil !== undefined;
+  return out.map((x) => ({ ...x, concerne: (m) => x.concerne(m) && !choisie(m.id) }));
 }
 
 /**

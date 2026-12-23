@@ -5,6 +5,7 @@ import {
   deserializeProject,
   serializeProject,
 } from '../core/io/serialize';
+import { num } from './format';
 import type { ProjectParams } from '../core/model/project';
 
 /**
@@ -23,7 +24,7 @@ import type { ProjectParams } from '../core/model/project';
  * l'enveloppe, la logique de format vivant dans `core/io`.
  */
 
-interface FileSystemHandleLike {
+export interface FileSystemHandleLike {
   createWritable: () => Promise<{ write: (d: string) => Promise<void>; close: () => Promise<void> }>;
   getFile: () => Promise<File>;
   readonly name: string;
@@ -131,21 +132,38 @@ export async function ouvrir(): Promise<ProjectParams | null> {
   if (open) {
     try {
       const [poignee] = await open({ types: FILTRE });
-      if (!poignee) return null;
-      const texte = await lireProjet(await poignee.getFile());
-      const { project } = deserializeProject(texte);
-      courant = poignee;
-      return project;
+      return poignee ? await ouvrirDepuis(poignee) : null;
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') return null;
       throw e;
     }
   }
 
-  const texte = await choisirParInput();
-  if (texte === null) return null;
+  const choisi = await choisirParInput();
+  if (choisi === null) return null;
   courant = null; // sans poignée, « Enregistrer » redemandera où écrire
-  return deserializeProject(texte).project;
+  return deserializeProject(choisi.texte).project;
+}
+
+/**
+ * Ouvre un projet qu'on nous tend — déposé sur la fenêtre, ou ouvert d'un
+ * double-clic. Une poignée devient le fichier courant ; un simple contenu, non :
+ * « Enregistrer » redemandera où écrire.
+ */
+export async function ouvrirDepuis(source: FileSystemHandleLike | File): Promise<ProjectParams> {
+  const poignee = 'getFile' in source ? source : null;
+  const { project } = deserializeProject(await lireProjet(poignee ? await poignee.getFile() : (source as File)));
+  courant = poignee;
+  return project;
+}
+
+/**
+ * Lit un autre projet POUR LE COMPARER : celui qu'on a ouvert reste ouvert, et
+ * « Enregistrer » écrira toujours dans son fichier à lui.
+ */
+export async function lireAutreProjet(): Promise<{ readonly nom: string; readonly project: ProjectParams } | null> {
+  const choisi = await choisirParInput();
+  return choisi && { nom: choisi.nom.replace(PROJECT_EXTENSION, ''), project: deserializeProject(choisi.texte).project };
 }
 
 /** Taille maximale d'un fichier de projet (octets). */
@@ -160,7 +178,7 @@ export const TAILLE_MAX_PROJET = 5 * 1024 * 1024;
  */
 export function lireProjet(f: Blob): Promise<string> {
   if (f.size > TAILLE_MAX_PROJET) {
-    const mo = (f.size / (1024 * 1024)).toFixed(1).replace('.', ',');
+    const mo = num(f.size / (1024 * 1024), 1);
     return Promise.reject(
       new FormatError(`Fichier trop volumineux (${mo} Mo) : un projet SteelPlan ne dépasse pas 5 Mo. Vérifier le fichier choisi.`),
     );
@@ -169,7 +187,7 @@ export function lireProjet(f: Blob): Promise<string> {
 }
 
 /** Repli : un `input[type=file]` masqué. */
-function choisirParInput(): Promise<string | null> {
+function choisirParInput(): Promise<{ readonly nom: string; readonly texte: string } | null> {
   return new Promise((resolve, reject) => {
     const input = document.createElement('input');
     input.type = 'file';
@@ -182,7 +200,7 @@ function choisirParInput(): Promise<string | null> {
       }
       // Le refus pour taille remonte ; un échec de lecture vaut renoncement.
       if (f.size > TAILLE_MAX_PROJET) lireProjet(f).catch(reject);
-      else f.text().then(resolve, () => resolve(null));
+      else f.text().then((texte) => resolve({ nom: f.name, texte }), () => resolve(null));
     };
     // Un `input` annulé n'émet aucun événement fiable partout : on ne promet
     // donc rien de plus que « soit un fichier, soit rien ».

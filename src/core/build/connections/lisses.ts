@@ -1,9 +1,13 @@
 import { getProfile } from '../../catalog/index';
 import { EN_ATTENTE, hole, type Hole } from '../../geometry/holes';
-import { memberFrame, sectionPointAt, type Member } from '../../geometry/member';
-import { dot, sub, type Vec3 } from '../../math/vec3';
-import { holeDiameter, minEdgeDistance } from '../../model/connections';
+import { memberFrame, sectionPointAt, type Member, type MemberFrame } from '../../geometry/member';
+import { dansSaParoi } from '../../geometry/parois';
+import { add, dot, scale, sub, type Vec3 } from '../../math/vec3';
+import { entraxeDesBoulons, holeDiameter, minEdgeDistance, rayonDeRondelle, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
+import { ailesBoulonnees, type AileBoulonnee } from '../../model/trusquinage';
+import { distanceAuSegment, longueurAxe } from './geom';
+import { aboutScie } from './liaisons';
 
 /**
  * ATTACHES DE LISSES — chaque lisse boulonnée sur ce qui la porte.
@@ -27,64 +31,61 @@ export function attachesDeLisses(
   ajouter: (memberId: string, h: Hole[]) => void,
 ): Map<string, string> {
   const porteurs = new Map<string, string>();
-  if (!p.secondary.rails.enabled) return porteurs;
-  const bolt = p.connections.secondaryBolt;
-  const d0 = holeDiameter(bolt);
-  const pince = Math.max(2 * d0, minEdgeDistance(bolt));
-  const entraxe = 3 * d0;
-
   const appuis = members.filter((m) => m.role === 'poteau' || m.role === 'potelet');
   const equerres = members.filter((m) => m.role === 'equerre');
+  // Soudée sur son poteau, qu'une lisse s'y boulonne ou non : recopié seul, il part avec elle.
+  for (const e of equerres) {
+    const po = poteauDe(e, appuis);
+    if (po) porteurs.set(e.id, po.id);
+  }
+  const bolt = p.connections.secondaryBolt;
 
   for (const li of members.filter((m) => m.role === 'lisse')) {
     const pr = getProfile(li.profileId);
-    if (pr.shape !== 'U') continue;
+    const ailes = ailesBoulonnees(pr, bolt);
+    if (ailes.length === 0) continue;
     const f = memberFrame(li);
     const l = Math.hypot(li.end.x - li.start.x, li.end.y - li.start.y, li.end.z - li.start.z);
-    // Milieu de l'aile, là où se pose le boulon (hors du congé d'âme).
-    const yAile = pr.b / 2 - pr.cy;
+    // Aile de la lisse tournée vers l'appui : celle des deux qui en est la plus proche.
+    const aileVers = (appui: Member): AileBoulonnee => {
+      const eloignement = (a: AileBoulonnee): number => horizontale(sectionPointAt(f, li.start, 0, { y: 0, z: a.z }), appui.start);
+      return [...ailes].sort((a, b) => eloignement(a) - eloignement(b))[0] as AileBoulonnee;
+    };
 
-    for (const bout of ['start', 'end'] as const) {
-      const extremite = bout === 'start' ? li.start : li.end;
-
+    for (const { extremite, s0, sens } of abouts(p, li, f, l, pr.h, appuis)) {
       /*
        * L'appui à cet about : un poteau ou un potelet dont l'axe vertical est au
-       * droit de l'about — ou, aux angles de pignon, l'équerre qui y est posée.
+       * droit de l'about, et qui monte jusqu'à elle — ou, aux angles de pignon,
+       * l'équerre qui y est posée. Sciée en deux à la main, c'est la moitié que
+       * rencontrent les boulons.
        */
-      const equerre = equerres.find(
-        (e) => Math.abs(e.start.z - extremite.z) < 400 && horizontale(e.start, extremite) < 260,
+      const equerresAuDroit = equerres.filter((e) => Math.abs(e.start.z - extremite.z) < 400 && horizontale(e.start, extremite) < 260);
+      const equerre = equerresAuDroit.find((e) => aileVers(e).ys.every((y) => auNiveauDe(e, sectionPointAt(f, extremite, 0, { y, z: 0 }), 0))) ?? equerresAuDroit[0];
+      const auDroit = appuis.filter(
+        (a) => Math.abs(dot(sub(a.start, extremite), f.ax)) < 1 && horizontale(a.start, extremite) < getProfile(a.profileId).h / 2 + pr.h + 1,
       );
-      const support =
-        equerre ??
-        appuis.find(
-          (a) =>
-            Math.abs(dot(sub(a.start, extremite), f.ax)) < 1 &&
-            horizontale(a.start, extremite) < getProfile(a.profileId).h / 2 + pr.h + 1,
-        );
+      // Un poteau coupé en deux à la main : la moitié qui est en face, avant celle dont le bout n'est pas loin.
+      const support = equerre ?? auDroit.find((a) => auNiveauDe(a, extremite, 0)) ?? auDroit.find((a) => auNiveauDe(a, extremite));
       if (!support) continue;
+      const aile = aileVers(support);
 
-      // Aile de la lisse tournée vers l'appui : celle des deux qui en est la plus proche.
-      const zAile = [pr.h / 2, -pr.h / 2].sort(
-        (a, b) =>
-          horizontale(sectionPointAt(f, li.start, 0, { y: yAile, z: a }), support.start) -
-          horizontale(sectionPointAt(f, li.start, 0, { y: yAile, z: b }), support.start),
-      )[0] as number;
-
-      // Abscisses des boulons depuis l'about : sur l'équerre, au milieu de son
+      // Abscisses des boulons depuis l'about : sur l'équerre, dans le plat de son
       // aile ; sur un poteau ou un potelet, autant que la demi-largeur en loge.
-      const abscisses = positionsDesBoulons(li, bout, support, pince, entraxe, d0);
+      // Un I se boulonne des deux côtés de son âme : une seule abscisse suffit.
+      const abscisses = positionsDesBoulons(f.ax, extremite, sens, support, bolt).slice(0, aile.ys.length > 1 ? 1 : 2);
       const trousLisse: Hole[] = [];
       const trousAppui: Hole[] = [];
       const fs = memberFrame(support);
-      for (const a of abscisses) {
-        const s = bout === 'start' ? a : l - a;
-        const point = sectionPointAt(f, li.start, s, { y: yAile, z: zAile });
-        trousLisse.push(hole(s, { y: yAile, z: zAile }, bolt, 'z', 'aile', support.id));
+      const paroi = pr.shape === 'I' ? (aile.z > 0 ? 'semelle-sup' : 'semelle-inf') : 'aile';
+      for (const [a, y] of abscisses.flatMap((x) => aile.ys.map((q) => [x, q] as const))) {
+        const s = s0 + sens * a;
+        const point = sectionPointAt(f, li.start, s, { y, z: aile.z });
+        trousLisse.push(hole(s, { y, z: aile.z }, bolt, 'z', paroi, support.id));
         const d = sub(point, support.start);
         // L'axe de perçage est la normale à la face de contact : l'axe z de la
         // lisse, qui est selon y ou z dans le repère de l'appui.
         const through: 'y' | 'z' = Math.abs(dot(f.az, fs.az)) > 0.9 ? 'z' : 'y';
-        const at = { y: dot(d, fs.ay), z: dot(d, fs.az) };
+        const at = dansSaParoi(getProfile(support.profileId), { at: { y: dot(d, fs.ay), z: dot(d, fs.az) }, through });
         // La semelle percée est celle du côté de la lisse : celle du dessous
         // quand la lisse s'attache sous l'axe — l'étiquette suivait la règle
         // « toujours dessus » et mentait pour un poteau sur deux.
@@ -92,10 +93,8 @@ export function attachesDeLisses(
       }
       ajouter(li.id, trousLisse);
       ajouter(support.id, trousAppui);
-      if (equerre) porteurs.set(equerre.id, poteauDe(equerre, appuis)?.id ?? '');
     }
   }
-  for (const [k, v] of porteurs) if (!v) porteurs.delete(k);
   return porteurs;
 }
 
@@ -120,6 +119,47 @@ export function percerPoteauxEnSymetrie(members: readonly Member[], trous: Map<s
   }
 }
 
+/** Un bout de lisse à boulonner : où il est, à quelle abscisse, et vers où va la lisse. */
+interface About {
+  readonly extremite: Vec3;
+  readonly s0: number;
+  readonly sens: 1 | -1;
+}
+
+/**
+ * Les deux bouts d'une lisse. ⚠ Et, si la main l'a jointe à sa voisine, le poteau
+ * du milieu : elle y passe d'un trait, et s'y boulonne des deux côtés de l'axe,
+ * dans les trous qui y étaient déjà.
+ */
+function abouts(p: ProjectParams, li: Member, f: MemberFrame, l: number, h: number, appuis: readonly Member[]): About[] {
+  const passages = appuis
+    .map((a) => ({ a, s: dot(sub(a.start, li.start), f.ax) }))
+    .filter(({ a, s }) => {
+      const q = add(li.start, scale(f.ax, s));
+      return s > AU_BOUT && s < l - AU_BOUT && horizontale(a.start, q) < getProfile(a.profileId).h / 2 + h + 1 && auNiveauDe(a, q);
+    })
+    .map(({ s }) => s);
+  const debut: About = { extremite: li.start, s0: 0, sens: 1 };
+  const fin: About = { extremite: li.end, s0: l, sens: -1 };
+  return [
+    ...(aboutScie(p, li.id, 'start') ? [] : [debut]),
+    ...passages.flatMap((s): About[] => ([-1, 1] as const).map((sens) => ({ extremite: add(li.start, scale(f.ax, s)), s0: s, sens }))),
+    ...(aboutScie(p, li.id, 'end') ? [] : [fin]),
+  ];
+}
+
+/** Plus près que cela de son bout, un poteau reçoit la lisse par ce bout (mm). */
+const AU_BOUT = 300;
+
+/** Ce point est-il entre le pied et la tête de cette pièce ? */
+function auNiveauDe(a: Member, q: Vec3, marge = MARGE): boolean {
+  const s = dot(sub(q, a.start), memberFrame(a).ax);
+  return s > -marge && s < longueurAxe(a) + marge;
+}
+
+/** Une lisse peut passer un peu sous un pied ou au-dessus d'une tête de poteau (mm). */
+const MARGE = 200;
+
 /** Distance horizontale entre deux points. */
 function horizontale(a: Vec3, b: Vec3): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
@@ -133,25 +173,28 @@ function horizontale(a: Vec3, b: Vec3): number {
  * 90 mm d'un IPE 400, pas dans les 60 d'un IPE 240 — on n'en pose alors qu'un.
  */
 function positionsDesBoulons(
-  li: Member,
-  bout: 'start' | 'end',
+  axe: Vec3,
+  extremite: Vec3,
+  sens: 1 | -1,
   support: Member,
-  pince: number,
-  entraxe: number,
-  d0: number,
+  bolt: BoltSpec,
 ): number[] {
-  const f = memberFrame(li);
-  const extremite = bout === 'start' ? li.start : li.end;
-  const sens = bout === 'start' ? 1 : -1;
+  const d0 = holeDiameter(bolt);
+  const entraxe = entraxeDesBoulons(bolt);
   const pr = getProfile(support.profileId);
   if (support.role === 'equerre' && pr.shape === 'L') {
     // L'aile boulonnée de l'équerre : de son talon, sur la longueur de l'aile.
     const fs = memberFrame(support);
     const talon = sectionPointAt(fs, support.start, 0, { y: -pr.cy, z: -pr.cz });
-    const bout1 = dot(sub(talon, extremite), f.ax) * sens;
-    const bout2 = bout1 - pr.a * Math.sign(bout1 || 1);
-    const milieu = (bout1 + bout2) / 2;
-    return [milieu - entraxe / 2, milieu + entraxe / 2].map((x) => Math.abs(x));
+    const duTalon = dot(sub(talon, extremite), axe) * sens;
+    /*
+     * ⚠ Dans la partie PLATE de l'aile, rondelle comprise : à 20 mm du talon
+     * d'une L 80, le trou mordait le congé et la rondelle montait dessus.
+     */
+    const debut = Math.ceil(pr.t + pr.r + rayonDeRondelle(bolt));
+    const fin = Math.floor(pr.a - minEdgeDistance(bolt));
+    const traits = fin - debut >= 2.2 * d0 ? [debut, Math.min(fin, debut + entraxe)] : [(debut + fin) / 2];
+    return traits.map((x) => Math.abs(duTalon - x * Math.sign(duTalon || 1)));
   }
   const demi = pr.b / 2;
   /*
@@ -161,7 +204,7 @@ function positionsDesBoulons(
    * rayon de l'écrou, plus un jeu.
    */
   const ame = pr.shape === 'I' || pr.shape === 'U' ? pr.tw / 2 + pr.r : 0;
-  const premier = Math.ceil(Math.max(pince, ame + rayonDeCle(d0) + 2));
+  const premier = Math.ceil(Math.max(2 * d0, ame + rayonDeCle(bolt) + 2));
   const out = [premier];
   // Second boulon à 3 d0 si la demi-semelle le loge, jusqu'à l'entraxe mini de 2,2 d0.
   const second = premier + Math.max(2.2 * d0, Math.min(entraxe, demi - 1.2 * d0 - premier));
@@ -169,14 +212,17 @@ function positionsDesBoulons(
   return out;
 }
 
-/** Demi-diagonale d'un écrou hexagonal pour un trou d0 : 0,87 × le diamètre nominal. */
-function rayonDeCle(d0: number): number {
-  return 0.87 * (d0 - 1);
+/** Demi-diagonale d'un écrou hexagonal : 0,87 × le diamètre nominal. */
+function rayonDeCle(bolt: BoltSpec): number {
+  return 0.87 * bolt.d;
 }
 
-/** Le poteau d'angle sur lequel une équerre est soudée : le plus proche. */
+/** Le poteau d'angle sur lequel une équerre est soudée : le plus proche, s'il est à sa portée. */
 function poteauDe(e: Member, appuis: readonly Member[]): Member | undefined {
+  const milieu = scale(add(e.start, e.end), 0.5);
   return appuis
     .filter((a) => a.role === 'poteau')
-    .sort((a, b) => horizontale(a.start, e.start) - horizontale(b.start, e.start))[0];
+    .map((a) => ({ a, d: distanceAuSegment(milieu, a) }))
+    .filter(({ a, d }) => d < getProfile(a.profileId).h + getProfile(e.profileId).h)
+    .sort((x, y) => x.d - y.d)[0]?.a;
 }

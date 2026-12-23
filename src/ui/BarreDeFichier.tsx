@@ -4,11 +4,18 @@ import { creerAutosave, oublierAuto, relireAuto, type Autosave } from '../core/i
 import { avecGrilleEntreprise } from '../core/io/grilleEntreprise';
 import type { ProjectParams } from '../core/model/project';
 import type { Template } from '../core/model/templates';
+import { useNavigation } from '../state/navigation';
 import { useProjectStore } from '../state/store';
 import { GabaritsDialog } from './GabaritsDialog';
 import { Assistant } from './assistant/Assistant';
-import { enregistrer, fichierCourant, oublierFichierCourant, ouvrir } from './fichier';
+import { enregistrer, fichierCourant, oublierFichierCourant, ouvrir, ouvrirDepuis } from './fichier';
+import { useFichiersEntrants } from './fichiersEntrants';
+import { mettreAJour, useHorsLigne } from './horsLigne';
+import { demanderReprise, lireReprise, quitter } from './reprise';
 import { t, useT } from '../i18n';
+
+/** Lue une fois, au chargement de la page : elle ne vaut que pour cette ouverture. */
+const REPRISE = lireReprise();
 
 /**
  * ACTIONS FICHIER ET SAUVEGARDE AUTOMATIQUE.
@@ -64,6 +71,14 @@ export function BarreDeFichier({
   const aSauver = modifie ? Math.max(nbEditions, 1) : 0;
 
   const autosave = useRef(creerAutosave());
+  /*
+   * Une nouvelle version se propose à la place de l'état de la sauvegarde.
+   * ⚠ Seulement si celle-ci tient le travail, et pas tant qu'une session
+   * retrouvée attend sa réponse : elle n'est plus qu'en mémoire, et recharger la
+   * page l'effacerait.
+   */
+  const nouvelleVersion = useHorsLigne((s) => s.nouvelleVersion);
+  const proposerMiseAJour = nouvelleVersion && autosave.current.disponible && !aRestaurer;
 
   // Le raccourci clavier ouvre le sélecteur de gabarits.
   useEffect(() => {
@@ -76,6 +91,14 @@ export function BarreDeFichier({
   /* --- Restauration au démarrage --- */
   useEffect(() => {
     const trouve = relireAuto();
+    // Au retour d'une mise à jour, le travail reprend de lui-même : rien à demander.
+    if (trouve && REPRISE) {
+      charger(trouve.project, null);
+      setHorsFichier(trouve.edits > 0);
+      useNavigation.getState().setOnglet(REPRISE);
+      signaler(t('horsLigne.aJour'));
+      return;
+    }
     // On ne propose que s'il y avait un travail commencé : restaurer un projet
     // par défaut intact n'apporte rien et transforme l'ouverture en question.
     if (trouve && trouve.edits > 0) setARestaurer(trouve);
@@ -85,6 +108,7 @@ export function BarreDeFichier({
       // de lui-même, une fois. Ensuite, il attend derrière « Nouveau ».
       if (premiereVisite()) setAssistant(true);
     }
+    // À l'ouverture seulement : `charger` et `signaler` ne changent pas.
   }, []);
 
   /* --- Enregistrement automatique à chaque changement --- */
@@ -95,8 +119,8 @@ export function BarreDeFichier({
   /* --- Filet de fermeture : enregistrer, et prévenir --- */
   useEffect(() => {
     const avantFermeture = (e: BeforeUnloadEvent): void => {
-      if (actif) autosave.current.immediat(project, aSauver);
-      if (modifie) {
+      const garde = actif && autosave.current.immediat(project, aSauver);
+      if (quitter({ modifie, garde, onglet: useNavigation.getState().onglet }) === 'confirmer') {
         e.preventDefault();
         // Les navigateurs imposent leur propre texte ; il suffit d'annuler.
         e.returnValue = '';
@@ -117,16 +141,23 @@ export function BarreDeFichier({
     if (!erreur) minuterie.current = setTimeout(() => setMessage(null), 3500);
   }, []);
 
-  /** Un projet remplace le courant : la question de restauration est tranchée. */
-  const charger = useCallback(
+  const remplacer = useCallback(
     (p: ProjectParams, ref: ProjectParams | null): void => {
       loadProject(p);
       setReference(ref);
       setHorsFichier(false);
+    },
+    [loadProject],
+  );
+
+  /** Un projet remplace le courant : la question de restauration est tranchée. */
+  const charger = useCallback(
+    (p: ProjectParams, ref: ProjectParams | null): void => {
+      remplacer(p, ref);
       setARestaurer(null);
       setPret(true);
     },
-    [loadProject],
+    [remplacer],
   );
 
   /*
@@ -154,7 +185,11 @@ export function BarreDeFichier({
     [signaler],
   );
 
-  const faireOuvrir = useCallback(async (): Promise<void> => {
+  /**
+   * @param lire rend le projet à ouvrir, ou `null` si l'on a renoncé.
+   * @param poser ce que l'ouverture tranche avec elle (voir `useFichiersEntrants`).
+   */
+  const faireOuvrir = useCallback(async (lire: () => Promise<ProjectParams | null> = ouvrir, poser = charger): Promise<void> => {
     const s = useProjectStore.getState();
     const modifieMaintenant = reference ? s.project !== reference : s.past.length > 0 || horsFichier;
     if (
@@ -163,9 +198,9 @@ export function BarreDeFichier({
     )
       return;
     try {
-      const p = await ouvrir();
+      const p = await lire();
       if (!p) return;
-      charger(p, p);
+      poser(p, p);
       signaler(t('fichier.projetOuvert', { nom: p.meta.nom }));
     } catch (e) {
       signaler(
@@ -174,6 +209,23 @@ export function BarreDeFichier({
       );
     }
   }, [charger, reference, horsFichier, signaler]);
+
+  const survol = useFichiersEntrants((attendue, origine) => {
+    void attendue.then((source) => {
+      if (!source) {
+        signaler(t('fichier.depotRefuse'), true);
+        return;
+      }
+      setAssistant(false);
+      setGabarits(false);
+      /*
+       * ⚠ Ouvert d'un double-clic, le projet arrive avec la page : la question
+       * « Restaurer ? » s'affiche au même instant, et personne n'y a répondu. Elle
+       * reste posée — y répondre à sa place effacerait le travail retrouvé.
+       */
+      return faireOuvrir(() => ouvrirDepuis(source), origine === 'lancement' ? remplacer : charger);
+    });
+  });
 
   const appliquerGabarit = useCallback(
     (g: Template): void => {
@@ -237,6 +289,8 @@ export function BarreDeFichier({
         />
       )}
 
+      {survol && <div className="depot">{tr('fichier.deposer')}</div>}
+
       {/* Régions toujours présentes : un lecteur d'écran n'annonce que ce qui
           CHANGE dans une région déjà là, pas une région qui apparaît. */}
       <span role="alert" className={message?.erreur ? 'notice erreur' : 'visually-hidden'}>
@@ -250,7 +304,7 @@ export function BarreDeFichier({
       <span role="status" className={message && !message.erreur ? 'notice' : 'notice discret'}>
         {message && !message.erreur
           ? message.texte
-          : message
+          : message || proposerMiseAJour
             ? ''
             : autosave.current.disponible
               ? actif
@@ -258,6 +312,19 @@ export function BarreDeFichier({
                 : tr('fichier.autosave.enAttente')
               : tr('fichier.autosave.indisponible')}
       </span>
+      {proposerMiseAJour && !message && (
+        <button
+          type="button"
+          className="plat"
+          title={tr('horsLigne.mettreAJour.titre')}
+          onClick={() => {
+            demanderReprise();
+            mettreAJour();
+          }}
+        >
+          {tr('horsLigne.mettreAJour')}
+        </button>
+      )}
 
       {aRestaurer ? (
         <div className="banniere" role="region" aria-label={tr('fichier.retrouve.region')}>

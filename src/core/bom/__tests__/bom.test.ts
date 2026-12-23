@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { plateMassKg, buildProject } from '../../build/buildProject';
 import { groupByMark } from '../../build/marks';
+import type { Haunch } from '../../build/types';
 import { getProfile } from '../../catalog/index';
 import { buildSheets } from '../../drawing/buildSheets';
+import { contourJarret } from '../../geometry/jarret';
 import { cutLengths, memberMassKg, type Member } from '../../geometry/member';
+import { milliers } from '../../math/nombre';
+import { dot, length, sub, type Vec3 } from '../../math/vec3';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
+import { TEMPLATES } from '../../model/templates';
 import {
   boltLength,
   boltMass,
@@ -34,10 +39,26 @@ describe('liste de débit', () => {
     for (const l of BOM.debit) {
       if (l.designation === 'Jarret') continue;
       const piece = groupByMark(M.members).get(l.mark)?.[0] as Member;
-      const attendu = cutLengths(piece);
-      expect(l.length, l.mark).toBeCloseTo(attendu.axis, 9);
-      expect(l.lengthMax, l.mark).toBeCloseTo(attendu.max, 9);
+      expect(l.length, l.mark).toBeCloseTo(cutLengths(piece).horsTout, 9);
     }
+  });
+
+  it('écrit l’angle de coupe du plan de pièce : 90° d’équerre', () => {
+    // ⚠ « 0,0 / 5,7 » dans la liste, « 84,3° » sur le plan de la même pièce : le
+    // scieur ne savait plus lequel des deux il devait régler.
+    const ligne = (mark: string) => BOM.debit.find((l) => l.mark === mark);
+    expect([ligne('PO1')?.angleStart, ligne('PO1')?.angleEnd]).toEqual([90, 84.3]);
+    expect([ligne('TR1')?.angleStart, ligne('TR1')?.angleEnd]).toEqual([84.3, 84.3]);
+  });
+
+  it('donne au jarret les deux angles de son tracé : la racine et la pointe, sur sa semelle', () => {
+    const { haut, bas, pointe } = contourJarret(M.haunches[0] as Haunch);
+    const angle = (a: Vec3, b: Vec3, c: Vec3): number =>
+      (Math.acos(dot(sub(b, a), sub(c, a)) / (length(sub(b, a)) * length(sub(c, a)))) * 180) / Math.PI;
+    const ligne = BOM.debit.find((l) => l.mark === 'JA1');
+    expect(ligne?.angleStart).toBeCloseTo(angle(bas, haut, pointe), 1);
+    expect(ligne?.angleEnd).toBeCloseTo(angle(pointe, haut, bas), 1);
+    expect(ligne?.angleStart).toBeGreaterThan(60);
   });
 
   it('boucle les masses : la somme des lignes fait la masse des barres', () => {
@@ -152,6 +173,79 @@ describe('liste de boulonnerie', () => {
     ]);
     // La tige traverse la platine, le mortier de calage, et se scelle.
     for (const l of ancrages) expect(l.length).toBeGreaterThan(cb.anchorEmbedment);
+  });
+
+  it('commande les tiges d’ancrage dans la classe choisie, celle du calcul', () => {
+    // ⚠ La liste disait « 8.8 » quel que soit le réglage : un pied vérifié en 4.6
+    // partait à la commande avec des tiges HR, qui ne se cintrent ni ne se soudent.
+    for (const anchorClass of ['4.6', '5.6', '8.8'] as const) {
+      const p: ProjectParams = {
+        ...P,
+        connections: { ...P.connections, columnBase: { ...P.connections.columnBase, anchorClass } },
+      };
+      const ancrages = buildBom(p, buildProject(p)).bolts.filter((l) => l.piece === 'ancrage');
+      expect(ancrages.length).toBeGreaterThan(0);
+      for (const l of ancrages) {
+        expect(l.cls).toBe(anchorClass);
+        expect(l.designation).toMatch(new RegExp(`^Tige d’ancrage M\\d+×\\d+ ${anchorClass.replace('.', '\\.')}$`));
+      }
+    }
+  });
+
+  it('donne à chaque boulon la classe de SON assemblage, même à diamètre égal', () => {
+    // ⚠ La classe se devinait au diamètre : un faîtage calculé en M20 10.9 partait
+    // à la commande en 8.8 dès que le genou, lui, était en M20 8.8.
+    const c = P.connections;
+    const p: ProjectParams = {
+      ...P,
+      connections: {
+        ...c,
+        rafterToColumn: { ...c.rafterToColumn, bolt: { d: 20, cls: '8.8' } },
+        ridge: { ...c.ridge, bolt: { d: 20, cls: '10.9' } },
+        splice: { ...c.splice, enabled: true, bolt: { d: 20, cls: '10.9' } },
+        gusset: { ...c.gusset, bolt: { d: 12, cls: '10.9' } },
+        secondaryBolt: { d: 12, cls: '8.8' },
+      },
+    };
+    const lignes = buildBom(p, buildProject(p)).bolts.filter((l) => l.piece === 'boulon');
+    const classes = Object.fromEntries(lignes.map((l) => [l.usage, `M${l.diameter} ${l.cls}`]));
+    expect(classes).toEqual({
+      'platines d’about sur poteaux': 'M20 8.8',
+      'platines d’about au faîtage': 'M20 10.9',
+      'éclisses de continuité': 'M20 10.9',
+      contreventements: 'M12 10.9',
+      'têtes de potelets': 'M12 10.9',
+      'attaches de pannes': 'M12 8.8',
+      'attaches de lisses': 'M12 8.8',
+    });
+  });
+
+  it('distingue sur une ferme les goussets, les appuis et les pannes', () => {
+    const ferme = TEMPLATES.find((t) => t.id === 'ferme-treillis')?.build();
+    if (!ferme) throw new Error('gabarit absent');
+    const c = ferme.connections;
+    const p: ProjectParams = {
+      ...ferme,
+      connections: {
+        ...c,
+        rafterToColumn: { ...c.rafterToColumn, bolt: { d: 16, cls: '8.8' } },
+        gusset: { ...c.gusset, bolt: { d: 16, cls: '10.9' } },
+        secondaryBolt: { d: 16, cls: '8.8' },
+      },
+    };
+    const lignes = buildBom(p, buildProject(p)).bolts.filter((l) => l.piece === 'boulon');
+    const classes = Object.fromEntries(lignes.map((l) => [l.usage, `M${l.diameter} ${l.cls}`]));
+    expect(classes).toMatchObject({
+      'goussets de treillis': 'M16 10.9',
+      'appuis de fermes': 'M16 10.9',
+      'attaches de pannes': 'M16 8.8',
+    });
+  });
+
+  it('donne aux écrous une classe d’écrou', () => {
+    // EN ISO 898-2 : l'écrou d'un boulon 8.8 est de classe 8.
+    const ecrous = BOM.bolts.filter((l) => l.piece === 'ecrou');
+    expect(ecrous.map((l) => [l.designation, l.cls])).toEqual([['Écrou HM16 classe 8 + rondelle', '8']]);
   });
 
   it('ne compte les boulons barre à barre qu’une seule fois', () => {
@@ -324,6 +418,7 @@ describe('nomenclatures dans le dossier de plans', () => {
       .map((e) => (e as { texte: string }).texte);
     expect(textes).toContain('MASSES');
     expect(textes).toContain('TOTAL À LIVRER');
+    expect(textes).toContain(`${milliers(BOM.totals.massTotal)} kg`);
     expect(textes.some((t) => t.endsWith('kg/m²'))).toBe(true);
   });
 

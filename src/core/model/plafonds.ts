@@ -1,5 +1,5 @@
 import { distribute } from './secondary';
-import { rafterLength, ridgeHeight } from './grid';
+import { rafterLength, ridgeHeight, roofZ } from './grid';
 import type { ProjectParams } from './project';
 
 /**
@@ -23,6 +23,12 @@ export const PLAFONDS = {
   ancrages: 32,
   ouvertures: 500,
   barresLibres: 2_000,
+  tolesLibres: 5_000,
+  jarretsLibres: 1_000,
+  souduresLibres: 5_000,
+  trousAjoutes: 20_000,
+  /** Au-delà, une pièce posée à la main est une faute de frappe : le bâtiment n'est plus dans la vue. */
+  eloignement: 1_000_000,
   /** Toutes familles confondues : portiques, pannes, liernes, lisses, potelets, fermes. */
   barres: 50_000,
 } as const;
@@ -59,10 +65,12 @@ export function barresEstimees(p: ProjectParams): { total: number; principal: st
   if (s.gablePosts.enabled) familles.push([`secondary.gablePosts.${s.gablePosts.mode === 'entraxe' ? 'spacing' : 'count'}`, 2 * (potelets + 1)]);
 
   if (s.rails.enabled) {
-    // Long pan sur la hauteur à l'égout ; pignon jusqu'au faîtage, recoupé par les potelets.
-    const longPan = distribute(g.eaveHeight, s.rails.mode, s.rails.spacing, s.rails.count).intervals + 1;
-    const pignon = s.rails.onGables ? distribute(ridgeHeight(g), s.rails.mode, s.rails.spacing, s.rails.count).intervals + 1 : 0;
-    familles.push([`secondary.rails.${s.rails.mode === 'entraxe' ? 'spacing' : 'count'}`, 2 * longPan * g.nBays + 2 * pignon * (potelets + 1)]);
+    // Chaque long pan jusqu'en haut ; pignon jusqu'au faîtage, recoupé par les potelets.
+    const pas = distribute(g.eaveHeight, s.rails.mode, s.rails.spacing, s.rails.count).actualSpacing;
+    const rangs = (hauteur: number): number => Math.ceil(hauteur / pas) + 1;
+    const longsPans = rangs(roofZ(g, 0)) + rangs(roofZ(g, g.span));
+    const pignon = s.rails.onGables ? rangs(ridgeHeight(g)) : 0;
+    familles.push([`secondary.rails.${s.rails.mode === 'entraxe' ? 'spacing' : 'count'}`, longsPans * g.nBays + 2 * pignon * (potelets + 1)]);
   }
 
   let total = 0;

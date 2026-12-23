@@ -60,12 +60,15 @@ export function chi(
   const ncr = (Math.PI ** 2 * E * inertie) / lcr ** 2;
   // Classes 1 à 3 : aire brute. Classe 4 hors domaine, traitée par l'appelant.
   const lambdaBar = Math.sqrt((p.A * fy) / ncr);
-  if (lambdaBar <= 0.2) return { chi: 1, lambdaBar, ncr };
+  return { chi: reductionFlambement(lambdaBar, courbe), lambdaBar, ncr };
+}
 
+/** χ d'un élancement réduit λ̄, sur une courbe donnée (§ 6.3.1.2). */
+export function reductionFlambement(lambdaBar: number, courbe: Curve): number {
+  if (lambdaBar <= 0.2) return 1;
   const a = ALPHA[courbe];
   const phi = 0.5 * (1 + a * (lambdaBar - 0.2) + lambdaBar ** 2);
-  const x = 1 / (phi + Math.sqrt(Math.max(0, phi ** 2 - lambdaBar ** 2)));
-  return { chi: Math.min(1, x), lambdaBar, ncr };
+  return Math.min(1, 1 / (phi + Math.sqrt(Math.max(0, phi ** 2 - lambdaBar ** 2))));
 }
 
 /**

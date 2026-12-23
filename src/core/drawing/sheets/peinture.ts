@@ -1,4 +1,5 @@
-import { getProfile } from '../../catalog/index';
+import { milliers } from '../../math/nombre';
+import { formeAFroid, getProfile } from '../../catalog/index';
 import type { StructuralModel } from '../../build/types';
 import { platePaintM2, plateMassKg } from '../../build/buildProject';
 import { epaisseurParoi } from '../../build/bolts';
@@ -40,12 +41,15 @@ const COLONNES: Colonne[] = [
   { titre: 'Consignes', poids: 4.4 },
 ];
 
-const virgule = (v: number, d = 2): string => v.toFixed(d).replace('.', ',');
+const virgule = (v: number, d = 2): string => milliers(v, d);
 
 export function sheetsPeinture(model: StructuralModel, f: FinitionParams, meta: CartoucheData['meta']): Sheet[] {
   const fenetre = fenetreDe('A3');
   const k = new Curseur(fenetre);
-  const elements = elementsAFabriquer(model);
+  // Un profil à froid arrive galvanisé : il ne passe pas chez le peintre.
+  const tous = elementsAFabriquer(model);
+  const galvanises = tous.filter((e) => formeAFroid(getProfile(e.membre.profileId)) && e.surfaceUnitaire === 0);
+  const elements = tous.filter((e) => !galvanises.includes(e));
   const libres = tolesLibres(model);
 
   /* --- Le système --- */
@@ -63,6 +67,15 @@ export function sheetsPeinture(model: StructuralModel, f: FinitionParams, meta: 
     k.s.texte(pt(fenetre.min.x, k.y), `Consigne générale : ${f.note}`, { hauteur: 2.4, gras: true });
     k.y -= 5;
   }
+  if (galvanises.length > 0) {
+    const n = galvanises.reduce((t, e) => t + e.quantite, 0);
+    k.s.texte(
+      pt(fenetre.min.x, k.y),
+      `Hors traitement, livrées galvanisées par le profileur : ${galvanises.map((e) => e.repere).join(', ')} (${n} pièces).`,
+      { hauteur: 2.4 },
+    );
+    k.y -= 5;
+  }
   k.y -= 3;
 
   /* --- Les éléments --- */
@@ -72,7 +85,7 @@ export function sheetsPeinture(model: StructuralModel, f: FinitionParams, meta: 
     String(e.quantite),
     virgule(e.surfaceUnitaire),
     virgule(e.surfaceUnitaire * e.quantite),
-    String(Math.round(e.masseUnitaire * e.quantite)),
+    milliers(e.masseUnitaire * e.quantite),
     consignes(e, f),
   ]);
   const parTole = new Map<string, { n: number; m2: number; kg: number }>();
@@ -82,7 +95,7 @@ export function sheetsPeinture(model: StructuralModel, f: FinitionParams, meta: 
     parTole.set(pl.mark, d);
   }
   for (const [mark, d] of parTole) {
-    lignes.push([mark, 'Tôle livrée libre', String(d.n), virgule(d.m2), virgule(d.m2 * d.n), String(Math.round(d.kg * d.n)), '']);
+    lignes.push([mark, 'Tôle livrée libre', String(d.n), virgule(d.m2), virgule(d.m2 * d.n), milliers(d.kg * d.n), '']);
   }
   let reste = lignes;
   while (reste.length > 0) {
@@ -98,9 +111,9 @@ export function sheetsPeinture(model: StructuralModel, f: FinitionParams, meta: 
   const m2 =
     elements.reduce((t, e) => t + e.surfaceUnitaire * e.quantite, 0) +
     [...parTole.values()].reduce((t, d) => t + d.m2 * d.n, 0);
-  const kg = model.stats.massKg;
+  const kg = model.stats.massKg - galvanises.reduce((t, e) => t + e.masseUnitaire * e.quantite, 0);
   k.reserver(18);
-  k.s.texte(pt(fenetre.min.x, k.y), `Total à traiter : ${virgule(m2, 1)} m² — ${Math.round(kg)} kg`, { hauteur: 2.8, gras: true });
+  k.s.texte(pt(fenetre.min.x, k.y), `Total à traiter : ${virgule(m2, 1)} m² — ${milliers(kg)} kg`, { hauteur: 2.8, gras: true });
   k.y -= 5;
   if (f.type === 'peinture') {
     for (const c of f.couches) {

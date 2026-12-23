@@ -1,6 +1,10 @@
+import { soubassementTropHaut } from '../../core/build/secondaire/niveaux';
+import { riveDeToiture } from '../../core/build/secondaire/pannes';
 import { getProfile } from '../../core/catalog/index';
+import { maintienDeLaPeau } from '../../core/checks/semelleLibre';
+import { systemeEnveloppe, type EnveloppeParams } from '../../core/model/enveloppe';
 import type { SpacingMode } from '../../core/model/secondary';
-import { useStructuralModel } from '../../state/derived';
+import { useProjetEffectif, useStructuralModel } from '../../state/derived';
 import { useProjectStore } from '../../state/store';
 import {
   Bascule,
@@ -103,6 +107,14 @@ export function SecondaireFiche(): JSX.Element {
             */}
             <dt>— entraxe réel obtenu</dt>
             <dd className="derive">{mm(model.spacings.purlins)} mm</dd>
+            <MaintienParLaPeau
+              profil={s.purlins.profile}
+              peau={project.enveloppe.couverture}
+              saisie={s.purlins.raideurPeau}
+              onChange={(v) =>
+                edit('Maintien des pannes par la couverture', (d) => void (d.secondary.purlins.raideurPeau = v))
+              }
+            />
             <ReglagesFins quoi="nuance, débord, sablière, faîtière, liernes">
               <dt>— nuance</dt>
               <dd>
@@ -123,6 +135,7 @@ export function SecondaireFiche(): JSX.Element {
                   }
                 />
               </dd>
+              <PanneDeRive />
               <dt>— panne sablière</dt>
               <dd>
                 <Bascule
@@ -233,7 +246,7 @@ export function SecondaireFiche(): JSX.Element {
               </>
             ) : (
               <>
-                <dt>— nombre par façade</dt>
+                <dt>— nombre en long pan</dt>
                 <dd>
                   <ChampNombre
                     valeur={s.rails.count}
@@ -248,6 +261,15 @@ export function SecondaireFiche(): JSX.Element {
             )}
             <dt>— entraxe réel obtenu</dt>
             <dd className="derive">{mm(model.spacings.rails)} mm</dd>
+            <SoubassementTropHaut />
+            <MaintienParLaPeau
+              profil={s.rails.profile}
+              peau={project.enveloppe.bardage}
+              saisie={s.rails.raideurPeau}
+              onChange={(v) =>
+                edit('Maintien des lisses par le bardage', (d) => void (d.secondary.rails.raideurPeau = v))
+              }
+            />
             <ReglagesFins quoi="nuance, soubassement, pignons">
               <dt>— nuance</dt>
               <dd>
@@ -336,5 +358,76 @@ export function SecondaireFiche(): JSX.Element {
         )}
       </dl>
     </div>
+  );
+}
+
+/**
+ * Maintien d'une panne ou d'une lisse formée à froid par la peau qu'elle porte.
+ *
+ * ⚠ Une panne mince doit l'essentiel de sa tenue sous dépression au bac qui
+ * l'empêche de tourner : la même section passe de 0,87 à 1,97 selon qu'on le
+ * compte ou non. Le réglage n'apparaît donc que pour un Z ou un C, avec la valeur
+ * RETENUE et sa raison : un zéro inexpliqué ferait croire à un oubli.
+ */
+function MaintienParLaPeau(props: {
+  profil: string;
+  peau: EnveloppeParams['couverture'] | EnveloppeParams['bardage'];
+  saisie: number;
+  onChange: (v: number) => void;
+}): JSX.Element | null {
+  const profil = getProfile(props.profil);
+  if (profil.shape !== 'Z' && profil.shape !== 'C') return null;
+  const systeme = props.peau.enabled ? systemeEnveloppe(props.peau.systeme) : null;
+  const { cd, origine } = maintienDeLaPeau(props.saisie, systeme, Math.min(profil.aile, profil.aile2));
+  return (
+    <>
+      <dt>— raideur du maintien par la peau</dt>
+      <dd>
+        <ChampNombre valeur={props.saisie} pas={50} min={0} unite="N·m/m/rad" onChange={props.onChange} />
+      </dd>
+      <dt>— maintien retenu</dt>
+      <dd className="derive">
+        {cd > 0 ? `${mm(cd)} N·m/m/rad` : 'aucun'} ({origine})
+      </dd>
+    </>
+  );
+}
+
+/** La première lisse se pose sur l'arase du soubassement : trop haute, elle tombe dans la tête des poteaux. */
+function SoubassementTropHaut(): JSX.Element | null {
+  const limite = soubassementTropHaut(useProjetEffectif());
+  if (limite === null) return null;
+  return (
+    <>
+      <dt>— soubassement trop haut</dt>
+      <dd className="alerte">{mm(limite)}&nbsp;mm au plus : la première lisse rencontre la tête des poteaux</dd>
+    </>
+  );
+}
+
+/** Où se pose la panne de rive : le débord demandé est un maximum, le bardage décide du reste. */
+function PanneDeRive(): JSX.Element | null {
+  const { panne, place, devantDes } = riveDeToiture(useProjetEffectif());
+  if (place === 'aucune') return null;
+  const ou = {
+    demandee: `à ${mm(panne)} mm de l’axe du poteau`,
+    logee: `à ${mm(panne)} mm, derrière le bardage`,
+    devant: `à ${mm(panne)} mm, devant le bardage`,
+    serree: 'aucune, la place manque',
+  }[place];
+  const suite =
+    place === 'logee' && devantDes !== null
+      ? ` ; devant lui dès ${mm(devantDes)} mm de débord`
+      : place === 'devant'
+        ? ', à découper au droit de chaque console'
+        : '';
+  return (
+    <>
+      <dt>— panne de rive</dt>
+      <dd className="derive">
+        {ou}
+        {suite}
+      </dd>
+    </>
   );
 }

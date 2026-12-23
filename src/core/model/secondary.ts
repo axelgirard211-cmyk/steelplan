@@ -28,6 +28,12 @@ export interface PurlinParams {
   readonly eavePurlin: boolean;
   readonly ridgePurlin: boolean;
   readonly sagBars: SagBarParams;
+  /**
+   * Raideur en rotation que la couverture apporte à la panne (N·m par mètre et
+   * par radian). 0 : déduite du système de couverture choisi, quand la norme
+   * permet de la connaître. N'a d'effet que sur une panne formée à froid.
+   */
+  readonly raideurPeau: number;
 }
 
 /** Lisses de bardage : portent le bardage sur les façades. */
@@ -42,6 +48,8 @@ export interface RailParams {
   readonly sillHeight: number;
   /** Poser des lisses sur les pignons, en plus des longs pans. */
   readonly onGables: boolean;
+  /** Raideur en rotation que le bardage apporte à la lisse (N·m/m/rad) ; 0 : déduite. */
+  readonly raideurPeau: number;
 }
 
 /** Potelets de pignon : reprennent le vent sur la façade pignon. */

@@ -5,10 +5,9 @@ import { add, cross, dot, normalize, scale, sub } from '../../math/vec3';
 import { holeDiameter } from '../../model/connections';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { bracedBays } from '../../model/bracing';
-import { buildingLength, frameStations, ridgeHeight, ridgeY, roofZ } from '../../model/grid';
+import { buildingLength, ridgeHeight, ridgeY, roofZ } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { listerBoulons } from '../bolts';
-import { basDePlatineDeGenou } from '../buildFrame';
 import { buildProject } from '../buildProject';
 import { fenteDuPlat, longueurDeFente } from '../connections/contreventement';
 import { groupByMark } from '../marks';
@@ -267,9 +266,9 @@ describe('modèle complet — projet par défaut', () => {
     expect(compte('console')).toBe(12);
     expect(compte('panne')).toBe(75);
     expect(compte('lierne')).toBe(70);
-    // 2 long pans × 4 niveaux × 5 travées, plus 2 pignons × 4 niveaux × 4 travées
-    // entre potelets.
-    expect(compte('lisse')).toBe(40 + 32);
+    // 2 long pans × 4 niveaux × 5 travées, plus 2 pignons × 4 travées entre potelets, de 4 niveaux
+    // aux angles et 5 au milieu.
+    expect(compte('lisse')).toBe(40 + 36);
     expect(compte('potelet')).toBe(6);
     // 8 en poutre au vent, 8 en palées, et 8 en pignon : deux mailles de rive
     // par pignon, entre poteau d'angle et premier potelet.
@@ -280,7 +279,7 @@ describe('modèle complet — projet par défaut', () => {
     // Une équerre d'angle par lisse de pignon arrivant sur un poteau d'angle :
     // 4 niveaux × 2 angles × 2 pignons.
     expect(compte('equerre')).toBe(16);
-    expect(m.members).toHaveLength(389);
+    expect(m.members).toHaveLength(393);
   });
 
   it('ne demande aucune diagonale plus longue qu’une barre de tube du commerce', () => {
@@ -414,8 +413,8 @@ describe('contreventements — attaches des diagonales', () => {
     expect(surSemelle).toHaveLength(8);
     for (const g of surSemelle) {
       const po = parId.get(g.porteur ?? '') as Member;
-      const i = frameStations(DEFAULT_PROJECT.grid).findIndex((x) => Math.abs(x - po.start.x) < 1);
-      const bas = basDePlatineDeGenou(DEFAULT_PROJECT, i, po.start.y < G.span / 2 ? 'gauche' : 'droite') as number;
+      const platine = M.plates.find((pl) => pl.id === `${po.id}-PLA`) as Plate;
+      const bas = Math.min(...platine.outline.map((q) => point(platine, q).z));
       expect(Math.max(...g.outline.map((q) => point(g, q).z)), g.id).toBeLessThan(bas);
     }
   });

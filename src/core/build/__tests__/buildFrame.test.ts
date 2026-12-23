@@ -149,20 +149,20 @@ describe('repérage automatique', () => {
     const m = buildProject(P);
     const groupes = groupByMark(m.members);
     /*
-     * 12 poteaux identiques, et 12 traverses de DÉBIT identiques : coupées
-     * d'aplomb aux deux bouts, celle de gauche est celle de droite retournée.
-     * Une seule barre à débiter — mais deux ASSEMBLAGES, la platine de genou
-     * n'étant pas au même bout : TR1A et TR1B.
+     * 12 poteaux identiques, et 12 traverses identiques, FINIES : le versant de
+     * droite est celui de gauche retourné bout pour bout, platines, jarret et
+     * raidisseurs compris. ⚠ Écrits sans les retourner, ils prenaient deux
+     * repères, TR1A et TR1B, et deux plans pour une seule pièce.
      */
     expect(groupes.get('PO1')).toHaveLength(12);
     expect(groupes.get('TR1')).toHaveLength(12);
     expect(groupes.size).toBe(2);
     const assemblages = new Set(m.members.filter((x) => x.role === 'traverse').map((x) => x.assemblage));
-    expect(assemblages).toEqual(new Set(['TR1A', 'TR1B']));
+    expect(assemblages).toEqual(new Set(['TR1']));
     // Repères du modèle : 2 barres + le jarret JA1 + les 3 tôles d'assemblage
-    // (platine de pied, platine de genou, platine de faîtage).
-    expect(m.stats.markCount).toBe(6);
-    expect(new Set(m.plates.map((pl) => pl.mark))).toEqual(new Set(['PP1', 'PL1', 'PL2']));
+    // (platine de pied, platine de genou, platine de faîtage) + le raidisseur.
+    expect(m.stats.markCount).toBe(7);
+    expect(new Set(m.plates.map((pl) => pl.mark))).toEqual(new Set(['PP1', 'PL1', 'PL2', 'RD1']));
   });
 
   it('distingue les portiques de pignon quand ils changent de profil', () => {

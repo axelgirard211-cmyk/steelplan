@@ -81,10 +81,23 @@ function orient(p: Pt2[], trigo: boolean): Pt2[] {
 }
 
 /**
- * Contour d'un profil.
+ * Contour d'un profil, tracé UNE fois par qualité.
+ *
+ * Le repérage, les perçages, le métré et chaque vue le redemandent pour chaque
+ * barre : des milliers de fois le même congé, pour une vingtaine de profils.
  * @param seg nombre de segments par quart de congé (qualité du tracé)
  */
 export function sectionOutline(p: Profile, seg = 6): SectionOutline {
+  let parQualite = CONTOURS.get(p);
+  if (!parQualite) CONTOURS.set(p, (parQualite = new Map()));
+  let contour = parQualite.get(seg);
+  if (!contour) parQualite.set(seg, (contour = tracer(p, seg)));
+  return contour;
+}
+
+const CONTOURS = new WeakMap<Profile, Map<number, SectionOutline>>();
+
+function tracer(p: Profile, seg: number): SectionOutline {
   switch (p.shape) {
     case 'I':
       return { outer: orient(outlineI(p.h, p.b, p.tw, p.tf, p.r, seg), true), holes: [] };

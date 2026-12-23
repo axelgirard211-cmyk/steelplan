@@ -72,8 +72,9 @@ export function tetesDePotelets(
 
   for (const po of members.filter((m) => m.role === 'potelet')) {
     const pr = getProfile(po.profileId);
-    if (pr.shape !== 'I') continue;
     const f = memberFrame(po);
+    // Couché à la main, il n'a plus de tête sous la traverse.
+    if (pr.shape !== 'I' || f.ax.z < 0.5) continue;
     const haut = add(po.start, scale(f.ax, fibreAbscissa(f, po.start, po.cutEnd, { y: 0, z: 0 })));
 
     /*
@@ -97,7 +98,7 @@ export function tetesDePotelets(
       const hauteur = Math.ceil((coiffe.zSous - zB + courseDeTete(p) + d0 / 2 + pince) / 10) * 10;
       const id = `${po.id}-GT`;
 
-      const sBoulons = zB - po.start.z;
+      const sBoulons = (zB - po.start.z) / f.ax.z;
       ajouter(
         po.id,
         [-1, 1].map((k) => hole(sBoulons, { y: 0, z: k * xb }, bolt, 'y', 'ame', id)),
@@ -114,7 +115,8 @@ export function tetesDePotelets(
           { y: -largeur / 2, z: hauteur },
         ],
         holes: [-1, 1].map((k) => ({
-          at: { y: k * xb, z: coiffe.zSous - zB },
+          // Au millimètre : l'oblong reprend le reste.
+          at: { y: k * xb, z: Math.round(coiffe.zSous - zB) },
           d: d0,
           oblong: { longueur: d0 + 2 * courseDeTete(p), sens: 'z' as const },
         })),
@@ -165,10 +167,13 @@ function coiffeSousLaquelle(
     };
   }
   for (const tr of traverses) {
-    if (Math.abs(tr.start.x - plan.x) > 1) continue;
     const f = memberFrame(tr);
-    if (Math.abs(f.ax.y) < 1e-6) continue;
-    const s = (plan.y - tr.start.y) / f.ax.y;
+    // Dans le plan vertical de la traverse — celui du pignon, ou d'un pignon que la main a tourné.
+    const aPlat = Math.hypot(f.ax.x, f.ax.y);
+    if (aPlat < 1e-6) continue;
+    const d = sub(plan, tr.start);
+    if (Math.abs(d.x * f.ax.y - d.y * f.ax.x) / aPlat > 1) continue;
+    const s = (d.x * f.ax.x + d.y * f.ax.y) / (aPlat * aPlat);
     const axe = { y: 0, z: 0 };
     const s0 = fibreAbscissa(f, tr.start, tr.cutStart, axe);
     const s1 = fibreAbscissa(f, tr.start, tr.cutEnd, axe);

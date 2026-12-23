@@ -1,4 +1,5 @@
 import { dessinerCadre, fenetreDe, PAGE_A_NUMEROTER, type CartoucheData } from './layout';
+import { echelleAnnoncee, SANS_ECHELLE } from './scale';
 import { DrawScene, pt } from './scene';
 import type { Sheet } from './sheet';
 import { dessinerTableau, HAUTEUR_LIGNE, HAUTEUR_TETE, type Colonne } from './sheets/nomenclature';
@@ -27,6 +28,7 @@ export type Poste =
   | 'controle'
   | 'expedition'
   | 'montage'
+  | 'enveloppe'
   | 'genie-civil';
 
 export interface DefinitionPoste {
@@ -68,7 +70,8 @@ export const POSTES: readonly DefinitionPoste[] = [
   { id: 'controle', libelle: 'Contrôle', objet: 'Contrôle dimensionnel et visuel avant expédition (EN 1090-2)' },
   { id: 'expedition', libelle: 'Expédition', objet: 'Colisage et chargement, dans l’ordre du montage' },
   { id: 'montage', libelle: 'Montage (chantier)', objet: 'Levage, assemblage et réglage sur site' },
-  { id: 'genie-civil', libelle: 'Génie civil', objet: 'Implantation des massifs et des tiges d’ancrage' },
+  { id: 'enveloppe', libelle: 'Couverture et bardage', objet: 'Commande et pose des éléments, des façonnés et des fermetures' },
+  { id: 'genie-civil', libelle: 'Génie civil', objet: 'Calcul et implantation des massifs, scellement des tiges d’ancrage' },
 ];
 
 /**
@@ -88,9 +91,13 @@ export function regleDe(s: Sheet): readonly Poste[] | null {
   if (s.postes && s.postes.length > 0) return s.postes;
   const id = s.id;
   const regle: [RegExp, Poste[]][] = [
-    [/^(plan|elevations|facade-|coupe-)/, ['bureau', 'montage']],
+    [/^enveloppe-commande/, ['enveloppe', 'approvisionnement', 'bureau']],
+    [/^enveloppe-/, ['enveloppe', 'bureau']],
+    [/^(plan|elevations|facade-|coupe-)/, ['bureau', 'montage', 'enveloppe']],
     [/^detail-/, ['bureau', 'montage', 'assemblage']],
     [/^montage-/, ['montage', 'expedition']],
+    // Le monteur vérifie l'implantation avant de lever ; les charges, il n'en a que faire.
+    [/^fondations-charges/, ['genie-civil', 'bureau']],
     [/^fondations/, ['genie-civil', 'montage', 'bureau']],
     [/^debit-/, ['debit', 'percage']],
     [/^fabrication-/, ['assemblage', 'controle']],
@@ -150,7 +157,7 @@ export function sheetsBordereau(
     String(numero),
     sheet.titre,
     sheet.format,
-    sheet.echelle > 1 ? `1:${sheet.echelle}` : '—',
+    echelleAnnoncee(sheet),
     meta.indice || 'A',
   ];
 
@@ -196,10 +203,10 @@ export function sheetsBordereau(
     }
 
     const titre = pages > 1 ? `Bordereau — ${def.libelle} (${n + 1}/${pages})` : `Bordereau — ${def.libelle}`;
-    dessinerCadre(s, format, { meta, titre, echelle: 1, page: 0, total: 0 });
+    dessinerCadre(s, format, { meta, titre, ...SANS_ECHELLE, page: 0, total: 0 });
     // Le bordereau n'appartient pas au dossier numéroté : il l'accompagne.
     s.remplacerTexte(PAGE_A_NUMEROTER, '—');
-    out.push({ id: `bordereau-${poste}${pages > 1 ? `-${n + 1}` : ''}`, kind: 'bordereau', titre, format, echelle: 1, scene: s, postes: [poste] });
+    out.push({ id: `bordereau-${poste}${pages > 1 ? `-${n + 1}` : ''}`, kind: 'bordereau', titre, format, ...SANS_ECHELLE, scene: s, postes: [poste] });
   }
   return out;
 }

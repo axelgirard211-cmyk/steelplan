@@ -1,6 +1,7 @@
 import { AVERTISSEMENT } from '../checks/types';
 import type { ProjectMeta } from '../model/project';
-import { libelleEchelle } from './scale';
+import { couperEnLignes, largeurTexte } from './metriques';
+import { echelleAnnoncee } from './scale';
 import { pt, type Bbox, type DrawScene } from './scene';
 
 /**
@@ -37,6 +38,7 @@ export interface CartoucheData {
   readonly meta: ProjectMeta;
   readonly titre: string;
   readonly echelle: number;
+  readonly sansEchelle?: true;
   readonly page: number;
   /** 0 : la planche sera numérotée quand le dossier entier sera connu. */
   readonly total: number;
@@ -99,7 +101,7 @@ export function dessinerCadre(
 
   // Bandeau du bas : les informations de gestion du document.
   const cases: [string, string][] = [
-    ['ÉCHELLE', libelleEchelle(c.echelle)],
+    ['ÉCHELLE', echelleAnnoncee(c)],
     ['DATE', formatDate(c.meta.date)],
     ['INDICE', c.meta.indice || 'A'],
     ['DESSINÉ PAR', c.meta.dessinateur || '—'],
@@ -138,6 +140,28 @@ export function fenetreDe(format: SheetFormat): Bbox {
   };
 }
 
+/**
+ * Coin bas-gauche de la feuille, à côté du tableau des indices : libre jusqu'au
+ * cadre, quel que soit le nombre de diffusions. Un A4 n'en a pas, le tableau y
+ * touche le cadre.
+ */
+export function coinLibre(format: SheetFormat): Bbox | null {
+  const xTableau = FORMATS[format].largeur - MARGE - CARTOUCHE_L - LARGEUR_INDICES_MAX;
+  if (xTableau - MARGE_CLASSEMENT < 60) return null;
+  return { min: pt(MARGE_CLASSEMENT + 4, MARGE + 4), max: pt(xTableau - 4, MARGE + CARTOUCHE_H + 4) };
+}
+
+/**
+ * Format d'une vue du bâtiment entier : l'A3 du dossier, ou l'A2 quand il permet
+ * de passer au 1:100. ⚠ Au 1:200, le plan d'une halle de 20 m tient dans un tiers
+ * de A3 et ses repères s'y serrent ; le chantier lit un A2.
+ */
+export function meilleurFormat(echelleSur: (f: SheetFormat) => number): SheetFormat {
+  const a3 = echelleSur('A3');
+  if (a3 <= 100) return 'A3';
+  return echelleSur('A2') < a3 ? 'A2' : 'A3';
+}
+
 function champ(s: DrawScene, at: { x: number; y: number }, libelle: string, valeur: string): void {
   s.texte(pt(at.x, at.y), libelle, { hauteur: 1.8, layer: 'cartouche' });
   s.texte(pt(at.x, at.y - 4.5), valeur, { hauteur: 3, gras: true, layer: 'cartouche' });
@@ -157,6 +181,19 @@ export function formatDate(iso: string): string {
 /** Diffusions affichées au plus : le fichier, lui, garde tout l'historique. */
 const INDICES_AFFICHES = 5;
 const LARGEUR_INDICES_MAX = 130;
+const COLONNE_INDICE = 11;
+const COLONNE_DATE = 19;
+const COLONNE_AUTEUR = 26;
+const RETRAIT = 1.2;
+/** Hauteur des caractères du tableau, et lignes que la case d'un objet peut porter. */
+const TEXTE_INDICES = 2.1;
+const LIGNES_OBJET = 2;
+
+/** Vrai si une planche A3 imprime cet objet de modification en entier. */
+export function objetTientAuTableau(objet: string): boolean {
+  const largeur = LARGEUR_INDICES_MAX - COLONNE_INDICE - COLONNE_DATE - COLONNE_AUTEUR - 2 * RETRAIT;
+  return couperEnLignes(objet, largeur, TEXTE_INDICES).length <= LIGNES_OBJET;
+}
 
 /**
  * TABLEAU DES INDICES, à gauche du cartouche.
@@ -196,10 +233,8 @@ function dessinerIndices(
   s.rectangle(pt(xa, y0), pt(xb, y0 + hTotal), 'cartouche');
 
   // Colonnes : indice, date, objet (le reste), auteur.
-  const cIndice = 11;
-  const cDate = 19;
-  const cAuteur = Math.min(26, largeur * 0.2);
-  const xs = [xa, xa + cIndice, xa + cIndice + cDate, xb - cAuteur, xb];
+  const cAuteur = Math.min(COLONNE_AUTEUR, largeur * 0.2);
+  const xs = [xa, xa + COLONNE_INDICE, xa + COLONNE_INDICE + COLONNE_DATE, xb - cAuteur, xb];
   for (const x of xs.slice(1, -1)) s.ligne(pt(x, y0), pt(x, y0 + hTotal), 'cartouche');
 
   // En-tête, en bas.
@@ -209,19 +244,27 @@ function dessinerIndices(
   }
 
   // Diffusions, la plus ancienne juste au-dessus de l'en-tête.
-  const carMax = Math.floor(((xs[3] as number) - (xs[2] as number) - 2.4) / (2.1 * 0.56));
+  const x = (i: number): number => (xs[i] as number) + RETRAIT;
+  const place = (i: number): number => (xs[i + 1] as number) - (xs[i] as number) - 2 * RETRAIT;
+  const texte = (i: number, y: number, t: string): void => void s.texte(pt(x(i), y), t, { hauteur: TEXTE_INDICES, layer: 'cartouche' });
   for (const [k, r] of lignes.entries()) {
     const yb = y0 + hEntete + k * hLigne;
     if (k > 0) s.ligne(pt(xa, yb), pt(xb, yb), 'cartouche');
-    const yt = yb + (hLigne - 2.1) / 2;
-    s.texte(pt((xs[0] as number) + 1.2, yt), r.indice || '—', { hauteur: 2.4, gras: true, layer: 'cartouche' });
-    s.texte(pt((xs[1] as number) + 1.2, yt), formatDate(r.date), { hauteur: 2.1, layer: 'cartouche' });
-    s.texte(pt((xs[2] as number) + 1.2, yt), tronquer(r.objet || '—', carMax), { hauteur: 2.1, layer: 'cartouche' });
-    s.texte(pt((xs[3] as number) + 1.2, yt), tronquer(r.auteur || '—', 12), { hauteur: 2.1, layer: 'cartouche' });
+    const yt = yb + (hLigne - TEXTE_INDICES) / 2;
+    s.texte(pt(x(0), yt), r.indice || '—', { hauteur: 2.4, gras: true, layer: 'cartouche' });
+    texte(1, yt, formatDate(r.date));
+    texte(3, yt, auPlus(r.auteur || '—', place(3), 1)[0] as string);
+    const objet = auPlus(r.objet || '—', place(2), LIGNES_OBJET);
+    const pas = 3;
+    objet.forEach((l, i) => texte(2, yt + ((objet.length - 1) / 2 - i) * pas, l));
   }
 }
 
-/** Coupe un libellé trop long, en le signalant : un objet tronqué en silence ment. */
-function tronquer(t: string, max: number): string {
-  return t.length <= max ? t : `${t.slice(0, Math.max(1, max - 1))}…`;
+/** Un libellé sur `max` lignes au plus. Trop long, sa coupure se voit : un objet tronqué en silence ment. */
+function auPlus(t: string, largeur: number, max: number): string[] {
+  const lignes = couperEnLignes(t, largeur, TEXTE_INDICES);
+  if (lignes.length <= max) return lignes;
+  let fin = lignes[max - 1] as string;
+  while (fin.length > 1 && largeurTexte(`${fin}…`, TEXTE_INDICES) > largeur) fin = fin.slice(0, -1);
+  return [...lignes.slice(0, max - 1), `${fin.trimEnd()}…`];
 }

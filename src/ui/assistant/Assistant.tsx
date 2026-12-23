@@ -1,15 +1,17 @@
 import { produce, type Draft } from 'immer';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildProject } from '../../core/build/buildProject';
-import { dimensionnerEnFond, type Avancement } from '../dimensionnerEnFond';
 import { runChecks } from '../../core/checks/index';
 import { horsDomaineSecondOrdre } from '../../core/checks/types';
 import { DEFAULT_PROJECT } from '../../core/model/defaults';
+import { systemeEnveloppe } from '../../core/model/enveloppe';
 import { buildingLength } from '../../core/model/grid';
 import type { ProjectParams } from '../../core/model/project';
 import { TEMPLATES } from '../../core/model/templates';
 import { rubriqueDe, validateProject } from '../../core/model/validate';
+import { calculerEnFond } from '../calculsEnFond';
 import { marquerLesAides } from '../champs';
+import type { Avancement } from '../enFond';
 import { mm, num } from '../format';
 import { Modale } from '../Modale';
 import { EtapeBatiment, EtapeCharges, EtapeDimensions, EtapeOssature } from './etapes';
@@ -35,7 +37,7 @@ interface Etape {
 const ETAPES: readonly Etape[] = [
   { titre: 'Bâtiment', racines: ['meta'] },
   { titre: 'Dimensions', racines: ['grid', 'frame', 'truss'] },
-  { titre: 'Ossature', racines: ['secondary', 'bracing'] },
+  { titre: 'Ossature', racines: ['secondary', 'bracing', 'enveloppe'] },
   { titre: 'Charges', racines: ['loads', 'site'] },
   { titre: 'Récapitulatif', racines: [] },
 ];
@@ -103,7 +105,7 @@ export function Assistant({
     setEchec(null);
     // À côté de l'interface : la fenêtre reste vivante et dit où en est la recherche.
     // Profils, puis assemblages : le projet créé sort vérifié jusqu'aux platines.
-    const tache = dimensionnerEnFond(p, { assemblages: true }, setAvancement);
+    const tache = calculerEnFond('dimensionnement', { projet: p, options: { assemblages: true } }, setAvancement);
     interrompre.current = tache.interrompre;
     tache.resultat
       .then((r) =>
@@ -143,11 +145,12 @@ export function Assistant({
         {n === 2 && <EtapeOssature p={p} maj={maj} />}
         {n === 3 && <EtapeCharges p={p} maj={maj} />}
         {n === 4 && <Recapitulatif p={p} dimensionnerAuto={dimensionnerAuto} setDimensionnerAuto={setDimensionnerAuto} />}
+      </div>
 
-        {/* Région toujours présente : l'apparition d'une erreur est annoncée. */}
-        <div role="alert">
+      {/* Région toujours présente : l'apparition d'une erreur est annoncée. Hors du corps, qui défile. */}
+      <div role="alert" className="assistant-erreurs">
         {bloquantes.length > 0 && (
-          <ul className="anomalies" style={{ marginTop: 10 }}>
+          <ul className="anomalies">
             {bloquantes.map((i) => (
               <li key={i.path + i.message} className="erreur">
                 <span className="rubrique">{rubriqueDe(i.path)}</span>
@@ -161,7 +164,6 @@ export function Assistant({
             Dimensionnement impossible : {echec}. Décochez « Dimensionner automatiquement » pour créer le projet avec les profils du gabarit.
           </p>
         )}
-        </div>
       </div>
 
       {n === ETAPES.length - 1 && travauxEnCours > 0 && (
@@ -187,6 +189,15 @@ export function Assistant({
       </div>
     </Modale>
   );
+}
+
+function habillage(p: ProjectParams): string {
+  const { couverture, bardage } = p.enveloppe;
+  const lots = [
+    couverture.enabled ? `couverture ${systemeEnveloppe(couverture.systeme).court}` : null,
+    bardage.enabled ? `bardage ${systemeEnveloppe(bardage.systeme).court}` : null,
+  ].filter((x) => x !== null);
+  return lots.length > 0 ? lots.join(', ') : 'aucun, ossature seule';
 }
 
 /** Ce qui va être créé, avec la masse et le taux de travail du projet tel quel. */
@@ -219,6 +230,8 @@ function Recapitulatif({ p, dimensionnerAuto, setDimensionnerAuto }: { p: Projec
         <dd>
           {g.roofType === 'monopente' ? 'un versant' : 'deux versants'}, {p.truss.enabled ? 'ferme treillis' : 'traverse à âme pleine'}
         </dd>
+        <dt>Habillage</dt>
+        <dd>{habillage(p)}</dd>
         <dt>Charges</dt>
         <dd>{p.site.mode === 'eurocode' ? 'calculées depuis le site' : 'saisies à la main'}</dd>
         {bilan && (
@@ -248,7 +261,7 @@ function Recapitulatif({ p, dimensionnerAuto, setDimensionnerAuto }: { p: Projec
       <p className="note" style={{ marginBottom: 0 }}>
         {bilan && bilan.taux > 1
           ? 'Les profils du gabarit ne tiennent pas pour ces dimensions et ces charges : le dimensionnement automatique les renforcera.'
-          : 'Tout se règle ensuite dans l’onglet Projet ; la vue 3D, les plans et les nomenclatures sont prêts dès la création.'}
+          : 'Tout se règle ensuite dans Concevoir → Paramètres ; la vue 3D, les plans et les nomenclatures sont prêts dès la création.'}
       </p>
     </div>
   );

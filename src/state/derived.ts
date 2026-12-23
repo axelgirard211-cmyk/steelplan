@@ -69,24 +69,27 @@ function repli(): { projet: ProjectParams; modele: StructuralModel } {
   return dernierValide;
 }
 
+/** Ce qui n'entre ni dans le modèle, ni dans les calculs, ni dans les planches générées. */
+const SANS_EFFET: ReadonlySet<keyof ProjectParams> = new Set(['retouches', 'variante', 'etats']);
+
 /**
- * Deux saisies ne diffèrent-elles que par les retouches des planches ?
+ * Deux saisies décrivent-elles le même ouvrage ?
  *
  * ⚠ Une retouche ne change ni le modèle, ni les calculs, ni les planches
  * générées : elle se pose PAR-DESSUS. Sans ce test, chaque trait tiré dans
  * l'éditeur relançait la génération, les vérifications et la centaine de
- * planches du dossier.
+ * planches du dossier. Mettre une variante de côté n'y change rien non plus.
  */
-function memeHorsRetouches(a: ProjectParams, b: ProjectParams): boolean {
+function memeOuvrage(a: ProjectParams, b: ProjectParams): boolean {
   for (const k of Object.keys(b) as (keyof ProjectParams)[]) {
-    if (k !== 'retouches' && a[k] !== b[k]) return false;
+    if (!SANS_EFFET.has(k) && a[k] !== b[k]) return false;
   }
   return true;
 }
 
 function effectif(p: ProjectParams): Effectif {
   oublierSiAutreProjet();
-  if (cacheEffectif && (cacheEffectif.saisi === p || memeHorsRetouches(cacheEffectif.saisi, p))) return cacheEffectif;
+  if (cacheEffectif && (cacheEffectif.saisi === p || memeOuvrage(cacheEffectif.saisi, p))) return cacheEffectif;
 
   const erreurs = validateProject(p).filter((i: Issue) => i.level === 'erreur');
   let resultat: Effectif;
@@ -154,11 +157,28 @@ export function useProjetEffectif(): ProjectParams {
 
 /** Infobulle des exports refusés tant que la saisie est invalide. */
 export const SAISIE_INVALIDE =
-  'Saisie invalide : l’export ne correspondrait pas à la saisie. Corrigez-la dans l’onglet Projet.';
+  'Saisie invalide : l’export ne correspondrait pas à la saisie. Corrigez-la dans Concevoir → Paramètres.';
 
 /** Les vues montrent-elles la saisie, et sinon pourquoi ? */
 export function useEtatModele(): EtatModele {
   return effectif(useProjectStore((s) => s.project)).etat;
+}
+
+/** Le même, hors composant. */
+export const etatModele = (p: ProjectParams): EtatModele => effectif(p).etat;
+
+/**
+ * Pourquoi ce projet ne donnerait pas de modèle ; vide s'il en donne un.
+ *
+ * Accepté, son modèle est prêt : l'écrire dans le magasin ne construira plus rien.
+ * ⚠ Refusé, il ne laisse aucune trace : le modèle affiché reste le MÊME objet, et
+ * aucune vue ne se redessine pour une modification qui n'a pas eu lieu.
+ */
+export function essayer(candidat: ProjectParams): readonly string[] {
+  const avant = { cacheEffectif, dernierValide };
+  const { aJour, raisons } = effectif(candidat).etat;
+  if (!aJour) ({ cacheEffectif, dernierValide } = avant);
+  return raisons;
 }
 
 /**

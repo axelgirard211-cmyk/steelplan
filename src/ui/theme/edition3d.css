@@ -1,0 +1,146 @@
+/* ---- Ce que l'écran d'édition 3D ajoute au poste de dessin (dao.css) ---- */
+
+.edition3d-canevas {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--fond-panneau), var(--fond-alt));
+}
+
+/* Le pointeur est celui de l'outil : l'image le prend de son conteneur. */
+.edition3d-canevas > canvas {
+  touch-action: none;
+}
+
+.dao-etat .resistance3d {
+  color: var(--texte);
+}
+
+.dao-etat .resistance3d.alerte {
+  font-weight: 600;
+  color: var(--alerte);
+}
+
+.dao-etat .resistance3d.attente {
+  opacity: 0.55;
+}
+
+.dao-etat .resistance3d:disabled {
+  cursor: default;
+}
+
+.resistance3d .pastille {
+  display: inline-block;
+  vertical-align: -1px;
+  margin-right: 6px;
+}
+
+/* Les cotes d'un bout, les trous d'une pièce : des colonnes de champs, sans filets. */
+.cotes3d {
+  width: 100%;
+  margin-bottom: 8px;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cotes3d th {
+  padding: 0 4px 2px 0;
+  font-weight: 400;
+  text-align: right;
+  color: var(--texte-doux);
+}
+
+.cotes3d th:first-child {
+  text-align: left;
+}
+
+.cotes3d td {
+  padding: 1px 0 1px 4px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cotes3d input {
+  width: 100% !important;
+  padding-inline: 4px;
+  font-size: 12.5px;
+  /* Les flèches du champ mangeraient un chiffre sur cinq ; celles du clavier font pareil. */
+  appearance: textfield;
+}
+
+.cotes3d input::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+.coupes3d input {
+  width: 62px !important;
+}
+
+.trous3d input {
+  width: 62px !important;
+}
+
+.trous3d th,
+.trous3d th:first-child {
+  text-align: right;
+  vertical-align: bottom;
+}
+
+.trous3d tbody tr:hover,
+.cotes3d tbody tr:focus-within {
+  background: var(--fond-alt);
+}
+
+.taux3d {
+  margin: 0;
+  font-size: 13px;
+}
+
+.taux3d.attente {
+  opacity: 0.55;
+}
+
+.taux3d .pastille {
+  display: inline-block;
+  vertical-align: -1px;
+  margin-right: 6px;
+}
+
+.taux3d strong {
+  margin-right: 4px;
+}
+
+.pieces3d,
+.grugeages3d {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.grugeages3d li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.grugeages3d li > :first-child {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+/* « Voir en 2D » vient d'une autre page : ici, il se présente comme les autres rubriques. */
+.dao-palette .voir-en-2d {
+  margin-top: 14px;
+  padding-top: 11px;
+  border-top: 1px solid var(--bord);
+}
+
+.dao-palette .voir-en-2d h3 {
+  margin: 0 0 7px !important;
+  font-size: 13px;
+  font-weight: 600;
+}

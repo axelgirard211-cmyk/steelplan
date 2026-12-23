@@ -282,11 +282,41 @@ describe('ferme treillis — double cornière dos à dos', () => {
     expect(lb.min).toBeCloseTo(la.min, 6);
   });
 
-  it('les compte comme deux pièces distinctes au repérage', () => {
+  it('leur donne deux repères si l’une est la gauche de l’autre, un seul si elle se retourne', () => {
+    /*
+     * La membrure basse est percée pareil de ses deux bouts : retournée bout pour
+     * bout, une cornière est l'autre. La membrure haute, coupée d'aplomb au
+     * faîtage et percée en rive, ne l'est pas.
+     */
     const [a, b] = parRole(barres, 'membrure-inf') as [Member, Member];
-    // Deux cornières symétriques ne sont pas interchangeables en atelier.
-    expect(a.mark).not.toBe(b.mark);
+    expect(a.mark).toBe(b.mark);
+    const [c, d] = parRole(barres, 'membrure-sup') as [Member, Member];
+    expect(c.mark).not.toBe(d.mark);
   });
+
+  for (const patch of [{ type: 'warren', warrenWithPosts: true }, { type: 'warren', warrenWithPosts: false }, { type: 'pratt' }, { type: 'howe', straightTie: false }, { type: 'polonceau' }] as const) {
+    it(`est symétrique : à droite du faîtage, ${JSON.stringify(patch)} n’a que des pièces de gauche, retournées`, () => {
+      /*
+       * ⚠ Les montants tournaient tous leur talon du même côté : ceux de droite,
+       * qui abordent l'arbalétrier par l'autre bord, sortaient 5 mm plus longs que
+       * leurs jumeaux de gauche, et les diagonales du faîtage de 55. Onze repères
+       * de montants pour six pièces, et autant de goussets en double.
+       */
+      const model = buildProject(projetTreillis(patch));
+      const enFace = (y: number): number => 2 * ridgeY(G) - y;
+      const bouts = (m: Member): [number, number][] => [[m.start.y, m.start.z], [m.end.y, m.end.z]];
+      const cle = (l: readonly [number, number][]): string => l.map(([y, z]) => `${Math.round(y)}:${Math.round(z)}`).sort().join('|');
+      const ferme = model.members.filter((m) => m.id.startsWith('2-') && m.role !== 'poteau');
+      for (const m of ferme) {
+        const jumelles = ferme.filter((x) => x.role === m.role && cle(bouts(x)) === cle(bouts(m).map(([y, z]) => [enFace(y), z])));
+        expect(jumelles.map((x) => x.mark), m.position).toContain(m.mark);
+      }
+      const goussets = model.plates.filter((x) => x.kind === 'gousset' && Math.abs(x.origin.x - 2 * G.baySpacing) < 1);
+      expect(goussets.length).toBeGreaterThan(5);
+      const reperes = (droite: boolean): string[] => goussets.filter((x) => (droite ? x.origin.y > ridgeY(G) + 1 : x.origin.y < ridgeY(G) - 1)).map((x) => x.mark).sort();
+      expect(reperes(true)).toEqual(reperes(false));
+    });
+  }
 
   it('n’édite pas de doublon si le profil n’est pas une cornière', () => {
     const tubes = projetTreillis({

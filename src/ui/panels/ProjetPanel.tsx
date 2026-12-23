@@ -20,6 +20,7 @@ import { ChiffrageFiche } from './ChiffrageFiche';
 import { AtelierFiche } from './AtelierFiche';
 import { PortiqueFiche } from './PortiqueFiche';
 import { OuverturesFiche } from './OuverturesFiche';
+import { EnveloppeFiche } from './EnveloppeFiche';
 import { SecondaireFiche } from './SecondaireFiche';
 import { SiteFiche } from './SiteFiche';
 import { StructureFiche } from './StructureFiche';
@@ -31,7 +32,16 @@ import { rubriqueParTitre } from '../projet/rubriques';
 import '../theme/projet.css';
 import { ChampLongueur, ChampNombre, marquerLesAides } from '../champs';
 import { mm, num } from '../format';
+import { usePremiereImagePassee } from '../premiereImage';
 import { rad2deg } from '../../core/math/tolerance';
+
+/** Ce que montre la page à l'ouverture, et qui se passe du modèle. */
+const AU_PREMIER_ECRAN: ReadonlySet<string> = new Set([
+  'Trame — paramètres',
+  'Trame — grandeurs déduites',
+  'Toiture',
+  'Portique',
+]);
 
 /**
  * Écran de contrôle du modèle : montre côte à côte les PARAMÈTRES saisis et les
@@ -104,9 +114,11 @@ export function ProjetPanel(): JSX.Element {
     memoriserApercu(v);
   };
 
+  // À l'ouverture, les fiches du bas de page, tirées du modèle, laissent passer celles du haut.
+  const imagePassee = usePremiereImagePassee();
   // Une fiche qui porte une erreur se voit de loin, même en faisant défiler.
   const ancre = (titre: string, contenu: JSX.Element): JSX.Element | null =>
-    visible(titre) ? (
+    visible(titre) && (imagePassee || AU_PREMIER_ECRAN.has(titre)) ? (
       <div id={rubriqueParTitre(titre).id} className={(comptes.get(titre)?.erreurs ?? 0) > 0 ? 'ancre-rubrique en-erreur' : 'ancre-rubrique'}>
         {contenu}
       </div>
@@ -123,6 +135,7 @@ export function ProjetPanel(): JSX.Element {
           {ancre('Portique', <PortiqueFiche />)}
           {ancre('Ossature secondaire', <SecondaireFiche />)}
           {ancre('Ouvertures', <OuverturesFiche />)}
+          {ancre('Couverture et bardage', <EnveloppeFiche />)}
           {ancre('Contreventements', <ContreventementFiche />)}
           {ancre('Assemblages', <AssemblagesFiche />)}
           {ancre('Site et charges climatiques', <SiteFiche />)}
@@ -312,7 +325,7 @@ function FicheFichier(): JSX.Element {
     try {
       const relu = serializeProject(deserializeProject(texte).project);
       return relu === texte
-        ? { ok: true, message: `Aller-retour sans perte (${(texte.length / 1024).toFixed(1)} ko).` }
+        ? { ok: true, message: `Aller-retour sans perte (${num(texte.length / 1024, 1)} ko).` }
         : { ok: false, message: 'Le projet relu diffère du projet enregistré.' };
     } catch (e) {
       return { ok: false, message: e instanceof Error ? e.message : String(e) };
@@ -320,7 +333,7 @@ function FicheFichier(): JSX.Element {
   }, [texte]);
 
   return (
-    <div className="fiche" style={{ marginTop: 14 }}>
+    <div className="fiche">
       <h3>Fichier projet (.steelplan)</h3>
       <ul className="anomalies" style={{ marginBottom: 10 }}>
         <li

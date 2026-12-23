@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { buildBom } from '../../bom/index';
+import { valoriser } from '../../bom/valorisation';
+import { buildProject } from '../../build/buildProject';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { isValid, rubriqueDe, validateProject } from '../../model/validate';
 import {
@@ -44,7 +47,7 @@ describe('sérialisation du projet', () => {
 
   it('produit un JSON lisible et versionné', () => {
     const texte = serializeProject(DEFAULT_PROJECT);
-    expect(texte).toContain('\n  "version": 5');
+    expect(texte).toContain('\n  "version": 7');
     expect(JSON.parse(texte).grid.span).toBe(20000);
   });
 
@@ -315,7 +318,8 @@ describe('retouches des planches dans le fichier', () => {
         masques: ['texte|cotation|10.00,20.00|2.50|0.00|20000'],
         ajouts: [
           { id: 'r1', origine: '', entite: { kind: 'ligne', a: { x: 1, y: 2 }, b: { x: 3, y: 4 }, layer: 'contour' } },
-          { id: 'r2', origine: 'x', entite: { kind: 'cote', a: { x: 0, y: 0 }, b: { x: 10, y: 0 }, decalage: 5, texte: '', layer: 'cotation' } },
+          { id: 'r2', origine: 'x', entite: { kind: 'cote', a: { x: 0, y: 0 }, b: { x: 10, y: 0 }, decalage: 5, texte: '', layer: 'cotation', echelle: 10, saut: { x: 600, y: 0 } } },
+          { id: 'r4', origine: '', entite: { kind: 'cercle', c: { x: 5, y: 5 }, r: 0.4, reel: 0.22, layer: 'contour', echelle: 50 } },
           { id: 'r3', origine: '', entite: { kind: 'texte', at: { x: 5, y: 5 }, texte: 'Nota', hauteur: 2.5, ancrage: 'gauche', ligneDeBase: 'bas', rotation: 0, gras: false, layer: 'texte' } },
         ],
       },
@@ -353,6 +357,86 @@ describe('retouches des planches dans le fichier', () => {
     delete ancien.connections.columnBase['anchorClass'];
     ancien.version = 4;
     expect(deserializeProject(JSON.stringify(ancien)).project.connections.columnBase.anchorClass).toBe('4.6');
+  });
+
+  it('ouvre un fichier du format 5 SANS lui ajouter de couverture ni de bardage', () => {
+    /*
+     * ⚠ Le prix d'un projet enregistré a peut-être été remis au client. L'ouvrir
+     * dans une version qui chiffre l'enveloppe ne doit pas le changer d'un euro.
+     */
+    const ancien = JSON.parse(serializeProject(DEFAULT_PROJECT)) as Record<string, unknown>;
+    delete ancien['enveloppe'];
+    for (const cle of ['enveloppe', 'poseEnveloppe', 'faconnes', 'gouttiere', 'portail', 'porte', 'chassis']) delete (ancien['prix'] as Record<string, unknown>)[cle];
+    ancien['version'] = 5;
+    const { project, issues } = deserializeProject(JSON.stringify(ancien));
+    expect(project.enveloppe.couverture.enabled).toBe(false);
+    expect(project.enveloppe.bardage.enabled).toBe(false);
+    expect(project.prix).toEqual(DEFAULT_PROJECT.prix);
+    expect(issues.filter((i) => i.path.startsWith('enveloppe'))).toEqual([]);
+    const v = valoriser(buildBom(project, buildProject(project)), project.finition, project.prix);
+    expect(Object.keys(v.parLot).sort()).toEqual(['charpente', 'traitement']);
+    expect(v.nonChiffres).toEqual(expect.arrayContaining(['couverture', 'bardage']));
+  });
+
+  it('ouvre un fichier du format 5 SANS lui ajouter de raidisseurs de poteau', () => {
+    // Ses plans ne les montraient pas, et ses poteaux sont peut-être déjà débités.
+    const ancien = JSON.parse(serializeProject(DEFAULT_PROJECT)) as { version: number; connections: Record<string, unknown> };
+    delete ancien.connections['raidisseurs'];
+    ancien.version = 5;
+    const { project, issues } = deserializeProject(JSON.stringify(ancien));
+    expect(project.connections.raidisseurs).toEqual({ ...DEFAULT_PROJECT.connections.raidisseurs, bas: false, haut: false });
+    expect(project.connections.rafterToColumn).toEqual(DEFAULT_PROJECT.connections.rafterToColumn);
+    expect(issues).toEqual([]);
+    const model = buildProject(project);
+    expect(model.plates.some((pl) => pl.kind === 'raidisseur')).toBe(false);
+    // Au format courant, un projet neuf les porte, et les garde à la relecture.
+    expect(deserializeProject(serializeProject(DEFAULT_PROJECT)).project.connections.raidisseurs).toEqual({ bas: true, haut: true, epaisseur: 15 });
+  });
+
+  it('nomme encore les assemblages illisibles d’un fichier du format 5', () => {
+    const ancien = { ...(JSON.parse(serializeProject(DEFAULT_PROJECT)) as Record<string, unknown>), version: 5, connections: 'boulons' };
+    expect(() => deserializeProject(JSON.stringify(ancien))).toThrow(/connections/);
+  });
+
+  it('relit la couverture et le bardage sans perte, et refuse un système inconnu', () => {
+    const p: ProjectParams = {
+      ...DEFAULT_PROJECT,
+      enveloppe: {
+        couverture: { ...DEFAULT_PROJECT.enveloppe.couverture, systeme: 'sandwich-80', teinte: 'RAL 6005' },
+        bardage: { ...DEFAULT_PROJECT.enveloppe.bardage, systeme: 'double-peau', pignonEst: false },
+      },
+    };
+    const texte = serializeProject(p);
+    expect(deserializeProject(texte).project.enveloppe).toEqual(p.enveloppe);
+    // Une double peau est un bardage : la donner en couverture n'a pas de sens.
+    expect(() => deserializeProject(texte.replace('"sandwich-80"', '"double-peau"'))).toThrow(/enveloppe\.couverture\.systeme/);
+    expect(() => deserializeProject(texte.replace('"RAL 6005"', '"RAL 0000"'))).toThrow(/enveloppe\.couverture\.teinte/);
+  });
+
+  it('relit le devis sans perte, et le complète dans un projet qui n’en avait pas', () => {
+    const p: ProjectParams = {
+      ...DEFAULT_PROJECT,
+      devis: { ...DEFAULT_PROJECT.devis, numero: 'D-2026-014', dechets: 'Trois lignes\nde texte\n« accentué »', remise: 2.5, lots: { ...DEFAULT_PROJECT.devis.lots, bardage: 'option' } },
+    };
+    const texte = serializeProject(p);
+    expect(deserializeProject(texte).project.devis).toEqual(p.devis);
+    const { devis: _d, ...sans } = JSON.parse(texte) as Record<string, unknown>;
+    expect(deserializeProject(JSON.stringify(sans)).project.devis).toEqual(DEFAULT_PROJECT.devis);
+  });
+
+  it('refuse un lot ou un régime de TVA inconnu, et signale un taux aberrant sans bloquer', () => {
+    const texte = serializeProject(DEFAULT_PROJECT);
+    expect(() => deserializeProject(texte.replace('"regimeTva": "normal"', '"regimeTva": "toString"'))).toThrow(/devis\.regimeTva/);
+    expect(() => deserializeProject(texte.replace('"chantier": "compris"', '"chantier": "offert"'))).toThrow(/devis\.lots\.chantier/);
+    const { issues } = deserializeProject(texte.replace('"remise": 0', '"remise": 250').replace('"validite": 30', '"validite": 0.5').replace('"date": ""', '"date": "2026-02-31"'));
+    const devis = issues.filter((i) => i.path.startsWith('devis.'));
+    expect(devis.map((i) => i.path).sort()).toEqual(['devis.date', 'devis.remise', 'devis.validite']);
+    expect(devis.every((i) => i.level === 'avertissement')).toBe(true);
+  });
+
+  it('n’écrit rien de l’entreprise dans le fichier du projet', () => {
+    // ⚠ Un projet ouvert chez un confrère ne doit pas porter l'en-tête du premier.
+    expect(serializeProject(DEFAULT_PROJECT)).not.toMatch(/raisonSociale|siret|assureur|logo/i);
   });
 
   it('relit la grille de prix du projet sans perte', () => {

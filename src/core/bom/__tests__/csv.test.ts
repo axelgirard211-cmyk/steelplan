@@ -211,7 +211,10 @@ describe('export CSV du chiffrage', () => {
     deboursSec: 1525,
     total: 1677.5,
     nonChiffres: ['transport'],
+    parLot: { charpente: 1525 },
+    coefficient: 1.1,
     parKg: 1.6775,
+    parM2: 0,
     masseKg: 1000,
   };
   const t = lireCsv(chiffrageToCsv(V));
@@ -230,7 +233,7 @@ describe('export CSV du chiffrage', () => {
 
   it('termine par le total, le ratio au kilo, et la réserve des postes non chiffrés', () => {
     expect(t[5]).toEqual(['TOTAL HT', '', '', '', '1677,50']);
-    expect(t[6]).toEqual(['Ratio', '1000,0', 'kg', '', '1,678']);
+    expect(t[6]).toEqual(['Ratio de charpente (€/kg)', '1000,0', 'kg', '', '1,678']);
     expect(t[7]?.[0]).toMatch(/Non chiffrés : transport\. Ce n’est pas un devis\./);
   });
 

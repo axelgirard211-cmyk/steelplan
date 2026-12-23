@@ -50,16 +50,19 @@ export const RACCOURCIS: readonly Raccourci[] = [
   { id: 'onglet-vue3d', touche: '5', libelle: 'Modèle 3D', groupe: 'Navigation' },
   { id: 'onglet-edition', touche: '6', libelle: 'Édition 3D / 2D', groupe: 'Navigation' },
   { id: 'onglet-catalogue', touche: '7', libelle: 'Catalogue de profils', groupe: 'Navigation' },
+  { id: 'onglet-variantes', touche: '8', libelle: 'Variantes côte à côte', groupe: 'Navigation' },
   // Traité par le sommaire de l'onglet Projet, qui détient le champ de recherche.
-  { id: 'recherche', touche: '/', libelle: 'Rechercher un paramètre (onglet Projet)', groupe: 'Navigation' },
+  { id: 'recherche', touche: '/', libelle: 'Rechercher un paramètre (étape Concevoir)', groupe: 'Navigation' },
   { id: 'aide', touche: '?', maj: true, libelle: 'Afficher cette aide', groupe: 'Navigation', dansLesChamps: true },
   { id: 'fermer', touche: 'Escape', libelle: 'Fermer le panneau ou la sélection', groupe: 'Navigation', dansLesChamps: true },
 
   { id: 'vue-iso', touche: 'i', libelle: 'Vue isométrique', groupe: 'Vue 3D' },
-  { id: 'vue-face', touche: 'f', libelle: 'Vue de face (pignon)', groupe: 'Vue 3D' },
-  { id: 'vue-cote', touche: 'c', libelle: 'Vue de côté (long pan)', groupe: 'Vue 3D' },
+  { id: 'vue-face', touche: 'f', libelle: 'Vue de face (long pan avant)', groupe: 'Vue 3D' },
+  { id: 'vue-cote', touche: 'c', libelle: 'Vue de côté (pignon ouest)', groupe: 'Vue 3D' },
   { id: 'vue-dessus', touche: 'd', libelle: 'Vue de dessus', groupe: 'Vue 3D' },
+  { id: 'vue-parallele', touche: 'p', libelle: 'Avec ou sans perspective', groupe: 'Vue 3D' },
   { id: 'recadrer', touche: 'r', libelle: 'Recadrer sur le bâtiment', groupe: 'Vue 3D' },
+  { id: 'mesurer', touche: 'm', libelle: 'Mesurer', groupe: 'Vue 3D' },
 ];
 
 /**

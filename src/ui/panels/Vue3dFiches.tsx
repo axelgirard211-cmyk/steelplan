@@ -1,15 +1,18 @@
+import { hauteurDuPan, type PanneauEnveloppe } from '../../core/build/enveloppe';
 import { getProfile } from '../../core/catalog/index';
-import { designationDeTrou } from '../../core/geometry/holes';
+import { designationDeTrou, type DrilledPart } from '../../core/geometry/holes';
 import { LIBELLE_TOLE, type Haunch, type Plate } from '../../core/build/types';
 import { haunchMassKg, plateMassKg } from '../../core/build/buildProject';
+import { auMetre, implantation, originesDe } from '../../core/edition3d/implantation';
+import { phraseDeCoupe, phraseDesRives } from '../../core/geometry/coupe';
 import {
-  cutAngleDeg,
   cutLengths,
   memberMassKg,
   memberPaintM2,
   type Member,
 } from '../../core/geometry/member';
-import { RATIO_LABELS } from '../../core/checks/types';
+import { RATIO_LABELS, resultatDe } from '../../core/checks/types';
+import { systemeEnveloppe, type EnveloppeParams } from '../../core/model/enveloppe';
 import { ratioColor, ROLE_LABELS } from '../../render3d/colorMaps';
 import { useChecksReport } from '../../state/derived';
 import { cm4, kg, mm, num } from '../format';
@@ -24,9 +27,12 @@ import { VoirEn2d } from '../edition/VoirEn2d';
  * valeur fausse à l'un des deux endroits.
  */
 
+const PARTIE: Readonly<Record<DrilledPart, string>> = { 'semelle-sup': 'semelle sup.', 'semelle-inf': 'semelle inf.', ame: 'âme', aile: 'aile', plat: 'plat' };
+
 export function FicheBarre({ m }: { m: Member }): JSX.Element {
   const p = getProfile(m.profileId);
   const l = cutLengths(m);
+  const rives = phraseDesRives(l);
   return (
     <div className="fiche">
       <h3>
@@ -50,16 +56,14 @@ export function FicheBarre({ m }: { m: Member }): JSX.Element {
         <dd>{p.id}</dd>
         <dt>Nuance</dt>
         <dd>{m.grade}</dd>
-        <dt>Longueur à l’axe</dt>
-        <dd className="derive">{mm(l.axis)} mm</dd>
-        <dt>Fibre la plus longue</dt>
-        <dd className="derive">{mm(l.max)} mm</dd>
-        <dt>Fibre la plus courte</dt>
-        <dd className="derive">{mm(l.min)} mm</dd>
-        <dt>Coupe origine</dt>
-        <dd className="derive">{num(cutAngleDeg(m, 'start'), 1)} °</dd>
-        <dt>Coupe extrémité</dt>
-        <dd className="derive">{num(cutAngleDeg(m, 'end'), 1)} °</dd>
+        <dt>Longueur hors tout</dt>
+        <dd className="derive">
+          {mm(l.horsTout)} mm{rives && ` — ${rives}`}
+        </dd>
+        <dt>Coupe d’origine</dt>
+        <dd className="derive">{phraseDeCoupe(m, 'start')}</dd>
+        <dt>Coupe d’extrémité</dt>
+        <dd className="derive">{phraseDeCoupe(m, 'end')}</dd>
         <dt>Masse</dt>
         <dd className="derive">{kg(memberMassKg(m))} kg</dd>
         <dt>Surface à peindre</dt>
@@ -67,7 +71,7 @@ export function FicheBarre({ m }: { m: Member }): JSX.Element {
         <dt>Inertie Iy</dt>
         <dd>{cm4(p.Iy)} cm⁴</dd>
       </dl>
-      <TauxDeLaPiece mark={m.mark} />
+      <TauxDeLaPiece m={m} />
       {m.holes.length > 0 && (
         <>
           <h3 style={{ marginTop: 14 }}>Perçages ({m.holes.length})</h3>
@@ -75,20 +79,23 @@ export function FicheBarre({ m }: { m: Member }): JSX.Element {
             <thead>
               <tr>
                 <td className="nom">Depuis l’about</td>
-                <td className="nombre">y</td>
-                <td className="nombre">z</td>
+                <td>Dans</td>
+                <td className="nombre">Depuis {originesDe(m)[1]}</td>
                 <td className="nombre">Ø</td>
               </tr>
             </thead>
             <tbody>
-              {m.holes.map((t, k) => (
-                <tr key={k}>
-                  <td className="nom derive">{mm(t.s)} mm</td>
-                  <td className="nombre">{num(t.at.y, 1)}</td>
-                  <td className="nombre">{num(t.at.z, 1)}</td>
-                  <td className="nombre">{num(t.d, 1)}</td>
-                </tr>
-              ))}
+              {m.holes.map((t, k) => {
+                const { a, b } = implantation(m, k);
+                return (
+                  <tr key={k}>
+                    <td className="nom derive">{mm(a)} mm</td>
+                    <td>{PARTIE[t.part]}</td>
+                    <td className="nombre">{num(b, 1)}</td>
+                    <td className="nombre">{num(t.d, 1)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </>
@@ -103,7 +110,7 @@ export function FicheBarre({ m }: { m: Member }): JSX.Element {
                 <tr key={k}>
                   <td className="nom">{n.side === 'sup' ? 'semelle sup.' : n.side === 'inf' ? 'semelle inf.' : n.side}</td>
                   <td className="nombre derive">
-                    {mm(n.s0)} → {mm(n.s1)}
+                    {mm(auMetre(m, n.s0))} → {mm(auMetre(m, n.s1))}
                   </td>
                   <td className="nombre">−{num(n.depth, 1)}</td>
                 </tr>
@@ -137,10 +144,8 @@ export function FicheBarre({ m }: { m: Member }): JSX.Element {
  * et c'est le chiffre, avec le critère qui gouverne, qui décide si l'on garde
  * le profil. Une pièce sans ligne est dite non vérifiée — jamais laissée muette.
  */
-function TauxDeLaPiece({ mark }: { mark: string }): JSX.Element {
-  const rapport = useChecksReport();
-  const ligne = rapport.lines.find((l) => l.mark === mark);
-  const exclue = rapport.nonVerifiables.find((n) => n.mark === mark);
+function TauxDeLaPiece({ m }: { m: Member }): JSX.Element {
+  const { ligne, raison } = resultatDe(useChecksReport(), m);
   return (
     <>
       <h3 style={{ marginTop: 14 }}>Vérification</h3>
@@ -164,7 +169,7 @@ function TauxDeLaPiece({ mark }: { mark: string }): JSX.Element {
       </dl>
       {!ligne && (
         <p className="note" style={{ margin: '4px 0 0' }}>
-          {exclue?.raison ?? 'SteelPlan ne vérifie pas cette pièce.'}
+          {raison ?? 'SteelPlan ne vérifie pas cette pièce.'}
         </p>
       )}
     </>
@@ -202,15 +207,24 @@ export function FicheTole({ pl }: { pl: Plate }): JSX.Element {
         <>
           <h3 style={{ marginTop: 14 }}>Implantation des trous</h3>
           <table className="legende">
+            <thead>
+              <tr>
+                <td className="nombre">Depuis la gauche</td>
+                <td className="nombre">Depuis le bas</td>
+                <td className="nombre">Ø</td>
+              </tr>
+            </thead>
             <tbody>
-              {pl.holes.map((h, k) => (
-                <tr key={k}>
-                  <td className="nom">Trou {k + 1}</td>
-                  <td className="nombre derive">{num(h.at.y, 1)}</td>
-                  <td className="nombre derive">{num(h.at.z, 1)}</td>
-                  <td className="nombre">{designationDeTrou(h)}</td>
-                </tr>
-              ))}
+              {pl.holes.map((h, k) => {
+                const { a, b } = implantation(pl, k);
+                return (
+                  <tr key={k}>
+                    <td className="nombre derive">{num(a, 1)}</td>
+                    <td className="nombre derive">{num(b, 1)}</td>
+                    <td className="nombre">{designationDeTrou(h)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </>
@@ -245,6 +259,46 @@ export function FicheJarret({ h }: { h: Haunch }): JSX.Element {
         <dd className="derive">{kg(haunchMassKg(h))} kg</dd>
       </dl>
       <VoirEn2d debit={h.mark} assemblage="" />
+    </div>
+  );
+}
+
+/** Pan de couverture ou de bardage : ce qu'on y pose, et ce qu'il mesure. */
+export function FichePan({ pan, reglages }: { pan: PanneauEnveloppe; reglages: EnveloppeParams }): JSX.Element {
+  const { systeme, teinte } = reglages[pan.nature];
+  const s = systemeEnveloppe(systeme);
+  const haut = Math.max(...pan.haut.map(([x]) => hauteurDuPan(pan, x)));
+  const percee = pan.surfaceBrute - pan.surfaceNette;
+  // Une lisse coupée par une ouverture, ou qui ne court que sous le faîtage, compte pour un rang.
+  const rangs = new Set(pan.appuis.map((a) => Math.round(a.v))).size;
+  return (
+    <div className="fiche">
+      <h3>{pan.libelle}</h3>
+      <dl className="paires">
+        <dt>Système</dt>
+        <dd>{s.nom}</dd>
+        <dt>Teinte</dt>
+        <dd>{teinte}</dd>
+        <dt>Longueur</dt>
+        <dd className="derive">{mm(pan.largeur)} mm</dd>
+        <dt>{pan.nature === 'couverture' ? 'Rampant' : 'Hauteur'}</dt>
+        <dd className="derive">{mm(haut)} mm</dd>
+        <dt>Surface</dt>
+        <dd className="derive">{num(pan.surfaceNette, 1)} m²</dd>
+        {percee > 0.01 && (
+          <>
+            <dt>Ouvertures déduites</dt>
+            <dd className="derive">{num(percee, 1)} m²</dd>
+          </>
+        )}
+        <dt>Masse</dt>
+        <dd className="derive">{kg(pan.surfaceNette * s.masse)} kg</dd>
+        <dt>{pan.nature === 'couverture' ? 'Rangs de pannes' : 'Rangs de lisses'}</dt>
+        <dd className="derive">{rangs}</dd>
+      </dl>
+      <p className="note" style={{ margin: '4px 0 0' }}>
+        Les éléments à commander et leur calepinage sont dans Fabriquer → Nomenclatures et sur les plans.
+      </p>
     </div>
   );
 }

@@ -144,7 +144,7 @@ describe('assemblages du projet', () => {
 
   it('vérifie le genou, le faîtage, le pied, chaque diagonale et chaque tête de potelet', () => {
     expect(R.assemblages.map((a) => a.id).sort()).toEqual([
-      'cv-CV1', 'cv-CV2', 'cv-CV3', 'cv-CV4', 'faitage', 'genou', 'pied', 'tete-PT1', 'tete-PT2',
+      'cv-CV1', 'cv-CV2', 'cv-CV3', 'cv-CV4', 'faitage', 'genou', 'pied', 'tete-PT1', 'tete-PT2', 'tete-PT3',
     ]);
   });
 
@@ -160,7 +160,7 @@ describe('assemblages du projet', () => {
     const genou = R.assemblages.find((a) => a.id === 'genou');
     const faitage = R.assemblages.find((a) => a.id === 'faitage');
     expect(genou && faitage).toBeTruthy();
-    const m = (s: string): number => Number(/M = ([\d.-]+)/.exec(s)?.[1] ?? 0);
+    const m = (s: string): number => Number((/M = ([\d,-]+)/.exec(s)?.[1] ?? '0').replace(',', '.'));
     expect(m(genou!.sollicitations)).toBeGreaterThan(m(faitage!.sollicitations));
   });
 
@@ -173,7 +173,7 @@ describe('assemblages du projet', () => {
       (P.grid.baySpacing / 1000);
     const isostatique = (q * (P.grid.span / 1000) ** 2) / 8;
     const genou = R.assemblages.find((a) => a.id === 'genou');
-    const m = Number(/M = ([\d.-]+)/.exec(genou?.sollicitations ?? '')?.[1] ?? 0);
+    const m = Number((/M = ([\d,-]+)/.exec(genou?.sollicitations ?? '')?.[1] ?? '0').replace(',', '.'));
     expect(m, `${m} kN·m pour ${isostatique.toFixed(0)} isostatique`).toBeLessThan(isostatique);
     expect(m).toBeGreaterThan(isostatique * 0.3);
   });
@@ -274,12 +274,42 @@ describe('attaches de diagonales de contreventement', () => {
   });
 });
 
+describe('une vérification vaut pour toutes les pièces du repère', () => {
+  /*
+   * ⚠ Une même diagonale se boulonne ici sur un gousset soudé, là sur une tôle
+   * tenue sous l'aile de l'arbalétrier. On vérifiait l'attache de la première
+   * rencontrée : sur la ferme, celle qui tient par quatre boulons de plus
+   * n'était jamais regardée. Parcourir les pièces à l'envers ne doit rien changer.
+   */
+  for (const t of TEMPLATES) {
+    it(t.id, () => {
+      const p = t.build();
+      const model = buildProject(p);
+      const releve = (members: typeof model.members): Record<string, string> => {
+        const r = runChecks(p, { ...model, members });
+        return Object.fromEntries([
+          ...r.lines.map((l): [string, string] => [l.mark, l.ratio.toFixed(6)]),
+          ...r.assemblages.map((a): [string, string] => [a.id, `${a.libelle} ${a.verifs.map((v) => `${v.nom} ${v.ratio.toFixed(6)}`).sort().join(' ; ')}`]),
+        ]);
+      };
+      expect(releve([...model.members].reverse())).toEqual(releve(model.members));
+    });
+  }
+
+  it('regarde les deux attaches d’une diagonale de ferme : gousset soudé, et tôle boulonnée sous l’aile', () => {
+    const p = TEMPLATES.find((t) => t.id === 'ferme-treillis')!.build();
+    const noms = runChecks(p, buildProject(p)).assemblages.find((a) => a.id === 'cv-CV1')!.verifs.map((v) => v.nom);
+    expect(noms).toEqual(expect.arrayContaining(['cordons du gousset sur la pièce porteuse', 'cisaillement des boulons sur la pièce porteuse']));
+    expect(new Set(noms).size).toBe(noms.length);
+  });
+});
+
 describe('attaches de tête de potelet', () => {
   const R = runChecks(DEFAULT_PROJECT, buildProject(DEFAULT_PROJECT));
   const tete = R.assemblages.find((a) => a.id === 'tete-PT1');
 
   it('reprend la réaction de tête : celle du pied, même vent', () => {
-    const pied = R.piedsPotelets.find((a) => a.mark === 'PT1');
+    const pied = R.piedsDeFacade.find((a) => a.mark === 'PT1');
     expect(tete?.sollicitations).toContain((pied?.v ?? 0).toFixed(1).replace('.', ','));
   });
 

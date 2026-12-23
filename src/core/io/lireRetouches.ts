@@ -1,6 +1,7 @@
+import { estAnnotation } from '../drawing/annotations';
 import type { Ajout, EntiteDessin, RetouchesDePlanche } from '../drawing/retouches';
 import { LAYER_STYLES, type Layer, type Pt } from '../drawing/scene';
-import { FormatError } from './migrate';
+import { borne, booleen, echec, facultatif, liste, nombre, objet, parmi, texte } from './lecture';
 
 /**
  * RELECTURE DES RETOUCHES — à la frontière du système.
@@ -10,46 +11,6 @@ import { FormatError } from './migrate';
  * la planche entière à l'impression. Chaque champ est donc contrôlé, et un
  * fichier corrompu est refusé avec l'endroit fautif plutôt qu'à moitié dessiné.
  */
-
-type Brut = Record<string, unknown>;
-
-const echec = (path: string, attendu: string, recu: unknown): FormatError =>
-  new FormatError(`Format incorrect pour le champ « ${path} » : ${attendu} était attendu, reçu ${JSON.stringify(recu)}.`);
-
-function objet(v: unknown, path: string): Brut {
-  if (v === null || typeof v !== 'object' || Array.isArray(v)) throw echec(path, 'un objet', v);
-  return v as Brut;
-}
-
-function liste(v: unknown, path: string): unknown[] {
-  if (!Array.isArray(v)) throw echec(path, 'une liste', v);
-  return v;
-}
-
-function nombre(v: unknown, path: string): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw echec(path, 'un nombre', v);
-  return v;
-}
-
-/**
- * Nombre BORNÉ : un pas de hachure de 10⁻⁹ mm ou un cercle d'un million de
- * kilomètres sont des nombres finis, et chacun figeait le rendu de la planche.
- */
-function borne(v: unknown, path: string, min: number, max: number): number {
-  const x = nombre(v, path);
-  if (x < min || x > max) throw echec(path, `un nombre entre ${min} et ${max}`, v);
-  return x;
-}
-
-function texte(v: unknown, path: string): string {
-  if (typeof v !== 'string') throw echec(path, 'un texte', v);
-  return v;
-}
-
-function booleen(v: unknown, path: string): boolean {
-  if (typeof v !== 'boolean') throw echec(path, 'un booléen', v);
-  return v;
-}
 
 function point(v: unknown, path: string): Pt {
   const o = objet(v, path);
@@ -63,30 +24,35 @@ function calque(v: unknown, path: string): Layer {
   return v as Layer;
 }
 
-function parmi<T extends string>(v: unknown, permis: readonly T[], path: string): T {
-  if (typeof v !== 'string' || !permis.includes(v as T)) throw echec(path, permis.join(' | '), v);
-  return v as T;
-}
+const dimension = (v: unknown, path: string): number => borne(v, path, 1e-6, 1e6);
 
 function entite(v: unknown, path: string): EntiteDessin {
   const o = objet(v, path);
+  const e = nature(o, path);
+  return estAnnotation(e) ? e : { ...e, ...facultatif(o, 'echelle', path, dimension) };
+}
+
+function nature(o: Readonly<Record<string, unknown>>, path: string): EntiteDessin {
   const layer = (): Layer => calque(o['layer'], `${path}.layer`);
   const n = (k: string): number => nombre(o[k], `${path}.${k}`);
   const p = (k: string): Pt => point(o[k], `${path}.${k}`);
+  const ecrit = (): string => texte(o['texte'], `${path}.texte`);
+  // ⚠ Les dossiers d'avant ne disaient pas à quelle échelle une cote mesure : elle se relira là où elle est.
+  const echelleDeCote = (): number => (o['echelle'] === undefined || o['echelle'] === 0 ? 0 : dimension(o['echelle'], `${path}.echelle`));
   switch (o['kind']) {
     case 'ligne':
       return { kind: 'ligne', a: p('a'), b: p('b'), layer: layer() };
     case 'polyligne':
       return { kind: 'polyligne', points: points(o['points'], `${path}.points`), fermee: booleen(o['fermee'], `${path}.fermee`), layer: layer() };
     case 'cercle':
-      return { kind: 'cercle', c: p('c'), r: borne(o['r'], `${path}.r`, 1e-6, 1e6), layer: layer() };
+      return { kind: 'cercle', c: p('c'), r: dimension(o['r'], `${path}.r`), ...facultatif(o, 'reel', path, dimension), layer: layer() };
     case 'arc':
-      return { kind: 'arc', c: p('c'), r: borne(o['r'], `${path}.r`, 1e-6, 1e6), a0: n('a0'), a1: n('a1'), layer: layer() };
+      return { kind: 'arc', c: p('c'), r: dimension(o['r'], `${path}.r`), a0: n('a0'), a1: n('a1'), layer: layer() };
     case 'texte':
       return {
         kind: 'texte',
         at: p('at'),
-        texte: texte(o['texte'], `${path}.texte`),
+        texte: ecrit(),
         hauteur: borne(o['hauteur'], `${path}.hauteur`, 0.1, 500),
         ancrage: parmi(o['ancrage'], ['gauche', 'centre', 'droite'] as const, `${path}.ancrage`),
         ligneDeBase: parmi(o['ligneDeBase'], ['bas', 'milieu', 'haut'] as const, `${path}.ligneDeBase`),
@@ -112,9 +78,38 @@ function entite(v: unknown, path: string): EntiteDessin {
         layer: layer(),
       };
     case 'cote':
-      return { kind: 'cote', a: p('a'), b: p('b'), decalage: n('decalage'), texte: texte(o['texte'], `${path}.texte`), layer: 'cotation' };
+      return { kind: 'cote', a: p('a'), b: p('b'), decalage: n('decalage'), texte: ecrit(), layer: 'cotation', ...facultatif(o, 'direction', path, nombre), echelle: echelleDeCote(), ...facultatif(o, 'saut', path, point) };
+    case 'cote-rayon':
+      return {
+        kind: 'cote-rayon',
+        c: p('c'),
+        r: dimension(o['r'], `${path}.r`),
+        ...facultatif(o, 'reel', path, dimension),
+        vers: p('vers'),
+        diametre: booleen(o['diametre'], `${path}.diametre`),
+        texte: ecrit(),
+        layer: 'cotation',
+        echelle: echelleDeCote(),
+      };
+    case 'cote-angle':
+      return { kind: 'cote-angle', sommet: p('sommet'), a: p('a'), b: p('b'), r: borne(o['r'], `${path}.r`, 1e-3, 1e6), texte: ecrit(), layer: 'cotation' };
+    case 'repere':
+      return { kind: 'repere', points: points(o['points'], `${path}.points`), texte: ecrit(), hauteur: borne(o['hauteur'], `${path}.hauteur`, 0.1, 500), layer: 'texte' };
     default:
       throw echec(`${path}.kind`, 'une nature d’entité connue', o['kind']);
+  }
+}
+
+/**
+ * Cette entité se relirait-elle, une fois enregistrée ? ⚠ À demander AVANT de l'écrire :
+ * un texte agrandi cinq cents fois serait refusé à l'ouverture, et le projet avec lui.
+ */
+export function seRelit(e: EntiteDessin): boolean {
+  try {
+    entite(JSON.parse(JSON.stringify(e)), '');
+    return true;
+  } catch {
+    return false;
   }
 }
 

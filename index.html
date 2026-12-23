@@ -4,9 +4,41 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>SteelPlan — Charpente métallique</title>
+    <meta name="description" content="Dimensionner, dessiner et chiffrer une charpente métallique, de la saisie aux plans d’atelier." />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1b1f26" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/icones/steelplan.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icones/apple-180.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      /*
+       * Le thème retenu, avant la première image. Posé par l'application une fois
+       * montée, il laissait voir celui du système : un éclair blanc à chaque
+       * ouverture en sombre. (Clé et valeurs : `CLE_THEME`, dans src/App.tsx.)
+       */
+      try {
+        var theme = localStorage.getItem('steelplan.theme');
+        if (theme === 'clair' || theme === 'sombre') document.documentElement.setAttribute('data-theme', theme);
+      } catch (e) {}
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- L'en-tête tient la place de l'application le temps qu'elle arrive ; React le remplace. -->
+    <div id="root">
+      <div class="app">
+        <header class="entete">
+          <div class="marque">
+            <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+              <rect width="26" height="26" rx="7" fill="var(--accent)" />
+              <path d="M6 20V11l7-5 7 5v9" fill="none" stroke="#fff" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />
+              <path d="M6 14h14" stroke="#fff" stroke-width="1.4" stroke-linecap="round" opacity=".7" />
+            </svg>
+            <h1>SteelPlan</h1>
+          </div>
+        </header>
+      </div>
+    </div>
+    <noscript>SteelPlan calcule et dessine dans le navigateur : activez JavaScript pour l’utiliser.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

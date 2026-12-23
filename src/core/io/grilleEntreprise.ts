@@ -1,5 +1,5 @@
 import type { ProjectParams } from '../model/project';
-import { GRILLE_PAR_DEFAUT, type GrillePrix } from '../model/prix';
+import { GRILLE_PAR_DEFAUT, TABLES_DE_PRIX, type GrillePrix } from '../model/prix';
 import { stockageDisponible } from './storage';
 
 /**
@@ -47,17 +47,22 @@ export function verifierGrille(brut: unknown): GrillePrix | null {
   if (brut === null || typeof brut !== 'object' || Array.isArray(brut)) return null;
   const r = brut as Record<string, unknown>;
   const nombre = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-  const acier = r['acier'];
-  if (acier === null || typeof acier !== 'object' || Array.isArray(acier)) return null;
-  const prixAcier: Record<string, number> = { ...GRILLE_PAR_DEFAUT.acier };
-  for (const [nuance, v] of Object.entries(acier as Record<string, unknown>)) {
-    // ⚠ Propriété propre : « toString » passait le test `in`.
-    if (!Object.hasOwn(GRILLE_PAR_DEFAUT.acier, nuance) || !nombre(v)) return null;
-    prixAcier[nuance] = v;
+  const out: Record<string, unknown> = {};
+  for (const table of TABLES_DE_PRIX) {
+    const defaut = GRILLE_PAR_DEFAUT[table] as Readonly<Record<string, number>>;
+    // Une grille d'avant l'enveloppe n'a que les prix de l'acier : le reste prend ses défauts.
+    const lue = r[table] === undefined && table !== 'acier' ? {} : r[table];
+    if (lue === null || typeof lue !== 'object' || Array.isArray(lue)) return null;
+    const prix: Record<string, number> = { ...defaut };
+    for (const [cle, v] of Object.entries(lue as Record<string, unknown>)) {
+      // ⚠ Propriété propre : « toString » passait le test `in`.
+      if (!Object.hasOwn(defaut, cle) || !nombre(v)) return null;
+      prix[cle] = v;
+    }
+    out[table] = prix;
   }
-  const out: Record<string, unknown> = { acier: prixAcier };
   for (const k of Object.keys(GRILLE_PAR_DEFAUT) as (keyof GrillePrix)[]) {
-    if (k === 'acier') continue;
+    if ((TABLES_DE_PRIX as readonly string[]).includes(k)) continue;
     // Un champ ajouté depuis l'enregistrement prend sa valeur par défaut.
     const v = r[k] === undefined ? GRILLE_PAR_DEFAUT[k] : r[k];
     if (!nombre(v)) return null;

@@ -1,3 +1,4 @@
+import { decimal } from '../../math/nombre';
 import type { Frame2dResult, Node2 } from '../../analysis/frame2d';
 import type { FrameAnalysisModel } from '../../analysis/frameModel';
 import type { Combination } from '../../analysis/loadCases';
@@ -8,7 +9,7 @@ import { courseDeTete } from '../../build/secondaire/facades';
 import type { ProjectParams } from '../../model/project';
 import { designationBoulon, fbRd, fvRd } from '../boulons';
 import { resistanceParMm } from '../soudures';
-import type { AppuiPotelet } from '../types';
+import type { PiedDeFacade } from '../types';
 import { assembler, verif, type AssemblageCheck } from './types';
 
 /**
@@ -90,7 +91,7 @@ export function releverCourses(
 export function verifierTetesDePotelets(
   p: ProjectParams,
   model: StructuralModel,
-  appuis: readonly AppuiPotelet[],
+  appuis: readonly PiedDeFacade[],
   courses: ReadonlyMap<string, CoursePotelet> = new Map(),
 ): AssemblageCheck[] {
   const bolt = p.connections.gusset.bolt;
@@ -136,8 +137,8 @@ export function verifierTetesDePotelets(
       libelle: `Tête de potelet ${a.mark} — gousset ${g.position.includes('faîtage') ? 'sous la platine de faîtage' : 'sous la traverse'}`,
       boulon: `${nB} × ${designationBoulon(bolt)} en oblongs ±${courseDeTete(p)} mm`,
       sollicitations:
-        `V = ${a.v.toFixed(1).replace('.', ',')} kN (réaction de tête, vent de pignon)` +
-        (course ? ` ; flèche de la traverse au droit du potelet ${course.mm.toFixed(1).replace('.', ',')} mm (${course.combinaison})` : ''),
+        `V = ${decimal(a.v, 1)} kN (réaction de tête, vent de pignon)` +
+        (course ? ` ; flèche de la traverse au droit du potelet ${decimal(course.mm, 1)} mm (${course.combinaison})` : ''),
       combinaison: a.combinaison,
       verifs: [
         verif('cisaillement des boulons', V / nB / 1000, fvRd(bolt) / 1000, 'kN'),

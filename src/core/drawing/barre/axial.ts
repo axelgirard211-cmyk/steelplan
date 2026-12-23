@@ -1,4 +1,5 @@
 import { ECHELLES } from '../scale';
+import type { Mesurage } from '../scene';
 
 /**
  * VUE INTERROMPUE — la correspondance entre l'abscisse d'une barre et le papier.
@@ -37,12 +38,27 @@ export interface Axial {
 
 /** Longueur papier d'une interruption (mm). */
 export const LONGUEUR_COUPURE = 12;
-/** En deçà de cette longueur papier, un vide se dessine sans interruption. */
-const VIDE_MINI = 3 * LONGUEUR_COUPURE;
 /**
- * Hauteur papier au-delà de laquelle un profil ne gagne plus rien à grandir :
- * un tube de 60 mm au 1:1 occupe la planche sans montrer davantage. On reste
- * sous ce plafond — 25 mm, de quoi lire un trou de 13 mm à son échelle.
+ * Façons d'interrompre la barre, de la plus sobre à la plus coupée : aucune
+ * coupure si elle tient entière, puis les grands vides, puis ceux où l'on gagne
+ * encore quelques millimètres, enfin en serrant la marge gardée autour de chaque
+ * détail. `vide` est la longueur papier (mm) au-delà de laquelle un vide se coupe.
+ *
+ * ⚠ Seuls les vides de 36 mm se coupaient : une traverse de 12,25 m dépassait la
+ * feuille de deux centimètres au 1:50, ses vides n'en faisaient que trente, et
+ * elle finissait au 1:100 sur la moitié de la largeur.
+ */
+const COUPES = [
+  { vide: Infinity, marge: 1 },
+  { vide: 3 * LONGUEUR_COUPURE, marge: 1 },
+  { vide: 1.5 * LONGUEUR_COUPURE, marge: 1 },
+  { vide: 1.5 * LONGUEUR_COUPURE, marge: 0.5 },
+];
+/**
+ * Hauteur papier au-delà de laquelle un profil LONG ne gagne plus rien à
+ * grandir : un tube de 60 mm au 1:1 occupe la planche sans montrer davantage. On
+ * reste sous ce plafond — 25 mm, de quoi lire un trou de 13 mm à son échelle. Une
+ * pièce courte, elle, a toute la feuille.
  */
 const HAUTEUR_PROFIL_MAXI = 25;
 /** Écart papier minimal entre deux abscisses à coter côte à côte. */
@@ -69,24 +85,38 @@ export interface OptionsAxial {
   readonly plafond?: number;
 }
 
+/** Comment se mesure cette barre, son début posé à cette abscisse du papier : les interruptions y valent ce qu'elles sautent. */
+export function mesurageDe({ echelle, zones, coupures }: Axial, xDebut: number): Mesurage {
+  if (coupures.length === 0) return { echelle };
+  const saute = (i: number): number => (zones[i + 1] as Interet).a - (zones[i] as Interet).b;
+  return { echelle, sauts: coupures.map(({ x0, x1 }, i) => ({ x0: xDebut + x0, x1: xDebut + x1, reel: saute(i) })) };
+}
+
 /**
- * Mise en page axiale : la PLUS GRANDE échelle normalisée qui tient. Les
- * échelles sont essayées de la plus grande à la plus petite : la première qui
- * tient est donc aussi celle où les cotes sont le moins serrées — en prendre une
- * plus petite ne ferait que les rapprocher.
+ * Mise en page axiale : la PLUS GRANDE échelle normalisée qui tient, avec le
+ * moins d'interruptions possible. Les échelles sont essayées de la plus grande à
+ * la plus petite : la première qui tient est donc aussi celle où les cotes sont
+ * le moins serrées — en prendre une plus petite ne ferait que les rapprocher.
  */
 export function miseEnPageAxiale(o: OptionsAxial): Axial {
   let repli: Axial | null = null;
   for (const d of ECHELLES) {
-    const axial = construire(o, d);
-    repli = axial;
-    const hauteurPapier = o.hauteurProfil / d;
-    if (axial.longueur <= o.largeur && hauteurPapier <= Math.min(o.hauteurMaxi, o.plafond ?? HAUTEUR_PROFIL_MAXI)) return axial;
+    const hauteur = o.hauteurProfil / d;
+    for (const c of COUPES) {
+      const axial = construire({ ...o, marge: c.marge * o.marge }, d, c.vide);
+      repli = axial;
+      if (axial.longueur > o.largeur) continue;
+      const courte = axial.coupures.length === 0 && axial.longueur <= o.largeur / 2;
+      const plafond = o.plafond ?? (courte ? Infinity : HAUTEUR_PROFIL_MAXI);
+      if (hauteur <= Math.min(o.hauteurMaxi, plafond)) return axial;
+      break;
+    }
   }
   return repli as Axial;
 }
 
-function construire(o: OptionsAxial, d: number): Axial {
+/** La barre au 1:d, interrompue dans chaque vide plus long que `videCoupe` sur le papier. */
+function construire(o: OptionsAxial, d: number, videCoupe: number): Axial {
   // 1. Intervalles d'intérêt, élargis de la marge et bornés au métal.
   const bruts = o.interets
     .map((i) => ({
@@ -101,16 +131,16 @@ function construire(o: OptionsAxial, d: number): Axial {
   const zones: { a: number; b: number }[] = [];
   for (const z of bruts) {
     const der = zones[zones.length - 1];
-    if (der && (z.a - der.b) / d <= VIDE_MINI) der.b = Math.max(der.b, z.b);
+    if (der && (z.a - der.b) / d <= videCoupe) der.b = Math.max(der.b, z.b);
     else zones.push({ ...z });
   }
   // Les abouts du métal appartiennent toujours à une zone : sans eux, la barre
   // commencerait par une interruption, ce qu'aucun plan ne fait.
   const premiere = zones[0] as { a: number; b: number };
-  if ((premiere.a - o.sMin) / d <= VIDE_MINI) premiere.a = o.sMin;
+  if ((premiere.a - o.sMin) / d <= videCoupe) premiere.a = o.sMin;
   else zones.unshift({ a: o.sMin, b: o.sMin });
   const derniere = zones[zones.length - 1] as { a: number; b: number };
-  if ((o.sMax - derniere.b) / d <= VIDE_MINI) derniere.b = o.sMax;
+  if ((o.sMax - derniere.b) / d <= videCoupe) derniere.b = o.sMax;
   else zones.push({ a: o.sMax, b: o.sMax });
 
   // 3. Abscisses papier de début de chaque zone.

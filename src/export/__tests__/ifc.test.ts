@@ -1,15 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { listerBoulons, percagesDesBarres } from '../../core/build/bolts';
 import { buildProject } from '../../core/build/buildProject';
+import { contourJarret, haunchMassKg } from '../../core/build/jarret';
 import { boltList } from '../../core/bom/boulonnerie';
+import { libelleRole } from '../../core/bom/debit';
+import { getProfile } from '../../core/catalog/index';
+import { polygonArea, type Pt2 } from '../../core/geometry/section';
+import { RHO_ACIER } from '../../core/math/tolerance';
+import { distance } from '../../core/math/vec3';
 import { DEFAULT_PROJECT } from '../../core/model/defaults';
+import { add, scale, type Vec3 } from '../../core/math/vec3';
 import type { ProjectParams } from '../../core/model/project';
 import { TEMPLATES } from '../../core/model/templates';
-import { memberGeometry } from '../../render3d/meshFactory';
+import { formeDeBarre } from '../../render3d/geometrie/barre';
 import { Geometrie, versLocal } from '../ifc/geometrie';
 import { guidIfc, guidValide } from '../ifc/guid';
 import { maquetteIfc } from '../ifc/index';
-import { corpsDeBarre, corpsDeTole, repereDeBarre } from '../ifc/pieces';
+import { corpsDeBarre, corpsDeJarret, corpsDeTole, repereDeBarre } from '../ifc/pieces';
 import { chaine, FichierStep, reel, type Ref } from '../ifc/step';
 import { lireStep, refs, type Lu, type V } from './lireStep';
 
@@ -159,6 +166,16 @@ describe('contenu de la maquette', () => {
     expect(R.compte.jarrets).toBe(M.haunches.length);
   });
 
+  it('nomme chaque pièce comme la liste de débit', () => {
+    for (const t of TEMPLATES) {
+      const p = t.build();
+      const m = buildProject(p);
+      const noms = new Map([...lireStep(maquetteIfc(p, m, { horodatage: QUAND }).contenu).values()].filter((x) => ELEMENTS.has(x.nom)).map((x) => [x.attrs[7], x.attrs[3]]));
+      const autrement = m.members.filter((x) => !String(noms.get(x.id)).startsWith(`${libelleRole(x)} — `));
+      expect([...new Set(autrement.map((x) => `${libelleRole(x)} : ${String(noms.get(x.id))}`))].slice(0, 5), t.id).toEqual([]);
+    }
+  });
+
   it('écrit les boulons de la nomenclature, ni plus ni moins', () => {
     const attendu = new Map(boltList(P, M).filter((l) => l.piece !== 'ecrou').map((l) => [l.designation, 0]));
     for (const l of boltList(P, M)) if (l.piece !== 'ecrou') attendu.set(l.designation, (attendu.get(l.designation) ?? 0) + l.count);
@@ -287,13 +304,15 @@ describe('géométrie', () => {
       const s = relireSolide(lireStep(f.ecrire(ENTETE)), c.solides[0] as Ref);
       expect(s.depth).toBeGreaterThan(0);
       const rb = repereDeBarre(m);
-      const pos = memberGeometry(m, 6).getAttribute('position');
+      const { pose, tailler } = formeDeBarre(m);
+      const { positions } = tailler();
       let zMin = Infinity;
       let zMax = -Infinity;
       const xy = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
       const ecarts = s.plans.map(() => -Infinity);
-      for (let i = 0; i < pos.count; i++) {
-        const l = versLocal(rb, { x: pos.getX(i), y: pos.getY(i), z: pos.getZ(i) });
+      for (let i = 0; i < positions.length; i += 3) {
+        const [x, y, z] = [0, 1, 2].map((c) => scale([pose.x, pose.y, pose.z][c] as Vec3, positions[i + c] as number)) as [Vec3, Vec3, Vec3];
+        const l = versLocal(rb, add(pose.o, add(x, add(y, z))));
         zMin = Math.min(zMin, l.z);
         zMax = Math.max(zMax, l.z);
         xy.x0 = Math.min(xy.x0, l.x);
@@ -319,7 +338,8 @@ describe('géométrie', () => {
         [xy.y0, s.y[0]],
         [xy.y1, s.y[1]],
       ] as const) {
-        expect(Math.abs(a - b), m.id).toBeLessThan(0.05);
+        // Trois dixièmes : la pastille noire d'un trou qui mord sur un congé.
+        expect(Math.abs(a - b), m.id).toBeLessThan(0.31);
       }
     }
   });
@@ -335,5 +355,31 @@ describe('géométrie', () => {
       const profil = e.get(ref((e.get(c.solides[0]?.['#'] as number) as Lu).attrs[0])) as Lu;
       expect(profil.attrs.length === 4 ? (profil.attrs[3] as V[]).length : 0).toBe(pl.holes.length);
     }
+  });
+});
+
+describe('jarret dans la maquette', () => {
+  it('garde sa semelle dans son contour : même hauteur au genou et même masse que sur les plans', () => {
+    const h = M.haunches[0]!;
+    const g = new Geometrie(new FichierStep());
+    const formes: Pt2[][] = [];
+    const profil = g.profil.bind(g);
+    g.profil = (cle, nom, contour, vides) => {
+      formes.push([...contour]);
+      return profil(cle, nom, contour, vides);
+    };
+    corpsDeJarret(g, h);
+    expect(formes).toHaveLength(2);
+
+    // Le point le plus bas est celui du contour, pas une semelle plus loin.
+    const c = contourJarret(h);
+    const aire = (p: readonly Pt2[]): number => Math.abs(polygonArea(p));
+    const triangle = aire([{ y: 0, z: 0 }, { y: distance(c.haut, c.pointe), z: 0 }, formes[1]!.reduce((a, b) => (b.z < a.z ? b : a))]);
+    expect(aire(formes[0]!) + aire(formes[1]!)).toBeCloseTo(triangle, 0);
+
+    const { tw, b } = getProfile(h.profileId) as { tw: number; b: number };
+    const masse = (aire(formes[0]!) * tw + aire(formes[1]!) * b) * RHO_ACIER;
+    expect(masse / haunchMassKg(h)).toBeGreaterThan(0.96);
+    expect(masse / haunchMassKg(h)).toBeLessThan(1.02);
   });
 });

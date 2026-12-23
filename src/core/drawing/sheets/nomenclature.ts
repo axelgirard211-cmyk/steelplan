@@ -1,6 +1,8 @@
+import { decimal, milliers } from '../../math/nombre';
 import type { Bom } from '../../bom/index';
 import { roundMm } from '../../math/tolerance';
 import { dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '../layout';
+import { SANS_ECHELLE } from '../scale';
 import { DrawScene, pt } from '../scene';
 import type { Sheet } from '../sheet';
 
@@ -67,8 +69,7 @@ const COLONNES_DEBIT: Colonne[] = [
   { titre: 'Profil', poids: 12 },
   { titre: 'Nuance', poids: 7 },
   { titre: 'Qté', poids: 5, aDroite: true },
-  { titre: 'Long. (mm)', poids: 9, aDroite: true },
-  { titre: 'Maxi (mm)', poids: 9, aDroite: true },
+  { titre: 'Long. (mm)', poids: 10, aDroite: true },
   { titre: 'Coupes (°)', poids: 9, aDroite: true },
   { titre: 'Perç.', poids: 5, aDroite: true },
   { titre: 'Grug.', poids: 5, aDroite: true },
@@ -83,13 +84,12 @@ function lignesDebit(bom: Bom): string[][] {
     l.profileId,
     l.grade,
     String(l.quantity),
-    String(roundMm(l.length)),
-    String(roundMm(l.lengthMax)),
-    `${l.angleStart.toFixed(1)} / ${l.angleEnd.toFixed(1)}`,
+    milliers(l.length),
+    `${decimal(l.angleStart, 1)} / ${decimal(l.angleEnd, 1)}`,
     l.holes > 0 ? String(l.holes) : '—',
     l.notches > 0 ? String(l.notches) : '—',
-    l.massUnit.toFixed(1),
-    l.massTotal.toFixed(1),
+    milliers(l.massUnit, 1),
+    milliers(l.massTotal, 1),
   ]);
 }
 
@@ -112,8 +112,8 @@ function lignesToles(bom: Bom): string[][] {
     `${roundMm(l.width)} × ${roundMm(l.height)} × ${l.thickness}`,
     l.holes > 0 ? `${l.holes} × Ø${l.holeDiameter}` : '—',
     String(l.quantity),
-    l.massUnit.toFixed(2),
-    l.massTotal.toFixed(1),
+    milliers(l.massUnit, 2),
+    milliers(l.massTotal, 1),
   ]);
 }
 
@@ -131,11 +131,11 @@ function lignesBoulons(bom: Bom): string[][] {
   return bom.bolts.map((l) => [
     l.designation,
     l.cls,
-    l.grip.toFixed(1),
-    String(l.count),
+    decimal(l.grip, 1),
+    milliers(l.count),
     l.usage,
-    l.massUnit.toFixed(3),
-    l.massTotal.toFixed(1),
+    decimal(l.massUnit, 3),
+    milliers(l.massTotal, 1),
   ]);
 }
 
@@ -167,7 +167,7 @@ function tableau(
     dessinerCadre(s, format, {
       meta: opts.meta,
       titre: titreComplet,
-      echelle: 1,
+      ...SANS_ECHELLE,
       page: opts.page,
       total: opts.total,
     });
@@ -178,28 +178,30 @@ function tableau(
       kind: 'nomenclature',
       titre: titreComplet,
       format,
-      // Une nomenclature n'est pas à l'échelle : c'est un tableau, pas un dessin.
-      echelle: 1,
+      ...SANS_ECHELLE,
       scene: s,
     });
   }
   return out;
 }
 
+/** Bord gauche de chaque colonne, et bord droit de la dernière (mm). */
+export function bordsDesColonnes(colonnes: readonly Colonne[], x0: number, x1: number): number[] {
+  const somme = colonnes.reduce((t, c) => t + c.poids, 0);
+  const bords = [x0];
+  for (const c of colonnes) bords.push((bords[bords.length - 1] as number) + (c.poids / somme) * (x1 - x0));
+  return bords;
+}
+
+/** @param suites rangs des lignes qui se poursuivent sur la suivante : aucun filet ne les sépare. */
 export function dessinerTableau(
   s: DrawScene,
   colonnes: readonly Colonne[],
   lignes: readonly (readonly string[])[],
   fenetre: { min: { x: number; y: number }; max: { x: number; y: number } },
+  suites: ReadonlySet<number> = new Set(),
 ): void {
-  const largeurUtile = fenetre.max.x - fenetre.min.x;
-  const sommePoids = colonnes.reduce((t, c) => t + c.poids, 0);
-
-  // Abscisses de début de chaque colonne.
-  const bords: number[] = [fenetre.min.x];
-  for (const c of colonnes) {
-    bords.push((bords[bords.length - 1] as number) + (c.poids / sommePoids) * largeurUtile);
-  }
+  const bords = bordsDesColonnes(colonnes, fenetre.min.x, fenetre.max.x);
 
   let y = fenetre.max.y - HAUTEUR_TETE;
 
@@ -217,7 +219,7 @@ export function dessinerTableau(
   }
 
   // Lignes.
-  for (const ligne of lignes) {
+  for (const [rang, ligne] of lignes.entries()) {
     y -= HAUTEUR_LIGNE;
     for (const [i, valeur] of ligne.entries()) {
       const c = colonnes[i];
@@ -229,7 +231,7 @@ export function dessinerTableau(
         ancrage: c.aDroite ? 'droite' : 'gauche',
       });
     }
-    s.ligne(pt(fenetre.min.x, y), pt(fenetre.max.x, y), 'contour-fin');
+    if (!suites.has(rang)) s.ligne(pt(fenetre.min.x, y), pt(fenetre.max.x, y), 'contour-fin');
   }
 
   // Filets verticaux, jusqu'à la dernière ligne écrite seulement.
@@ -246,7 +248,7 @@ function syntheseSheet(bom: Bom, opts: NomenclatureOptions): Sheet {
   dessinerCadre(s, format, {
     meta: opts.meta,
     titre: 'Synthèse du projet',
-    echelle: 1,
+    ...SANS_ECHELLE,
     page: opts.page,
     total: opts.total,
   });
@@ -256,33 +258,33 @@ function syntheseSheet(bom: Bom, opts: NomenclatureOptions): Sheet {
     [
       'MASSES',
       [
-        ['Barres', `${t.massMembers.toFixed(0)} kg`],
-        ['Tôles d’assemblage', `${t.massPlates.toFixed(0)} kg`],
-        ['Acier de charpente', `${t.massSteel.toFixed(0)} kg`],
-        ['Boulonnerie', `${t.massBolts.toFixed(1)} kg`],
-        ['TOTAL À LIVRER', `${t.massTotal.toFixed(0)} kg`],
+        ['Barres', `${milliers(t.massMembers)} kg`],
+        ['Tôles d’assemblage', `${milliers(t.massPlates)} kg`],
+        ['Acier de charpente', `${milliers(t.massSteel)} kg`],
+        ['Boulonnerie', `${milliers(t.massBolts, 1)} kg`],
+        ['TOTAL À LIVRER', `${milliers(t.massTotal)} kg`],
         ...Object.entries(t.massByGrade).map(
-          ([n, m]) => [`dont ${n}`, `${(m ?? 0).toFixed(0)} kg`] as [string, string],
+          ([n, m]) => [`dont ${n}`, `${milliers(m ?? 0)} kg`] as [string, string],
         ),
       ],
     ],
     [
       'QUANTITÉS',
       [
-        ['Pièces', String(t.pieceCount)],
+        ['Pièces', milliers(t.pieceCount)],
         ['Repères distincts', String(t.markCount)],
-        ['Boulons', String(t.boltCount)],
-        ['Cordons de soudure', `${t.weldMetres.toFixed(1)} m`],
-        ['Métal d’apport', `${t.weldMassKg.toFixed(2)} kg`],
+        ['Boulons', milliers(t.boltCount)],
+        ['Cordons de soudure', `${milliers(t.weldMetres, 1)} m`],
+        ['Métal d’apport', `${decimal(t.weldMassKg, 2)} kg`],
       ],
     ],
     [
       'SURFACES',
       [
-        ['Emprise au sol', `${t.footprintM2.toFixed(1)} m²`],
-        ['Toiture développée', `${t.roofM2.toFixed(1)} m²`],
-        ['À peindre ou galvaniser', `${t.paintM2.toFixed(1)} m²`],
-        ['Ratio de charpente', `${t.kgPerM2.toFixed(1)} kg/m²`],
+        ['Emprise au sol', `${milliers(t.footprintM2, 1)} m²`],
+        ['Toiture développée', `${milliers(t.roofM2, 1)} m²`],
+        ['À peindre ou galvaniser', `${milliers(t.paintM2, 1)} m²`],
+        ['Ratio de charpente', `${decimal(t.kgPerM2, 1)} kg/m²`],
       ],
     ],
   ];
@@ -305,7 +307,7 @@ function syntheseSheet(bom: Bom, opts: NomenclatureOptions): Sheet {
     kind: 'nomenclature',
     titre: 'Synthèse du projet',
     format,
-    echelle: 1,
+    ...SANS_ECHELLE,
     scene: s,
   };
 }

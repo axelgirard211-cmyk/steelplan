@@ -1,5 +1,5 @@
-import type { Colisage } from '../../bom/colisage';
-import { roundMm } from '../../math/tolerance';
+import { camionsAuMoins, enCamions, type Colisage } from '../../bom/colisage';
+import { milliers } from '../../math/nombre';
 import { fenetreDe, type CartoucheData } from '../layout';
 import { pt } from '../scene';
 import type { Sheet } from '../sheet';
@@ -30,21 +30,21 @@ export function sheetsExpedition(c: Colisage, meta: CartoucheData['meta']): Shee
 
   k.s.texte(
     pt(fenetre.min.x, k.y),
-    `${c.colis.length} colis — ${roundMm(c.masseTotale)} kg — ${c.transport.libelle} (${c.transport.longueurUtile / 1000} m, ${c.transport.chargeUtile / 1000} t)`,
+    `${c.colis.length} colis — ${milliers(c.masseTotale)} kg — ${enCamions(camionsAuMoins(c))}, à la masse (${c.transport.libelle.toLowerCase()}, ${c.transport.chargeUtile / 1000} t)`,
     { hauteur: 3, gras: true },
   );
   k.y -= 8;
 
   for (const colis of c.colis) {
     k.reserver(10 + HAUTEUR_TETE + HAUTEUR_LIGNE * Math.min(4, colis.lignes.length) + 8);
-    k.s.texte(pt(fenetre.min.x, k.y), `Colis ${colis.numero} — ${colis.phase}`, { hauteur: 2.8, gras: true });
+    k.s.texte(pt(fenetre.min.x, k.y), `Colis ${colis.numero}, phase ${colis.phase}`, { hauteur: 2.8, gras: true });
     k.s.texte(
       pt(fenetre.max.x, k.y),
-      `${roundMm(colis.masse)} kg — pièce la plus longue ${roundMm(colis.longueurMax)} mm — la plus lourde ${roundMm(colis.masseUnitaireMax)} kg`,
+      `${milliers(colis.masse)} kg — pièce la plus longue ${milliers(colis.longueurMax)} mm — la plus lourde ${milliers(colis.masseUnitaireMax)} kg`,
       { hauteur: 2.2, ancrage: 'droite' },
     );
     k.y -= 4;
-    const lignes = colis.lignes.map((l) => [l.mark, l.profileId, String(l.nombre), String(roundMm(l.longueur)), String(roundMm(l.masse)), '', '']);
+    const lignes = colis.lignes.map((l) => [l.mark, l.profileId, String(l.nombre), milliers(l.longueur), milliers(l.masse), '', '']);
     let reste = lignes;
     while (reste.length > 0) {
       const place = Math.max(1, Math.floor((k.y - fenetre.min.y - HAUTEUR_TETE - 8) / HAUTEUR_LIGNE));
@@ -64,7 +64,7 @@ export function sheetsExpedition(c: Colisage, meta: CartoucheData['meta']): Shee
     k.y -= 5;
     for (const h of c.horsGabarit) {
       k.reserver(4.5);
-      k.s.texte(pt(fenetre.min.x + 4, k.y), `${h.mark} — ${roundMm(h.longueur)} mm — ${roundMm(h.masse)} kg`, { hauteur: 2.3 });
+      k.s.texte(pt(fenetre.min.x + 4, k.y), `${h.mark} — ${milliers(h.longueur)} mm — ${milliers(h.masse)} kg`, { hauteur: 2.3 });
       k.y -= 4.5;
     }
   }

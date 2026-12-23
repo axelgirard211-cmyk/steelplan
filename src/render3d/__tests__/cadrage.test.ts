@@ -1,86 +1,110 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { changeDEchelle, distanceDeCadrage } from '../cadrage';
+import { cadrer, changeDEchelle } from '../cadrage';
+import { projection } from '../calque';
+import { vueDEnsemble, type Direction, type Lieu } from '../ensemble';
+import { coinsDe } from '../gpu/ombres';
+import { Regard } from '../regard';
 
 /** Hangar par défaut : 30 m de long, 20 m de portée, 7 m au faîtage. */
 const HANGAR = new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(30_000, 20_000, 7_000));
-const HAUT = new THREE.Vector3(0, 0, 1);
-const FOV = 45;
+const FILES = { x: [0, 6_000, 12_000, 18_000, 24_000, 30_000], y: [0, 20_000] };
 
-/**
- * Coordonnées écran normalisées (−1 à 1) de chaque coin, caméra posée à la
- * distance calculée. C'est la propriété elle-même qu'on vérifie — l'ouvrage
- * entier à l'écran —, pas la formule qui la produit.
- */
-function coinsALEcran(direction: THREE.Vector3, aspect: number): THREE.Vector3[] {
-  const dir = direction.clone().normalize();
-  const d = distanceDeCadrage(HANGAR, dir, HAUT, FOV, aspect);
-  const camera = new THREE.PerspectiveCamera(FOV, aspect, 10, 1e7);
-  camera.up.copy(HAUT);
-  const centre = HANGAR.getCenter(new THREE.Vector3());
-  camera.position.copy(centre).addScaledVector(dir, d);
-  camera.lookAt(centre);
-  camera.updateMatrixWorld();
-  camera.updateProjectionMatrix();
-  const out: THREE.Vector3[] = [];
-  for (const x of [HANGAR.min.x, HANGAR.max.x])
-    for (const y of [HANGAR.min.y, HANGAR.max.y])
-      for (const z of [HANGAR.min.z, HANGAR.max.z]) out.push(new THREE.Vector3(x, y, z).project(camera));
-  return out;
+const VUES: Record<string, Direction> = {
+  iso: [0.8, -0.8, 0.6],
+  'au ras du sol': [-0.6, -0.9, 0.02],
+  face: [0, -1, 0],
+  cote: [-1, 0, 0],
+  dessus: [0, 0, 1],
+};
+/** Du portrait étroit au paysage large. */
+const CASES = [
+  { l: 400, h: 800 },
+  { l: 600, h: 600 },
+  { l: 1100, h: 640 },
+  { l: 1500, h: 620 },
+];
+
+/** Où tombent des points dans la vue (px), vus par la vraie caméra. */
+function aLEcran(r: Regard, points: readonly THREE.Vector3[], { l, h }: { l: number; h: number }): { x: number; y: number }[] {
+  const camera = r.parallele ? new THREE.OrthographicCamera() : new THREE.PerspectiveCamera();
+  r.regler(camera, l / h, HANGAR, 100_000);
+  const vers = projection(camera, l, h);
+  return points.map((p) => {
+    const e = vers(p);
+    if (!e) throw new Error('point derrière l’œil');
+    return e;
+  });
 }
 
-const VUES: Record<string, THREE.Vector3> = {
-  iso: new THREE.Vector3(0.8, -0.8, 0.6),
-  face: new THREE.Vector3(0, -1, 0),
-  cote: new THREE.Vector3(-1, 0, 0),
-  // Celle de l'application : légèrement inclinée, pour une orientation de plan.
-  dessus: new THREE.Vector3(0, -1e-3, 1),
-  // Et le cas indéterminé, à la verticale exacte : il doit rester sûr.
-  verticale: new THREE.Vector3(0, 0, 1),
-};
+const bornes = (e: readonly { x: number; y: number }[]): { gauche: number; droite: number; haut: number; bas: number } => ({
+  gauche: Math.min(...e.map((q) => q.x)),
+  droite: Math.max(...e.map((q) => q.x)),
+  haut: Math.min(...e.map((q) => q.y)),
+  bas: Math.max(...e.map((q) => q.y)),
+});
 
-describe('distance de cadrage', () => {
-  it('fait tenir tout l’ouvrage à l’écran, quelle que soit la vue et la forme de la case', () => {
-    /*
-     * ⚠ Le cas qui a révélé le défaut : vue de FACE dans une case en PORTRAIT.
-     * À 2,4 rayons de recul, le long pan de 30 m sortait des deux côtés. On
-     * balaie ici des cases du portrait étroit au paysage large.
-     */
-    for (const [nom, dir] of Object.entries(VUES)) {
-      for (const aspect of [0.5, 0.78, 1, 1.6, 2.4]) {
-        for (const q of coinsALEcran(dir, aspect)) {
-          expect(Math.abs(q.x), `${nom} à ${aspect} : x`).toBeLessThanOrEqual(1);
-          expect(Math.abs(q.y), `${nom} à ${aspect} : y`).toBeLessThanOrEqual(1);
+describe('cadrage', () => {
+  const marges = { gauche: 20, droite: 120, haut: 30, bas: 50 };
+  const chaqueVue = (f: (nom: string, b: ReturnType<typeof bornes>, taille: { l: number; h: number }) => void): void => {
+    for (const [nom, dir] of Object.entries(VUES))
+      for (const taille of CASES)
+        for (const fuite of [1, 0]) {
+          const r = new Regard();
+          r.orienter(new THREE.Vector3(...dir));
+          r.fuite = fuite;
+          cadrer(r, coinsDe(HANGAR), taille, marges);
+          f(`${nom}, ${taille.l} × ${taille.h}, fuite ${fuite}`, bornes(aLEcran(r, coinsDe(HANGAR), taille)), taille);
         }
-      }
+  };
+
+  /*
+   * ⚠ Le cas qui a révélé un premier défaut : vue de FACE dans une case en PORTRAIT,
+   * le long pan de 30 m sortait des deux côtés. Puis un second : en isométrie, le
+   * coin le plus proche touchait le bord bas, avec un tiers de vue vide au-dessus.
+   */
+  it('tient dans les marges, les touche, et se centre entre elles', () => {
+    chaqueVue((nom, b, { l, h }) => {
+      const jeu = { gauche: b.gauche - marges.gauche, droite: l - marges.droite - b.droite, haut: b.haut - marges.haut, bas: h - marges.bas - b.bas };
+      for (const [cote, j] of Object.entries(jeu)) expect(j, `${nom} : ${cote}`).toBeGreaterThan(-0.5);
+      expect(Math.min(jeu.gauche + jeu.droite, jeu.haut + jeu.bas), `${nom} : au plus près`).toBeLessThan(1);
+      expect(Math.abs(jeu.gauche - jeu.droite), `${nom} : centré en largeur`).toBeLessThan(0.5);
+      expect(Math.abs(jeu.haut - jeu.bas), `${nom} : centré en hauteur`).toBeLessThan(0.5);
+    });
+  });
+});
+
+describe('vue d’ensemble', () => {
+  const lieu = (o: Partial<Lieu> = {}): Lieu => ({ boite: HANGAR, files: FILES, taille: { l: 1100, h: 640 }, coin: { l: 136, h: 166 }, ...o });
+  const vue = (d: Direction, l: Lieu, sansFuite = false): Regard => vueDEnsemble(new Regard(), d, sansFuite, l);
+
+  it('montre de face, de côté et de dessus une élévation, sans fuite', () => {
+    expect(vue([0, -1, 0], lieu()).fuite).toBe(0);
+    expect(vue([0, 0, 1], lieu()).fuite).toBe(0);
+    expect(vue([0.8, -0.8, 0.6], lieu()).fuite).toBe(1);
+    expect(vue([0.8, -0.8, 0.6], lieu(), true).fuite).toBe(0);
+  });
+
+  it('garde le bâtiment hors du coin des commandes', () => {
+    for (const [nom, d] of Object.entries(VUES)) {
+      const l = lieu();
+      const r = vue(d, l);
+      for (let u = 0; u <= 1; u += 0.25)
+        for (let v = 0; v <= 1; v += 0.25)
+          expect(r.tirer(l.taille.l - 136 * u, 166 * v, l.taille).intersectsBox(HANGAR), `${nom} à ${u}, ${v}`).toBe(false);
     }
   });
 
-  it('recule davantage dans une case en portrait que dans une case en paysage', () => {
-    const face = VUES['face'] as THREE.Vector3;
-    expect(distanceDeCadrage(HANGAR, face, HAUT, FOV, 0.78)).toBeGreaterThan(
-      distanceDeCadrage(HANGAR, face, HAUT, FOV, 1.6),
-    );
+  it('ne s’occupe pas du coin dans une vue étroite, ni d’un bâtiment vide', () => {
+    const etroite = { taille: { l: 300, h: 500 } };
+    expect(vue([0.8, -0.8, 0.6], lieu(etroite)).distance).toBeCloseTo(vue([0.8, -0.8, 0.6], lieu({ ...etroite, coin: undefined })).distance, 6);
+    const depuis = new Regard();
+    expect(vueDEnsemble(depuis, [0, -1, 0], false, lieu({ boite: new THREE.Box3() })).distance).toBe(depuis.distance);
   });
 
-  it('ne gaspille pas l’écran : l’ouvrage occupe la plus grande des deux dimensions', () => {
-    /*
-     * Un recul trop prudent — un rayon de sphère englobante, par exemple —
-     * tiendrait aussi à l'écran, mais en vignette. La marge de 8 % laisse
-     * l'ouvrage occuper plus de 85 % de la dimension qui le contraint.
-     */
-    for (const [nom, dir] of Object.entries(VUES)) {
-      // La verticale exacte est PRUDENTE par construction : son orientation
-      // d'écran est indéterminée, elle cadre le disque qui contient la boîte.
-      // Son contrat est de tenir à l'écran, pas de le remplir.
-      if (nom === 'verticale') continue;
-      const pts = coinsALEcran(dir, 1.6);
-      const occupe = Math.max(
-        Math.max(...pts.map((q) => Math.abs(q.x))),
-        Math.max(...pts.map((q) => Math.abs(q.y))),
-      );
-      expect(occupe, nom).toBeGreaterThan(0.85);
-    }
+  it('recule pour montrer aussi les files', () => {
+    const d: Direction = [0, -1, 0];
+    expect(vue(d, lieu()).distance).toBeGreaterThan(vue(d, lieu({ files: null, coin: undefined })).distance);
   });
 });
 

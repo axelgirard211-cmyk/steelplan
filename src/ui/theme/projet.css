@@ -84,6 +84,11 @@
   min-width: 0;
 }
 
+/* Sous la grille, les fiches gardent entre elles l'écart qu'elles ont dedans. */
+.grille-fiches ~ .ancre-rubrique {
+  margin-top: 16px;
+}
+
 /* Une rubrique ou un champ atteint depuis le sommaire s'éclaire un instant. */
 .eclair,
 .eclair > .fiche {
@@ -142,6 +147,12 @@ button.lien:hover {
 .apercu3d-outils button.plat {
   padding: 3px 9px;
   font-size: 12px;
+}
+
+.apercu3d-outils button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-doux);
+  color: var(--accent);
 }
 
 .apercu3d-outils .compte {

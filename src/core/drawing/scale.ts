@@ -5,12 +5,27 @@ import type { Bbox } from './scene';
  * plan d'atelier : une échelle « qui tombe bien » comme 1:37 rendrait le plan
  * inexploitable. On choisit donc toujours dans cette liste, et jamais autre
  * chose.
+ *
+ * ⚠ La liste va au bout de la norme. Arrêtée au 1:500, elle laissait sortir de la
+ * feuille un bâtiment de trois cents mètres, ou une pièce posée loin à la main : au
+ * 1:10000, deux kilomètres tiennent sur un A3 — tout ce que le modèle accepte.
  */
-export const ECHELLES: readonly number[] = [1, 2, 5, 10, 20, 50, 100, 200, 500];
+export const ECHELLES: readonly number[] = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
 
 /** Libellé d'échelle tel qu'il figure au cartouche. */
 export function libelleEchelle(denominateur: number): string {
   return `1:${denominateur}`;
+}
+
+/**
+ * Planche de tableaux, ou de pièces chacune à son échelle : rien ne s'y mesure
+ * à la règle. Son papier se compte en millimètres, d'où le dénominateur 1.
+ */
+export const SANS_ECHELLE = { echelle: 1, sansEchelle: true } as const;
+
+/** Échelle annoncée par une planche : au cartouche, au bordereau et à l'écran. */
+export function echelleAnnoncee(p: { readonly echelle: number; readonly sansEchelle?: true }): string {
+  return p.sansEchelle ? '—' : libelleEchelle(p.echelle);
 }
 
 /**

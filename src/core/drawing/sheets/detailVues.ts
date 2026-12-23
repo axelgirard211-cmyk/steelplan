@@ -6,13 +6,13 @@ import { contourDeTrou } from '../../geometry/holes';
 import { fibreAbscissa, memberFrame, sectionPointAt, type Member } from '../../geometry/member';
 import type { Pt2 } from '../../geometry/section';
 import type { Weld } from '../../geometry/weld';
-import { add, dot, scale, type Vec3 } from '../../math/vec3';
+import { add, distance, dot, scale, type Vec3 } from '../../math/vec3';
 import { bulleRepere, chaineDeCotes, coteLineaire } from '../dimension';
 import { choisirEchelle } from '../scale';
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import { appliquer, cadrer, project, viewNormal, type Transform2D, type ViewDir } from '../view';
-import { symboleSoudure } from '../weldSymbol';
-import { sectionCoupee, silhouette } from './ensemble';
+import { coinsDeSection, silhouette } from '../silhouette';
+import { sectionCoupee } from './ensemble';
 
 /**
  * VUE D'ÉLÉVATION D'UN NŒUD — ce que l'atelier regarde pour préfabriquer.
@@ -41,6 +41,8 @@ export interface ContexteNoeud {
 
 /** Marge papier réservée autour du dessin pour repères et soudures (mm). */
 const MARGE = 22;
+/** Une barre plus courte que cela appartient au nœud : on la montre jusqu'au bout (mm). */
+const PIECE_COURTE = 500;
 
 export function dessinerElevationDuNoeud(
   s: DrawScene,
@@ -67,23 +69,40 @@ export function dessinerElevationDuNoeud(
       return [k.haut, k.bas, k.pointe].map((q) => project(q, c.v));
     }),
     ...c.boulons.filter((b) => b.pieces.some((id) => ids.has(id))).map((b) => project(b.at, c.v)),
+    // Une console se montre entière : interrompue à un centimètre de son bout, on la croyait plus longue.
+    ...c.barres.filter((m) => !estVueEnSection(m, c.v) && distance(m.start, m.end) < PIECE_COURTE).flatMap((m) => silhouette(m, c.v)),
   ].filter((q) => dans(q, large));
   const serre = boite(assemblage);
+  const [gauche, droite] = [Math.max(large.min.x, serre.min.x - 200), Math.min(large.max.x, serre.max.x + 200)];
+  /*
+   * ⚠ Une traverse ne s'interrompt qu'en longueur. Celle d'un grand jarret monte
+   * plus haut que son assemblage : le cadre la coupait aussi par le dessus.
+   */
+  const enTravers = c.barres
+    .filter((m) => !estVueEnSection(m, c.v) && Math.abs(dot(memberFrame(m).ax, c.v.right)) > 0.9)
+    .flatMap((m) => decouper(silhouette(m, c.v), { min: pt(gauche, large.min.y), max: pt(droite, large.max.y) }))
+    .map((q) => q.y);
   const rect: Bbox = {
-    min: pt(Math.max(large.min.x, serre.min.x - 200), Math.max(large.min.y, serre.min.y - 200)),
-    max: pt(Math.min(large.max.x, serre.max.x + 200), Math.min(large.max.y, serre.max.y + 200)),
+    min: pt(gauche, Math.min(Math.max(large.min.y, serre.min.y - 200), ...enTravers.map((y) => y - 1))),
+    max: pt(droite, Math.max(Math.min(large.max.y, serre.max.y + 200), ...enTravers.map((y) => y + 1))),
   };
   const vues = c.barres.map((m) => ({ m, coupe: estVueEnSection(m, c.v), sil: decouper(silhouette(m, c.v), rect) }));
+  // ⚠ Une barre vue en section n'a pas de silhouette : oubliée de l'emprise, la
+  // panne montait au-dessus du dessin, et son propre repère se posait sur elle.
+  const sections = vues
+    .filter((x) => x.coupe && dans(project(x.m.start, c.v), rect))
+    .flatMap((x) => coinsDeSection(x.m, c.v));
 
   const points = [
     ...vues.flatMap((x) => x.sil),
     ...c.toles.flatMap((pl) => pl.outline.map((q) => project(sommet(pl, q), c.v))),
   ].filter((q) => dans(q, rect));
-  const emprise = boite(points.length > 0 ? points : [n0]);
+  const emprise = boite(points.length + sections.length > 0 ? [...points, ...sections] : [n0]);
   const interieur: Bbox = { min: pt(zone.min.x + MARGE, zone.min.y + MARGE), max: pt(zone.max.x - MARGE - 12, zone.max.y - MARGE) };
   const echelle = choisirEchelle(emprise, interieur, 1.02);
   const t = cadrer(emprise, interieur, echelle);
   const P = (q: Pt): Pt => appliquer(t, q);
+  const debut = s.length;
 
   /* --- Barres --- */
   // Où pointer le repère de chaque barre DESSINÉE : sur sa partie visible.
@@ -114,12 +133,17 @@ export function dessinerElevationDuNoeud(
   for (const pl of c.toles) dessinerTole(s, t, pl, c.v);
 
   /* --- Boulons --- */
+  const bouts: Pt[] = [];
   for (const b of c.boulons) {
     if (!dans(project(b.at, c.v), rect)) continue;
     dessinerBoulon(s, t, b, c.v);
+    // Tête et écrou dépassent des pièces serrées, d'un diamètre environ.
+    bouts.push(...[-b.d, b.grip + b.d].map((k) => project(add(b.at, scale(b.axis, k)), c.v)));
   }
 
-  const dessin = boite([...vues.flatMap((x) => x.sil), ...points].map(P));
+  s.vue(debut, { echelle });
+
+  const dessin = boite([...vues.flatMap((x) => x.sil), ...points, ...sections, ...bouts].map(P));
   return { t, echelle, dessin, ancres, cadre: rect };
 }
 
@@ -212,9 +236,8 @@ function dessinerTole(s: DrawScene, t: Transform2D, pl: Plate, v: ViewDir): void
   s.polyligne(contour, true, 'contour');
   for (const h of pl.holes) {
     const c = P(h.at);
-    const r = (h.d / 2) * t.facteur;
     if (h.oblong) s.polyligne(contourDeTrou(h).map(P), true, 'contour-fin');
-    else s.cercle(c, Math.max(r, 0.4), 'contour-fin');
+    else s.trou(c, (h.d / 2) * t.facteur, 0.4, 'contour-fin');
   }
 }
 
@@ -268,16 +291,21 @@ export function reperesEnMarge(
 ): void {
   const centre = pt((dessin.min.x + dessin.max.x) / 2, (dessin.min.y + dessin.max.y) / 2);
   const ecart = 11;
-  const cotes = new Map<'gauche' | 'haut' | 'bas', { repere: string; vers: Pt; pos: number }[]>([
+  const cotes = new Map<'gauche' | 'droite' | 'haut' | 'bas', { repere: string; vers: Pt; pos: number }[]>([
     ['gauche', []],
+    ['droite', []],
     ['haut', []],
     ['bas', []],
   ]);
+  // ⚠ À droite aussi : le repère du poteau haut d'un auvent, dessiné à droite,
+  // barrait tout le nœud depuis la marge de gauche.
+  const tiers = (dessin.max.x - dessin.min.x) / 6;
   for (const c of cibles) {
     const dx = c.vers.x - centre.x;
     const dy = c.vers.y - centre.y;
-    const cote = Math.abs(dy) > Math.abs(dx) * 0.6 ? (dy > 0 ? 'haut' : 'bas') : 'gauche';
-    (cotes.get(cote) as { repere: string; vers: Pt; pos: number }[]).push({ ...c, pos: cote === 'gauche' ? c.vers.y : c.vers.x });
+    const cote = Math.abs(dy) > Math.abs(dx) * 0.6 ? (dy > 0 ? 'haut' : 'bas') : dx > tiers ? 'droite' : 'gauche';
+    const deCote = cote === 'gauche' || cote === 'droite';
+    (cotes.get(cote) as { repere: string; vers: Pt; pos: number }[]).push({ ...c, pos: deCote ? c.vers.y : c.vers.x });
   }
   for (const [cote, liste] of cotes) {
     liste.sort((a, b) => a.pos - b.pos);
@@ -287,31 +315,14 @@ export function reperesEnMarge(
       if (x.pos - prec.pos < ecart) x.pos = prec.pos + ecart;
     }
     for (const x of liste) {
-      const at =
-        cote === 'gauche'
-          ? pt(dessin.min.x - 12, x.pos)
-          : cote === 'haut'
-            ? pt(x.pos, dessin.max.y + 10)
-            : pt(x.pos, dessin.min.y - 10);
-      bulleRepere(s, at, x.vers, x.repere, 4);
+      const at = {
+        gauche: pt(dessin.min.x - 12, x.pos),
+        droite: pt(dessin.max.x + 12, x.pos),
+        haut: pt(x.pos, dessin.max.y + 10),
+        bas: pt(x.pos, dessin.min.y - 10),
+      }[cote];
+      bulleRepere(s, at, x.vers, x.repere);
     }
-  }
-}
-
-/**
- * Symboles de soudure posés PRÈS de leur cordon, en haut à droite, décalés
- * l'un de l'autre quand ils se toucheraient.
- * ⚠ En colonne au bord du dessin, leurs lignes de repère traversaient tout le
- * nœud et se croisaient.
- */
-export function souduresEnColonne(s: DrawScene, dessin: Bbox, cordons: readonly { w: Weld; at: Pt }[]): void {
-  const poses: Pt[] = [];
-  const libre = (q: Pt): boolean => poses.every((x) => Math.abs(x.y - q.y) > 7 || Math.abs(x.x - q.x) > 42);
-  for (const c of [...cordons].sort((a, b) => b.at.y - a.at.y)) {
-    let q = pt(Math.min(c.at.x + 14, dessin.max.x - 30), c.at.y + 12);
-    for (let k = 0; k < 12 && !libre(q); k++) q = pt(q.x, q.y + 7);
-    poses.push(q);
-    symboleSoudure(s, c.at, q, c.w);
   }
 }
 

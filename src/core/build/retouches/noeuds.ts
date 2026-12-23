@@ -1,0 +1,348 @@
+import { getProfile } from '../../catalog/index';
+import { lireCoupe, poserCoupe, type CoupeDAbout } from '../../geometry/coupeDAbout';
+import { memberFrame, squareCut, type CutPlane, type Member } from '../../geometry/member';
+import { sectionOutline } from '../../geometry/section';
+import { add, cross, distance, dot, length, normalize, scale, sub, type Vec3 } from '../../math/vec3';
+import type { ProjectParams } from '../../model/project';
+import { epaisseurDeTole } from '../connections/liaisons';
+import { leftSlopeRad, rightSlopeRad } from '../../model/grid';
+import { dimensionsPlatineDeFaitage, sousLEntrait } from '../connections/platines';
+import { consoleDeDebord, genou } from '../genou';
+import type { Constat, Haunch } from '../types';
+
+/**
+ * REFERMER LES NŒUDS du portique après une retouche.
+ *
+ * Changer le profil d'un poteau ou d'une traverse, relever un faîtage, avancer un
+ * poteau de deux cents millimètres : les pièces se touchent encore, mais plus aux
+ * mêmes points. Le nœud se reprend ici comme le générateur l'aurait posé —
+ * points de travail ramenés à la rencontre des axes, traverse recoupée au nu de
+ * sa platine, tête de poteau dans le plan de la toiture, racine de jarret.
+ *
+ * ⚠ Seulement tant que les deux pièces restent À PORTÉE l'une de l'autre. Au-delà
+ * d'une hauteur de profil, la main n'a pas ajusté l'assemblage, elle l'a défait :
+ * on laisse les pièces où elle les a mises, et on le dit.
+ *
+ * Refermer un nœud que le générateur vient de poser ne change rien : c'est la
+ * même géométrie, prise sur les pièces au lieu des paramètres.
+ */
+export interface Ossature {
+  readonly members: readonly Member[];
+  readonly haunches: readonly Haunch[];
+}
+
+export interface OssatureFermee {
+  readonly members: Member[];
+  readonly haunches: Haunch[];
+  readonly constats: Constat[];
+  /** Abouts que leur nœud a repris : « 2-TG|start ». */
+  readonly clos: ReadonlySet<string>;
+}
+
+/** Écart admis entre les plans de deux pièces d'un même nœud (mm). */
+const HORS_PLAN = 2;
+
+/** Jusqu'où un about peut se déplacer pour rejoindre son nœud : un peu plus d'une hauteur de profil. */
+const portee = (a: Member, b: Member): number => 1.25 * Math.max(getProfile(a.profileId).h, getProfile(b.profileId).h);
+
+/**
+ * @param aReprendre la pièce a-t-elle changé ? Un nœud dont aucune pièce n'a changé reste tel quel.
+ * @param avant      paires poteau-traverse et traverse-traverse que le générateur avait assemblées
+ */
+export function fermerLesNoeuds(p: ProjectParams, o: Ossature, aReprendre: (id: string) => boolean, avant: Ossature): OssatureFermee {
+  const pieces = new Map(o.members.map((m) => [m.id, m]));
+  const jarrets = new Map(o.haunches.map((h) => [h.id, h]));
+  const constats: Constat[] = [];
+  const coupee: Contexte['coupee'] = (id, bout) => coupeALaMain(p, id, bout);
+  const ctx: Contexte = { p, pieces, jarrets, clos: new Set(), coupee, detache: (id, bout) => coupee(id, bout)?.franche === true };
+
+  const de = (role: Member['role']): Member[] => o.members.filter((m) => m.role === role);
+  const traverses = de('traverse');
+  const entraits = de('membrure-inf');
+  const fermes = new Set<string>();
+
+  for (const po of de('poteau')) {
+    let ferme = false;
+    if (getProfile(po.profileId).shape === 'I') {
+      for (const tr of traverses) {
+        if (!aReprendre(po.id) && !aReprendre(tr.id) && !aReprendre(`${po.id}-PLA`)) continue;
+        if (fermerLeGenou(ctx, po.id, tr.id)) {
+          ferme = true;
+          fermes.add(`${po.id}|${tr.id}`);
+          break;
+        }
+      }
+    }
+    if (!ferme && aReprendre(po.id)) poserSousLEntrait(ctx, po.id, entraits);
+  }
+  for (const co of de('console')) {
+    const po = de('poteau').find((x) => (aReprendre(co.id) || aReprendre(x.id) || aReprendre(`${co.id}-PLC`)) && fermerLaConsole(ctx, co.id, x.id));
+    if (po) fermes.add(`${po.id}|${co.id}`);
+  }
+  for (const [i, a] of traverses.entries()) {
+    for (const b of traverses.slice(i + 1)) {
+      if (![a.id, b.id, `${a.id}-PLF`, `${b.id}-PLF`].some(aReprendre)) continue;
+      if (fermerLeFaitage(ctx, a.id, b.id)) fermes.add(`${a.id}|${b.id}`);
+    }
+  }
+
+  for (const pt of avant.members) if (pt.role === 'potelet') coifferLePotelet(ctx, pt, avant.members, aReprendre);
+
+  for (const [x, bx, y, by] of pairesAssemblees(avant)) {
+    const [px, py] = [pieces.get(x.id), pieces.get(y.id)];
+    if (!px || !py || (!aReprendre(x.id) && !aReprendre(y.id))) continue;
+    if (fermes.has(`${x.id}|${y.id}`) || fermes.has(`${y.id}|${x.id}`) || distance(px[bx], py[by]) < 1) continue;
+    constats.push({ piece: x.id, nature: 'noeud', message: `${nomDe(x)} et ${nomDe(y)} ne se rejoignent plus : leur assemblage n’est plus posé.` });
+  }
+  return { members: o.members.map((m) => pieces.get(m.id) as Member), haunches: o.haunches.map((h) => jarrets.get(h.id) as Haunch), constats, clos: ctx.clos };
+}
+
+interface Contexte {
+  readonly p: ProjectParams;
+  readonly pieces: Map<string, Member>;
+  readonly jarrets: Map<string, Haunch>;
+  readonly clos: Set<string>;
+  /** Coupe donnée à la main à cet about, s'il y en a une : elle passe avant celle du nœud. */
+  readonly coupee: (id: string, bout: 'start' | 'end') => CoupeDAbout | undefined;
+  /** La main a-t-elle scié la pièce ici ? Les moitiés d'une traverse coupée près du genou ne s'y referment pas toutes les deux. */
+  readonly detache: (id: string, bout: 'start' | 'end') => boolean;
+}
+
+const coupeALaMain = (p: ProjectParams, id: string, bout: 'start' | 'end'): CoupeDAbout | undefined => {
+  const r = p.retouches3d.barres[id];
+  return bout === 'start' ? r?.coupeDebut : r?.coupeFin;
+};
+
+/* ------------------------------------------------------------------ */
+/* Genou, console, appui de ferme                                      */
+/* ------------------------------------------------------------------ */
+
+function fermerLeGenou(ctx: Contexte, idPoteau: string, idTraverse: string): boolean {
+  const po = ctx.pieces.get(idPoteau) as Member;
+  const tr = ctx.pieces.get(idTraverse) as Member;
+  const w = croisement(po, tr);
+  if (!w) return false;
+  const about = distance(tr.start, w) <= distance(tr.end, w) ? 'start' : 'end';
+  const r = portee(po, tr);
+  if (distance(tr[about], w) > r || distance(po.end, w) > r || ctx.detache(tr.id, about) || ctx.detache(po.id, 'end')) return false;
+  const vers = normalize(sub(about === 'start' ? tr.end : tr.start, w));
+  const axePoteau = normalize(sub(w, po.start));
+  const jarret = jarretAuBout(ctx, tr, about);
+  const g = genou(ctx.p, w, vers, po.profileId, tr.profileId, jarret?.rootDepth ?? 0, {
+    epaisseur: epaisseurDeTole(ctx.p, `${po.id}-PLA`, ctx.p.connections.rafterToColumn.thickness),
+    axePoteau,
+  });
+  ctx.pieces.set(po.id, abouter(ctx, po, 'end', w, g.coupePoteau));
+  ctx.pieces.set(tr.id, abouter(ctx, tr, about, w, g.coupeTraverse));
+  // Un jarret est soudé sous la traverse : raccourcie, elle l'emmène.
+  if (jarret) enraciner(ctx, jarret, add(g.racineJarret, scale(vers, recul(ctx, tr.id, about, g.coupeTraverse))), vers, scale(axePoteau, -1));
+  return true;
+}
+
+function fermerLaConsole(ctx: Contexte, idConsole: string, idPoteau: string): boolean {
+  const co = ctx.pieces.get(idConsole) as Member;
+  const po = ctx.pieces.get(idPoteau) as Member;
+  if (getProfile(po.profileId).shape !== 'I') return false;
+  const w = croisement(po, co);
+  if (!w || distance(co.start, w) > portee(po, co) || distance(po.end, w) > portee(po, co) || ctx.detache(co.id, 'start')) return false;
+  const c = consoleDeDebord(ctx.p, w, normalize(sub(co.end, w)), po.profileId, co.profileId, {
+    epaisseur: epaisseurDeTole(ctx.p, `${co.id}-PLC`, ctx.p.connections.rafterToColumn.thickness),
+    axePoteau: memberFrame(po).ax,
+  });
+  ctx.pieces.set(co.id, abouter(ctx, co, 'start', w, c.coupe));
+  return true;
+}
+
+/** Tête de poteau sous une ferme : ramenée sous l'entrait, à l'aplomb du poteau. */
+function poserSousLEntrait(ctx: Contexte, idPoteau: string, entraits: readonly Member[]): void {
+  const po = ctx.pieces.get(idPoteau) as Member;
+  if (ctx.detache(po.id, 'end')) return;
+  for (const e of entraits) {
+    // Les deux cornières de l'entrait sont de part et d'autre du plan de la ferme.
+    const w = croisement(po, ctx.pieces.get(e.id) as Member, getProfile(po.profileId).b / 2);
+    if (!w || distance(po.end, w) > portee(po, e)) continue;
+    const axe = normalize(sub(w, po.start));
+    ctx.pieces.set(po.id, abouter(ctx, po, 'end', w, squareCut(sub(w, scale(axe, sousLEntrait(ctx.p, e.profileId))), axe, 1)));
+    return;
+  }
+}
+
+/**
+ * Tête d'un potelet de pignon : au même JEU sous la pièce qui le coiffe. Une
+ * traverse de pignon plus haute descendrait dans le potelet ; plus basse, elle
+ * laisserait un vide que son attache de tête n'est pas faite pour franchir.
+ */
+function coifferLePotelet(ctx: Contexte, avant: Member, generees: readonly Member[], aReprendre: (id: string) => boolean): void {
+  const po = ctx.pieces.get(avant.id);
+  if (!po || ctx.coupee(po.id, 'end')) return;
+  const coiffes = generees.filter((m) => m.role === 'traverse' || m.role === 'membrure-inf');
+  const dessus0 = pieceAuDessus(avant, coiffes);
+  const dessus1 = pieceAuDessus(po, coiffes.flatMap((m) => ctx.pieces.get(m.id) ?? []));
+  if (!dessus0 || !dessus1 || (!aReprendre(po.id) && !aReprendre(dessus0.piece.id) && !aReprendre(dessus1.piece.id))) return;
+  const axe = memberFrame(po).ax;
+  // Coupée suivant la pente, elle la reste ; d'équerre sous le faîtage, aussi.
+  const suivantLaPente = Math.abs(dot(avant.cutEnd.normal, memberFrame(dessus0.piece).az)) > 0.99999;
+  const platine = suivantLaPente ? 0 : sousLaTraverse(ctx.p, dessus1.piece) - sousLaTraverse(ctx.p, dessus0.piece);
+  const tete = sub(dessus1.q, scale(axe, distance(dessus0.q, avant.end) + platine));
+  if (distance(tete, po.end) > portee(po, dessus1.piece)) return;
+  const n = memberFrame(dessus1.piece).az;
+  const coupe = suivantLaPente ? { point: tete, normal: scale(n, dot(n, axe) >= 0 ? 1 : -1) } : squareCut(tete, axe, 1);
+  ctx.pieces.set(po.id, abouter(ctx, po, 'end', tete, coupe));
+}
+
+/**
+ * De combien la platine de faîtage descend sous sa traverse (mm). ⚠ Coupée au
+ * millimètre, elle ne dépasse pas tout à fait d'autant sous tous les profils.
+ */
+function sousLaTraverse(p: ProjectParams, m: Member): number {
+  if (m.role !== 'traverse') return 0;
+  const cosA = Math.min(Math.cos(leftSlopeRad(p.grid)), Math.cos(rightSlopeRad(p.grid)));
+  return dimensionsPlatineDeFaitage(p, m.profileId).dessous - getProfile(m.profileId).h / 2 / cosA;
+}
+
+/** La pièce que l'axe du potelet rencontre au-dessus de sa tête, et le point de sa sous-face qu'il touche. */
+function pieceAuDessus(po: Member, coiffes: readonly Member[]): { readonly piece: Member; readonly q: Vec3 } | null {
+  const axe = memberFrame(po).ax;
+  let mieux: { piece: Member; q: Vec3 } | null = null;
+  let dMin = Infinity;
+  for (const c of coiffes) {
+    const f = memberFrame(c);
+    const dessous = sectionOutline(getProfile(c.profileId), 1).outer.map((x) => x.z * Math.sign(dot(f.az, axe) || 1));
+    const q = surLePlan(po.start, axe, add(c.start, scale(f.az, Math.min(...dessous) * Math.sign(dot(f.az, axe) || 1))), f.az);
+    if (!q) continue;
+    const r = sub(q, c.start);
+    const s = dot(r, f.ax);
+    if (s < -50 || s > distance(c.start, c.end) + 50 || Math.abs(dot(r, f.ay)) > getProfile(po.profileId).h / 2) continue;
+    const d = Math.abs(dot(sub(q, po.end), axe));
+    if (d < dMin) [mieux, dMin] = [{ piece: c, q }, d];
+  }
+  return mieux;
+}
+
+/* ------------------------------------------------------------------ */
+/* Faîtage                                                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * ⚠ Le joint se place à la rencontre des DESSUS de traverse, non des axes. Deux
+ * profils différents s'alignent sous la même toiture : leurs axes, l'un plus bas
+ * que l'autre, ne se croisent qu'à une centaine de millimètres du faîtage, et le
+ * joint y aurait glissé avec eux.
+ */
+function fermerLeFaitage(ctx: Contexte, idA: string, idB: string): boolean {
+  const a = ctx.pieces.get(idA) as Member;
+  const b = ctx.pieces.get(idB) as Member;
+  const [ba, bb] = [a, b].map((m) => (m.end.z > m.start.z ? 'end' : 'start')) as ['start' | 'end', 'start' | 'end'];
+  const r = portee(a, b);
+  if (distance(a[ba], b[bb]) > 2 * r || ctx.detache(a.id, ba) || ctx.detache(b.id, bb)) return false;
+  const versA = normalize(sub(ba === 'end' ? a.start : a.end, a[ba]));
+  const versB = normalize(sub(bb === 'end' ? b.start : b.end, b[bb]));
+  // De part et d'autre du joint, et non dans le prolongement l'une de l'autre au même versant.
+  if (versA.x * versB.x + versA.y * versB.y > -1e-6) return false;
+  const [ta, tb] = [dessus(a, a[ba]), dessus(b, b[bb])];
+  const t = rencontre(ta, versA, tb, versB, HORS_PLAN) ?? (Math.abs(dot(normalize(cross(versA, versB)), sub(ta, tb))) <= HORS_PLAN || length(cross(versA, versB)) < 1e-6 ? scale(add(ta, tb), 0.5) : null);
+  if (!t) return false;
+  const normale = normalize(sub(versB, versA)); // vers l'extérieur de a
+  const surA = surLePlan(a[ba], versA, t, normale);
+  const surB = surLePlan(b[bb], versB, t, normale);
+  if (!surA || !surB || distance(surA, a[ba]) > r || distance(surB, b[bb]) > r) return false;
+  for (const [m, bout, about, vers, n] of [
+    [a, ba, surA, versA, normale],
+    [b, bb, surB, versB, scale(normale, -1)],
+  ] as const) {
+    const e = epaisseurDeTole(ctx.p, `${m.id}-PLF`, ctx.p.connections.ridge.thickness);
+    const coupe: CutPlane = { point: sub(about, scale(n, e)), normal: n };
+    const jarret = jarretAuBout(ctx, m, bout);
+    ctx.pieces.set(m.id, abouter(ctx, m, bout, about, coupe));
+    if (jarret) enraciner(ctx, jarret, add(surLePlan(about, vers, coupe.point, n) ?? about, scale(vers, recul(ctx, m.id, bout, coupe))), vers, jarret.down);
+  }
+  return true;
+}
+
+/** Point du dessus de la barre au droit d'un de ses abouts. */
+function dessus(m: Member, about: Vec3): Vec3 {
+  const { az } = memberFrame(m);
+  return add(about, scale(az, ((az.z >= 0 ? 1 : -1) * getProfile(m.profileId).h) / 2));
+}
+
+/* ------------------------------------------------------------------ */
+/* Outils                                                              */
+/* ------------------------------------------------------------------ */
+
+export const cleDAbout = (id: string, bout: 'start' | 'end'): string => `${id}|${bout}`;
+
+/** La barre, un about ramené au nœud et coupé comme lui — sauf coupe donnée à la main. */
+function abouter(ctx: Contexte, m: Member, bout: 'start' | 'end', w: Vec3, coupe: CutPlane): Member {
+  ctx.clos.add(cleDAbout(m.id, bout));
+  const bouge = bout === 'start' ? { ...m, start: w } : { ...m, end: w };
+  // ⚠ Comptée depuis le nœud, et non depuis l'ancien about : le nœud a pu bouger.
+  const main = ctx.coupee(m.id, bout);
+  const plan = main ? poserCoupe(memberFrame(bouge), w, bout, main) : coupe;
+  return bout === 'start' ? { ...bouge, cutStart: plan } : { ...bouge, cutEnd: plan };
+}
+
+/** De combien la main a reculé cet about, le long de la barre, par rapport à la coupe de son nœud (mm). */
+function recul(ctx: Contexte, id: string, bout: 'start' | 'end', coupe: CutPlane): number {
+  const main = ctx.coupee(id, bout);
+  if (!main) return 0;
+  const m = ctx.pieces.get(id) as Member;
+  return main.retrait - lireCoupe(bout === 'start' ? { ...m, cutStart: coupe } : { ...m, cutEnd: coupe }, bout).retrait;
+}
+
+/** Jarret dont la racine est à cet about, d'après l'axe de sa traverse. */
+function jarretAuBout(ctx: Contexte, tr: Member, bout: 'start' | 'end'): Haunch | undefined {
+  const { ax } = memberFrame(tr);
+  const l = distance(tr.start, tr.end);
+  for (const h of ctx.jarrets.values()) {
+    const [r, t] = [h.root, h.tip].map((q) => sub(q, tr.start)) as [Vec3, Vec3];
+    const [sr, st] = [dot(r, ax), dot(t, ax)];
+    if (length(sub(r, scale(ax, sr))) > HORS_PLAN || length(sub(t, scale(ax, st))) > HORS_PLAN) continue;
+    const depuis = (s: number): number => (bout === 'start' ? s : l - s);
+    if (depuis(sr) < depuis(st) && depuis(sr) < Math.max(1000, 2 * getProfile(tr.profileId).h)) return h;
+  }
+  return undefined;
+}
+
+function enraciner(ctx: Contexte, h: Haunch, racine: Vec3, vers: Vec3, bas: Vec3): void {
+  ctx.jarrets.set(h.id, { ...h, root: racine, tip: add(racine, scale(vers, distance(h.root, h.tip))), down: bas });
+}
+
+/** Où l'axe du poteau rencontre celui de l'autre pièce, si elles sont dans un même plan. */
+function croisement(po: Member, autre: Member, horsPlan = HORS_PLAN): Vec3 | null {
+  return rencontre(po.start, normalize(sub(po.end, po.start)), autre.start, normalize(sub(autre.end, autre.start)), horsPlan);
+}
+
+/** Point de la première droite le plus proche de la seconde, si elles se croisent à `tol` près. */
+function rencontre(a: Vec3, u: Vec3, b: Vec3, v: Vec3, tol: number): Vec3 | null {
+  const n = cross(u, v);
+  const l = length(n);
+  if (l < 0.02) return null; // presque parallèles : elles ne se croisent nulle part de sûr
+  const d = sub(b, a);
+  if (Math.abs(dot(d, n)) / l > tol) return null;
+  return add(a, scale(u, dot(cross(d, v), n) / (l * l)));
+}
+
+/** Où la droite (q, d) perce le plan (o, n). */
+function surLePlan(q: Vec3, d: Vec3, o: Vec3, n: Vec3): Vec3 | null {
+  const k = dot(d, n);
+  return Math.abs(k) < 1e-6 ? null : add(q, scale(d, dot(sub(o, q), n) / k));
+}
+
+/** Deux pièces assemblées bout à bout, et par quel about. */
+type Paire = readonly [Member, 'start' | 'end', Member, 'start' | 'end'];
+
+/** Ce que le générateur avait assemblé au portique : ce que la main peut avoir défait. */
+function pairesAssemblees(o: Ossature): Paire[] {
+  const out: Paire[] = [];
+  const rampants = o.members.filter((m) => m.role === 'traverse' || m.role === 'console');
+  const apparier = (a: Member, bouts: readonly ('start' | 'end')[], b: Member): void => {
+    for (const x of bouts) for (const y of ['start', 'end'] as const) if (distance(a[x], b[y]) < 1) out.push([a, x, b, y]);
+  };
+  for (const po of o.members.filter((m) => m.role === 'poteau')) for (const t of rampants) apparier(po, ['end'], t);
+  const traverses = rampants.filter((m) => m.role === 'traverse');
+  for (const [i, a] of traverses.entries()) for (const b of traverses.slice(i + 1)) apparier(a, ['start', 'end'], b);
+  return out;
+}
+
+const NOMS: Partial<Record<Member['role'], string>> = { poteau: 'le poteau', traverse: 'la traverse', console: 'la console' };
+const nomDe = (m: Member): string => `${NOMS[m.role] ?? m.role} (${m.position})`;

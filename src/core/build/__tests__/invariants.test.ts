@@ -69,6 +69,29 @@ const CONFIGURATIONS: [string, ProjectParams][] = [
       },
     },
   ],
+  // Les deux ailes d'un Z partent à l'opposé, un IPE se boulonne des deux côtés de l'âme.
+  ...(['Z 200x2.0', 'IPE 140'] as const).map((profile): [string, ProjectParams] => [
+    `lisses en ${profile}`,
+    { ...DEFAULT_PROJECT, secondary: { ...DEFAULT_PROJECT.secondary, rails: { ...DEFAULT_PROJECT.secondary.rails, profile } } },
+  ]),
+  [
+    // Un portail plus haut que l'égout au long pan haut, une porte au pignon, un châssis au long pan bas.
+    'monopente percé de trois ouvertures',
+    {
+      ...DEFAULT_PROJECT,
+      grid: { ...DEFAULT_PROJECT.grid, roofType: 'monopente' },
+      ouvertures: {
+        enabled: true,
+        profile: 'UPE 160',
+        grade: 'S235',
+        items: [
+          { id: 'P1', face: 'long-pan-droit', type: 'portail', position: 7000, largeur: 4000, hauteur: 7000, allege: 0 },
+          { id: 'P2', face: 'pignon-est', type: 'porte', position: 11_000, largeur: 3000, hauteur: 6500, allege: 0 },
+          { id: 'F1', face: 'long-pan-gauche', type: 'chassis', position: 13_000, largeur: 2000, hauteur: 1500, allege: 2000 },
+        ],
+      },
+    },
+  ],
 ];
 
 const modeles: [string, StructuralModel, ProjectParams][] = CONFIGURATIONS.map(([nom, p]) => [
@@ -218,8 +241,9 @@ describe('invariant — toute tôle boulonnée porte les trous de son assemblage
     const fautes: string[] = [];
     for (const [nom, m] of modeles) {
       for (const pl of m.plates) {
-        // Une tôle soudée seulement (aucune) n'existe pas dans ce modèle : toutes
-        // sont boulonnées ou reçoivent des barres boulonnées.
+        // Une seule nature de tôle n'est que soudée : le raidisseur de poteau.
+        // Toutes les autres sont boulonnées ou reçoivent des barres boulonnées.
+        if (pl.kind === 'raidisseur') continue;
         if (pl.holes.length === 0) fautes.push(`${nom} / ${pl.mark} (${pl.position})`);
       }
     }
@@ -348,6 +372,21 @@ describe('invariant — géométrie saine de toute pièce', () => {
     }
   });
 
+  it('ne laisse à aucune tôle un sommet au milieu d’un côté droit', () => {
+    // Le traceur en ferait un point à marquer, et la planche une cote de trop.
+    for (const [nom, model] of modeles) {
+      for (const pl of model.plates) {
+        const n = pl.outline.length;
+        pl.outline.forEach((b, i) => {
+          const a = pl.outline[(i + n - 1) % n] as Pt2;
+          const c = pl.outline[(i + 1) % n] as Pt2;
+          const fleche = Math.abs((c.y - a.y) * (b.z - a.z) - (c.z - a.z) * (b.y - a.y)) / Math.hypot(c.y - a.y, c.z - a.z);
+          expect(fleche, `${nom} ${pl.id} (${pl.kind}) : (${b.y} ; ${b.z}) est sur la droite de ses voisins`).toBeGreaterThan(0.1);
+        });
+      }
+    }
+  });
+
   it('donne une masse positive à toute pièce, grugeages déduits', () => {
     for (const [nom, m] of modeles) {
       expect(m.stats.massKg, nom).toBeGreaterThan(0);
@@ -426,12 +465,12 @@ describe('invariant — comptage de la boulonnerie', () => {
      * 12 consoles × 2 × 2 = 48 ; 6 faîtages × 4 × 2 = 48 (un jeu pour deux
      * platines) ; 75 pannes × 2 abouts × 2 boulons = 300 ;
      * lisses de long pan : 40 × 2 abouts × 2 = 160 ; lisses de pignon : par
-     * pignon, 8 abouts sur équerre × 2 + 24 abouts sur potelet × 1 = 40, soit
-     * 80 ; 6 pieds de potelets × 2 tiges = 12 ; 24 diagonales × 2 abouts × 2
-     * boulons = 96 ; 6 têtes de potelets × 2 = 12. Total : 948.
+     * pignon, 8 abouts sur équerre × 2 + 28 abouts sur potelet × 1 = 44, soit
+     * 88 ; 6 pieds de potelets × 2 tiges = 12 ; 24 diagonales × 2 abouts × 2
+     * boulons = 96 ; 6 têtes de potelets × 2 = 12. Total : 956.
      */
     const [, m] = modeles[0] as [string, StructuralModel, ProjectParams];
-    expect(m.stats.boltCount).toBe(948);
+    expect(m.stats.boltCount).toBe(956);
   });
 
   it('compte les boulons d’échantignole, qui apparaissent des deux côtés', () => {

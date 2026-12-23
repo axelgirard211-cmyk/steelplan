@@ -38,10 +38,19 @@ const AVEC_OUVERTURES: ProjectParams = {
     ],
   },
 };
+/** Le même, ses lisses et ses chevêtres dans un autre profil : c'est eux que les lisses rencontrent. */
+const lissesEn = (lisse: string, chevetre: string): ProjectParams => ({
+  ...AVEC_OUVERTURES,
+  secondary: { ...AVEC_OUVERTURES.secondary, rails: { ...AVEC_OUVERTURES.secondary.rails, profile: lisse } },
+  ouvertures: { ...AVEC_OUVERTURES.ouvertures, profile: chevetre },
+});
 const PROJETS = [
   ['défaut', DEFAULT_PROJECT] as const,
   ...TEMPLATES.map((t) => [t.id, t.build()] as const),
   ['ouvertures', AVEC_OUVERTURES] as const,
+  ['lisses en Z, chevêtres en U', lissesEn('Z 200x2.0', 'UPE 200')] as const,
+  ['lisses et chevêtres en C', lissesEn('C 200x2.0', 'C 200x2.0')] as const,
+  ['lisses et chevêtres en IPE', lissesEn('IPE 140', 'IPE 140')] as const,
 ];
 
 /*

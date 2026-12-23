@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import { buildBom } from '../../bom/index';
 import { buildProject } from '../../build/buildProject';
-import { memberMassKg, memberPaintM2 } from '../../geometry/member';
+import { cutLengths, memberMassKg, memberPaintM2 } from '../../geometry/member';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { TEMPLATES } from '../../model/templates';
 import type { Sheet } from '../sheet';
 import { elementsAFabriquer, implantations } from '../sheets/element';
-import { sheetFabrication, sheetsTolesAPlat } from '../sheets/fabrication';
+import { sheetFabrication } from '../sheets/fabrication';
+import { sheetsTolesAPlat } from '../sheets/tolesAPlat';
 import { planDeVues, titreDeCoupe } from '../sheets/coupes';
 import { sheetsGammes } from '../sheets/gammes';
 import { gammeDeFabrication } from '../sheets/gamme';
+import { cordonsDesPieces } from '../sheets/cordons';
+import { sheetsControle } from '../sheets/controle';
+import { sheetsPeinture } from '../sheets/peinture';
 
 /**
  * PLANS DE FABRICATION D'ÉLÉMENT.
@@ -126,6 +131,35 @@ describe('gamme de fabrication', () => {
     }
   });
 
+  it('donne au scieur la longueur que rend son mètre, et chaque coupe dans le plan où elle se règle', () => {
+    /*
+     * ⚠ « Longueur de coupe : 9809 mm sur toutes les fibres » : la traverse en
+     * mesure 9 845, et sciée dans une barre de 9 809 elle est bonne à jeter.
+     */
+    const debit = (repere: string) => gammeDeFabrication(ELEMENTS.find((e) => e.repere === repere)!, P.finition)[0]!.lignes;
+    expect(debit('TR1A').slice(1)).toEqual([
+      'Longueur hors tout : 9845 mm — chaque côté 9809',
+      'Coupe de l’about origine : 84,3° dans l’âme, recul 36 mm',
+      'Coupe de l’about extrémité : 84,3° dans l’âme, recul 36 mm',
+    ]);
+    expect(debit('PO1A').slice(1)).toEqual([
+      'Longueur hors tout : 6201 mm — petit côté 6161',
+      'Coupe de l’about origine : d’équerre',
+      'Coupe de l’about extrémité : 84,3° dans l’âme, recul 40 mm',
+    ]);
+    // ⚠ La tête d'un potelet se scie dans l'autre plan : âme à plat sur la table.
+    expect(debit('PT1')).toContain('Coupe de l’about extrémité : 84,3° dans les semelles, recul 12 mm');
+    expect(debit('PA1')).toContain('Coupes d’équerre aux deux abouts');
+  });
+
+  it('mesure un grugeage depuis l’about, comme le plan de pièce', () => {
+    const e = ELEMENTS.find((x) => x.repere === 'TR1A')!;
+    const { s0 } = cutLengths(e.membre);
+    const membre = { ...e.membre, notches: [{ s0: s0 + 500, s1: s0 + 620, depth: 30, side: 'inf' as const, reason: 'passage' }] };
+    const gruge = gammeDeFabrication({ ...e, membre }, P.finition).find((x) => x.poste === 'GRUGEAGE')!;
+    expect(gruge.lignes).toEqual(['Entaille semelle inférieure : de 500 mm à 620 mm depuis l’about origine, profondeur 30 mm (passage)']);
+  });
+
   it('n’implante jamais une tôle à une cote négative', () => {
     /*
      * ⚠ Le plan moyen d'une platine d'about tombe une demi-épaisseur AU-DELÀ de
@@ -185,9 +219,101 @@ describe('gamme de fabrication', () => {
   });
 });
 
+describe('cordons de soudure, pièce par pièce', () => {
+  /** La traverse courante : deux platines, un jarret, des échantignolles. */
+  const traverse = ELEMENTS.find((e) => e.repere === 'TR1A')!;
+  const SOUDES = ELEMENTS.filter((e) => e.soudures.length > 0);
+
+  it('donne de chaque pièce sa gorge, ses longueurs et ce qui la porte', () => {
+    /*
+     * ⚠ Seules les pièces montrées en coupe avaient leur symbole : jarrets, goussets de palée
+     * et échantignolles partaient au poste de soudage sans gorge. La gamme alignait « a9 —
+     * angle double — 2 × 170 mm », « a6 — … — 2 × 120 mm » sans dire sur quelle pièce.
+     */
+    expect(cordonsDesPieces(traverse)).toEqual([
+      { repere: 'PL1', avec: null, nombre: 1, texte: 'a9 2 × 170 par semelle, a6 2 × 299 sur l’âme' },
+      { repere: 'PL3', avec: null, nombre: 1, texte: 'a9 2 × 170 par semelle, a6 2 × 299 sur l’âme' },
+      { repere: 'JA1', avec: null, nombre: 1, texte: 'a6 2 × 1518' },
+      { repere: 'PL1', avec: 'JA1', nombre: 1, texte: 'a9 2 × 170 sur la semelle, a6 2 × 327 sur l’âme' },
+      { repere: 'AT1', avec: null, nombre: 5, texte: 'a6 2 × 120' },
+    ]);
+    const poteau = ELEMENTS.find((e) => e.repere === 'PO1A')!;
+    expect(cordonsDesPieces(poteau)).toContainEqual({ repere: 'PP1', avec: null, nombre: 1, texte: 'a6 sur le pourtour (1467)' });
+    expect(cordonsDesPieces(poteau)).toContainEqual({ repere: 'RD1', avec: null, nombre: 4, texte: 'a9 2 × 110 sur les semelles, a6 2 × 323 sur l’âme' });
+    const tube = ELEMENTS.find((e) => e.toles.some((x) => x.kind === 'plat-tube'))!;
+    expect(cordonsDesPieces(tube).map((c) => c.texte)).toEqual(['a3 2 × 100 par lèvre de fente']);
+  });
+
+  it('n’en oublie aucune, sur aucun exemple', () => {
+    for (const p of [P, ...TEMPLATES.map((t) => t.build())]) {
+      const model = buildProject(p);
+      const repere = new Map([...model.plates, ...model.haunches, ...model.members].map((x) => [x.id, x.mark]));
+      for (const e of elementsAFabriquer(model)) {
+        const soudees = new Set(e.soudures.map((w) => repere.get(w.between[1])));
+        expect(new Set(cordonsDesPieces(e).map((c) => c.repere)), e.repere).toEqual(soudees);
+        const comptees = new Map<string, number>();
+        for (const c of cordonsDesPieces(e)) if (c.avec === null) comptees.set(c.repere, (comptees.get(c.repere) ?? 0) + c.nombre);
+        for (const [mark, n] of comptees) {
+          expect(n, `${e.repere} ${mark}`).toBe([...e.toles, ...e.jarrets, ...e.pieces].filter((x) => x.mark === mark).length);
+        }
+      }
+    }
+  });
+
+  it('les écrit sur le plan d’assemblage, la gamme et la fiche de contrôle', () => {
+    const fiche = sheetsControle(M, P.atelier, P.finition, META).flatMap(textes);
+    for (const e of SOUDES) {
+      const plan = textes(planche(ELEMENTS.indexOf(e)));
+      const gamme = gammeDeFabrication(e, P.finition).find((x) => x.poste === 'SOUDURE')!.lignes;
+      expect(plan, e.repere).toContain('SOUDURES');
+      for (const c of cordonsDesPieces(e)) {
+        expect(plan.some((t) => t.includes(c.texte)), `${e.repere} ${c.repere}`).toBe(true);
+        expect(gamme.some((t) => t.startsWith(c.repere) && t.endsWith(c.texte)), `${e.repere} ${c.repere} : ${gamme.join(' | ')}`).toBe(true);
+        expect(fiche.some((t) => t.endsWith(c.texte)), `${e.repere} ${c.repere}`).toBe(true);
+      }
+    }
+  });
+});
+
+describe('fiche de contrôle', () => {
+  it('réunit les pièces semblables au même endroit, au lieu de les relire deux fois', () => {
+    // ⚠ Deux raidisseurs de part et d'autre de l'âme faisaient deux lignes identiques.
+    const t = sheetsControle(M, P.atelier, P.finition, META).flatMap(textes);
+    const poteau = t.slice(t.findIndex((x) => x.startsWith('PO1A ×')), t.indexOf('Marquage du repère PO1A'));
+    const raidisseurs = poteau.filter((x) => x.startsWith('Implantation RD1'));
+    expect(raidisseurs).toEqual(['Implantation RD1 × 2', 'Implantation RD1 × 2']);
+  });
+});
+
+describe('pannes et lisses à froid', () => {
+  /*
+   * ⚠ Le profileur les plie dans une bande déjà galvanisée et les livre à
+   * longueur, percées. La gamme demandait de les scier et de les peindre, et le
+   * bon du peintre comptait leur surface : cent pannes payées deux fois.
+   */
+  const Pz = { ...P, secondary: { ...P.secondary, purlins: { ...P.secondary.purlins, profile: 'Z 200x2.0', grade: 'S355' as const } } };
+  const Mz = buildProject(Pz);
+  const panne = elementsAFabriquer(Mz).find((e) => e.membre.role === 'panne')!;
+
+  it('ne passent ni à la scie, ni à la peinture', () => {
+    const postes = gammeDeFabrication(panne, Pz.finition).map((x) => x.poste);
+    expect(postes).toEqual(['COMMANDE AU PROFILEUR', 'CONTRÔLE À RÉCEPTION']);
+    expect(panne.surfaceUnitaire).toBe(0);
+  });
+
+  it('sont nommées hors traitement sur le bon du peintre, et n’y sont pas comptées', () => {
+    const t = sheetsPeinture(Mz, Pz.finition, META).flatMap(textes);
+    expect(t.some((x) => x.startsWith('Hors traitement') && x.includes(panne.repere))).toBe(true);
+    const m2 = Number(/Total à traiter : ([\d,]+) m²/.exec(t.join('\n'))?.[1]?.replace(',', '.'));
+    expect(m2).toBeCloseTo(buildBom(Pz, Mz).totals.paintM2, 0);
+  });
+});
+
 describe('contenu d’une planche', () => {
-  const s = planche(0);
-  const e = ELEMENTS[0]!;
+  // ⚠ Une pièce qui porte des tôles : la plus lourde était une panne, et rien ici ne se vérifiait.
+  const rang = ELEMENTS.findIndex((x) => x.toles.length > 1);
+  const s = planche(rang);
+  const e = ELEMENTS[rang]!;
 
   it('porte le repère de l’élément et de chacune de ses tôles', () => {
     const t = textes(s);
@@ -198,13 +324,11 @@ describe('contenu d’une planche', () => {
   });
 
   it('donne l’épaisseur de chaque tôle : on ne la déduit d’aucune vue', () => {
-    const t = textes(s).join(' ');
-    for (const pl of e.toles) expect(t).toContain(`ép. ${pl.thickness} mm`);
+    const t = textes(s);
+    for (const pl of e.toles) expect(t.some((x) => new RegExp(`^\\d+ × \\d+ × ${pl.thickness}$`).test(x)), pl.mark).toBe(true);
   });
 
-  it('trace une vue à plat par repère de tôle, perçages compris', () => {
-    // Autant de cercles que de perçages sur les tôles distinctes : c'est ce qui
-    // rend la platine fabricable.
+  it('montre les perçages de ses platines en vue de bout', () => {
     const distinctes = new Map(e.toles.map((pl) => [pl.mark, pl]));
     const attendus = [...distinctes.values()].reduce((n, pl) => n + pl.holes.length, 0);
     const cercles = s.scene.entities.filter((x) => x.kind === 'cercle').length;

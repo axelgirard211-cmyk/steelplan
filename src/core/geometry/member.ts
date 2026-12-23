@@ -1,5 +1,5 @@
 import type { SteelGradeId } from '../catalog/types';
-import { getProfile } from '../catalog/index';
+import { formeAFroid, getProfile } from '../catalog/index';
 import { EPS, RHO_ACIER, rad2deg } from '../math/tolerance';
 import {
   add,
@@ -141,8 +141,19 @@ export interface MemberFrame {
 /**
  * Repère local. `up` est ré-orthogonalisé contre l'axe : le constructeur de
  * barres peut donner une direction approchée sans casser l'orthonormalité.
+ *
+ * Gardé avec la barre, qui est immuable : assemblages, repérage, métré et vues
+ * le redemandent des dizaines de fois.
  */
 export function memberFrame(m: Member): MemberFrame {
+  let f = REPERES.get(m);
+  if (!f) REPERES.set(m, (f = calculerRepere(m)));
+  return f;
+}
+
+const REPERES = new WeakMap<Member, MemberFrame>();
+
+function calculerRepere(m: Member): MemberFrame {
   const ax = normalize(sub(m.end, m.start));
   const azBrut = sub(m.up, scale(ax, dot(m.up, ax)));
   const az = normalize(azBrut);
@@ -185,8 +196,21 @@ export interface CutLengths {
   readonly axis: number;
   /** Fibre la plus courte (mm) — le débiteur scie à cette cote côté court. */
   readonly min: number;
-  /** Fibre la plus longue (mm) — c'est elle qui définit la barre à commander. */
+  /** Fibre la plus longue (mm). */
   readonly max: number;
+  /**
+   * D'un point extrême à l'autre (mm) : la barre à sortir du stock, la place
+   * prise sur le camion.
+   *
+   * ⚠ Ce n'est pas la fibre la plus longue quand les deux biaises penchent du
+   * même côté : une barre coupée en parallélogramme a toutes ses fibres égales,
+   * et dépasse pourtant de chacune.
+   */
+  readonly horsTout: number;
+  /** Abscisse du point le plus avancé de l'about d'origine : le zéro du mètre. */
+  readonly s0: number;
+  /** Pente de chaque coupe : ce que l'abscisse gagne par mm de largeur et de hauteur. */
+  readonly pentes: readonly [Pt2, Pt2];
 }
 
 /**
@@ -194,21 +218,45 @@ export interface CutLengths {
  * long de la barre et on mesure entre les deux plans de coupe.
  */
 export function cutLengths(m: Member): CutLengths {
+  let l = LONGUEURS.get(m);
+  if (!l) LONGUEURS.set(m, (l = mesurer(m)));
+  return l;
+}
+
+const LONGUEURS = new WeakMap<Member, CutLengths>();
+
+function mesurer(m: Member): CutLengths {
   const f = memberFrame(m);
-  const profile = getProfile(m.profileId);
-  const { outer } = sectionOutline(profile);
-
-  const s0Axe = fibreAbscissa(f, m.start, m.cutStart, { y: 0, z: 0 });
-  const s1Axe = fibreAbscissa(f, m.start, m.cutEnd, { y: 0, z: 0 });
-
-  let min = Infinity;
-  let max = -Infinity;
-  for (const p of outer) {
-    const l = fibreAbscissa(f, m.start, m.cutEnd, p) - fibreAbscissa(f, m.start, m.cutStart, p);
-    if (l < min) min = l;
-    if (l > max) max = l;
+  const axe = { y: 0, z: 0 };
+  const a0 = fibreAbscissa(f, m.start, m.cutStart, axe);
+  const a1 = fibreAbscissa(f, m.start, m.cutEnd, axe);
+  const axis = a1 - a0;
+  const pentes = [penteDeCoupe(f, m.cutStart), penteDeCoupe(f, m.cutEnd)] as const;
+  const [p0, p1] = pentes;
+  let [s0, s1, min, max] = [a0, a1, axis, axis];
+  // D'équerre aux deux bouts, toutes les fibres se valent.
+  if (p0.y !== 0 || p0.z !== 0 || p1.y !== 0 || p1.z !== 0) {
+    for (const q of sectionOutline(getProfile(m.profileId)).outer) {
+      const debut = a0 + p0.y * q.y + p0.z * q.z;
+      const fin = a1 + p1.y * q.y + p1.z * q.z;
+      s0 = Math.min(s0, debut);
+      s1 = Math.max(s1, fin);
+      min = Math.min(min, fin - debut);
+      max = Math.max(max, fin - debut);
+    }
   }
-  return { axis: s1Axe - s0Axe, min, max };
+  return { axis, min, max, horsTout: s1 - s0, s0, pentes };
+}
+
+/** Ce que l'abscisse d'une coupe gagne par mm de largeur (`y`) et de hauteur (`z`) ; zéro si elle est d'équerre. */
+function penteDeCoupe(f: MemberFrame, { normal: n }: CutPlane): Pt2 {
+  const nx = dot(n, f.ax);
+  if (Math.abs(nx) < EPS) throw new Error('Plan de coupe parallèle à l’axe de la barre : géométrie impossible.');
+  const pente = (v: Vec3): number => {
+    const p = -dot(n, v) / nx;
+    return Math.abs(p) < EPS ? 0 : p;
+  };
+  return { y: pente(f.ay), z: pente(f.az) };
 }
 
 /**
@@ -226,6 +274,19 @@ export function cutAngle(m: Member, bout: 'start' | 'end'): number {
 /** Angle de coupe en degrés, arrondi au dixième (cote de plan). */
 export function cutAngleDeg(m: Member, bout: 'start' | 'end'): number {
   return Math.round(rad2deg(cutAngle(m, bout)) * 10) / 10;
+}
+
+/**
+ * Inclinaison d'une coupe dans chacun des deux plans où elle se règle (rad), en
+ * pente signée de l'abscisse : `ame`, vue de face, quand on monte vers +z ;
+ * `semelles`, vue de dessus, quand on va vers +y. Zéro : d'équerre dans ce plan.
+ *
+ * ⚠ Une scie a deux réglages, un par plan. L'angle total de `cutAngle` ne dit
+ * pas lequel tourner, ni de quel côté.
+ */
+export function inclinaisonDeCoupe(m: Member, bout: 'start' | 'end'): { readonly ame: number; readonly semelles: number } {
+  const { y, z } = cutLengths(m).pentes[bout === 'start' ? 0 : 1];
+  return { ame: Math.atan(z), semelles: Math.atan(y) };
 }
 
 /** Plan de coupe droit, perpendiculaire à l'axe, passant par `point`. */
@@ -267,9 +328,16 @@ export function memberMassKg(m: Member): number {
   return brut - retire;
 }
 
-/** Surface à peindre d'une barre (m²). */
+/**
+ * Surface à peindre ou à galvaniser d'une barre (m²).
+ *
+ * ⚠ Nulle pour un profil formé à froid : il est plié dans une bande déjà
+ * galvanisée (Z275) et ne passe pas au traitement. Les compter chiffrait la
+ * peinture de deux cents pannes que personne ne peint.
+ */
 export function memberPaintM2(m: Member): number {
-  return (getProfile(m.profileId).perimeter * cutLengths(m).axis) / 1e6;
+  const p = getProfile(m.profileId);
+  return formeAFroid(p) ? 0 : (p.perimeter * cutLengths(m).axis) / 1e6;
 }
 
 /** Milieu de la barre, pour poser une étiquette ou une cote. */

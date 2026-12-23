@@ -18,6 +18,7 @@ import {
   IconeEdition,
   IconeProjet,
   IconeRetablir,
+  IconeVariantes,
   Marque,
 } from './ui/icones';
 
@@ -33,6 +34,9 @@ const Vue3dPanel = lazy(() =>
 // La page d'édition embarque elle aussi le moteur 3D : même chargement à la demande.
 const EditionPanel = lazy(() =>
   import('./ui/edition/EditionPanel').then((m) => ({ default: m.EditionPanel })),
+);
+const VariantesPanel = lazy(() =>
+  import('./ui/comparaison/VariantesPanel').then((m) => ({ default: m.VariantesPanel })),
 );
 // Plans, nomenclatures et vérifications : rien de cela n'est lu à l'ouverture,
 // qui se fait sur l'onglet Projet. Les charger d'emblée alourdissait le premier
@@ -59,18 +63,19 @@ const LIBELLE_ETAPE: Readonly<Record<Etape, Cle>> = {
   fabriquer: 'etape.fabriquer',
 };
 
-/** Les vues de l'étape Concevoir : la saisie, le modèle, l'édition. */
+/** Les vues de l'étape Concevoir : la saisie, le modèle, l'édition, les variantes. */
 const VUES_CONCEVOIR: readonly { readonly id: Onglet; readonly libelle: Cle; readonly icone: () => JSX.Element; readonly touche: string }[] = [
   { id: 'projet', libelle: 'vue.parametres', icone: IconeProjet, touche: '1' },
   { id: 'vue3d', libelle: 'vue.modele3d', icone: IconeCube, touche: '5' },
   { id: 'edition', libelle: 'vue.edition', icone: IconeEdition, touche: '6' },
+  { id: 'variantes', libelle: 'vue.variantes', icone: IconeVariantes, touche: '8' },
 ];
 
 /** L'étape est-elle accomplie ? Seules la saisie et la vérification le disent. */
 function etapeFaite(e: Etape, etat: EtatDuProjet | null): boolean {
   if (!etat) return false;
   if (e === 'concevoir') return etat.erreurs === 0;
-  if (e === 'verifier') return !etat.horsDomaine && etat.enDefaut === 0;
+  if (e === 'verifier') return !etat.horsDomaine && etat.enDefaut + etat.tombent + etat.horsCalcul === 0;
   return false;
 }
 
@@ -86,6 +91,14 @@ function Pastille({ onglet, etat }: { onglet: Onglet; etat: EtatDuProjet | null 
     );
   }
   if (onglet === 'verifications') {
+    // ⚠ Avant tout taux : ces portiques n'en ont pas, et les autres paraîtraient suffire.
+    if (etat.tombent > 0) {
+      return (
+        <span className="pastille-onglet erreur" title={t('pastille.tombent.titre', { n: etat.tombent })}>
+          {t('pastille.tombent')}
+        </span>
+      );
+    }
     if (etat.horsDomaine) {
       return (
         <span
@@ -102,6 +115,10 @@ function Pastille({ onglet, etat }: { onglet: Onglet; etat: EtatDuProjet | null 
     return etat.enDefaut > 0 ? (
       <span className="pastille-onglet erreur" title={t('pastille.enDefaut.titre', { n: etat.enDefaut })}>
         {t('pastille.enDefaut', { n: etat.enDefaut })}
+      </span>
+    ) : etat.horsCalcul > 0 ? (
+      <span className="pastille-onglet erreur" title={t('pastille.horsCalcul.titre', { n: etat.horsCalcul })}>
+        {t('pastille.horsCalcul')}
       </span>
     ) : (
       <span className="pastille-onglet ok" title={t('pastille.taux.titre')}>
@@ -128,6 +145,7 @@ const ONGLET_PAR_RACCOURCI: Readonly<Record<string, Onglet>> = {
   'onglet-nomenclatures': 'nomenclatures',
   'onglet-verifications': 'verifications',
   'onglet-catalogue': 'catalogue',
+  'onglet-variantes': 'variantes',
 };
 
 const CLE_THEME = 'steelplan.theme';
@@ -141,7 +159,7 @@ const CLE_THEME = 'steelplan.theme';
  * du projet. Le stockage peut être refusé (navigation privée, données bloquées) :
  * chaque accès est protégé, et l'on retombe alors sur le thème du système.
  */
-export function themeMemorise(): Theme {
+function themeMemorise(): Theme {
   try {
     const v = localStorage.getItem(CLE_THEME);
     return v === 'clair' || v === 'sombre' || v === 'auto' ? v : 'auto';
@@ -181,6 +199,9 @@ export function App(): JSX.Element {
     if (theme === 'auto') el.removeAttribute('data-theme');
     else el.setAttribute('data-theme', theme);
     memoriserTheme(theme);
+    // La barre de titre de l'application installée suit le thème choisi, pas celui du système.
+    const fond = getComputedStyle(el).getPropertyValue('--fond-panneau').trim();
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', fond));
   }, [theme]);
 
   /**
@@ -366,6 +387,10 @@ export function App(): JSX.Element {
         ) : onglet === 'edition' ? (
           <Suspense fallback={<p className="chargement">{t('chargement.edition')}</p>}>
             <EditionPanel />
+          </Suspense>
+        ) : onglet === 'variantes' ? (
+          <Suspense fallback={<p className="chargement">{t('chargement.variantes')}</p>}>
+            <VariantesPanel />
           </Suspense>
         ) : onglet === 'nomenclatures' ? (
           <Suspense fallback={<p className="chargement">{t('chargement.nomenclatures')}</p>}>

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useT } from '../i18n';
 
 /**
@@ -17,6 +18,10 @@ import { useT } from '../i18n';
  *    traversent pas jusqu'à l'application. Sans cela, « Ctrl+Z » annulait une
  *    modification du projet caché derrière le voile, et un chiffre changeait
  *    d'onglet sous la fenêtre des gabarits.
+ *
+ * Elle s'accroche au CORPS de la page. Posée là où on l'ouvre, dans l'en-tête, elle
+ * en prenait les réglages : ses boutons ne passaient plus à la ligne, et la
+ * description d'un gabarit sortait de son cadre.
  */
 export function Modale({
   titre,
@@ -79,7 +84,7 @@ export function Modale({
     // Une seule fois par ouverture : voir la référence `fermer` ci-dessus.
   }, []);
 
-  return (
+  return createPortal(
     <div className="voile" onClick={fermerAuClic ? onFermer : undefined}>
       <div
         ref={boite}
@@ -98,7 +103,8 @@ export function Modale({
         </header>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

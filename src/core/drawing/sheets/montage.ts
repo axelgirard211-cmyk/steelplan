@@ -5,19 +5,20 @@ import { v3 } from '../../math/vec3';
 import { buildingLength, frameStations } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { coteLineaire } from '../dimension';
-import { dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '../layout';
+import { bulleDeFile } from '../reperage';
+import { dessinerCadre, fenetreDe, meilleurFormat, type CartoucheData, type SheetFormat } from '../layout';
 import { choisirEchelle } from '../scale';
-import { DrawScene, pt, unionBbox, type Bbox, type Pt } from '../scene';
+import { DrawScene, pt, type Bbox, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
-import { elementsAFabriquer } from './element';
+import { sheetsOrdreDeMontage } from './ordreDeMontage';
 import { appliquer, cadrer, project, VUE_LONG_PAN, VUE_PLAN, VUE_TRANSVERSALE, type Transform2D, type ViewDir } from '../view';
-import { silhouette } from './ensemble';
+import { coinsDeSection, embrasser, emprise } from '../silhouette';
 import {
-  bulleDAxe,
+  contoursDesJarrets,
   etiquetteDeBarre,
   poserEtiquettes,
   tracerBarre,
-  tracerJarret,
+  tracerJarrets,
   tracerSection,
   vueEnBout,
   type Etiquette,
@@ -45,28 +46,6 @@ export interface MontageOptions {
   readonly meta: CartoucheData['meta'];
 }
 
-
-/**
- * Phases de levage, dans l'ordre où la grue les prend.
- *
- * ⚠ Les contreventements viennent AVANT l'ossature secondaire, et ce n'est pas
- * un détail d'ordonnancement : tant qu'une travée n'est pas contreventée, elle
- * ne tient que par la grue. Poser les pannes d'abord revient à charger une
- * structure qui n'est pas encore stable.
- */
-const PHASES: readonly { readonly titre: string; readonly roles: readonly MemberRole[] }[] = [
-  { titre: '1 — Poteaux et potelets', roles: ['poteau', 'potelet'] },
-  {
-    titre: '2 — Traverses et fermes',
-    roles: ['traverse', 'console', 'jarret', 'membrure-sup', 'membrure-inf', 'montant', 'diagonale'],
-  },
-  { titre: '3 — Contreventements (avant de libérer la grue)', roles: ['contreventement'] },
-  // Les chevêtres d'ouverture se posent avec les lisses qu'ils reçoivent.
-  { titre: '4 — Pannes, lisses et liernes', roles: ['panne', 'lisse', 'chevetre', 'lierne', 'attache', 'equerre'] },
-  { titre: '5 — Pièces ajoutées au projet', roles: ['libre'] },
-];
-
-
 export function sheetsMontage(
   model: StructuralModel,
   p: ProjectParams,
@@ -87,7 +66,7 @@ export function sheetsMontage(
     facade(model, p, 'Plan de repérage — long pan avant', 'montage-avant', VUE_LONG_PAN, pres('y', 0), 'files', { ...opts, page: opts.page + 1 }),
     facade(model, p, 'Plan de repérage — long pan arrière', 'montage-arriere', VUE_ARRIERE, pres('y', g.span), 'files', { ...opts, page: opts.page + 2 }),
     pignons(model, p, pres('x', 0), pres('x', L), { ...opts, page: opts.page + 3 }),
-    ordre(model, { ...opts, page: opts.page + 4 }),
+    ...sheetsOrdreDeMontage(model, p, opts.meta),
   ];
   return planches;
 }
@@ -98,24 +77,22 @@ const VUE_ARRIERE: ViewDir = { origin: v3(0, 0, 0), right: v3(-1, 0, 0), up: v3(
 const VUE_OUEST: ViewDir = { origin: v3(0, 0, 0), right: v3(0, -1, 0), up: v3(0, 0, 1) };
 
 /**
- * Format de la planche : l'A3 du dossier, ou l'A2 quand il permet de passer au
- * 1:100. ⚠ Au 1:200, un plan de repérage d'une halle de 20 m tient dans un
- * tiers de A3, et ses quatre-vingts repères s'y serrent ; le chantier lit un A2.
+ * Marges papier autour d'une vue (mm) : les étiquettes sur les côtés, un titre
+ * en haut, les bulles de file en bas — et la cote totale sous elles, sauf aux
+ * pignons.
  */
-function meilleurFormat(echelleSur: (f: SheetFormat) => number): SheetFormat {
-  const a3 = echelleSur('A3');
-  if (a3 <= 100) return 'A3';
-  return echelleSur('A2') < a3 ? 'A2' : 'A3';
+const MARGES = { cote: 18, haut: 10, bas: 26, basDePignon: 19 };
+
+/** Ce qu'une vue doit montrer : ses barres, celles qu'elle voit en bout, et ses jarrets. */
+function objetDe(membres: readonly Member[], v: ViewDir, jarrets: readonly (readonly Pt[])[] = []): Bbox {
+  const enBout = membres.filter((m) => vueEnBout(m, v));
+  return embrasser(emprise(membres, v), [...enBout.flatMap((m) => coinsDeSection(m, v, m.end)), ...jarrets.flat()]);
 }
 
-/** Marge papier autour d'une vue, pour les étiquettes et les axes (mm). */
-const MARGE_VUE = 18;
-
-/** Échelle et cadrage d'une vue sur sa zone, marges d'étiquetage comprises. */
-function cadrerVue(membres: readonly Member[], v: ViewDir, zone: Bbox): { t: Transform2D; echelle: number } {
-  const e = emprise(membres, v);
-  const interieur: Bbox = { min: pt(zone.min.x + MARGE_VUE, zone.min.y + MARGE_VUE + 8), max: pt(zone.max.x - MARGE_VUE, zone.max.y - MARGE_VUE) };
-  const echelle = choisirEchelle(e, interieur, 1.02);
+/** Cadrage d'une vue sur sa zone, à la plus grande échelle qui tient ou à celle qu'on lui impose. */
+function cadrerVue(e: Bbox, zone: Bbox, bas = MARGES.bas, imposee?: number): { t: Transform2D; echelle: number } {
+  const interieur: Bbox = { min: pt(zone.min.x + MARGES.cote, zone.min.y + bas), max: pt(zone.max.x - MARGES.cote, zone.max.y - MARGES.haut) };
+  const echelle = imposee ?? choisirEchelle(e, interieur, 1.02);
   return { t: cadrer(e, interieur, echelle), echelle };
 }
 
@@ -160,10 +137,11 @@ function toiture(model: StructuralModel, p: ProjectParams, opts: MontageOptions)
   const membres = model.members.filter(
     (m) => toit.includes(m.role) || m.role === 'poteau' || m.role === 'potelet' || (m.role === 'contreventement' && m.id.startsWith('CVT')),
   );
-  const format = meilleurFormat((f) => cadrerVue(membres, v, fenetreDe(f)).echelle);
+  const objet = objetDe(membres, v);
+  const format = meilleurFormat((f) => cadrerVue(objet, fenetreDe(f)).echelle);
   const fenetre = fenetreDe(format);
   const s = new DrawScene();
-  const { t, echelle } = cadrerVue(membres, v, fenetre);
+  const { t, echelle } = cadrerVue(objet, fenetre);
   tracerTout(s, t, v, membres);
   const occupe: Bbox[] = [];
   axesDuBatiment(s, t, p, v, occupe, true);
@@ -185,10 +163,11 @@ function facade(
 ): Sheet {
   const roles: readonly MemberRole[] = ['poteau', 'lisse', 'contreventement', 'chevetre', 'equerre', 'potelet', 'console'];
   const membres = model.members.filter((m) => roles.includes(m.role) && dansLaFacade(m));
-  const format = meilleurFormat((f) => cadrerVue(membres, v, fenetreDe(f)).echelle);
+  const objet = objetDe(membres, v);
+  const format = meilleurFormat((f) => cadrerVue(objet, fenetreDe(f)).echelle);
   const fenetre = fenetreDe(format);
   const s = new DrawScene();
-  const { t, echelle } = cadrerVue(membres, v, fenetre);
+  const { t, echelle } = cadrerVue(objet, fenetre);
   tracerTout(s, t, v, membres);
   sol(s, t, v, membres);
   const occupe: Bbox[] = [];
@@ -198,7 +177,11 @@ function facade(
   return { id, kind: 'montage', titre, format, echelle, scene: s };
 }
 
-/** Les deux pignons côte à côte, chacun vu de l'extérieur. */
+/**
+ * Les deux pignons, chacun vu de l'extérieur et à la même échelle : on les
+ * compare d'un coup d'œil. ⚠ Côte à côte ou l'un sur l'autre, selon ce qui les
+ * dessine le plus grand : deux pignons de 15 m imposaient un A2 rempli au quart.
+ */
 function pignons(
   model: StructuralModel,
   p: ProjectParams,
@@ -207,64 +190,42 @@ function pignons(
   opts: MontageOptions,
 ): Sheet {
   const roles: readonly MemberRole[] = ['poteau', 'traverse', 'console', 'potelet', 'lisse', 'contreventement', 'chevetre', 'membrure-sup', 'membrure-inf', 'montant', 'diagonale'];
-  const vuesSur = (fenetre: Bbox): [string, ViewDir, (m: Member) => boolean, Bbox, number][] => {
-    const milieu = (fenetre.min.x + fenetre.max.x) / 2;
-    return [
-      ['PIGNON OUEST — vu de l’extérieur', VUE_OUEST, ouest, { min: fenetre.min, max: pt(milieu - 3, fenetre.max.y) }, 0],
-      ['PIGNON EST — vu de l’extérieur', VUE_TRANSVERSALE, est, { min: pt(milieu + 3, fenetre.min.y), max: fenetre.max }, buildingLength(p.grid)],
+  const du = (f: (m: Member) => boolean): Member[] => model.members.filter((m) => roles.includes(m.role) && f(m));
+  const vues = [
+    { titre: 'PIGNON OUEST — vu de l’extérieur', v: VUE_OUEST, membres: du(ouest), x: 0 },
+    { titre: 'PIGNON EST — vu de l’extérieur', v: VUE_TRANSVERSALE, membres: du(est), x: buildingLength(p.grid) },
+  ].map((vue) => {
+    const jarrets = contoursDesJarrets(model, vue.x, vue.v);
+    return { ...vue, jarrets, objet: objetDe(vue.membres, vue.v, jarrets) };
+  });
+  const partage = (format: SheetFormat): { zones: readonly Bbox[]; echelle: number; trait: readonly [Pt, Pt] } => {
+    const f = fenetreDe(format);
+    const c = pt((f.min.x + f.max.x) / 2, (f.min.y + f.max.y) / 2);
+    const possibles: { zones: Bbox[]; trait: [Pt, Pt] }[] = [
+      { zones: [{ min: f.min, max: pt(c.x - 3, f.max.y) }, { min: pt(c.x + 3, f.min.y), max: f.max }], trait: [pt(c.x, f.min.y), pt(c.x, f.max.y)] },
+      { zones: [{ min: pt(f.min.x, c.y + 3), max: f.max }, { min: f.min, max: pt(f.max.x, c.y - 3) }], trait: [pt(f.min.x, c.y), pt(f.max.x, c.y)] },
     ];
+    return possibles
+      .map((q) => ({ ...q, echelle: Math.max(...vues.map((x, i) => cadrerVue(x.objet, q.zones[i] as Bbox, MARGES.basDePignon).echelle)) }))
+      .reduce((a, b) => (b.echelle < a.echelle ? b : a));
   };
-  // Même échelle pour les deux, celle qui loge le plus grand : on compare les
-  // pignons d'un coup d'œil.
-  const echelleSur = (fenetre: Bbox): number =>
-    Math.max(...vuesSur(fenetre).map(([, v, f, zone]) => cadrerVue(model.members.filter((m) => roles.includes(m.role) && f(m)), v, zone).echelle));
-  const format = meilleurFormat((f) => echelleSur(fenetreDe(f)));
-  const fenetre = fenetreDe(format);
-  const milieu = (fenetre.min.x + fenetre.max.x) / 2;
+  const format = meilleurFormat((f) => partage(f).echelle);
+  const { zones, echelle, trait } = partage(format);
   const s = new DrawScene();
-  const vues = vuesSur(fenetre);
-  const echelle = echelleSur(fenetre);
-  for (const [titre, v, f, zone, x] of vues) {
-    const membres = model.members.filter((m) => roles.includes(m.role) && f(m));
-    const e = emprise(membres, v);
-    const interieur: Bbox = { min: pt(zone.min.x + MARGE_VUE, zone.min.y + MARGE_VUE + 8), max: pt(zone.max.x - MARGE_VUE, zone.max.y - MARGE_VUE) };
-    const t = cadrer(e, interieur, echelle);
+  for (const [i, { titre, v, membres, jarrets, objet }] of vues.entries()) {
+    const zone = zones[i] as Bbox;
+    const { t } = cadrerVue(objet, zone, MARGES.basDePignon, echelle);
     tracerTout(s, t, v, membres);
-    for (const j of model.haunches.filter((h) => Math.abs(h.root.x - x) < 1)) tracerJarret(s, t, j, v);
+    tracerJarrets(s, t, jarrets, true);
     sol(s, t, v, membres);
     const occupe: Bbox[] = [];
     axesDuBatiment(s, t, p, v, occupe, false);
     etiquetter(s, t, v, membres, occupe, zone);
     s.texte(pt(zone.min.x + 2, zone.max.y - 3), titre, { hauteur: 2.6, gras: true });
   }
-  s.ligne(pt(milieu, fenetre.min.y), pt(milieu, fenetre.max.y), 'cotation');
+  s.ligne(trait[0], trait[1], 'cotation');
   dessinerCadre(s, format, { meta: opts.meta, titre: 'Plan de repérage — pignons', echelle, page: opts.page, total: opts.total });
   return { id: 'montage-pignons', kind: 'montage', titre: 'Plan de repérage — pignons', format, echelle, scene: s };
-}
-
-/** L'ordre de montage, phase par phase, sur sa planche. */
-function ordre(model: StructuralModel, opts: MontageOptions): Sheet {
-  const format = 'A3' as const;
-  const fenetre = fenetreDe(format);
-  const s = new DrawScene();
-  dessinerTableau(s, model, fenetre);
-  dessinerCadre(s, format, { meta: opts.meta, titre: 'Ordre de montage', echelle: 1, page: opts.page, total: opts.total });
-  return { id: 'montage-ordre', kind: 'montage', titre: 'Ordre de montage', format, echelle: 1, scene: s };
-}
-
-/** Emprise projetée des barres, section comprise. */
-function emprise(membres: readonly Member[], v: ViewDir): Bbox {
-  let b: Bbox | null = null;
-  for (const m of membres) {
-    const sil = silhouette(m, v);
-    if (sil.length === 0) continue;
-    const e: Bbox = {
-      min: pt(Math.min(...sil.map((q) => q.x)), Math.min(...sil.map((q) => q.y))),
-      max: pt(Math.max(...sil.map((q) => q.x)), Math.max(...sil.map((q) => q.y))),
-    };
-    b = b ? unionBbox(b, e) : e;
-  }
-  return b ?? { min: pt(0, 0), max: pt(1, 1) };
 }
 
 /** Ligne de sol sous une façade. */
@@ -282,105 +243,29 @@ function sol(s: DrawScene, t: Transform2D, v: ViewDir, membres: readonly Member[
  */
 function axesDuBatiment(s: DrawScene, t: Transform2D, p: ProjectParams, v: ViewDir, occupe: Bbox[], files: boolean): void {
   const g = p.grid;
-  const bas = Math.min(...[0, ...frameStations(g)].map((x) => appliquer(t, project({ x, y: 0, z: 0 }, v)).y));
-  const yBulle = (v === VUE_PLAN ? appliquer(t, project({ x: 0, y: -0, z: 0 }, v)).y - 14 : bas - 12);
+  const yBulle = appliquer(t, project({ x: 0, y: 0, z: 0 }, v)).y - 14;
   const marque = (c: Pt, texte: string): void => {
-    bulleDAxe(s, c, texte);
+    bulleDeFile(s, c, texte);
     occupe.push({ min: pt(c.x - 5, c.y - 5), max: pt(c.x + 5, c.y + 5) });
   };
   if (files || v === VUE_PLAN) {
     for (const [i, x] of frameStations(g).entries()) {
       const q = appliquer(t, project({ x, y: 0, z: 0 }, v));
-      marque(pt(q.x, Math.min(yBulle, q.y - 14)), `${i + 1}`);
+      marque(pt(q.x, yBulle), `${i + 1}`);
     }
     const stations = frameStations(g);
     if (stations.length >= 2) {
       const a = appliquer(t, project({ x: stations[0] as number, y: 0, z: 0 }, v));
       const b = appliquer(t, project({ x: stations[stations.length - 1] as number, y: 0, z: 0 }, v));
-      coteLineaire(s, pt(a.x, yBulle - 6), pt(b.x, yBulle - 6), 0, buildingLength(g), { hauteurTexte: 2.2, attaches: false });
+      // Sous les bulles : avec un nombre impair de files, celle du milieu est sur le total.
+      const yTotal = yBulle - 9.5;
+      coteLineaire(s, pt(a.x, yTotal), pt(b.x, yTotal), 0, buildingLength(g), { hauteurTexte: 2.2, attaches: false });
     }
   }
   if (!files || v === VUE_PLAN) {
     for (const [lettre, y] of [['A', 0], ['B', g.span]] as const) {
       const q = appliquer(t, project({ x: 0, y, z: 0 }, v));
-      marque(v === VUE_PLAN ? pt(q.x - 14, q.y) : pt(q.x, bas - 12), lettre);
+      marque(v === VUE_PLAN ? pt(q.x - 14, q.y) : pt(q.x, yBulle), lettre);
     }
   }
-}
-
-/* ------------------------------------------------------------------ */
-
-/**
- * Tableau de montage : ce que la grue prend, dans l'ordre.
- *
- * La masse UNITAIRE décide de l'engin ; la masse de la phase décide de la
- * journée. Les deux figurent, parce qu'on ne pose pas la même question le matin
- * au chef de manœuvre et la veille au loueur de grue.
- */
-function dessinerTableau(s: DrawScene, model: StructuralModel, zone: Bbox): void {
-  /*
-   * ⚠ Ce que la grue lève, c'est l'ÉLÉMENT FINI — la traverse avec ses
-   * platines, son jarret et ses échantignolles —, pas la barre nue : la même
-   * source que le colisage et les fiches de fabrication, pour que les trois
-   * annoncent la même masse.
-   */
-  const parRepere = new Map<string, { m: Member; n: number; unitaire: number }>(
-    elementsAFabriquer(model).map((e) => [e.repere, { m: e.membre, n: e.quantite, unitaire: e.masseUnitaire }]),
-  );
-
-  // Trois colonnes : la liste coule de l'une à l'autre.
-  const COLONNES = 3;
-  const gouttiere = 10;
-  const largeur = (zone.max.x - zone.min.x - gouttiere * (COLONNES - 1)) / COLONNES;
-  let colonne = 0;
-  const x0 = (): number => zone.min.x + colonne * (largeur + gouttiere);
-  const bords = (): number[] => [0, largeur * 0.24, largeur * 0.62, largeur * 0.82, largeur].map((b) => x0() + b);
-  let y = zone.max.y - 4;
-  const place = (h: number): void => {
-    if (y - h >= zone.min.y + 4 || colonne === COLONNES - 1) return;
-    colonne += 1;
-    y = zone.max.y - 4;
-  };
-
-  s.texte(pt(x0(), y), 'ORDRE DE MONTAGE', { hauteur: 2.8, gras: true });
-  y -= 5;
-
-  for (const phase of PHASES) {
-    const lignes = [...parRepere.values()]
-      .filter((x) => phase.roles.includes(x.m.role))
-      .sort((a, b) => b.unitaire - a.unitaire);
-    if (lignes.length === 0) continue;
-    place(16);
-    y -= 4;
-    s.texte(pt(x0(), y), phase.titre, { hauteur: 2.3, gras: true });
-    y -= 1.4;
-    s.ligne(pt(x0(), y), pt(x0() + largeur, y), 'cotation');
-    y -= 3.4;
-
-    let masse = 0;
-    for (const { m, n, unitaire } of lignes) {
-      place(4);
-      masse += unitaire * n;
-      const b = bords();
-      const cell = (i: number, texte: string, droite = false): void => {
-        s.texte(pt(droite ? (b[i + 1] as number) - 1 : (b[i] as number), y), texte, { hauteur: 1.9, ancrage: droite ? 'droite' : 'gauche' });
-      };
-      cell(0, m.assemblage);
-      cell(1, m.profileId);
-      cell(2, `${n}`, true);
-      cell(3, unitaire.toFixed(0), true);
-      y -= 3.2;
-    }
-
-    y -= 0.6;
-    s.texte(pt(x0(), y), `Masse de la phase`, { hauteur: 1.9, gras: true });
-    s.texte(pt(x0() + largeur - 1, y), `${masse.toFixed(0)} kg`, { hauteur: 1.9, gras: true, ancrage: 'droite' });
-    y -= 3.6;
-  }
-
-  place(12);
-  y -= 3;
-  s.texte(pt(x0(), y), 'Repère · Profil · Nb · kg/pièce', { hauteur: 1.7 });
-  y -= 3.4;
-  s.texte(pt(x0(), y), 'Le contreventement d’une travée se pose AVANT de libérer la grue.', { hauteur: 1.7, gras: true });
 }
