@@ -1,5 +1,6 @@
 import { findProfile } from '../catalog/index';
 import type { SteelGradeId } from '../catalog/types';
+import { donneUnJarret } from '../geometry/jarret';
 import { memberFrame, type Member, type MemberRole } from '../geometry/member';
 import type { WeldType } from '../geometry/weld';
 import { add, dot, normalize, scale, sub } from '../math/vec3';
@@ -77,13 +78,15 @@ function changerBarre(p: ProjectParams, m: StructuralModel, c: Carnet, b: Member
   c.barres.poser(b.id, neuve);
 }
 
+/** ⚠ On copie sur lui les propriétés d'une cornière : il en prend la nuance, et garde le I où il se taille. */
 function changerJarret(c: Carnet, h: Haunch, x: Proprietes): void {
+  const profil = x.profil !== undefined && donneUnJarret(x.profil) ? x.profil : undefined;
   const libre = c.jarrets.lire(h.id);
   if (libre) {
     const vers = normalize(sub(libre.pointe, libre.racine));
     c.jarrets.poser(h.id, {
       ...libre,
-      profil: x.profil ?? libre.profil,
+      profil: profil ?? libre.profil,
       nuance: x.nuance ?? libre.nuance,
       hauteur: x.hauteur ?? libre.hauteur,
       libelle: x.libelle ?? libre.libelle,
@@ -92,7 +95,7 @@ function changerJarret(c: Carnet, h: Haunch, x: Proprietes): void {
     return;
   }
   c.completer('jarrets', h.id, {
-    ...(x.profil === undefined ? {} : { profil: x.profil }),
+    ...(profil === undefined ? {} : { profil }),
     ...(x.nuance === undefined ? {} : { nuance: x.nuance }),
     ...(x.longueur === undefined ? {} : { longueur: x.longueur }),
     ...(x.hauteur === undefined ? {} : { hauteur: x.hauteur }),

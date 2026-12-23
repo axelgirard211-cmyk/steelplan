@@ -49,28 +49,3 @@ export function contourDuRaidisseur(r: RaidisseurDeNiveau, profondeur: number): 
     { y: -l, z: -d + c },
   ];
 }
-
-/** Une ligne de soudure du raidisseur, dans le repère de sa tôle. */
-export interface BordSoude {
-  readonly sur: 'semelle' | 'ame';
-  readonly a: Pt2;
-  readonly b: Pt2;
-}
-
-/**
- * Les trois bords soudés d'un contour rendu par `contourDuRaidisseur` : un sur
- * chaque semelle, un sur l'âme, entre les coins abattus. Chacun reçoit deux
- * cordons, un sur chaque face de la tôle.
- *
- * La gamme en compte la longueur, le plan y pointe ses symboles et la vue 3D y
- * pose ses cordons : trois lectures d'une même ligne.
- */
-export function bordsSoudes(contour: readonly Pt2[]): readonly BordSoude[] {
-  const [piedCoin, piedLibre, teteLibre, teteCoin, ameHaut, ameBas] = contour;
-  if (!piedCoin || !piedLibre || !teteLibre || !teteCoin || !ameHaut || !ameBas) return [];
-  return [
-    { sur: 'semelle', a: piedCoin, b: piedLibre },
-    { sur: 'semelle', a: teteCoin, b: teteLibre },
-    { sur: 'ame', a: ameBas, b: ameHaut },
-  ];
-}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildProject } from '../../../core/build/buildProject';
-import { contourJarret } from '../../../core/build/jarret';
+import { metalDeLaBarre, metalDeLaTole } from '../../../core/build/connections/enLAir';
 import { volumeDepose } from '../../../core/geometry/weld';
 import type { Vec3 } from '../../../core/math/vec3';
 import { DEFAULT_PROJECT } from '../../../core/model/defaults';
@@ -15,7 +15,7 @@ import { aretesOuvertes } from './fermeture';
  * ajoutée : ils doivent toutes les montrer, à leur place et à leur gorge.
  */
 
-const modeles = [DEFAULT_PROJECT, ...TEMPLATES.map((t) => t.build())].map((p) => ({ p, m: buildProject(p) }));
+const modeles = [DEFAULT_PROJECT, ...TEMPLATES.map((t) => t.build())].map((p) => ({ m: buildProject(p) }));
 
 /** Sommet d'une forme, posé dans le bâtiment. */
 const poser = (o: Pose, x: number, y: number, z: number): Vec3 => ({
@@ -23,7 +23,6 @@ const poser = (o: Pose, x: number, y: number, z: number): Vec3 => ({
   y: o.o.y + o.x.y * x + o.y.y * y + o.z.y * z,
   z: o.o.z + o.x.z * x + o.y.z * y + o.z.z * z,
 });
-const ecart = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
 describe('cordons de soudure', () => {
   it('montrent chaque soudure du modèle, treillis compris', () => {
@@ -64,38 +63,44 @@ describe('cordons de soudure', () => {
     }
   });
 
-  it('se posent au contact des pièces assemblées, dans un repère direct', () => {
-    /*
-     * ⚠ Le cordon d'une tôle fait le tour de la section À L'ABOUT où elle se
-     * trouve : se tromper d'about le poserait six mètres plus loin.
-     */
-    for (const { p, m } of modeles) {
-      const pres = [
-        ...m.plates.map((pl) => ({ o: pl.origin, r: 900 })),
-        ...m.members
-          .filter((b) => b.role === 'attache' || b.role === 'equerre')
-          .map((b) => ({ o: { x: (b.start.x + b.end.x) / 2, y: (b.start.y + b.end.y) / 2, z: (b.start.z + b.end.z) / 2 }, r: 150 })),
-        ...m.haunches.flatMap((h) => {
-          const c = contourJarret(h);
-          return Array.from({ length: 21 }, (_, k) => ({
-            o: {
-              x: c.haut.x + ((c.pointe.x - c.haut.x) * k) / 20,
-              y: c.haut.y + ((c.pointe.y - c.haut.y) * k) / 20,
-              z: c.haut.z + ((c.pointe.z - c.haut.z) * k) / 20,
-            },
-            r: 120,
-          }));
-        }),
-      ];
-      for (const c of cordonsDe(m)) {
-        const { x, y, z } = c.pose;
+  it('sont posés dans un repère direct', () => {
+    for (const { m } of modeles) {
+      for (const { cle, pose } of cordonsDe(m)) {
+        const { x, y, z } = pose;
         const det = x.x * (y.y * z.z - y.z * z.y) - x.y * (y.x * z.z - y.z * z.x) + x.z * (y.x * z.y - y.y * z.x);
-        expect(det, c.cle).toBeCloseTo(1, 9);
-        const s = c.tailler();
-        for (const i of [0, Math.floor(s.positions.length / 6) * 3]) {
-          const q = poser(c.pose, s.positions[i] as number, s.positions[i + 1] as number, s.positions[i + 2] as number);
-          expect(pres.some((r) => ecart(r.o, q) < r.r), `${c.soudures[0]} (${q.x.toFixed(0)}, ${q.y.toFixed(0)}, ${q.z.toFixed(0)})`).toBe(true);
-          expect(q.z).toBeLessThan(p.grid.eaveHeight + 4000);
+        expect(det, cle).toBeCloseTo(1, 9);
+      }
+    }
+  });
+
+  it('touchent les deux pièces qu’ils assemblent', () => {
+    /*
+     * ⚠ Se tromper d'about pose le cordon à l'autre bout de la barre, et se tromper d'aile
+     * au bout de la cornière qui n'est soudée à rien : la platine des consoles et les
+     * équerres d'angle montraient ainsi leur soudure en l'air.
+     *
+     * Restent à part les échantignolles posées sur la tête ouverte d'un poteau, où il n'y a
+     * que l'âme, et sur les deux ailes dressées d'un arbalétrier en cornières.
+     */
+    for (const { m } of modeles) {
+      const barres = new Map(m.members.map((b) => [b.id, b]));
+      const toles = new Map(m.plates.map((pl) => [pl.id, pl]));
+      const gorges = new Map(m.welds.map((w) => [w.id, w.throat]));
+      for (const c of cordonsDe(m)) {
+        const [a, b] = c.entre.map((id) => barres.get(id));
+        if (b?.role === 'attache' && (a?.role === 'poteau' || a?.role === 'membrure-sup')) continue;
+        // Aucun point du bourrelet n'est plus loin du métal que la largeur du bourrelet lui-même.
+        const jeu = 1.7 * (gorges.get(c.soudures[0] as string) as number) + 4;
+        const { positions } = c.tailler();
+        const pas = 3 * Math.max(1, Math.floor(positions.length / 36));
+        for (const id of c.entre) {
+          const [barre, tole] = [barres.get(id), toles.get(id)];
+          const metal = barre ? metalDeLaBarre(barre, jeu) : tole ? metalDeLaTole(tole, jeu) : null;
+          if (!metal) continue; // un jarret : son cordon le suit par construction
+          for (let i = 0; i < positions.length; i += pas) {
+            const q = poser(c.pose, positions[i] as number, positions[i + 1] as number, positions[i + 2] as number);
+            if (!metal(q)) expect.fail(`${c.soudures[0]} loin de ${id} (${[q.x, q.y, q.z].map(Math.round).join(', ')})`);
+          }
         }
       }
     }

@@ -1,4 +1,5 @@
 import { getProfile } from '../../catalog/index';
+import type { Profile } from '../../catalog/types';
 import { squareCut, type Member } from '../../geometry/member';
 import { normalize, sub, v3, EX, EY, type Vec3 } from '../../math/vec3';
 import { buildingLength, frameStations, ridgeHeight, ridgeY, roofNormal, roofZ } from '../../model/grid';
@@ -139,8 +140,27 @@ function auTrusquin(profil: string, z: number, vers: 1 | -1): number {
   return Math.round(z + dos) - dos;
 }
 
-/** Cornière des équerres d'angle : assez courte pour dégager le congé du poteau. */
-export const PROFIL_EQUERRE_ANGLE = 'L 80x80x8';
+/** Cornières des équerres d'angle : la plus courante, les plus grandes, puis les petites pour qui l'âme du poteau est tout près. */
+const PROFILS_EQUERRE_ANGLE = ['L 80x80x8', 'L 100x100x10', 'L 120x120x12', 'L 150x150x15', 'L 200x200x20', 'L 70x70x7', 'L 60x60x6', 'L 50x50x5'] as const;
+/** Ce qu'il faut d'aile sur la semelle du poteau pour y déposer ses cordons (mm). */
+const RECOUVREMENT_EQUERRE = 30;
+
+/**
+ * La première dont l'aile, partie du nu de la lisse, porte franchement sur la semelle du
+ * poteau sans entrer dans le congé de son âme.
+ *
+ * ⚠ Le nu des lisses de pignon s'éloigne avec la hauteur des potelets. Toujours en 80,
+ * l'équerre flottait à côté d'un poteau IPE 400 pour des potelets en IPE 360, et butait
+ * dans son âme pour des potelets en IPE 160.
+ */
+function profilDEquerre(poteau: Profile, appuiPignon: number): string {
+  const [ame, tf] = poteau.shape === 'I' || poteau.shape === 'U' ? [poteau.tw / 2 + poteau.r, poteau.tf] : [0, 0];
+  const possibles = PROFILS_EQUERRE_ANGLE.map((id) => ({ id, aile: getProfile(id).h }))
+    .filter(({ aile }) => appuiPignon - aile >= ame && aile <= poteau.h - 2 * tf)
+    .map(({ id, aile }) => ({ id, recouvre: poteau.b / 2 - (appuiPignon - aile) }));
+  const mieux = possibles.find((x) => x.recouvre >= RECOUVREMENT_EQUERRE) ?? [...possibles].sort((x, y) => y.recouvre - x.recouvre)[0];
+  return mieux?.id ?? 'L 50x50x5';
+}
 
 /**
  * Hauteur de l'équerre qui reçoit une lisse au pignon ouest (0) ou est (1), et son milieu
@@ -179,7 +199,8 @@ function equerreDAngle(
   id: string,
 ): Member {
   const prPoteau = getProfile(p.frame.distinctGableFrame ? p.frame.gableColumnProfile : p.frame.columnProfile);
-  const pr = getProfile(PROFIL_EQUERRE_ANGLE);
+  const profil = profilDEquerre(prPoteau, appuiPignon);
+  const pr = getProfile(profil);
   const { longueur, milieu } = equerreDeLisse(p, profilLisse, xPignon === 0 ? 0 : 1);
   const sx = xPignon === 0 ? -1 : 1; // côté extérieur du pignon
   const sy = yAngle === 0 ? 1 : -1; // vers l'intérieur du bâtiment
@@ -199,7 +220,7 @@ function equerreDAngle(
   return barre(
     id,
     'equerre',
-    PROFIL_EQUERRE_ANGLE,
+    profil,
     p.secondary.rails.grade,
     v3(axe.x, axe.y, zMilieu - (sz * longueur) / 2),
     v3(axe.x, axe.y, zMilieu + (sz * longueur) / 2),

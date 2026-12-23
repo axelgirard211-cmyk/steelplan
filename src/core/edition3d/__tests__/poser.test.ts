@@ -11,6 +11,7 @@ import { DEFAULT_PROJECT as D } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
 import { boutVisible } from '../barres';
 import type { Retouche } from '../carnet';
+import { copier } from '../copier';
 import { effacer } from '../effacer';
 import { translation } from '../mouvement';
 import { deplacer } from '../mouvoir';
@@ -147,6 +148,35 @@ describe('souder', () => {
     expect(distance(piece(n.plates, tole).origin, piece(m.plates, tole).origin)).toBeLessThan(0.01);
     const x = buildProject(avec(q2, deplacer(q2, n, [id], translation(v3(0, 0, 700)))));
     expect(piece(x.plates, tole).origin.z - piece(n.plates, tole).origin.z).toBeCloseTo(700, 2);
+  });
+
+  it('se moque de l’ordre des deux clics : c’est la tôle qu’on soude sur la barre', () => {
+    const { p, id } = barreSeule();
+    const tole = oreille(p, buildProject(p));
+    const q = derniere;
+    const m = buildProject(q);
+    const propose = cordonProbable(m, id, tole);
+    expect(cordonProbable(m, tole, id)).toEqual(propose);
+    if (!propose) throw new Error('pas de cordon');
+    // Debout contre l'âme, un cordon de chaque côté : et non le tour de la barre.
+    expect(propose).toMatchObject({ type: 'angle-double', longueur: 200 });
+    const r = souder(q, m, { ...propose, entre: [tole, id], continu: true });
+    if (!r) throw new Error('refusé');
+    const n = buildProject(avec(q, r.retouche));
+    expect(piece(n.plates, tole).porteur).toBe(id);
+    expect(piece(n.welds, r.cordon).between).toEqual([id, tole]);
+  });
+
+  it('ne soude pas sur le tour de la barre une platine recopiée en son milieu', () => {
+    const { ax } = memberFrame(piece(M.members, '2-TG'));
+    const n = buildProject(avec(D, copier(D, M, ['2-PG-PLA'], [translation(scale(ax, 3000))])));
+    const [copie, ...autres] = n.plates.filter((x) => x.id.startsWith('TOLE-'));
+    if (!copie || autres.length > 0) throw new Error('une copie, et une seule');
+    const siens = n.welds.filter((w) => w.between[1] === copie.id);
+    expect(siens.map((w) => w.id)).toEqual([`${copie.id}-SO`]);
+    expect(distance(siens[0]?.at ?? v3(0, 0, 0), copie.origin)).toBeLessThan(600);
+    // Au bout de la barre, elle garde les trois cordons d'une platine : deux semelles et l'âme.
+    expect(M.welds.filter((w) => w.between[1] === '2-PG-PLA' && w.between[0] === '2-TG')).toHaveLength(3);
   });
 
   it('dépose un cordon de plus entre deux pièces du générateur', () => {

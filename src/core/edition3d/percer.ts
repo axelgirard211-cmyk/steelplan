@@ -1,6 +1,7 @@
 import { getProfile } from '../catalog/index';
 import type { Hole } from '../geometry/holes';
 import { memberFrame, sectionPointAt, type Member } from '../geometry/member';
+import { contient } from '../geometry/polygone';
 import { sectionOutline, type Pt2 } from '../geometry/section';
 import { add, dot, length, normalize, scale, sub, type Vec3 } from '../math/vec3';
 import type { ProjectParams } from '../model/project';
@@ -10,7 +11,6 @@ import { longueurAxe, plateFrame } from '../build/connections/geom';
 import type { Plate, StructuralModel } from '../build/types';
 import { Carnet, micron, type Retouche } from './carnet';
 import { trouDeLaMain } from './recopie';
-import { dansLeContour } from './tracer';
 
 /**
  * PERCER, et reprendre les trous : les déplacer, changer leur diamètre, les
@@ -100,7 +100,7 @@ function paroiDeTole(c: Carnet, pl: Plate, point: Vec3, n: Vec3, d: number): Par
   if (Math.abs(dot(n, normale)) < 0.9998) return [];
   const q = sub(point, pl.origin);
   const at = { y: micron(dot(q, u)), z: micron(dot(q, v)) };
-  if (!dansLeContour(at, pl.outline)) return [];
+  if (!contient(pl.outline, at)) return [];
   const t = -dot(q, normale) * Math.sign(dot(n, normale));
   return [
     {

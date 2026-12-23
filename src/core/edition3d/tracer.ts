@@ -1,5 +1,6 @@
 import type { SteelGradeId } from '../catalog/types';
 import type { MemberRole } from '../geometry/member';
+import { contient } from '../geometry/polygone';
 import { polygonArea, type Pt2 } from '../geometry/section';
 import type { WeldType } from '../geometry/weld';
 import { add, cross, distance, dot, normalize, scale, sub, type Vec3 } from '../math/vec3';
@@ -128,11 +129,11 @@ export function redessiner(p: ProjectParams, m: StructuralModel, id: string, con
   const c = new Carnet(p);
   const libre = c.toles.lire(id);
   if (libre) {
-    c.toles.poser(id, { ...libre, contour: net, trous: libre.trous.filter((h) => dansLeContour(h.at, net)) });
+    c.toles.poser(id, { ...libre, contour: net, trous: libre.trous.filter((h) => contient(net, h.at)) });
     return c.rendre();
   }
   c.completer('toles', id, { contour: net });
-  const perdus = pl.holes.filter((h) => !dansLeContour(h.at, net)).map(placeDansLaTole);
+  const perdus = pl.holes.filter((h) => !contient(net, h.at)).map(placeDansLaTole);
   if (perdus.length > 0) {
     const r = c.lire('trousDeTole', id) ?? { rebouches: [], ajoutes: [] };
     const deLaMain = new Set(r.ajoutes.map(placeDansLaTole));
@@ -163,15 +164,6 @@ export function contourRogne(pl: Plate, face: Face, garder: Vec3): Pt2[] | null 
   const g = sub(garder, pl.origin);
   const cote = dot(g, u) * ny + dot(g, v) * nz <= c ? 1 : -1;
   return couperDemiPlan(pl.outline, { y: ny * cote, z: nz * cote }, c * cote);
-}
-
-export function dansLeContour(q: Pt2, poly: readonly Pt2[]): boolean {
-  let oui = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [a, b] = [poly[i] as Pt2, poly[j] as Pt2];
-    if (a.z > q.z !== b.z > q.z && q.y < ((b.y - a.y) * (q.z - a.z)) / (b.z - a.z) + a.y) oui = !oui;
-  }
-  return oui;
 }
 
 /* ------------------------------------------------------------------ */

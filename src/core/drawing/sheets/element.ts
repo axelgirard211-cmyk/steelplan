@@ -18,7 +18,7 @@ import { aLEndroit } from '../../geometry/retournements';
 import type { Weld } from '../../geometry/weld';
 import { dot, sub, type Vec3 } from '../../math/vec3';
 import { plateFrame } from '../../build/connections/geom';
-import { fenteDuPlat } from '../../build/connections/contreventement';
+import { engageDansSonTube, fenteDuPlat } from '../../build/connections/contreventement';
 
 /**
  * L'ÉLÉMENT À FABRIQUER : une pièce complète, telle qu'elle quitte l'atelier.
@@ -235,7 +235,7 @@ export function implantations(e: ElementFabrication): Implantation[] {
        * est engagé DANS l'about fendu, et en dépasse. Son centre tombe hors de la
        * barre, et la gamme l'annonçait « à −8 mm de l'about origine ».
        */
-      if (pl.kind === 'plat-tube') {
+      if (pl.kind === 'plat-tube' && engageDansSonTube(e.membre, pl)) {
         const fd = fenteDuPlat(e.membre, pl);
         return { pl, s, depuisAbout: 0, about: fd.about, fente: { longueur: fd.longueur, saillie: fd.saillie } };
       }

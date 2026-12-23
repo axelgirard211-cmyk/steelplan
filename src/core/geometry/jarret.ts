@@ -1,4 +1,4 @@
-import { getProfile } from '../catalog/index';
+import { findProfile, getProfile } from '../catalog/index';
 import { rad2deg } from '../math/tolerance';
 import { add, dot, length, normalize, scale, sub, type Vec3 } from '../math/vec3';
 
@@ -97,6 +97,9 @@ export function anglesDuJarret(c: JarretCouche): { readonly racine: number; read
     pointe: rad2deg(Math.atan2(c.hauteur, c.semelle - c.avance)),
   };
 }
+
+/** Un jarret garde du profil une semelle et l'âme qui la borde : il ne se taille que dans un I. */
+export const donneUnJarret = (profileId: string): boolean => findProfile(profileId)?.shape === 'I';
 
 /**
  * Le jarret sort-il du profil de sa traverse ? Il en garde une semelle et ce qu'il y

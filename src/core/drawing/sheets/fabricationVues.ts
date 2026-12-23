@@ -24,7 +24,7 @@ import { etendue, interetsDeLaBarre } from './debit';
 import { ordonnees, type Coupe, type PlanDeVues } from './coupes';
 import { bulleRepere, rayonDeBulle } from '../dimension';
 import { contourDansBarre, implantations, type ElementFabrication } from './element';
-import { fenteDuPlat } from '../../build/connections/contreventement';
+import { engageDansSonTube, fenteDuPlat } from '../../build/connections/contreventement';
 
 /**
  * VUES DE L'ÉLÉMENT ASSEMBLÉ — ce que l'assembleur pointe et soude.
@@ -90,9 +90,9 @@ export function dessinerVuesAssemblage(
    * trait de coupe sous elle, réservait la même place que la vue de face. Un
    * demi-millimètre manquait à huit traverses, dessinées au 1:50 au lieu du 1:20.
    */
-  const platsDeTube = e.toles.some((x) => x.kind === 'plat-tube');
+  const platsDeTube = e.toles.filter((x) => x.kind === 'plat-tube' && engageDansSonTube(m, x));
   const sousLaVue = (face: Face): number =>
-    face !== 'v' ? SOUS_LA_VUE : platsDeTube ? SOUS_LES_PLATS : coupes.length > 0 ? SOUS_LES_COUPES : SOUS_LA_VUE;
+    face !== 'v' ? SOUS_LA_VUE : platsDeTube.length > 0 ? SOUS_LES_PLATS : coupes.length > 0 ? SOUS_LES_COUPES : SOUS_LA_VUE;
   /*
    * Ce qui se cote sous chaque vue : tôles intermédiaires et pointe de jarret en vue
    * de face, pièces soudées en vue de dessus quand il y en a une. ⚠ Une console de
@@ -102,7 +102,7 @@ export function dessinerVuesAssemblage(
   const soudees = new Set(e.pieces.map((x) => x.id));
   const aCoter = (face: Face): AccessoireRepere[] =>
     accessoires.filter((a) => a.sCote !== null && ((face === 'o') === soudees.has(a.id) || (face === 'v' && !plan.dessus)));
-  const valeurs = (face: Face): number => (aCoter(face).length > 0 || (face === 'v' && platsDeTube) ? VALEURS : SANS_VALEUR);
+  const valeurs = (face: Face): number => (aCoter(face).length > 0 || (face === 'v' && platsDeTube.length > 0) ? VALEURS : SANS_VALEUR);
   const parVue =
     zone.max.y -
     zone.min.y -
@@ -171,7 +171,7 @@ export function dessinerVuesAssemblage(
        * Plat engagé dans un tube : ce que l'assembleur règle avant de pointer —
        * la saillie hors de l'about, les trous, la longueur engagée dans la fente.
        */
-      for (const pl of e.toles.filter((x) => x.kind === 'plat-tube')) {
+      for (const pl of platsDeTube) {
         const fd = fenteDuPlat(m, pl);
         const pts = contourDansBarre(pl, f, m.start);
         const zBord = Math.min(...pts.map((q) => q.z));

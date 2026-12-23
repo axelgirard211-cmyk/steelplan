@@ -1,15 +1,15 @@
 import { getProfile } from '../../catalog/index';
 import { fibreAbscissa, memberFrame, sectionPointAt, type Member } from '../../geometry/member';
-import { bordsSoudes } from '../../geometry/raidisseur';
-import type { Pt2 } from '../../geometry/section';
-import { cordonsDePlatine, gorgeUsuelle, weld, type Weld } from '../../geometry/weld';
-import { add, cross, dot, length, scale, sub, type Vec3 } from '../../math/vec3';
+import { cordonsDePlatine, gorgeUsuelle, weld, type Weld, type WeldType } from '../../geometry/weld';
+import { add, cross, distance, dot, length, scale, sub, v3, type Vec3 } from '../../math/vec3';
 import type { ProjectParams } from '../../model/project';
+import { estAjoutee } from '../../model/retouches3d';
 import { epaisseurParoi } from '../bolts';
 import { contourJarret } from '../jarret';
 import type { Haunch, Plate } from '../types';
+import { appuiEntre, boutDuCote, coiffe, dessusDeSection, estTole, surLaCoupe, type PieceSoudee, type RiveSoudee } from './appuis';
 import { cordonsDAttache } from './chevetres';
-import { fenteDuPlat, longueurSoudeeDuGousset } from './contreventement';
+import { engageDansSonTube, fenteDuPlat } from './contreventement';
 
 /**
  * CORDONS DE SOUDURE : gorge, longueur et point d'amorce de chacun.
@@ -46,6 +46,10 @@ export function souduresDesToles(p: ProjectParams, plates: readonly Plate[], par
     const piece = pl.porteur ? parId.get(pl.porteur) : undefined;
     if (!piece) continue;
     const profil = getProfile(piece.profileId);
+    if (pl.kind === 'libre' || !aSaPlace(pl, piece)) {
+      out.push(soudureDUneToleLibre(pl, piece));
+      continue;
+    }
     if (pl.kind === 'gousset-cv' || pl.kind === 'plat-tube') {
       out.push(...souduresDeContreventement(pl, piece));
       continue;
@@ -73,10 +77,6 @@ export function souduresDesToles(p: ProjectParams, plates: readonly Plate[], par
     }
     if (pl.kind === 'raidisseur') {
       out.push(...souduresDeRaidisseur(p, pl, piece));
-      continue;
-    }
-    if (pl.kind === 'libre') {
-      out.push(soudureDUneToleLibre(pl, piece));
       continue;
     }
     // Platine d'about d'une traverse ou d'une console en I : semelles et âme,
@@ -114,72 +114,60 @@ export function souduresDesToles(p: ProjectParams, plates: readonly Plate[], par
   return out;
 }
 
+/**
+ * La tôle est-elle, sur sa barre, là où sa nature la suppose ? ⚠ Recopiée à la main au
+ * milieu d'une traverse, une platine d'about recevait encore les trois cordons de
+ * l'about, cinq mètres plus loin.
+ */
+export function aSaPlace(pl: Plate, piece: Member): boolean {
+  if (pl.kind === 'attache-lisse') return cordonsDAttache(pl, piece).longueur > 1;
+  if (pl.kind === 'plat-tube') return engageDansSonTube(piece, pl);
+  if (!estAjoutee(pl.id) || (pl.kind !== 'platine-about' && pl.kind !== 'platine-pied')) return true;
+  return coiffe(piece, pl) !== null;
+}
+
 const milieu = (a: Vec3, b: Vec3): Vec3 => scale(add(a, b), 0.5);
 
-/**
- * Cordon d'une tôle posée à la main sur une barre. À PLAT sur une de ses faces,
- * elle est soudée sur son pourtour ; en BOUT, sur celui du profil qu'elle coiffe ;
- * debout, par un angle double le long du bord qui touche la barre.
- */
+/** Cordon d'une tôle posée à la main sur une barre. */
 export function soudureDUneToleLibre(pl: Plate, piece: Member): Weld {
   const profil = getProfile(piece.profileId);
-  const f = memberFrame(piece);
-  const n = cross(pl.u, pl.v);
-  const d = sub(pl.origin, piece.start);
-  const contre = (axe: Vec3, demis: readonly number[]): boolean =>
-    Math.abs(dot(n, axe)) > 0.95 && demis.some((e) => Math.abs(Math.abs(dot(d, axe)) - e - pl.thickness / 2) < 3);
-  const ame = profil.shape === 'I' ? [profil.tw / 2, profil.b / 2] : [profil.b / 2];
-  const aPlat = contre(f.az, [profil.h / 2]) || contre(f.ay, ame);
-  const gorge = gorgeUsuelle(paroiMini(profil), pl.thickness);
-  if (contreUnAbout(piece, pl)) {
-    return weld(`${pl.id}-SO`, 'angle', gorge, profil.perimeter, [piece.id, pl.id], surLAbout(piece, pl, profil.h / 2), `tôle soudée en bout de ${profil.id}`, { pourtour: true });
-  }
-  const cotes = pl.outline.map((a, i) => [a, pl.outline[(i + 1) % pl.outline.length] as Pt2] as const);
-  const long = ([a, b]: readonly [Pt2, Pt2]): number => Math.hypot(b.y - a.y, b.z - a.z);
-  if (aPlat) {
-    const l = cotes.reduce((t, c) => t + long(c), 0);
-    const premier = cotes[0] as readonly [Pt2, Pt2];
-    return weld(`${pl.id}-SO`, 'angle', gorge, l, [piece.id, pl.id], pointDeLaTole(pl, { y: (premier[0].y + premier[1].y) / 2, z: (premier[0].z + premier[1].z) / 2 }), `tôle soudée à plat sur ${profil.id}`, { pourtour: true });
-  }
-  // Le bord en contact : celui dont le milieu est le plus près de l'axe de la barre.
-  const bord = cotes
-    .map((c) => {
-      const at = pointDeLaTole(pl, { y: (c[0].y + c[1].y) / 2, z: (c[0].z + c[1].z) / 2 });
-      const r = sub(at, piece.start);
-      return { l: long(c), at, ecart: length(sub(r, scale(f.ax, dot(r, f.ax)))) };
-    })
-    .filter((c) => c.l > 1)
-    .sort((a, b) => a.ecart - b.ecart || b.l - a.l)[0];
-  return weld(`${pl.id}-SO`, 'angle-double', gorge, bord?.l ?? 0, [piece.id, pl.id], bord?.at ?? pl.origin, `tôle soudée sur ${profil.id}`);
+  const c = cordonEntre(piece, pl);
+  return weld(`${pl.id}-SO`, c.type, gorgeUsuelle(paroiMini(profil), pl.thickness), c.longueur, [piece.id, pl.id], c.at, `tôle soudée ${c.pose} ${profil.id}`, { pourtour: c.pourtour });
 }
 
-/** La tôle coiffe-t-elle un bout de cette barre, à plat contre sa coupe ? */
-function contreUnAbout(m: Member, pl: Plate): boolean {
-  const f = memberFrame(m);
-  const n = cross(pl.u, pl.v);
-  const cz = dot(sub(pl.origin, m.start), f.az);
-  const cy = dot(sub(pl.origin, m.start), f.ay);
-  const profil = getProfile(m.profileId);
-  if (Math.abs(cy) > profil.b / 2 || Math.abs(cz) > profil.h / 2) return false;
-  return [m.cutStart, m.cutEnd].some((c) => Math.abs(dot(n, c.normal)) > 0.9998 && Math.abs(Math.abs(dot(sub(pl.origin, c.point), c.normal)) - pl.thickness / 2) < 3);
+export interface CordonDAppui {
+  readonly type: WeldType;
+  readonly longueur: number;
+  readonly at: Vec3;
+  readonly pourtour: boolean;
+  readonly pose: 'en bout de' | 'à plat sur' | 'sur';
 }
 
-/** Point d'une tôle donné dans son repère local. */
-const pointDeLaTole = (pl: Plate, q: Pt2): Vec3 => add(pl.origin, add(scale(pl.u, q.y), scale(pl.v, q.z)));
-
-/** Milieu du bord soudé d'un gousset : celui qu'il pose sur la pièce porteuse (z = 0). */
-function milieuDuBordSoude(pl: Plate): Vec3 {
-  const ys = pl.outline.filter((q) => Math.abs(q.z) < 0.5).map((q) => q.y);
-  return ys.length > 0 ? pointDeLaTole(pl, { y: (Math.min(...ys) + Math.max(...ys)) / 2, z: 0 }) : pl.origin;
+/**
+ * Le cordon que demandent deux pièces là où elles se touchent : autour du profil pour un
+ * about, sur le pourtour de ce qui est à plat, et de chaque côté d'une tôle debout.
+ */
+export function cordonEntre(porteuse: PieceSoudee, soudee: PieceSoudee): CordonDAppui {
+  const { tour, rives, bords } = appuiEntre(porteuse, soudee);
+  if (tour) {
+    const { barre, bout } = tour;
+    const at = surLaCoupe(barre, bout, dessusDeSection(barre.profileId));
+    return { type: 'angle', longueur: getProfile(barre.profileId).perimeter, at, pourtour: true, pose: 'en bout de' };
+  }
+  const plat = rives.length > 0;
+  const lignes = plat ? rives : bords;
+  const [long] = [...lignes].sort((x, y) => distance(y.a, y.b) - distance(x.a, x.b));
+  return {
+    type: plat ? 'angle' : 'angle-double',
+    longueur: lignes.reduce((t, l) => t + distance(l.a, l.b), 0),
+    at: long ? milieu(long.a, long.b) : estTole(soudee) ? soudee.origin : v3(0, 0, 0),
+    pourtour: plat,
+    pose: plat ? 'à plat sur' : 'sur',
+  };
 }
 
 /** Point de l'about de `m` contre sa platine, à la hauteur `z` de sa section. */
-function surLAbout(m: Member, pl: Plate, z: number): Vec3 {
-  const f = memberFrame(m);
-  const auDebut = length(sub(m.start, pl.origin)) < length(sub(m.end, pl.origin));
-  const q = { y: 0, z };
-  return sectionPointAt(f, m.start, fibreAbscissa(f, m.start, auDebut ? m.cutStart : m.cutEnd, q), q);
-}
+const surLAbout = (m: Member, pl: Plate, z: number): Vec3 => surLaCoupe(m, boutDuCote(m, pl.origin), { y: 0, z });
 
 /**
  * Cordons d'un raidisseur : deux angles sur chaque semelle, deux le long de
@@ -187,25 +175,31 @@ function surLAbout(m: Member, pl: Plate, z: number): Vec3 {
  *
  * ⚠ La gorge sur semelle est celle que compte la vérification du genou : c'est là
  * que la tôle reçoit la poussée du jarret. L'âme, plus mince, a la sienne.
+ *
+ * Recoupé à la main, il peut ne plus tenir qu'à l'âme, ou qu'à une semelle : il n'est
+ * soudé que là où il touche.
  */
-function souduresDeRaidisseur(p: ProjectParams, pl: Plate, poteau: Member): Weld[] {
-  const profil = getProfile(poteau.profileId);
-  if (profil.shape !== 'I') return [];
-  const pieces = [poteau.id, pl.id] as const;
-  const cordon = (cle: string, sur: 'semelle' | 'ame', paroi: number, libelle: string): Weld => {
-    const bords = bordsSoudes(pl.outline).filter((b) => b.sur === sur);
-    const longueur = bords.reduce((t, b) => t + Math.hypot(b.b.y - b.a.y, b.b.z - b.a.z), 0);
-    // Le symbole pointe côté travée, là où le jarret pousse.
-    const milieux = bords.map((b) => milieu(pointDeLaTole(pl, b.a), pointDeLaTole(pl, b.b)));
-    const versTravee = poteau.start.y < p.grid.span / 2 ? 1 : -1;
-    const at = milieux.reduce((x, q) => (versTravee * (q.y - x.y) > 0 ? q : x));
-    return weld(`${pl.id}-${cle}`, 'angle-double', gorgeUsuelle(pl.thickness, paroi), longueur, pieces, at, libelle, {
-      lieu: sur === 'ame' ? 'ame' : 'semelles',
-    });
+function souduresDeRaidisseur(p: ProjectParams, pl: Plate, porteur: Member): Weld[] {
+  const profil = getProfile(porteur.profileId);
+  const { bords } = appuiEntre(porteur, pl);
+  const surLesSemelles = bords.filter((b) => b.sur === 'semelle');
+  const surLAme = bords.filter((b) => b.sur === 'ame');
+  if (profil.shape !== 'I' || surLesSemelles.length + surLAme.length === 0) return [soudureDUneToleLibre(pl, porteur)];
+
+  // Le symbole pointe côté travée, là où le jarret pousse.
+  const versTravee = porteur.start.y < p.grid.span / 2 ? 1 : -1;
+  const cordon = (cle: string, sur: typeof bords, paroi: number, lieu: 'semelles' | 'ame', libelle: string): Weld[] => {
+    const [premier, ...autres] = sur.map((b) => milieu(b.a, b.b));
+    if (!premier) return [];
+    const at = autres.reduce((x, q) => (versTravee * (q.y - x.y) > 0 ? q : x), premier);
+    const longueur = sur.reduce((t, b) => t + distance(b.a, b.b), 0);
+    return [weld(`${pl.id}-${cle}`, 'angle-double', gorgeUsuelle(pl.thickness, paroi), longueur, [porteur.id, pl.id], at, `raidisseur soudé sur ${libelle} de ${profil.id}`, { lieu })];
   };
+  // D'une semelle à l'autre, la tôle s'en va dans des sens opposés.
+  const deux = surLesSemelles.some((b) => dot(b.monte, (surLesSemelles[0] as (typeof bords)[number]).monte) < 0);
   return [
-    cordon('SS', 'semelle', profil.tf, `raidisseur soudé sur les deux semelles de ${profil.id}`),
-    cordon('SA', 'ame', profil.tw, `raidisseur soudé sur l’âme de ${profil.id}`),
+    ...cordon('SS', surLesSemelles, profil.tf, 'semelles', deux ? 'les deux semelles' : 'une semelle'),
+    ...cordon('SA', surLAme, profil.tw, 'ame', 'l’âme'),
   ];
 }
 
@@ -225,17 +219,8 @@ function souduresDeContreventement(pl: Plate, piece: Member): Weld[] {
     const normale = cross(pl.u, pl.v);
     const surAme = Math.abs(dot(normale, f.az)) > 0.9;
     const paroi = epaisseurParoi(profil, { through: surAme ? 'y' : 'z' });
-    return [
-      weld(
-        `${pl.id}-SO`,
-        'angle-double',
-        gorgeUsuelle(paroi, pl.thickness),
-        longueurSoudeeDuGousset(pl),
-        [piece.id, pl.id],
-        milieuDuBordSoude(pl),
-        `gousset de contreventement soudé sur ${profil.id}`,
-      ),
-    ];
+    const c = cordonEntre(piece, pl);
+    return [weld(`${pl.id}-SO`, c.type, gorgeUsuelle(paroi, pl.thickness), c.longueur, [piece.id, pl.id], c.at, `gousset de contreventement soudé sur ${profil.id}`)];
   }
   const fente = fenteDuPlat(piece, pl);
   const f = memberFrame(piece);
@@ -271,13 +256,14 @@ function soudureDeTete(pl: Plate, traverse: Member, plates: readonly Plate[]): W
   );
   const profil = getProfile(traverse.profileId);
   const paroi = sous ? sous.thickness : epaisseurParoi(profil, { through: 'z' });
+  const c = cordonEntre(sous ?? traverse, pl);
   return weld(
     `${pl.id}-SO`,
-    'angle-double',
+    c.type,
     gorgeUsuelle(paroi, pl.thickness),
-    longueurSoudeeDuGousset(pl),
-    [sous ? sous.id : traverse.id, pl.id],
-    milieuDuBordSoude(pl),
+    c.longueur,
+    [(sous ?? traverse).id, pl.id],
+    c.at,
     sous ? 'gousset de tête soudé sous la platine de faîtage' : `gousset de tête soudé sous ${profil.id}`,
   );
 }
@@ -338,7 +324,32 @@ export function souduresDesJarrets(
   return out;
 }
 
-/** L'aile dressée de l'échantignolle est soudée sur la semelle haute du porteur. */
+/**
+ * Les deux brins qui tiennent une cornière d'attache : de part et d'autre du chant de l'aile
+ * dressée, pour une échantignolle ; au bout de l'aile couchée et le long de la rive de
+ * semelle qu'elle déborde, pour une équerre de lisse.
+ *
+ * ⚠ L'équerre se soude À PLAT : prise pour une échantignolle, ses cordons couraient au bout
+ * de l'aile où se boulonne la lisse, à quatre-vingts millimètres de la semelle.
+ *
+ * Aucun quand la main l'a écartée de son poteau, ou en a fait un autre profil.
+ */
+export function brinsDAttache(piece: Member, hote: Member): readonly RiveSoudee[] {
+  const profil = getProfile(piece.profileId);
+  const f = memberFrame(piece);
+  if (piece.role === 'attache' && profil.shape === 'L') {
+    // L'aile dressée est à y = −cy (dos) … −cy + t, son chant en z = a − cz.
+    const l = distance(piece.start, piece.end);
+    const sens = piece.mirrored ? -1 : 1;
+    return [0, profil.t].map((e, i): RiveSoudee => {
+      const q = { y: sens * (e - profil.cy), z: profil.a - profil.cz };
+      return { a: sectionPointAt(f, piece.start, 0, q), b: sectionPointAt(f, piece.start, l, q), dehors: scale(f.ay, i === 0 ? -sens : sens), monte: scale(f.az, -1) };
+    });
+  }
+  return appuiEntre(hote, piece).rives.filter((r) => Math.abs(dot(sub(r.b, r.a), f.ax)) > 0.99 * distance(r.a, r.b));
+}
+
+/** Une échantignolle est soudée sur la semelle haute de sa traverse, une équerre de lisse dans celle de son poteau. */
 export function souduresDesAttaches(
   members: readonly Member[],
   porteurs: ReadonlyMap<string, string>,
@@ -348,6 +359,7 @@ export function souduresDesAttaches(
   for (const at of members.filter((m) => m.role === 'attache' || m.role === 'equerre')) {
     const hote = parId.get(porteurs.get(at.id) ?? '');
     if (!hote) continue;
+    const [brin] = brinsDAttache(at, hote);
     out.push(
       weld(
         `${at.id}-SO`,
@@ -355,7 +367,7 @@ export function souduresDesAttaches(
         gorgeUsuelle(paroiMini(getProfile(at.profileId)), paroiMini(getProfile(hote.profileId))),
         length(sub(at.end, at.start)),
         [hote.id, at.id],
-        scale(add(at.start, at.end), 0.5),
+        brin ? milieu(brin.a, brin.b) : cordonEntre(hote, at).at,
         at.role === 'equerre'
           ? `équerre de lisse soudée dans ${getProfile(hote.profileId).id}`
           : 'échantignolle soudée sur la semelle supérieure',

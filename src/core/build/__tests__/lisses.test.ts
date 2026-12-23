@@ -58,6 +58,39 @@ describe('attaches de lisses', () => {
     });
   }
 
+  it.each([
+    ['IPE 160', 'IPE 330', 'L 50x50x5'],
+    ['IPE 160', 'IPE 400', 'L 60x60x6'],
+    ['IPE 200', 'IPE 400', 'L 70x70x7'],
+    ['IPE 240', 'IPE 400', 'L 80x80x8'],
+    ['IPE 360', 'IPE 400', 'L 120x120x12'],
+    ['IPE 450', 'IPE 360', 'L 200x200x20'],
+  ])('potelets en %s, poteaux en %s : l’équerre d’angle, en %s, porte sur la semelle sans entrer dans l’âme', (potelet, poteau, cornier) => {
+    // ⚠ Le nu des lisses s'éloigne avec les potelets : toujours en 80, l'équerre flottait à côté du poteau, ou entrait dans son âme.
+    const { frame, secondary } = DEFAULT_PROJECT;
+    const m = buildProject({ ...DEFAULT_PROJECT, frame: { ...frame, columnProfile: poteau }, secondary: { ...secondary, gablePosts: { ...secondary.gablePosts, profile: potelet } } });
+    const equerres = m.members.filter((x) => x.role === 'equerre');
+    expect(new Set(equerres.map((x) => x.profileId))).toEqual(new Set([cornier]));
+    const [pr, l] = [getProfile(poteau), getProfile(cornier)];
+    if (pr.shape !== 'I' || l.shape !== 'L') throw new Error('profils');
+    for (const e of equerres) {
+      const po = m.members.find((x) => x.id === m.welds.find((w) => w.between[1] === e.id)?.between[0]);
+      if (!po) throw new Error(`${e.id} sans poteau`);
+      const [f, g] = [memberFrame(po), memberFrame(e)];
+      // L'aile couchée sur la semelle, en largeur du poteau : du dos de la cornière à son chant.
+      const ys = [-l.cy, l.a - l.cy].map((y) => dot(sub(sectionPointAt(g, e.start, 0, { y, z: 0 }), po.start), f.ay)).map(Math.abs);
+      const recouvre = pr.b / 2 - Math.min(...ys);
+      expect(recouvre, e.id).toBeGreaterThanOrEqual(30);
+      expect(Math.min(...ys), e.id).toBeGreaterThan(pr.tw / 2 + pr.r);
+      // Et ses boulons restent posables : le trou dans l'aile, la rondelle sur son plat.
+      for (const h of e.holes) {
+        const duTalon = l.cz + h.at.z;
+        expect(duTalon - rayonDeRondelle({ d: 12, cls: '8.8' }), e.id).toBeGreaterThanOrEqual(l.t + l.r - 0.5);
+        expect(l.a - duTalon, e.id).toBeGreaterThanOrEqual(minEdgeDistance({ d: 12, cls: '8.8' }) - 0.5);
+      }
+    }
+  });
+
   it('assoit les boulons d’équerre sur le plat de la cornière, hors du congé', () => {
     for (const d of [12, 16] as const) {
       const p = lissesEn('UPE 160', d);

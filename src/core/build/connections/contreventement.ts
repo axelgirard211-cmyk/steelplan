@@ -355,32 +355,45 @@ const POSE: Readonly<Record<TypeDAppui, string>> = {
   'sous-aile': 'boulonné sous l’aile couchée de l’arbalétrier',
 };
 
-/** Longueur du cordon d'un gousset : son bord posé sur la pièce porteuse (z = 0). */
-export function longueurSoudeeDuGousset(pl: Plate): number {
-  const ys = pl.outline.filter((q) => Math.abs(q.z) < 0.5).map((q) => q.y);
-  return ys.length >= 2 ? Math.max(...ys) - Math.min(...ys) : 0;
-}
-
 /**
  * Engagement d'un plat dans son tube : à quel about, sur quelle longueur — celle
  * de la fente et des cordons —, et de combien il en dépasse.
+ *
+ * ⚠ Lu entre les parois du tube : un coin du plat tiré à la main dix mètres à côté ne
+ * fend pas le tube sur dix mètres.
  */
 export function fenteDuPlat(
   tube: Member,
   pl: Plate,
 ): { about: 'origine' | 'extremite'; longueur: number; saillie: number } {
   const f = memberFrame(tube);
-  const s = pl.outline.map((q) =>
-    dot(sub(add(pl.origin, add(scale(pl.u, q.y), scale(pl.v, q.z))), tube.start), f.ax),
-  );
+  const travers = traversDeFente(tube, pl);
+  const demi = getProfile(tube.profileId).h / 2;
+  const contour = pl.outline.map((q): Pt2 => {
+    const d = sub(add(pl.origin, add(scale(pl.u, q.y), scale(pl.v, q.z))), tube.start);
+    return { y: dot(d, f.ax), z: dot(d, travers) };
+  });
+  const s = couperDemiPlan(couperDemiPlan(contour, { y: 0, z: 1 }, demi), { y: 0, z: -1 }, demi).map((q) => q.y);
+  if (s.length === 0) return { about: 'origine', longueur: 0, saillie: 0 };
   const sMin = Math.min(...s);
   const sMax = Math.max(...s);
   const axe = { y: 0, z: 0 };
   const s0 = fibreAbscissa(f, tube.start, tube.cutStart, axe);
   const s1 = fibreAbscissa(f, tube.start, tube.cutEnd, axe);
   return sMin < s0 + 1e-6
-    ? { about: 'origine', longueur: sMax - s0, saillie: s0 - sMin }
+    ? { about: 'origine', longueur: Math.min(sMax, s1) - s0, saillie: s0 - sMin }
     : { about: 'extremite', longueur: s1 - sMin, saillie: sMax - s1 };
+}
+
+/** D'une lèvre de la fente à l'autre : dans le plan du plat, d'équerre sur l'axe du tube. */
+export function traversDeFente(tube: Member, pl: Plate): Vec3 {
+  return normalize(cross(cross(pl.u, pl.v), memberFrame(tube).ax));
+}
+
+/** Le plat entre-t-il dans un bout du tube, en laissant dehors de quoi le boulonner ? Tiré à la main hors du tube, ou tout entier dedans, il n'y demande plus de fente. */
+export function engageDansSonTube(tube: Member, pl: Plate): boolean {
+  const f = fenteDuPlat(tube, pl);
+  return f.longueur > 1 && f.saillie > 0;
 }
 
 /* ------------------------------------------------------------------ */

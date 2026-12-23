@@ -6,7 +6,9 @@ import type { Weld } from '../../geometry/weld';
 import { weld } from '../../geometry/weld';
 import { add, distance, dot, normalize, scale, sub, type Vec3 } from '../../math/vec3';
 import type { ProjectParams } from '../../model/project';
-import { A_LA_MAIN, placeDansLaTole, placeDuTrou, PREFIXE, type RetoucheDePercages, type RetoucheDeTole, type ToleLibre, type TrouDeBarre } from '../../model/retouches3d';
+import { A_LA_MAIN, estAjoutee, placeDansLaTole, placeDuTrou, PREFIXE, type RetoucheDePercages, type RetoucheDeTole, type ToleLibre, type TrouDeBarre } from '../../model/retouches3d';
+import { boutDuCote } from '../connections/appuis';
+import { enLAir } from '../connections/enLAir';
 import { longueurAxe, plateFrame } from '../connections/geom';
 import type { Constat, Haunch, Plate, PlateHole } from '../types';
 
@@ -79,6 +81,7 @@ export function retoucherLesToles(
     }
     out.push(toleAjoutee(t, porteur));
   }
+  constats.push(...tolesEnLAir(r.toles, out, parId));
 
   for (const [id, t] of Object.entries(r.trousDeBarre)) {
     const m = parId.get(id);
@@ -87,6 +90,16 @@ export function retoucherLesToles(
     holes.set(id, percer(id, holes.get(id) ?? [], t, (h) => placeDuTrou(h, l), (x) => trouAjoute(m, x), constats, 'cette barre'));
   }
   return { plates: out, constats };
+}
+
+/** Les tôles de la main qui ne touchent plus la barre où elles sont soudées : le dire, avant que l'atelier ne le découvre. */
+function tolesEnLAir(retouches: Readonly<Record<string, RetoucheDeTole>>, plates: readonly Plate[], parId: ReadonlyMap<string, Member>): Constat[] {
+  return plates.flatMap((pl): Constat[] => {
+    const barre = pl.porteur === null ? undefined : parId.get(pl.porteur);
+    // Le gousset d'une tête de potelet n'est parfois soudé que sous la platine de faîtage.
+    if (!barre || pl.kind === 'gousset-tete' || !(retouches[pl.id] || estAjoutee(pl.id)) || !enLAir(pl, barre)) return [];
+    return [{ piece: pl.id, nature: 'volante', message: `La tôle (${pl.position}) ne touche pas la barre où elle est soudée : son cordon ne tient rien.` }];
+  });
 }
 
 /** Reboucher, puis percer — sans repercer un trou qui y est déjà. */
@@ -141,7 +154,7 @@ function auBoutDeSaBarre(p: ProjectParams, pl: Plate, parId: ReadonlyMap<string,
   const lelong = dot(n, f.ax);
   if (Math.abs(lelong) < 0.2) return pl;
   const s = dot(sub(pl.origin, m.start), n) / lelong;
-  const bout = s < longueurAxe(m) / 2 ? 'start' : 'end';
+  const bout = boutDuCote(m, pl.origin);
   if (!(bout === 'start' ? r.coupeDebut : r.coupeFin)) return pl;
   // De la face soudée au plan de coupe, sur l'axe de la barre.
   const face = s + ((bout === 'start' ? 1 : -1) * pl.thickness) / 2 / Math.abs(lelong);

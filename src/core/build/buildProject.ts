@@ -17,7 +17,7 @@ import type { Fente } from '../geometry/member';
 import { longueurDeposee, type Weld } from '../geometry/weld';
 import { accrocherLesDiagonales, buildBracing } from './buildBracing';
 import { buildConnections } from './buildConnections';
-import { fenteDuPlat } from './connections/contreventement';
+import { engageDansSonTube, fenteDuPlat } from './connections/contreventement';
 import { longueurAxe } from './connections/geom';
 import { buildColumns, buildSolidRafters } from './buildFrame';
 import { buildSecondary } from './buildSecondary';
@@ -69,7 +69,7 @@ export function buildProject(p: ProjectParams): StructuralModel {
   const parId = new Map(brutes.map((m) => [m.id, m]));
   for (const pl of assemblages.plates) {
     const tube = pl.kind === 'plat-tube' && pl.porteur ? parId.get(pl.porteur) : undefined;
-    if (!tube) continue;
+    if (!tube || !engageDansSonTube(tube, pl)) continue;
     const f = fenteDuPlat(tube, pl);
     fentes.set(tube.id, [...(fentes.get(tube.id) ?? []), { about: f.about, longueur: f.longueur, largeur: pl.thickness + 2 }]);
   }

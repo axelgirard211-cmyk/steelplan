@@ -1,4 +1,5 @@
-import { findProfile, getProfile } from '../../catalog/index';
+import { getProfile } from '../../catalog/index';
+import { donneUnJarret } from '../../geometry/jarret';
 import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { add, distance, dot, length, normalize, scale, sub, type Vec3 } from '../../math/vec3';
@@ -68,7 +69,7 @@ export function retoucherOssature(
   const jarrets = [
     ...jarretsDesTraverses(p, avant, devenir, remplacee, constats),
     ...p.retouches3d.jarretsLibres
-      .filter((j) => findProfile(j.profil))
+      .filter((j) => donneUnJarret(j.profil))
       .map((j) => jarretAjoute(j, [...ossature, ...libres])),
   ];
 
@@ -102,7 +103,8 @@ const JARRET_MINI = 10;
  * Les jarrets du générateur, chacun sous sa traverse où qu'elle soit passée.
  *
  * Changer le profil de la traverse change celui du jarret, taillé dedans, et
- * garde la hauteur TOTALE du genou : c'est ce que ferait le réglage du projet.
+ * garde la hauteur TOTALE du genou : c'est ce que ferait le réglage du projet. Devenue
+ * tube ou cornière, elle n'a plus rien à y tailler : il reste dans son profil, sous elle.
  */
 function jarretsDesTraverses(p: ProjectParams, avant: Avant, devenir: Devenir, remplacee: Remplacante, constats: Constat[]): Haunch[] {
   const sous = jarretsParTraverse(avant.jarrets, avant.ossature);
@@ -120,7 +122,7 @@ function jarretsDesTraverses(p: ProjectParams, avant: Avant, devenir: Devenir, r
       const [h0, h1] = [getProfile(tr.profileId).h, getProfile(apres.profileId).h];
       j = {
         ...h,
-        profileId: apres.profileId,
+        ...(donneUnJarret(apres.profileId) ? { profileId: apres.profileId } : { sousAxe: h1 / 2 }),
         grade: h.grade === tr.grade ? apres.grade : h.grade,
         root: transporter(tr, apres, h.root),
         tip: transporter(tr, apres, h.tip),
@@ -157,7 +159,7 @@ type Avant = { readonly ossature: readonly Member[]; readonly jarrets: readonly 
 
 function retoucherJarret(h: Haunch, r: RetoucheDeJarret): Haunch {
   const vers = normalize(sub(h.tip, h.root));
-  const profil = r.profil !== undefined && findProfile(r.profil) ? r.profil : h.profileId;
+  const profil = r.profil !== undefined && donneUnJarret(r.profil) ? r.profil : h.profileId;
   return {
     ...h,
     profileId: profil,

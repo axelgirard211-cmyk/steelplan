@@ -394,6 +394,7 @@ export function Bascule({
 /** Familles usuelles par emploi : ce qui se pose réellement en atelier. */
 export const FAMILLES_POTEAU: readonly ProfileFamily[] = ['HEA', 'HEB', 'HEM', 'IPE'];
 export const FAMILLES_TRAVERSE: readonly ProfileFamily[] = ['IPE', 'HEA', 'HEB'];
+export const FAMILLES_JARRET: readonly ProfileFamily[] = ['IPE', 'HEA', 'HEB', 'HEM'];
 /*
  * ⚠ Le FORMÉ À FROID vient en tête pour les pannes et les lisses, parce que
  * c'est ce qui se pose. Un Z 200×2,0 tient le même moment qu'un IPE 120 pour

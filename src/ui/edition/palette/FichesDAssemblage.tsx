@@ -10,7 +10,7 @@ import type { Weld, WeldType } from '../../../core/geometry/weld';
 import { distance } from '../../../core/math/vec3';
 import { estAjoutee } from '../../../core/model/retouches3d';
 import { useProjectStore } from '../../../state/store';
-import { ChampChoix, ChampNombre, ChampNuance, ChampProfil, ChampTexte } from '../../champs';
+import { ChampChoix, ChampNombre, ChampNuance, ChampProfil, ChampTexte, FAMILLES_JARRET } from '../../champs';
 import { kg, num } from '../../format';
 import { ou } from '../commandes/faconner';
 import { combien } from '../commandes/mouvoir';
@@ -89,7 +89,7 @@ export function FicheDesJarrets({ session, l }: Props<Haunch>): JSX.Element {
     <>
       <dl className="paires">
         <Ligne nom="Taillé dans">
-          <ChampProfil valeur={commun(l.map((h) => h.profileId))} onChange={(profil) => changer('le profil', { profil })} />
+          <ChampProfil valeur={commun(l.map((h) => h.profileId))} familles={FAMILLES_JARRET} onChange={(profil) => changer('le profil', { profil })} />
         </Ligne>
         <Ligne nom="Nuance">
           <ChampNuance valeur={commun(l.map((h) => h.grade))} onChange={(nuance) => changer('la nuance', { nuance })} />
