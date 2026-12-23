@@ -11,7 +11,8 @@ import { SUR_PLACE, vuesDe, type VueSituee } from './vues2d';
  * ⚠ Une planche n'a pas qu'une échelle. Une platine s'y dessine au 1:10 à côté d'une
  * élévation au 1:20, et une barre de douze mètres y saute ce qui n'a rien à montrer.
  * Mesurée à l'échelle du cartouche, la platine faisait le double de sa taille, et la barre
- * la moitié de sa longueur. On mesure donc dans la vue où l'on est.
+ * la moitié de sa longueur. On mesure donc dans la vue où l'on est ; dans la marge, dans la
+ * plus proche : le trait qui dépasse d'une platine se compte encore comme elle.
  */
 
 type Trait = Exclude<EntiteDessin, { readonly kind: 'cote' | 'cote-rayon' | 'cote-angle' | 'repere' }>;
@@ -21,7 +22,12 @@ type Ligne = Extract<Trait, { readonly kind: 'ligne' }>;
 const BORD = 0.05;
 const PARTOUT: Bbox = { min: pt(-Infinity, -Infinity), max: pt(Infinity, Infinity) };
 const dansLa = ({ min, max }: Bbox, { x, y }: Pt): boolean => x >= min.x - BORD && x <= max.x + BORD && y >= min.y - BORD && y <= max.y + BORD;
-const contient = ({ zone, retour }: VueSituee, p: Pt): boolean => dansLa(zone, retour.point(p));
+/** Ce qui sépare ce point de la vue (mm papier) ; dedans, rien. */
+function loinDe({ zone: { min, max }, retour }: VueSituee, p: Pt): number {
+  const { x, y } = retour.point(p);
+  return Math.hypot(Math.max(min.x - x, 0, x - max.x), Math.max(min.y - y, 0, y - max.y)) / retour.facteur;
+}
+const contient = (v: VueSituee, p: Pt): boolean => loinDe(v, p) <= BORD;
 
 /* ---------------- Le long d'une vue interrompue ---------------- */
 
@@ -104,7 +110,7 @@ export class Regle {
   private readonly sortis: readonly Sorti[];
 
   constructor(
-    /** Ce qui n'est dans aucune vue se mesure à l'échelle de la planche. */
+    /** Une planche qui n'annonce pas ses vues n'en a qu'une, à cette échelle. */
     { echelle, sansEchelle }: Mesurage,
     /** De la plus petite à la plus grande. */
     private readonly vues: readonly VueSituee[] = [],
@@ -119,28 +125,41 @@ export class Regle {
     return this.sortis.find(({ e, zone }) => passePar(e, p) || (entoure(e) && dansLa(zone, p)));
   }
 
-  /** La vue où sont ces deux points ; sinon, celle du premier, ou du second. */
-  private vueDe(a: Pt, b: Pt): VueSituee | undefined {
-    const autour = (p: Pt): VueSituee | undefined => this.vues.find((v) => contient(v, p));
-    return this.vues.find((v) => contient(v, a) && contient(v, b)) ?? autour(a) ?? autour(b);
+  private autour(p: Pt): VueSituee | undefined {
+    return this.vues.find((v) => contient(v, p));
+  }
+
+  /** La vue où sont ces deux points. */
+  private commune(a: Pt, b: Pt): VueSituee | undefined {
+    return this.vues.find((v) => contient(v, a) && contient(v, b));
+  }
+
+  private laPlusProche(a: Pt, b: Pt): VueSituee {
+    let [mieux, dMin] = [this.feuille, Infinity];
+    for (const v of this.vues) {
+      const d = Math.min(loinDe(v, a), loinDe(v, b));
+      if (d < dMin) [mieux, dMin] = [v, d];
+    }
+    return mieux;
   }
 
   /** Ce qui mesure de `a` à `b` : l'objet qui les porte, ou la vue où ils sont tous les deux ; sinon, ce qui mesure l'un, puis l'autre. */
   private entre(a: Pt, b: Pt): VueSituee {
     const [sa, sb] = [this.sorti(a), this.sorti(b)];
     if (sa && sa.echelle === sb?.echelle) return sa;
-    const v = this.vueDe(a, b);
-    return v && contient(v, a) && contient(v, b) ? v : (sa ?? v ?? sb ?? this.feuille);
+    return this.commune(a, b) ?? sa ?? this.autour(a) ?? sb ?? this.autour(b) ?? this.laPlusProche(a, b);
   }
 
   /** Ce qui mesure un objet de la planche : l'échelle qu'il a gardée, ou la vue où il est. */
   private celle(e: EntiteDessin): VueSituee {
-    return 'echelle' in e && e.echelle ? aSonEchelle(e.echelle) : (this.vueDe(...boutsDe(e)) ?? this.feuille);
+    if ('echelle' in e && e.echelle) return aSonEchelle(e.echelle);
+    const [a, b] = boutsDe(e);
+    return this.commune(a, b) ?? this.autour(a) ?? this.autour(b) ?? this.laPlusProche(a, b);
   }
 
-  /** Toutes celles que montre cette planche. */
+  /** Toutes les échelles que montre cette planche. */
   get echelles(): readonly number[] {
-    return [this.feuille, ...this.vues, ...this.sortis].map(facteurDe);
+    return [...(this.vues.length > 0 ? this.vues : [this.feuille]), ...this.sortis].map(facteurDe);
   }
 
   /** L'échelle à cet endroit, telle qu'on l'annonce. */
@@ -156,7 +175,7 @@ export class Regle {
 
   /** Ce point est dans une vue, ou sur un objet qui a son échelle ; et non dans les marges. */
   situe(p: Pt): boolean {
-    return this.entre(p, p) !== this.feuille;
+    return (this.sorti(p) ?? this.autour(p)) !== undefined;
   }
 
   /*

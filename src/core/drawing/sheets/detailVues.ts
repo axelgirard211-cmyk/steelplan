@@ -102,6 +102,7 @@ export function dessinerElevationDuNoeud(
   const echelle = choisirEchelle(emprise, interieur, 1.02);
   const t = cadrer(emprise, interieur, echelle);
   const P = (q: Pt): Pt => appliquer(t, q);
+  const debut = s.length;
 
   /* --- Barres --- */
   // Où pointer le repère de chaque barre DESSINÉE : sur sa partie visible.
@@ -139,6 +140,8 @@ export function dessinerElevationDuNoeud(
     // Tête et écrou dépassent des pièces serrées, d'un diamètre environ.
     bouts.push(...[-b.d, b.grip + b.d].map((k) => project(add(b.at, scale(b.axis, k)), c.v)));
   }
+
+  s.vue(debut, { echelle });
 
   const dessin = boite([...vues.flatMap((x) => x.sil), ...points, ...sections, ...bouts].map(P));
   return { t, echelle, dessin, ancres, cadre: rect };
