@@ -22,6 +22,9 @@ describe('nombres écrits sur les plans', () => {
     expect(milliers(1293.64, 1)).toBe('1\u00a0293,6');
     expect(milliers(209.84, 1)).toBe('209,8');
     expect(milliers(1234.56789, 4)).toBe('1\u00a0234,5679');
+    // Un effort peut être négatif, ou nul à l'arrondi près.
+    expect(milliers(-1234.4)).toBe('−1\u00a0234');
+    expect(milliers(-0.2)).toBe('0');
   });
 });
 

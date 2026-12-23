@@ -2,7 +2,7 @@ import type { Consigne, Consignes } from '../../comparaison/consignes';
 import { resumer } from '../../comparaison/consignes';
 import { STATUTS_PLANCHE } from '../../comparaison/csv';
 import type { Changements } from '../../comparaison/changements';
-import { decimal } from '../../math/nombre';
+import { milliers } from '../../math/nombre';
 import { fenetreDe, PAGE_A_NUMEROTER, type CartoucheData } from '../layout';
 import { couperEnLignes } from '../metriques';
 import { pt } from '../scene';
@@ -65,7 +65,7 @@ export function sheetsModification(c: Changements, k: Consignes, depuis: string,
   }
   cur.y -= 4;
 
-  const piece = (x: Consigne): string[] => [x.repere, x.designation, x.piece, String(x.nombre), decimal(x.masse, 1), x.quoi, ''];
+  const piece = (x: Consigne): string[] => [x.repere, x.designation, x.piece, String(x.nombre), milliers(x.masse, 1), x.quoi, ''];
   tableauAuFil(cur, 'À FABRIQUER', PIECES, k.aFabriquer.map(piece));
   tableauAuFil(cur, 'À REPRENDRE SUR LES PIÈCES DÉJÀ FAITES', PIECES, k.aReprendre.map(piece));
   tableauAuFil(cur, 'ÉTIQUETTES À CHANGER : MÊME PIÈCE, AUTRE REPÈRE', ETIQUETTES, k.aRenumeroter.map((x) => [x.de, x.vers, x.designation, String(x.nombre), '']));

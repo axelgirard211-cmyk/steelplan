@@ -1,4 +1,4 @@
-import { decimal } from '../../math/nombre';
+import { milliers } from '../../math/nombre';
 import { haunchMassKg, plateMassKg } from '../../build/buildProject';
 import { getProfile } from '../../catalog/index';
 import { LIBELLE_TOLE } from '../../build/types';
@@ -148,7 +148,7 @@ function masseBarre(e: ElementFabrication): number {
   return memberMassKg(e.membre);
 }
 
-const masse = (kg: number): string => decimal(kg, 1);
+const masse = (kg: number): string => milliers(kg, 1);
 
 function rangee(
   s: DrawScene,

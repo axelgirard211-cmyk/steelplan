@@ -16,7 +16,7 @@ export const enMetres = (mm: number): string => `${String(mm / 1000).replace('.'
 
 /** « 36 056 », ou « 1 293,6 » : par tranches de trois chiffres, l'espace insécable que l'imprimante connaît. */
 export const milliers = (v: number, decimales = 0): string => {
-  const [entier, fraction] = decimales > 0 ? (decimal(v, decimales).split(',') as [string, string]) : [String(Math.round(v))];
+  const [entier = '', fraction] = decimal(v, decimales).split(',');
   const groupe = entier.replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
   return fraction === undefined ? groupe : `${groupe},${fraction}`;
 };

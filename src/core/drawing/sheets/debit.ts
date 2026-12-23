@@ -1,4 +1,4 @@
-import { decimal, milliers } from '../../math/nombre';
+import { milliers } from '../../math/nombre';
 import { getProfile } from '../../catalog/index';
 import { phraseDeCoupe } from '../../geometry/coupe';
 import {
@@ -390,7 +390,7 @@ function ficheTechnique(s: DrawScene, m: Member, quantite: number, fenetre: Bbox
     ...(coupes[0] === 'd’équerre' && coupes[1] === 'd’équerre'
       ? ([['Coupes', 'd’équerre aux deux abouts']] as [string, string][])
       : ([['Coupe d’origine', coupes[0]], ['Coupe d’extrémité', coupes[1]]] as [string, string][])),
-    ['Masse', `${decimal(memberMassKg(m), 1)} kg${quantite > 1 ? ` — lot de ${quantite} : ${milliers(memberMassKg(m) * quantite)} kg` : ''}`],
+    ['Masse', `${milliers(memberMassKg(m), 1)} kg${quantite > 1 ? ` — lot de ${quantite} : ${milliers(memberMassKg(m) * quantite)} kg` : ''}`],
     ['Perçages', `${m.holes.length}`],
     ...(m.fentes && m.fentes.length > 0
       ? ([['Fentes d’about', m.fentes.map((f) => `${f.about === 'origine' ? 'origine' : 'extrémité'} ${roundMm(f.longueur)} × ${f.largeur}`).join(', ')]] as [string, string][])
