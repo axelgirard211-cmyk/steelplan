@@ -206,7 +206,7 @@ function rubriques({ jarret, nombre }: LotDeJarrets, c: JarretCouche, profil: IP
     ['Semelle', `${roundMm(c.semelle)} mm`],
     ['Racine', `${roundMm(Math.hypot(c.avance, c.hauteur))} mm, à ${decimal(anglesDuJarret(c).racine, 1)}° de la semelle`],
     ['Rive d’âme', `${roundMm(Math.hypot(c.semelle - c.avance, c.hauteur))} mm, soudée sous la traverse`],
-    ['Masse', `${decimal(masse, 1)} kg${nombre > 1 ? ` — lot de ${nombre} : ${milliers(masse * nombre)} kg` : ''}`],
+    ['Masse', `${milliers(masse, 1)} kg${nombre > 1 ? ` — lot de ${nombre} : ${milliers(masse * nombre)} kg` : ''}`],
     ['Débit', debit(profil, nombre, c, paire)],
   ];
 }

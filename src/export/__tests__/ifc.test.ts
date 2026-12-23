@@ -3,6 +3,7 @@ import { listerBoulons, percagesDesBarres } from '../../core/build/bolts';
 import { buildProject } from '../../core/build/buildProject';
 import { contourJarret, haunchMassKg } from '../../core/build/jarret';
 import { boltList } from '../../core/bom/boulonnerie';
+import { libelleRole } from '../../core/bom/debit';
 import { getProfile } from '../../core/catalog/index';
 import { polygonArea, type Pt2 } from '../../core/geometry/section';
 import { RHO_ACIER } from '../../core/math/tolerance';
@@ -163,6 +164,16 @@ describe('contenu de la maquette', () => {
     expect(parType(E, 'IFCMEMBER').length).toBe(M.members.length - roles(['poteau', 'potelet', 'traverse', 'console']) + R.compte.jarrets);
     expect(parType(E, 'IFCPLATE').length).toBe(M.plates.length);
     expect(R.compte.jarrets).toBe(M.haunches.length);
+  });
+
+  it('nomme chaque pièce comme la liste de débit', () => {
+    for (const t of TEMPLATES) {
+      const p = t.build();
+      const m = buildProject(p);
+      const noms = new Map([...lireStep(maquetteIfc(p, m, { horodatage: QUAND }).contenu).values()].filter((x) => ELEMENTS.has(x.nom)).map((x) => [x.attrs[7], x.attrs[3]]));
+      const autrement = m.members.filter((x) => !String(noms.get(x.id)).startsWith(`${libelleRole(x)} — `));
+      expect([...new Set(autrement.map((x) => `${libelleRole(x)} : ${String(noms.get(x.id))}`))].slice(0, 5), t.id).toEqual([]);
+    }
   });
 
   it('écrit les boulons de la nomenclature, ni plus ni moins', () => {

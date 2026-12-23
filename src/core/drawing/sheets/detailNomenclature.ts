@@ -1,13 +1,14 @@
 import { diametreNominal, type BoltPlacement } from '../../build/bolts';
-import { contourJarret } from '../../build/jarret';
+import { grouperParRepere } from '../../build/marks';
 import { LIBELLE_TOLE, type Haunch, type Plate } from '../../build/types';
 import { boltLength, classeDuBoulon } from '../../bom/boulonnerie';
+import { libelleRole } from '../../bom/debit';
 import { getProfile } from '../../catalog/index';
 import { designationDeTrou } from '../../geometry/holes';
+import { jarretCouche } from '../../geometry/jarret';
 import { cutLengths, type Member } from '../../geometry/member';
 import { designationSoudure, type Weld } from '../../geometry/weld';
 import { roundMm } from '../../math/tolerance';
-import { length, sub } from '../../math/vec3';
 import type { ProjectParams } from '../../model/project';
 import { pt, type Bbox, type DrawScene } from '../scene';
 import { dessinerTableau, HAUTEUR_LIGNE, HAUTEUR_TETE } from './nomenclature';
@@ -38,22 +39,25 @@ export function lignesDuNoeud(p: ProjectParams, n: PiecesDuNoeud): string[][] {
     return m;
   };
   const lignes: string[][] = [];
-  for (const { x: m, n: nb } of compte(n.barres, (b) => b.mark).values()) {
-    lignes.push([m.mark, `${LIBELLE_ROLE[m.role] ?? m.role} ${getProfile(m.profileId).id}`, `L = ${roundMm(cutLengths(m).horsTout)} — ${m.grade}`, `${nb}`]);
+  for (const [mark, barres] of grouperParRepere(n.barres, (b) => b.mark)) {
+    const m = barres[0] as Member;
+    lignes.push([mark, `${libelleRole(m)} ${getProfile(m.profileId).id}`, `L = ${roundMm(cutLengths(m).horsTout)} — ${m.grade}`, `${barres.length}`]);
   }
-  for (const { x: j, n: nb } of compte(n.jarrets, (h) => h.mark).values()) {
-    const k = contourJarret(j);
-    lignes.push([j.mark, `Jarret ${getProfile(j.profileId).id}`, `${roundMm(length(sub(k.pointe, k.haut)))} × ${roundMm(length(sub(k.haut, k.bas)))} — ${j.grade}`, `${nb}`]);
+  // Sa longueur à la scie ; ce qu'il tient sous la traverse est coté sur la vue.
+  for (const [mark, jarrets] of grouperParRepere(n.jarrets, (h) => h.mark)) {
+    const j = jarrets[0] as Haunch;
+    lignes.push([mark, `Jarret ${getProfile(j.profileId).id}`, `L = ${roundMm(jarretCouche(j).longueur)} — ${j.grade}`, `${jarrets.length}`]);
   }
-  for (const { x: pl, n: nb } of compte(n.toles, (t) => t.mark).values()) {
+  for (const [mark, toles] of grouperParRepere(n.toles, (t) => t.mark)) {
+    const pl = toles[0] as Plate;
     const ys = pl.outline.map((q) => q.y);
     const zs = pl.outline.map((q) => q.z);
     const trous = pl.holes.length > 0 ? ` — ${pl.holes.length} × ${[...new Set(pl.holes.map((h) => designationDeTrou(h)))].join(' / ')}` : '';
     lignes.push([
-      pl.mark,
+      mark,
       LIBELLE_TOLE[pl.kind],
       `${roundMm(Math.max(...ys) - Math.min(...ys))} × ${roundMm(Math.max(...zs) - Math.min(...zs))} × ${pl.thickness}${trous}`,
-      `${nb}`,
+      `${toles.length}`,
     ]);
   }
   const designation = (b: BoltPlacement): string => {
@@ -90,17 +94,3 @@ export function dessinerNomenclatureDuNoeud(s: DrawScene, zone: Bbox, lignes: re
     zone,
   );
 }
-
-/** Désignation courte d'une barre selon son rôle, pour la nomenclature du nœud. */
-const LIBELLE_ROLE: Partial<Record<Member['role'], string>> = {
-  poteau: 'Poteau',
-  traverse: 'Traverse',
-  console: 'Console',
-  panne: 'Panne',
-  lisse: 'Lisse',
-  potelet: 'Potelet',
-  contreventement: 'Diagonale',
-  attache: 'Échantignolle',
-  equerre: 'Équerre',
-  lierne: 'Lierne',
-};

@@ -1,6 +1,7 @@
 import { PHASES, roleDeLaTole } from '../../bom/colisage';
 import { libelleRole } from '../../bom/debit';
 import { plateMassKg } from '../../build/buildProject';
+import { parFamille } from '../../build/marks';
 import type { StructuralModel } from '../../build/types';
 import { listeDeReperes } from '../../checks/fondations';
 import { cutLengths, type MemberRole } from '../../geometry/member';
@@ -63,7 +64,10 @@ export function sheetsOrdreDeMontage(model: StructuralModel, p: ProjectParams, m
   k.y -= 3;
 
   for (const phase of PHASES) {
-    const lignes = pieces.filter((x) => phase.roles.includes(x.role)).sort((a, b) => b.unitaire - a.unitaire);
+    // Dans l'ordre que le titre annonce, pannes puis lisses ; les goussets après les barres qu'ils tiennent.
+    const rang = (x: ALever): number => phase.roles.indexOf(x.role) + (estUneTole(x) ? phase.roles.length : 0);
+    const deLaPhase = pieces.filter((x) => phase.roles.includes(x.role)).sort((a, b) => rang(a) - rang(b));
+    const lignes = parFamille(deLaPhase, (x) => x.repere).flat();
     const [n, kg] = [lignes.reduce((s, x) => s + x.lieux.length, 0), masse(lignes)];
     tableauAuFil(
       k,
@@ -83,6 +87,8 @@ export function sheetsOrdreDeMontage(model: StructuralModel, p: ProjectParams, m
   }
   return planchesDe(k, 'montage-ordre', 'Ordre de montage', meta, 'montage');
 }
+
+const estUneTole = (x: ALever): boolean => x.piece === 'Éclisse' || x.piece === 'Gousset';
 
 const masse = (l: readonly ALever[]): number => l.reduce((s, x) => s + x.unitaire * x.lieux.length, 0);
 

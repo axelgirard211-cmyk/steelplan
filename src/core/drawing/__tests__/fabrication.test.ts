@@ -310,8 +310,10 @@ describe('pannes et lisses à froid', () => {
 });
 
 describe('contenu d’une planche', () => {
-  const s = planche(0);
-  const e = ELEMENTS[0]!;
+  // ⚠ Une pièce qui porte des tôles : la plus lourde était une panne, et rien ici ne se vérifiait.
+  const rang = ELEMENTS.findIndex((x) => x.toles.length > 1);
+  const s = planche(rang);
+  const e = ELEMENTS[rang]!;
 
   it('porte le repère de l’élément et de chacune de ses tôles', () => {
     const t = textes(s);
@@ -322,13 +324,11 @@ describe('contenu d’une planche', () => {
   });
 
   it('donne l’épaisseur de chaque tôle : on ne la déduit d’aucune vue', () => {
-    const t = textes(s).join(' ');
-    for (const pl of e.toles) expect(t).toContain(`ép. ${pl.thickness} mm`);
+    const t = textes(s);
+    for (const pl of e.toles) expect(t.some((x) => new RegExp(`^\\d+ × \\d+ × ${pl.thickness}$`).test(x)), pl.mark).toBe(true);
   });
 
-  it('trace une vue à plat par repère de tôle, perçages compris', () => {
-    // Autant de cercles que de perçages sur les tôles distinctes : c'est ce qui
-    // rend la platine fabricable.
+  it('montre les perçages de ses platines en vue de bout', () => {
     const distinctes = new Map(e.toles.map((pl) => [pl.mark, pl]));
     const attendus = [...distinctes.values()].reduce((n, pl) => n + pl.holes.length, 0);
     const cercles = s.scene.entities.filter((x) => x.kind === 'cercle').length;

@@ -10,7 +10,7 @@ import {
   tolesToCsv,
   totauxToCsv,
 } from '../../core/bom/index';
-import { colisage, masseALivrer } from '../../core/bom/colisage';
+import { camionsAuMoins, colisage, enCamions, masseALivrer } from '../../core/bom/colisage';
 import { valoriser } from '../../core/bom/valorisation';
 import { archiveDstv, archiveDxfToles, lotDstvDuModele, reperesParRaison } from '../fichiersMachine';
 import { SAISIE_INVALIDE, useEtatModele, useProjetEffectif, useStructuralModel } from '../../state/derived';
@@ -19,6 +19,7 @@ import { useProjectStore } from '../../state/store';
 import { ChiffrageFiche } from './ChiffrageFiche';
 import { ChiffrageTableau } from './ChiffrageTableau';
 import { EnveloppeTableau } from './EnveloppeTableau';
+import { ListeLaterale } from '../ListeLaterale';
 import { Tableau } from './Tableau';
 import { kg, mm, num } from '../format';
 
@@ -121,18 +122,11 @@ export function NomenclaturesPanel(): JSX.Element {
   };
 
   const navigation = (
-    <nav className="laterale">
-      <ul className="familles">
-        {(Object.keys(TITRES) as Onglet[]).map((k) => (
-          <li key={k}>
-            <button type="button" aria-current={k === onglet} onClick={() => setOnglet(k)}>
-              <span>{TITRES[k]}</span>
-              {compte[k] > 0 && <span className="compte">{compte[k]}</span>}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </nav>
+    <ListeLaterale
+      rubriques={(Object.keys(TITRES) as Onglet[]).map((k) => ({ id: k, libelle: TITRES[k], compte: compte[k] }))}
+      choisie={onglet}
+      choisir={setOnglet}
+    />
   );
 
   // Le devis a sa propre barre d'outils : ni CSV ni DSTV n'ont de sens pour lui.
@@ -287,9 +281,10 @@ export function NomenclaturesPanel(): JSX.Element {
               {num(col.transport.chargeUtile / 1000, 1)} t de charge.{' '}
               <strong>Acier de charpente {kg(masseALivrer(col))} kg</strong>, hors gabarit
               compris. La boulonnerie ({kg(bom.totals.massBolts)} kg) voyage en caisses et
-              n’entre dans aucun colis : le camion emporte {kg(bom.totals.massTotal)} kg, chiffre
+              n’entre dans aucun colis : {kg(bom.totals.massTotal)} kg à livrer en tout, chiffre
               repris en synthèse. Les colis suivent l’ordre de montage : un camion qui arrive
-              avec les pannes avant les poteaux fait attendre la grue.
+              avec les pannes avant les poteaux fait attendre la grue.{' '}
+              <strong>{enCamions(camionsAuMoins(col))}</strong>, à la masse : des pièces encombrantes en demandent plus.
             </p>
           </>
         )}

@@ -172,13 +172,46 @@ function lettre(rang: number): string {
   return `${rang < 26 ? '' : lettre(Math.floor(rang / 26) - 1)}${String.fromCharCode(65 + (rang % 26))}`;
 }
 
-/** Regroupe les barres par repère, dans l'ordre d'apparition des repères. */
-export function groupByMark(members: readonly Member[]): Map<string, Member[]> {
-  const m = new Map<string, Member[]>();
-  for (const b of members) {
-    const l = m.get(b.mark);
-    if (l) l.push(b);
-    else m.set(b.mark, [b]);
+/** PO1AA : ses lettres, son numéro, sa variante. */
+function decouper(repere: string): readonly [famille: string, numero: number, variante: string] {
+  const [, famille = '', numero = '0', variante = ''] = /^(\D*)(\d*)(.*)$/.exec(repere) ?? [];
+  return [famille, Number(numero), variante];
+}
+
+/** L'ordre dans lequel un repère se cherche : PO2 avant PO10, TR1B avant TR1C, PO1Z avant PO1AA. */
+export function compareReperes(a: string, b: string): number {
+  const [fa, na, va] = decouper(a);
+  const [fb, nb, vb] = decouper(b);
+  return fa.localeCompare(fb) || na - nb || va.length - vb.length || va.localeCompare(vb);
+}
+
+/**
+ * Range par famille de repères (PO, TR, CV…), chacune dans l'ordre de ses repères.
+ * Les familles gardent l'ordre dans lequel elles se présentent.
+ */
+export function parFamille<T>(liste: readonly T[], repere: (x: T) => string): T[][] {
+  const familles = new Map<string, T[]>();
+  for (const x of liste) {
+    const [f] = decouper(repere(x));
+    const l = familles.get(f);
+    if (l) l.push(x);
+    else familles.set(f, [x]);
   }
-  return m;
+  return [...familles.values()].map((l) => l.sort((a, b) => compareReperes(repere(a), repere(b))));
+}
+
+/** Regroupe par repère, famille par famille : l'ordre des listes et du dossier. */
+export function grouperParRepere<T>(liste: readonly T[], repere: (x: T) => string): [string, T[]][] {
+  const m = new Map<string, T[]>();
+  for (const x of liste) {
+    const l = m.get(repere(x));
+    if (l) l.push(x);
+    else m.set(repere(x), [x]);
+  }
+  return parFamille([...m], ([r]) => r).flat();
+}
+
+/** Les barres par repère de débit. */
+export function groupByMark(members: readonly Member[]): Map<string, Member[]> {
+  return new Map(grouperParRepere(members, (m) => m.mark));
 }

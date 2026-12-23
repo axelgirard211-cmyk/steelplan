@@ -26,6 +26,7 @@ import {
 } from '../view';
 import type { EnsembleOptions, RenvoiDetail } from './ensemble';
 import { HAUTEUR_TRAME, LARGEUR_NIVEAUX, niveauxACote, solSous, trameSousLaVue, type Repere } from './habillage';
+import { tracerJarrets } from './reperageVues';
 
 /**
  * LES QUATRE FAÇADES.
@@ -113,6 +114,7 @@ export function sheetFacade(
     const fort = m.role === 'poteau' || m.role === 'potelet';
     tracer(s, t, silhouette(m, v), fort ? 'contour' : 'contour-fin');
   }
+  if (!longPan) tracerJarrets(s, t, model, face === 'ouest' ? 0 : L, v, false);
 
   /*
    * Les pièces qui ABOUTISSENT sur la façade — pannes et lisses vues en bout sur

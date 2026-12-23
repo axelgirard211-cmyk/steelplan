@@ -6,6 +6,7 @@ import { getProfile } from '../../catalog/index';
 import { buildSheets } from '../../drawing/buildSheets';
 import { contourJarret } from '../../geometry/jarret';
 import { cutLengths, memberMassKg, type Member } from '../../geometry/member';
+import { milliers } from '../../math/nombre';
 import { dot, length, sub, type Vec3 } from '../../math/vec3';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
@@ -417,6 +418,7 @@ describe('nomenclatures dans le dossier de plans', () => {
       .map((e) => (e as { texte: string }).texte);
     expect(textes).toContain('MASSES');
     expect(textes).toContain('TOTAL À LIVRER');
+    expect(textes).toContain(`${milliers(BOM.totals.massTotal)} kg`);
     expect(textes.some((t) => t.endsWith('kg/m²'))).toBe(true);
   });
 

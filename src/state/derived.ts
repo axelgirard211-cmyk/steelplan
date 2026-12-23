@@ -157,7 +157,7 @@ export function useProjetEffectif(): ProjectParams {
 
 /** Infobulle des exports refusés tant que la saisie est invalide. */
 export const SAISIE_INVALIDE =
-  'Saisie invalide : l’export ne correspondrait pas à la saisie. Corrigez-la dans l’onglet Projet.';
+  'Saisie invalide : l’export ne correspondrait pas à la saisie. Corrigez-la dans Concevoir → Paramètres.';
 
 /** Les vues montrent-elles la saisie, et sinon pourquoi ? */
 export function useEtatModele(): EtatModele {

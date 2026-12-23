@@ -3,7 +3,9 @@ import { buildBom } from '../../bom/index';
 import { buildProject } from '../../build/buildProject';
 import type { StructuralModel } from '../../build/types';
 import { runChecks } from '../../checks/index';
+import { contourJarret } from '../../geometry/jarret';
 import type { Member } from '../../geometry/member';
+import type { Vec3 } from '../../math/vec3';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { buildingLength, frameStations } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
@@ -14,6 +16,7 @@ import { segmentCoupeBoite, traitsDeLaScene } from '../encombrement';
 import { distanceAuSegment } from '../geometrie2d';
 import type { DrawEntity, Pt } from '../scene';
 import type { Sheet } from '../sheet';
+import { sheetElevations } from '../sheets/elevations';
 import { sheetCoupe } from '../sheets/ensemble';
 import { sheetFacade, type Face } from '../sheets/facades';
 import { sheetPlan } from '../sheets/plan';
@@ -39,6 +42,7 @@ const textes = (s: Sheet): Texte[] => s.scene.entities.filter((e): e is Texte =>
 const ecrits = (s: Sheet): string[] => textes(s).map((e) => e.texte);
 const lignes = (s: Sheet) => s.scene.entities.filter((e): e is Extract<DrawEntity, { kind: 'ligne' }> => e.kind === 'ligne');
 const distance = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y);
+const distance3 = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
 /** Repères portés par une bulle, de gauche à droite puis de bas en haut. */
 function bulles(s: Sheet, rayon = 4): { cercle: Cercle; texte: string }[] {
@@ -162,6 +166,33 @@ describe('coupe', () => {
     const dePignon = m.members.filter((x) => x.role === 'lisse' && Math.abs(x.start.x - x.end.x) < 1).map((x) => x.assemblage);
     expect(dePignon.length).toBeGreaterThan(0);
     for (const l of dePignon) expect(e).not.toContain(l);
+  });
+
+  it('dessine chaque jarret sous sa traverse, comme il se découpe : en coupe, en façade et en élévation', () => {
+    for (const id of ['vierge', 'hangar-agricole', 'batiment-industriel']) {
+      const p = gabarit(id);
+      const m = buildProject(p);
+      const files = frameStations(p.grid);
+      const [ouest, courante, est] = [0, files[1] ?? 0, files[files.length - 1] ?? 0];
+      const vues: readonly (readonly [string, Sheet, readonly number[]])[] = [
+        ['coupe', coupe(p, 1), [courante]],
+        ['pignon ouest', facade(p, 'ouest'), [ouest]],
+        ['pignon est', facade(p, 'est'), [est]],
+        ['élévations', sheetElevations(m, p, { ...OPTS, meta: p.meta }), [ouest, est]],
+      ];
+      for (const [nom, s, xs] of vues) {
+        const triangles = s.scene.entities.flatMap((e) => (e.kind === 'polyligne' && e.fermee && e.points.length === 3 ? [e.points] : []));
+        const jarrets = m.haunches.filter((h) => xs.some((x) => Math.abs(h.root.x - x) < 1));
+        expect(jarrets.length, `${id}, ${nom}`).toBeGreaterThanOrEqual(2 * xs.length);
+        for (const j of jarrets) {
+          const k = contourJarret(j);
+          const cotes = [distance3(k.haut, k.bas), distance3(k.bas, k.pointe), distance3(k.pointe, k.haut)].map((l) => l / s.echelle);
+          const memes = triangles.filter((c) => cotes.every((l, i) => Math.abs(distance(c[i] as Pt, c[(i + 1) % 3] as Pt) - l) < 0.01));
+          // Les jarrets d'un même repère ont les mêmes côtés : autant de contours que de pièces.
+          expect(memes.length, `${id}, ${nom}, ${j.id}`).toBe(jarrets.filter((h) => h.mark === j.mark).length);
+        }
+      }
+    }
   });
 
   it('porte ses files et son sol', () => {

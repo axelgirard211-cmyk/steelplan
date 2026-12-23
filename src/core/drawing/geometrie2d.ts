@@ -244,7 +244,7 @@ export function segmentDe(e: EntiteDessin, p: Pt): readonly [Pt, Pt] | null {
   return mieux;
 }
 
-function dansLePolygone(p: Pt, poly: readonly Pt[]): boolean {
+export function dansLePolygone(p: Pt, poly: readonly Pt[]): boolean {
   let dedans = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const a = poly[i] as Pt;

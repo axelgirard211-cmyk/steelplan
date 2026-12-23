@@ -187,7 +187,7 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
 
   return (
     <>
-      <nav className="laterale">
+      <nav className="laterale planches">
         {/* Le dossier ouvert, et le chemin pour en changer. */}
         <div className="poste-courant">
           <span className="titre-groupe">Dossier</span>
@@ -200,7 +200,7 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
         <input
           type="search"
           className="filtre-planches"
-          placeholder="Filtrer les planches (TR1, détail, façade…)"
+          placeholder="Filtrer : TR1…"
           aria-label="Filtrer les planches"
           value={filtre}
           onChange={(e) => setFiltre(e.target.value)}
@@ -211,9 +211,22 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
             if (e.key === 'Enter' && premiere) setChoisie(premiere.index);
           }}
         />
+        {/* En fenêtre étroite, la même liste tient sur une ligne. */}
+        <select className="choix-planche" aria-label="Planche affichée" value={choisie} onChange={(e) => setChoisie(Number(e.target.value))}>
+          {![...groupes.values()].some((l) => l.some((x) => x.index === choisie)) && <option value={choisie}>{sheet.titre}</option>}
+          {[...groupes.entries()].map(([kind, l]) => (
+            <optgroup key={kind} label={LIBELLES[kind]}>
+              {l.map(({ sheet: s, index }) => (
+                <option key={s.id} value={index}>
+                  {s.titre}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
         {groupes.size === 0 && <p className="note">Aucune planche ne correspond.</p>}
         {[...groupes.entries()].map(([kind, l]) => (
-          <div key={kind} style={{ marginBottom: 10 }}>
+          <div key={kind} className="liste-planches" style={{ marginBottom: 10 }}>
             <div className="titre-groupe">{LIBELLES[kind]}</div>
             <ul className="familles">
               {l.map(({ sheet: s, index }) => (

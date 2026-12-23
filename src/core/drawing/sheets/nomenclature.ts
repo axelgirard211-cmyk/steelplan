@@ -1,4 +1,4 @@
-import { decimal } from '../../math/nombre';
+import { decimal, milliers } from '../../math/nombre';
 import type { Bom } from '../../bom/index';
 import { roundMm } from '../../math/tolerance';
 import { dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '../layout';
@@ -84,12 +84,12 @@ function lignesDebit(bom: Bom): string[][] {
     l.profileId,
     l.grade,
     String(l.quantity),
-    String(roundMm(l.length)),
+    milliers(l.length),
     `${decimal(l.angleStart, 1)} / ${decimal(l.angleEnd, 1)}`,
     l.holes > 0 ? String(l.holes) : '—',
     l.notches > 0 ? String(l.notches) : '—',
-    decimal(l.massUnit, 1),
-    decimal(l.massTotal, 1),
+    milliers(l.massUnit, 1),
+    milliers(l.massTotal, 1),
   ]);
 }
 
@@ -112,8 +112,8 @@ function lignesToles(bom: Bom): string[][] {
     `${roundMm(l.width)} × ${roundMm(l.height)} × ${l.thickness}`,
     l.holes > 0 ? `${l.holes} × Ø${l.holeDiameter}` : '—',
     String(l.quantity),
-    decimal(l.massUnit, 2),
-    decimal(l.massTotal, 1),
+    milliers(l.massUnit, 2),
+    milliers(l.massTotal, 1),
   ]);
 }
 
@@ -132,10 +132,10 @@ function lignesBoulons(bom: Bom): string[][] {
     l.designation,
     l.cls,
     decimal(l.grip, 1),
-    String(l.count),
+    milliers(l.count),
     l.usage,
     decimal(l.massUnit, 3),
-    decimal(l.massTotal, 1),
+    milliers(l.massTotal, 1),
   ]);
 }
 
@@ -258,32 +258,32 @@ function syntheseSheet(bom: Bom, opts: NomenclatureOptions): Sheet {
     [
       'MASSES',
       [
-        ['Barres', `${decimal(t.massMembers, 0)} kg`],
-        ['Tôles d’assemblage', `${decimal(t.massPlates, 0)} kg`],
-        ['Acier de charpente', `${decimal(t.massSteel, 0)} kg`],
-        ['Boulonnerie', `${decimal(t.massBolts, 1)} kg`],
-        ['TOTAL À LIVRER', `${decimal(t.massTotal, 0)} kg`],
+        ['Barres', `${milliers(t.massMembers)} kg`],
+        ['Tôles d’assemblage', `${milliers(t.massPlates)} kg`],
+        ['Acier de charpente', `${milliers(t.massSteel)} kg`],
+        ['Boulonnerie', `${milliers(t.massBolts, 1)} kg`],
+        ['TOTAL À LIVRER', `${milliers(t.massTotal)} kg`],
         ...Object.entries(t.massByGrade).map(
-          ([n, m]) => [`dont ${n}`, `${decimal(m ?? 0, 0)} kg`] as [string, string],
+          ([n, m]) => [`dont ${n}`, `${milliers(m ?? 0)} kg`] as [string, string],
         ),
       ],
     ],
     [
       'QUANTITÉS',
       [
-        ['Pièces', String(t.pieceCount)],
+        ['Pièces', milliers(t.pieceCount)],
         ['Repères distincts', String(t.markCount)],
-        ['Boulons', String(t.boltCount)],
-        ['Cordons de soudure', `${decimal(t.weldMetres, 1)} m`],
+        ['Boulons', milliers(t.boltCount)],
+        ['Cordons de soudure', `${milliers(t.weldMetres, 1)} m`],
         ['Métal d’apport', `${decimal(t.weldMassKg, 2)} kg`],
       ],
     ],
     [
       'SURFACES',
       [
-        ['Emprise au sol', `${decimal(t.footprintM2, 1)} m²`],
-        ['Toiture développée', `${decimal(t.roofM2, 1)} m²`],
-        ['À peindre ou galvaniser', `${decimal(t.paintM2, 1)} m²`],
+        ['Emprise au sol', `${milliers(t.footprintM2, 1)} m²`],
+        ['Toiture développée', `${milliers(t.roofM2, 1)} m²`],
+        ['À peindre ou galvaniser', `${milliers(t.paintM2, 1)} m²`],
         ['Ratio de charpente', `${decimal(t.kgPerM2, 1)} kg/m²`],
       ],
     ],

@@ -39,4 +39,11 @@ describe.each(TEMPLATES.map((t) => [t.id, t] as const))('Nombres du dossier « %
     expect(textes.filter((t) => /(?:^|[\s(=])-\d/.test(nu(t)))).toEqual([]);
     expect(textes.filter((t) => /−0(?:,0+)?(?![\d,])/.test(t))).toEqual([]);
   });
+
+  it('séparent les milliers d’une masse, d’une surface, d’un effort et de toute une liste', () => {
+    // « 30548 kg » se lit chiffre à chiffre. Une cote de plan, elle, reste d'un seul tenant.
+    expect(textes.filter((t) => /\d{4,}(?:,\d+)? ?(?:kg|m²|kN|N·mm|L )/.test(t))).toEqual([]);
+    expect(textes.filter((t) => / : \d{4,},\d+$/.test(t))).toEqual([]);
+    expect(textes.filter((t) => /^(?:nomenclature|peinture|colisage|montage-ordre).* : \d{4,}$/.test(t))).toEqual([]);
+  });
 });

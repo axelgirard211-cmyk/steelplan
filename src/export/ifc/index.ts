@@ -2,6 +2,7 @@ import { listerBoulons, percagesDesBarres } from '../../core/build/bolts';
 import { haunchMassKg, plateMassKg } from '../../core/build/buildProject';
 import { LIBELLE_TOLE, type StructuralModel } from '../../core/build/types';
 import { boulonCommande } from '../../core/bom/boulonnerie';
+import { libelleRole } from '../../core/bom/debit';
 import { cutLengths, memberMassKg, type Member, type MemberRole } from '../../core/geometry/member';
 import { v3 } from '../../core/math/vec3';
 import type { ProjectParams } from '../../core/model/project';
@@ -65,25 +66,25 @@ export interface MaquetteIfc {
 
 type Entite = 'IFCCOLUMN' | 'IFCBEAM' | 'IFCMEMBER';
 
-/** Classe IFC de chaque rôle, son type prédéfini et son nom au singulier. */
-const CLASSES: Readonly<Record<MemberRole, { readonly entite: Entite; readonly type: string; readonly libelle: string }>> = {
-  poteau: { entite: 'IFCCOLUMN', type: 'COLUMN', libelle: 'Poteau' },
-  potelet: { entite: 'IFCCOLUMN', type: 'COLUMN', libelle: 'Potelet' },
-  traverse: { entite: 'IFCBEAM', type: 'BEAM', libelle: 'Traverse' },
-  console: { entite: 'IFCBEAM', type: 'BEAM', libelle: 'Console de débord' },
-  jarret: { entite: 'IFCMEMBER', type: 'MEMBER', libelle: 'Jarret' },
-  panne: { entite: 'IFCMEMBER', type: 'PURLIN', libelle: 'Panne' },
-  lisse: { entite: 'IFCMEMBER', type: 'MEMBER', libelle: 'Lisse de bardage' },
-  chevetre: { entite: 'IFCMEMBER', type: 'MEMBER', libelle: 'Chevêtre d’ouverture' },
-  'membrure-sup': { entite: 'IFCMEMBER', type: 'CHORD', libelle: 'Membrure supérieure' },
-  'membrure-inf': { entite: 'IFCMEMBER', type: 'CHORD', libelle: 'Membrure inférieure' },
-  montant: { entite: 'IFCMEMBER', type: 'MEMBER', libelle: 'Montant de ferme' },
-  diagonale: { entite: 'IFCMEMBER', type: 'MEMBER', libelle: 'Diagonale de ferme' },
-  contreventement: { entite: 'IFCMEMBER', type: 'BRACE', libelle: 'Contreventement' },
-  lierne: { entite: 'IFCMEMBER', type: 'MEMBER', libelle: 'Lierne' },
-  attache: { entite: 'IFCMEMBER', type: 'MEMBER', libelle: 'Cornière d’attache' },
-  equerre: { entite: 'IFCMEMBER', type: 'MEMBER', libelle: 'Équerre de lisse' },
-  libre: { entite: 'IFCMEMBER', type: 'MEMBER', libelle: 'Barre libre' },
+/** Classe IFC de chaque rôle et son type prédéfini. */
+const CLASSES: Readonly<Record<MemberRole, { readonly entite: Entite; readonly type: string }>> = {
+  poteau: { entite: 'IFCCOLUMN', type: 'COLUMN' },
+  potelet: { entite: 'IFCCOLUMN', type: 'COLUMN' },
+  traverse: { entite: 'IFCBEAM', type: 'BEAM' },
+  console: { entite: 'IFCBEAM', type: 'BEAM' },
+  jarret: { entite: 'IFCMEMBER', type: 'MEMBER' },
+  panne: { entite: 'IFCMEMBER', type: 'PURLIN' },
+  lisse: { entite: 'IFCMEMBER', type: 'MEMBER' },
+  chevetre: { entite: 'IFCMEMBER', type: 'MEMBER' },
+  'membrure-sup': { entite: 'IFCMEMBER', type: 'CHORD' },
+  'membrure-inf': { entite: 'IFCMEMBER', type: 'CHORD' },
+  montant: { entite: 'IFCMEMBER', type: 'MEMBER' },
+  diagonale: { entite: 'IFCMEMBER', type: 'MEMBER' },
+  contreventement: { entite: 'IFCMEMBER', type: 'BRACE' },
+  lierne: { entite: 'IFCMEMBER', type: 'MEMBER' },
+  attache: { entite: 'IFCMEMBER', type: 'MEMBER' },
+  equerre: { entite: 'IFCMEMBER', type: 'MEMBER' },
+  libre: { entite: 'IFCMEMBER', type: 'MEMBER' },
 };
 
 const PSET_COMMUN: Readonly<Record<Entite | 'IFCPLATE', string>> = {
@@ -253,7 +254,7 @@ export function maquetteIfc(p: ProjectParams, model: StructuralModel, options: O
       gid(`barre:${m.id}`),
       oh,
       m.mark,
-      `${cl.libelle} — ${m.position}`,
+      `${libelleRole(m)} — ${m.position}`,
       m.profileId,
       placement,
       forme(corps),
@@ -265,7 +266,7 @@ export function maquetteIfc(p: ProjectParams, model: StructuralModel, options: O
     decrire(`${m.mark}|${m.assemblage}`, 'SteelPlan_Piece', [
       ['Repère', label(m.mark)],
       ['Repère d’assemblage', label(m.assemblage)],
-      ['Fonction', label(cl.libelle)],
+      ['Fonction', label(libelleRole(m))],
       ['Profil', label(m.profileId)],
       ['Nuance', label(m.grade)],
       ['Longueur de débit', longueur(cutLengths(m).horsTout)],

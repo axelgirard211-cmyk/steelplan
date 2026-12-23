@@ -1,6 +1,6 @@
 import { findProfile, getProfile } from '../catalog/index';
 import { rad2deg } from '../math/tolerance';
-import { add, dot, length, normalize, scale, sub, type Vec3 } from '../math/vec3';
+import { add, cross, dot, length, normalize, scale, sub, type Vec3 } from '../math/vec3';
 
 /**
  * CONTOUR D'UN JARRET — l'unique définition de sa forme.
@@ -55,6 +55,14 @@ export function contourJarret(h: FormeDeJarret): ContourJarret {
     bas: add(haut, scale(down, h.rootDepth)),
     pointe: sub(h.tip, scale(n, sousAxe)),
   };
+}
+
+/** Épaisseur de sa semelle mesurée le long de la racine, qui la coupe de biais (mm). */
+export function semelleALaRacine(h: FormeDeJarret): number {
+  const p = getProfile(h.profileId);
+  const c = contourJarret(h);
+  const [racine, semelle] = [normalize(sub(c.haut, c.bas)), normalize(sub(c.pointe, c.bas))];
+  return p.shape === 'I' ? p.tf / length(cross(racine, semelle)) : 0;
 }
 
 /** Longueur de la semelle du jarret, de la racine à la pointe (mm). */

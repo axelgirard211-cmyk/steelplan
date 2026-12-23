@@ -4,6 +4,7 @@ import {
   plateMassKg,
   platePaintM2,
 } from '../../build/buildProject';
+import { groupByMark, grouperParRepere, parFamille } from '../../build/marks';
 import type { Haunch, Plate, StructuralModel } from '../../build/types';
 import {
   cutLengths,
@@ -67,16 +68,8 @@ export interface ElementFabrication {
  * le poteau — et par la géométrie pour les jarrets.
  */
 export function elementsAFabriquer(model: StructuralModel): ElementFabrication[] {
-  const parRepere = new Map<string, Member[]>();
-  for (const m of model.members) {
-    if (m.porteur !== null) continue;
-    const l = parRepere.get(m.assemblage);
-    if (l) l.push(m);
-    else parRepere.set(m.assemblage, [m]);
-  }
-
   const out: ElementFabrication[] = [];
-  for (const [repere, membres] of parRepere) {
+  for (const [repere, membres] of grouperParRepere(model.members.filter((m) => m.porteur === null), (m) => m.assemblage)) {
     const membre = aLEndroit(membres[0] as Member);
     const toles = model.plates.filter((pl) => pl.porteur === membre.id);
     const jarrets = model.haunches.filter((h) => h.porteur === membre.id);
@@ -109,9 +102,11 @@ export function elementsAFabriquer(model: StructuralModel): ElementFabrication[]
     });
   }
 
-  // Ordre de l'atelier : les pièces les plus lourdes d'abord, ce sont celles qui
-  // occupent le poste le plus longtemps et qui commandent le planning.
-  return out.sort((a, b) => b.masseUnitaire * b.quantite - a.masseUnitaire * a.quantite);
+  // Ordre de l'atelier : les familles les plus lourdes d'abord, ce sont celles qui
+  // occupent le poste le plus longtemps et qui commandent le planning. Dans une
+  // famille, l'ordre des repères : TR1B se cherche entre TR1A et TR1C.
+  const masse = (l: readonly ElementFabrication[]): number => l.reduce((s, e) => s + e.masseUnitaire * e.quantite, 0);
+  return parFamille(out, (e) => e.repere).sort((a, b) => masse(b) - masse(a)).flat();
 }
 
 /** Une pièce de débit : un repère de barre, remise à l'endroit, et le nombre d'exemplaires. */
@@ -130,13 +125,7 @@ export interface PieceDeDebit {
  * programmer que les éléments laissait les échantignolles sans fichier.
  */
 export function piecesDeDebit(model: StructuralModel): PieceDeDebit[] {
-  const parRepere = new Map<string, { membre: Member; quantite: number }>();
-  for (const m of model.members) {
-    const deja = parRepere.get(m.mark);
-    if (deja) deja.quantite += 1;
-    else parRepere.set(m.mark, { membre: aLEndroit(m), quantite: 1 });
-  }
-  return [...parRepere.values()];
+  return [...groupByMark(model.members).values()].map((l) => ({ membre: aLEndroit(l[0] as Member), quantite: l.length }));
 }
 
 /**
@@ -276,11 +265,5 @@ export function encombrementTole(pl: Plate): { largeur: number; hauteur: number 
 
 /** Tôles distinctes de l'élément : une vue de découpe par REPÈRE, pas par pièce. */
 export function tolesDistinctes(e: ElementFabrication): { pl: Plate; nombre: number }[] {
-  const out: { pl: Plate; nombre: number }[] = [];
-  for (const pl of e.toles) {
-    const deja = out.find((x) => x.pl.mark === pl.mark);
-    if (deja) deja.nombre += 1;
-    else out.push({ pl, nombre: 1 });
-  }
-  return out;
+  return grouperParRepere(e.toles, (pl) => pl.mark).map(([, toles]) => ({ pl: toles[0] as Plate, nombre: toles.length }));
 }

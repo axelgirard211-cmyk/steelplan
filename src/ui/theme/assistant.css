@@ -58,6 +58,15 @@
   min-height: 320px;
 }
 
+/* Le titre d'une fiche garde ici la marge qu'il a partout ailleurs. */
+.assistant-corps .fiche h3 {
+  margin-top: 0;
+}
+
+.assistant-corps .assistant-gabarits {
+  margin-top: 10px;
+}
+
 .assistant-corps dl.deduites {
   margin-top: 10px;
   padding-top: 8px;

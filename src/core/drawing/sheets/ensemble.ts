@@ -18,6 +18,7 @@ import type { Sheet } from '../sheet';
 import { emprise, silhouette, tracer } from '../silhouette';
 import { appliquer, project, VUE_TRANSVERSALE, type Transform2D, type ViewDir } from '../view';
 import { HAUTEUR_TRAME, LARGEUR_NIVEAUX, niveauxACote, solSous, trameSousLaVue } from './habillage';
+import { tracerJarrets } from './reperageVues';
 
 /**
  * COUPES TRANSVERSALES : le portique ou la ferme en vraie forme, les pannes et
@@ -84,13 +85,7 @@ export function sheetCoupe(
 
   for (const m of dansLePlan) tracer(s, t, silhouette(m, v), m.role === 'contreventement' ? 'contour-fin' : 'contour');
   for (const m of traversantes) sectionCoupee(s, t, m, v);
-  for (const h of model.haunches.filter((j) => Math.abs(j.root.x - x0) < 1)) {
-    const a = project(h.root, v);
-    const b = project(h.tip, v);
-    const prof = getProfile(h.profileId);
-    const dz = -(prof.h / 2 + h.rootDepth);
-    tracer(s, t, [a, b, pt(b.x, b.y - prof.h / 2), pt(a.x, a.y + dz)], 'contour');
-  }
+  tracerJarrets(s, t, model, x0, v, true);
 
   /*
    * Renvois de détail d'abord : les cotes passent dessous, et les étiquettes des

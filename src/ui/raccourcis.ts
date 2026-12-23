@@ -52,7 +52,7 @@ export const RACCOURCIS: readonly Raccourci[] = [
   { id: 'onglet-catalogue', touche: '7', libelle: 'Catalogue de profils', groupe: 'Navigation' },
   { id: 'onglet-variantes', touche: '8', libelle: 'Variantes côte à côte', groupe: 'Navigation' },
   // Traité par le sommaire de l'onglet Projet, qui détient le champ de recherche.
-  { id: 'recherche', touche: '/', libelle: 'Rechercher un paramètre (onglet Projet)', groupe: 'Navigation' },
+  { id: 'recherche', touche: '/', libelle: 'Rechercher un paramètre (étape Concevoir)', groupe: 'Navigation' },
   { id: 'aide', touche: '?', maj: true, libelle: 'Afficher cette aide', groupe: 'Navigation', dansLesChamps: true },
   { id: 'fermer', touche: 'Escape', libelle: 'Fermer le panneau ou la sélection', groupe: 'Navigation', dansLesChamps: true },
 

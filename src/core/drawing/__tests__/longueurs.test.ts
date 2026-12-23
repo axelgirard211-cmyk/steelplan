@@ -113,6 +113,24 @@ describe('une seule longueur, d’une pointe à l’autre', () => {
         for (const e of elementsAFabriquer(model)) expect(controle, e.repere).toContain(`${vraie.get(e.membre.mark)} mm`);
       });
 
+      it('se lit dans la nomenclature d’un nœud et dans celle d’un élément, jarrets compris', () => {
+        // ⚠ Le jarret s'y donnait « 1518 × 340 » d'un côté, « h racine 340 » de l'autre, et 1 588 à la scie.
+        const aLaScie = new Map(bom.debit.map((l) => [l.mark, Math.round(l.length)]));
+        const lus = new Set<string>();
+        for (const s of planches.filter((x) => x.kind === 'detail' || x.kind === 'fabrication')) {
+          const tous = textes(s);
+          const titre = tous.find((x) => x.texte === 'Rep.') as Texte;
+          // Sous la nomenclature d'un élément, ses soudures commencent aussi par un repère.
+          const fin = tous.find((x) => x.texte === 'SOUDURES')?.at.y ?? -Infinity;
+          for (const mark of tous.filter((x) => x.at.x === titre.at.x && x.at.y > fin && aLaScie.has(x.texte))) {
+            const ligne = tous.filter((x) => Math.abs(x.at.y - mark.at.y) < 0.01 && x.at.x > mark.at.x);
+            expect(ligne.map((x) => /^L = (\d+)/.exec(x.texte)?.[1]), `${s.id}, ${mark.texte}`).toContain(`${aLaScie.get(mark.texte)}`);
+            lus.add(mark.texte);
+          }
+        }
+        for (const h of model.haunches) expect(lus, `jarret ${h.mark}`).toContain(h.mark);
+      });
+
       it('se cote d’une pointe à l’autre du dessin', () => {
         const jarrets = new Set(model.haunches.map((h) => `debit-${h.mark}`));
         for (const s of planches.filter((x) => (x.kind === 'debit' && !jarrets.has(x.id)) || x.kind === 'fabrication')) {

@@ -1,4 +1,4 @@
-import { decimal } from '../../math/nombre';
+import { decimal, milliers } from '../../math/nombre';
 import { AVERTISSEMENT, RATIO_LABELS, horsDomaineSecondOrdre, type ChecksReport } from '../../checks/types';
 import { dessinerCadre, fenetreDe, type CartoucheData } from '../layout';
 import { couperEnLignes, largeurTexte } from '../metriques';
@@ -65,10 +65,10 @@ export function sheetsNote(rapport: ChecksReport, opts: NoteOptions): Sheet[] {
     l.profileId,
     l.grade,
     String(l.cls),
-    decimal(l.nEd, 0),
-    decimal(l.myEd, 1),
-    decimal(l.mzEd, 2),
-    decimal(l.vEd, 0),
+    milliers(l.nEd),
+    milliers(l.myEd, 1),
+    milliers(l.mzEd, 2),
+    milliers(l.vEd),
     taux(l.ratios.section),
     taux(l.ratios.cisaillement),
     taux(l.ratios.flambement),
@@ -156,7 +156,7 @@ function planchesAssemblages(rapport: ChecksReport, opts: NoteOptions): Sheet[] 
             s.texte(pt(x0 + 4, y), v.nom, { hauteur: TEXTE });
             // Sans unité, c'est un taux ou un élancement : une décimale ne le dirait pas.
             const d = v.unite === '—' ? 2 : 1;
-            s.texte(pt(x0 + largeur * 0.88, y), `${decimal(v.ed, d)} / ${decimal(v.rd, d)}${v.unite === '—' ? '' : ` ${v.unite}`}`, {
+            s.texte(pt(x0 + largeur * 0.88, y), `${milliers(v.ed, d)} / ${milliers(v.rd, d)}${v.unite === '—' ? '' : ` ${v.unite}`}`, {
               hauteur: TEXTE,
               ancrage: 'droite',
             });

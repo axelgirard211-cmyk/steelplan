@@ -1,6 +1,6 @@
 import { getProfile } from '../../catalog/index';
 import { contourJarret } from '../../build/jarret';
-import type { Haunch } from '../../build/types';
+import type { StructuralModel } from '../../build/types';
 import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { add, scale, type Vec3 } from '../../math/vec3';
@@ -103,10 +103,18 @@ export function tracerSection(s: DrawScene, t: Transform2D, m: Member, v: ViewDi
   s.polyligne(contour, true, 'contour');
 }
 
-/** Un jarret, dans le plan du portique. */
-export function tracerJarret(s: DrawScene, t: Transform2D, j: Haunch, v: ViewDir): void {
-  const k = contourJarret(j);
-  s.polyligne([k.haut, k.bas, k.pointe].map((q) => appliquer(t, project(q, v))), true, 'contour');
+/**
+ * Les jarrets du portique posé en `x`, vus en travers ; de côté, leur poteau les cache.
+ *
+ * ⚠ Sous la traverse, comme ils se découpent. La coupe les faisait partir de l'AXE de
+ * la traverse, et les façades de pignon les oubliaient.
+ */
+export function tracerJarrets(s: DrawScene, t: Transform2D, model: StructuralModel, x: number, v: ViewDir, fort: boolean): void {
+  for (const j of model.haunches) {
+    if (Math.abs(j.root.x - x) >= 1) continue;
+    const k = contourJarret(j);
+    s.polyligne([k.haut, k.bas, k.pointe].map((q) => appliquer(t, project(q, v))), true, fort ? 'contour' : 'contour-fin');
+  }
 }
 
 /** La barre est-elle vue en bout dans cette vue ? */

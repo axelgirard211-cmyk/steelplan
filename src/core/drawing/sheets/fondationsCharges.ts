@@ -2,7 +2,7 @@ import type { StructuralModel } from '../../build/types';
 import { groupesDAppuis, listeDeReperes, MOMENT_NUL, type GroupeDAppuis, type Torseur } from '../../checks/fondations';
 import { souleve } from '../../checks/reactions';
 import type { ChecksReport } from '../../checks/types';
-import { decimal } from '../../math/nombre';
+import { milliers } from '../../math/nombre';
 import { fleche } from '../dimension';
 import { fenetreDe, type CartoucheData } from '../layout';
 import { couperEnLignes } from '../metriques';
@@ -35,7 +35,7 @@ export function sheetsDescenteDeCharges(model: StructuralModel, rapport: ChecksR
   return planchesDe(k, 'fondations-charges', 'Descente de charges', opts.meta, 'fondations');
 }
 
-const kN = (v: number): string => decimal(v, 1);
+const kN = (v: number): string => milliers(v, 1);
 const alterne = (v: number): string => `± ${kN(Math.abs(v))}`;
 const nombre = (titre: string, poids = 10): Colonne => ({ titre, poids, aDroite: true });
 
