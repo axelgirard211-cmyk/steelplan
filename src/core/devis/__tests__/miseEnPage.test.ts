@@ -72,6 +72,25 @@ describe('mise en page du devis', () => {
     expect(tout(pages).filter((x) => x.startsWith('Ouvrage'))).toHaveLength(140);
   });
 
+  /*
+   * ⚠ Sur le devis d'exemple, le total ouvrait la deuxième page, loin des lots qu'il
+   * additionne : une page remplacée, et rien ne se voyait.
+   */
+  it('ne laisse jamais le total seul en haut d’une page', () => {
+    const d = devis();
+    const modele = d.lots[0] as LotDuDevis;
+    const lot = (n: number): LotDuDevis => ({ ...modele, titre: `Lot ${n}`, lignes: [{ ...(modele.lignes[0] as LotDuDevis['lignes'][number]), designation: `Ouvrage ${n}` }] });
+    let surDeuxPages = 0;
+    for (let n = 1; n <= 40; n += 1) {
+      const pages = pagesDevis({ ...d, lots: Array.from({ length: n }, (_, i) => lot(i + 1)) });
+      verifierMarges(pages);
+      const page = pages.find((p) => textes(p).some((t) => t.texte === 'Total TTC')) as PageDevis;
+      expect(textes(page).some((t) => t.texte === `Ouvrage ${n}`), `${n} lots`).toBe(true);
+      if (page !== pages[0]) surDeuxPages += 1;
+    }
+    expect(surDeuxPages).toBeGreaterThan(10);
+  });
+
   it('supporte des textes démesurés sans rien écrire hors de la page', () => {
     const mot = 'Constructions'.repeat(20);
     const long = 'Évacuation des déchets de chantier triés sur place vers le lieu de dépôt désigné. '.repeat(120);
