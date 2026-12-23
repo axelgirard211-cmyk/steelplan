@@ -14,6 +14,7 @@ import type { ProjectParams } from '../model/project';
 import type { ActionId, ActionIntensities, Combination } from '../analysis/loadCases';
 import { chargesDesChevetres, type ChargeDeChevetre } from './chevetres';
 import { verifierElement } from './element';
+import { bandesDesLisses } from './lisses';
 import { semelleLibreComprimee } from './semelleLibre';
 import type { TractionDiagonale } from './assemblages/contreventement';
 import { fusionner, pire, type CheckLine, type NonVerifie, type PiedDeFacade, type ReactionPalee } from './types';
@@ -40,16 +41,21 @@ export function checkSecondary(
   q: ActionIntensities,
   combs: readonly Combination[],
 ): { lines: CheckLine[]; exclus: NonVerifie[]; piedsDeFacade: PiedDeFacade[]; tractions: TractionDiagonale[] } {
-  const chevetres = chargesDesChevetres(p, model, q);
-  // Un représentant par repère : deux pièces interchangeables ont, par construction, la
-  // même vérification. Sauf autour d'une ouverture : le même montant borde un portail de
-  // 5 m et une porte de 1 m, et tous comptent.
+  const bandes = bandesDesLisses(p, model);
+  const bande = (m: Member): number => bandes.get(m.id) ?? 0;
+  const chevetres = chargesDesChevetres(p, model, q, bandes);
+  // Un représentant par repère : deux pièces interchangeables ont, par construction, la même
+  // vérification. Sauf une lisse, posée à plusieurs niveaux : la plus chargée répond pour toutes.
+  // Et sauf autour d'une ouverture : le même montant borde un portail de 5 m et une porte de
+  // 1 m, et tous comptent.
   const parRepere = new Map<string, Member[]>();
   for (const m of model.members) {
     if (PORTIQUE.includes(m.role)) continue;
-    const deja = parRepere.get(m.mark);
-    if (!deja) parRepere.set(m.mark, [m]);
-    else if (chevetres.has(m.id)) deja.push(m);
+    const deja = parRepere.get(m.mark) ?? [];
+    const i = chevetres.has(m.id) ? -1 : deja.findIndex((x) => !chevetres.has(x.id));
+    if (i < 0) deja.push(m);
+    else if (bande(m) > bande(deja[i] as Member)) deja[i] = m;
+    parRepere.set(m.mark, deja);
   }
 
   const lines: CheckLine[] = [];
@@ -79,7 +85,7 @@ export function checkSecondary(
       let ligne: CheckLine | null = null;
       const charge = chevetres.get(piece.id);
       for (const sv of sens) {
-        const l = verifier(p, model, q, comb, piece, charge, sv);
+        const l = verifier(p, model, q, comb, piece, bande(piece), charge, sv);
         if (l) ligne = ligne ? fusionner(ligne, l) : l;
       }
       if (ligne) meilleure = meilleure ? fusionner(meilleure, ligne) : ligne;
@@ -176,6 +182,8 @@ function verifier(
   q: ActionIntensities,
   comb: Combination,
   m: Member,
+  /** Hauteur de bardage que porte une lisse (mm). */
+  bande: number,
   charge: ChargeDeChevetre | undefined,
   sensVent: SensVent,
 ): CheckLine | null {
@@ -235,12 +243,10 @@ function verifier(
     }
 
     case 'lisse': {
-      const e = model.spacings.rails;
-      if (e <= 0) return null;
       // Le vent est la charge dimensionnante d'une lisse ; son poids et celui du
       // bardage qu'elle tient la fléchissent dans l'autre plan.
-      qFort = (g('W') * Math.max(q.wMur, q.wToit) * e) / 1000;
-      qFaible = g('G') * (poidsPropre + (q.gBardage * e) / 1000);
+      qFort = (g('W') * Math.max(q.wMur, q.wToit) * bande) / 1000;
+      qFaible = g('G') * (poidsPropre + (q.gBardage * bande) / 1000);
       limiteFleche = els && lim.rail > 0 ? L / lim.rail : 0;
       break;
     }

@@ -121,7 +121,9 @@ describe('poids porté par l’ossature secondaire', () => {
   it('lisse : fléchie sur son axe faible par son poids et par le bardage qu’elle tient', () => {
     const { model, r } = verifier(G_SEUL(P));
     const l = r.lines.find((x) => x.role === 'lisse')!;
-    const q = 1.35 * (g(P.secondary.rails.profile) + kN(systemeEnveloppe(P.enveloppe.bardage.systeme).masse) * (model.spacings.rails / 1000));
+    // La plus chargée de son repère : la dernière du long pan, à 5 020 sous un mur de 6 406.
+    const bande = 1340 / 2 + (6406 - 5020) / 2;
+    const q = 1.35 * (g(P.secondary.rails.profile) + kN(systemeEnveloppe(P.enveloppe.bardage.systeme).masse) * (bande / 1000));
     const portee = cutLengths(model.members.find((m) => m.mark === l.mark)!).axis / 1000;
     expect(l.mzEd).toBeCloseTo((q * portee ** 2) / 8, 2);
     // Façades laissées ouvertes : la lisse ne porte qu'elle-même.

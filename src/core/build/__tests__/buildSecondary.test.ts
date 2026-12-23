@@ -187,11 +187,11 @@ describe('liernes', () => {
 });
 
 describe('lisses de bardage', () => {
-  it('les répartit du soubassement à l’égout', () => {
+  it('les répartit du soubassement à la panne de rive', () => {
     const niveaux = railLevels(P);
-    // 5 000 mm utiles (1 000 → 6 000), entraxe 1 500 ⇒ 4 intervalles de 1 250
-    expect(niveaux).toEqual([1000, 2250, 3500, 4750]);
-    expect(M.spacings.rails).toBeCloseTo(1250, 6);
+    // 5 332 mm utiles (1 000 → 6 332), entraxe 1 500 ⇒ 4 intervalles de 1 333, au centimètre au-dessus.
+    expect(niveaux).toEqual([1000, 2340, 3680, 5020]);
+    expect(M.spacings.rails).toBe(1340);
   });
 
   it('les débite d’appui à appui : sur les portiques, puis sur les potelets', () => {
@@ -203,8 +203,9 @@ describe('lisses de bardage', () => {
     const longPan = lisses.filter((b) => Math.abs(b.start.x - b.end.x) > 1);
     const pignon = lisses.filter((b) => Math.abs(b.start.x - b.end.x) < 1);
     expect(longPan).toHaveLength(2 * 4 * 5); // 2 façades × 4 niveaux × 5 travées
-    // 3 potelets par pignon ⇒ 4 travées de lisse.
-    expect(pignon).toHaveLength(2 * 4 * 4);
+    // 3 potelets par pignon ⇒ 4 travées de lisse, et un rang de plus dans les deux du milieu,
+    // où le mur monte encore de 2 m au-dessus de la quatrième.
+    expect(pignon).toHaveLength(2 * (4 + 5 + 5 + 4));
     for (const b of longPan) expect(cutLengths(b).axis).toBeCloseTo(G.baySpacing, 6);
 
     const entraxePotelets = G.span / (P.secondary.gablePosts.count + 1);

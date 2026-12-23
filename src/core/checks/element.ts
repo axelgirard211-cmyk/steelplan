@@ -261,7 +261,8 @@ export function longueurMaintien(
   role: MemberRole,
   longueur: number,
   entraxePannes: number,
-  entraxeLisses: number,
+  /** Plus grande longueur que les lisses laissent libre sur ce poteau (voir `lisses.ts`). */
+  entreLisses: number,
   maille = longueur,
 ): number {
   // La console porte des pannes comme la traverse qu'elle prolonge.
@@ -269,7 +270,7 @@ export function longueurMaintien(
     return entraxePannes > 0 ? Math.min(entraxePannes, longueur) : longueur;
   }
   if (role === 'poteau') {
-    return entraxeLisses > 0 ? Math.min(entraxeLisses, longueur) : longueur;
+    return Math.min(entreLisses, longueur);
   }
   if (ROLES_TREILLIS.includes(role)) {
     // Barres de treillis : la maille, c'est-à-dire la distance entre nœuds.

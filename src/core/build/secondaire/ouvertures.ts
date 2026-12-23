@@ -12,7 +12,8 @@ import {
 import type { ProjectParams } from '../../model/project';
 import { ailesBoulonnees } from '../../model/trusquinage';
 import { barre } from './commun';
-import { debordDesLisses, gablePostStations, plafondDesLisses, railLevels } from './facades';
+import { appuisDePignon, debordDesLisses } from './facades';
+import { lissesCourantes, plafondDesLisses } from './niveaux';
 import { sectionOutline } from '../../geometry/section';
 
 /**
@@ -69,9 +70,9 @@ export function obstacleDOuverture(p: ProjectParams, o: Ouverture): string | nul
     ? [
         { s: 0, demi: poteau.h / 2, nom: 'poteau d’angle' },
         { s: g.span, demi: poteau.h / 2, nom: 'poteau d’angle' },
-        ...(p.secondary.gablePosts.enabled
-          ? gablePostStations(p).map((y) => ({ s: y, demi: getProfile(p.secondary.gablePosts.profile).b / 2, nom: 'potelet' }))
-          : []),
+        ...appuisDePignon(p)
+          .slice(1, -1)
+          .map((y) => ({ s: y, demi: getProfile(p.secondary.gablePosts.profile).b / 2, nom: 'potelet' })),
       ]
     : frameStations(g).map((x, i) => ({ s: x, demi: poteau.b / 2, nom: `poteau de la file ${i + 1}` }));
   for (const ob of obstacles) {
@@ -79,7 +80,7 @@ export function obstacleDOuverture(p: ProjectParams, o: Ouverture): string | nul
       return `rencontre le ${ob.nom} à ${(ob.s / 1000).toFixed(2).replace('.', ',')} m : décaler ou réduire l’ouverture`;
     }
   }
-  const trop = (lisseReclamee(p, o) ?? 0) - plafondDesLisses(p, o.face);
+  const trop = (lisseReclamee(p, o) ?? 0) - plafondDesLisses(p, o.face, ...traveeDe(p, o), profilDeTete(p));
   return trop > 0
     ? `n’a pas la place de tenir ses montants en tête sous l’égout : réduire la hauteur de ${Math.ceil(trop / 10) * 10} mm`
     : null;
@@ -182,7 +183,7 @@ export function intervallesInterrompus(
 }
 
 /** Demi-encombrement d'un profil dans le plan de façade (mm), côté le plus large. */
-function demiLargeur(profil: string): number {
+export function demiLargeur(profil: string): number {
   return Math.max(...sectionOutline(getProfile(profil), 1).outer.map((q) => Math.abs(q.y)));
 }
 
@@ -234,16 +235,10 @@ function appuiMinimal(p: ProjectParams, o: Ouverture): number {
   return o.allege + o.hauteur + encombrement(p).largeur + PRISE_DE_TETE + JEU + demiLargeur(profilDeTete(p));
 }
 
-/** Altitudes des lisses courantes d'une façade ; aucune quand elle n'en a pas. */
-export function lissesCourantes(p: ProjectParams, face: FaceOuverture): number[] {
-  const r = p.secondary.rails;
-  return r.enabled && (r.onGables || face.startsWith('long-pan')) ? railLevels(p) : [];
-}
-
 /** Niveau qu'une ouverture réclame à elle seule : `null` quand une lisse courante lui suffit. */
 function lisseReclamee(p: ProjectParams, o: Ouverture): number | null {
   const mini = appuiMinimal(p, o);
-  return lissesCourantes(p, o.face).some((z) => z >= mini) ? null : Math.ceil(mini / 10) * 10;
+  return lissesCourantes(p, o.face, ...traveeDe(p, o)).some((z) => z >= mini) ? null : Math.ceil(mini / 10) * 10;
 }
 
 /** Une lisse, et si elle tient la tête des montants d'une ouverture. */
@@ -263,7 +258,7 @@ export interface NiveauDeLisse {
 export function lissesDeTravee(p: ProjectParams, face: FaceOuverture, a: number, b: number): NiveauDeLisse[] {
   const siennes = ouverturesValides(p).filter((o) => o.face === face && o.position > a && o.position < b);
   const reclamees = siennes.flatMap((o) => lisseReclamee(p, o) ?? []);
-  let niveaux = lissesCourantes(p, face);
+  let niveaux = lissesCourantes(p, face, a, b);
   if (reclamees.length > 0) {
     const z = Math.max(...reclamees);
     const place = demiLargeur(p.secondary.rails.profile) + demiLargeur(profilDeTete(p)) + JEU;
@@ -277,7 +272,7 @@ const premierAuDessus = (niveaux: readonly number[], mini: number): number => Ma
 
 /** Ce qui porte les lisses de part et d'autre d'une ouverture : deux poteaux ou deux potelets (mm). */
 export function traveeDe(p: ProjectParams, o: Ouverture): [number, number] {
-  const appuis = o.face.startsWith('long-pan') ? frameStations(p.grid) : [0, ...gablePostStations(p), p.grid.span];
+  const appuis = o.face.startsWith('long-pan') ? frameStations(p.grid) : appuisDePignon(p);
   return [Math.max(...appuis.filter((s) => s <= o.position)), Math.min(...appuis.filter((s) => s > o.position))];
 }
 

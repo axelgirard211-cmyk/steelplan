@@ -447,12 +447,12 @@ describe('invariant — comptage de la boulonnerie', () => {
      * 12 consoles × 2 × 2 = 48 ; 6 faîtages × 4 × 2 = 48 (un jeu pour deux
      * platines) ; 75 pannes × 2 abouts × 2 boulons = 300 ;
      * lisses de long pan : 40 × 2 abouts × 2 = 160 ; lisses de pignon : par
-     * pignon, 8 abouts sur équerre × 2 + 24 abouts sur potelet × 1 = 40, soit
-     * 80 ; 6 pieds de potelets × 2 tiges = 12 ; 24 diagonales × 2 abouts × 2
-     * boulons = 96 ; 6 têtes de potelets × 2 = 12. Total : 948.
+     * pignon, 8 abouts sur équerre × 2 + 28 abouts sur potelet × 1 = 44, soit
+     * 88 ; 6 pieds de potelets × 2 tiges = 12 ; 24 diagonales × 2 abouts × 2
+     * boulons = 96 ; 6 têtes de potelets × 2 = 12. Total : 956.
      */
     const [, m] = modeles[0] as [string, StructuralModel, ProjectParams];
-    expect(m.stats.boltCount).toBe(948);
+    expect(m.stats.boltCount).toBe(956);
   });
 
   it('compte les boulons d’échantignole, qui apparaissent des deux côtés', () => {

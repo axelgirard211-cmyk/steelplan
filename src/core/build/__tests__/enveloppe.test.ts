@@ -122,13 +122,55 @@ describe('géométrie de l’enveloppe', () => {
     const rampant = hauteurDuPan(v, 0);
     expect(v.appuis.length).toBeGreaterThan(3);
     for (const a of v.appuis) {
-      expect(a).toBeGreaterThan(0);
-      expect(a).toBeLessThan(rampant);
+      expect(a.v).toBeGreaterThan(0);
+      expect(a.v).toBeLessThan(rampant);
+      expect([a.s0, a.s1]).toEqual([0, v.largeur]);
     }
     const M = buildProject(DEFAULT_PROJECT);
     const attendus = [...new Set(M.members.filter((m) => m.role === 'panne' && m.start.y < DEFAULT_PROJECT.grid.span / 2).map((m) => dot(sub(m.start, v.origine), v.ondes).toFixed(1)))];
-    const obtenus = v.appuis.map((a) => a.toFixed(1));
+    const obtenus = v.appuis.map((a) => a.v.toFixed(1));
     for (const a of attendus) expect(obtenus).toContain(a);
+  });
+
+  it('porte les lisses là où elles passent : un rang de plus au milieu du pignon, des rangs coupés au portail', () => {
+    const lus = (x: PanneauEnveloppe) => x.appuis.map((a) => [a.v, a.s0, a.s1].map(Math.round));
+    // Le bardage part 900 au-dessus du sol, et 360 avant la première file.
+    const d = 20_720;
+    expect(lus(pan(DEFAULT_PROJECT, 'pignon-ouest'))).toEqual([
+      [100, 0, d],
+      [1440, 0, d],
+      [2780, 0, d],
+      [4120, 0, d],
+      [5300, 5360, 15_360],
+    ]);
+    // Portail de 7 à 11 m, montants de 80 au plus et leur jeu ; le bardage part 290 avant la file 1.
+    const [o, l] = [-pan(PERCE, 'long-pan-gauche').origine.x, pan(PERCE, 'long-pan-gauche').largeur];
+    const coupes = [100, 1440, 2780].flatMap((v) => [
+      [v, 0, Math.round(o + 6920)],
+      [v, Math.round(o + 11_080), Math.round(l)],
+    ]);
+    expect(lus(pan(PERCE, 'long-pan-gauche'))).toEqual([...coupes, [4120, 0, Math.round(l)]]);
+  });
+
+  it.each(CAS)('%s : une lisse de la maquette, un appui du bardage, et rien d’autre', (_nom, p) => {
+    const lisses = buildProject(p).members.filter((m) => m.role === 'lisse');
+    for (const x of buildEnveloppe(p).filter((y) => y.nature === 'bardage')) {
+      const du = lisses
+        .filter((m) => Math.abs(dot(sub(m.start, m.end), x.pose)) > 1 && Math.abs(dot(sub(m.start, x.origine), x.normale)) < 400)
+        .map((m) => {
+          const s = [m.start, m.end].map((q) => dot(sub(q, x.origine), x.pose));
+          return { v: dot(sub(m.start, x.origine), x.ondes), s0: Math.min(...s), s1: Math.max(...s) };
+        });
+      expect(du.length, x.id).toBeGreaterThan(0);
+      for (const m of du) {
+        const a = x.appuis.find((y) => Math.abs(y.v - m.v) < 1 && y.s0 < m.s0 + 1 && y.s1 > m.s1 - 1);
+        expect(a, `${x.id} : lisse à ${m.v.toFixed(0)} de ${m.s0.toFixed(0)} à ${m.s1.toFixed(0)}`).toBeDefined();
+      }
+      // Aux deux bouts du pan, la tôle dépasse la dernière file : l'appui l'y suit.
+      const [debut, fin] = [Math.min(...du.map((m) => m.s0)), Math.max(...du.map((m) => m.s1))];
+      const longueur = x.appuis.reduce((t, a) => t + (a.s1 > fin - 1 ? fin : a.s1) - (a.s0 < debut + 1 ? debut : a.s0), 0);
+      expect(longueur, x.id).toBeCloseTo(du.reduce((t, m) => t + m.s1 - m.s0, 0), 3);
+    }
   });
 
   it('encoche le contour au droit d’un portail et perce un trou pour un châssis', () => {

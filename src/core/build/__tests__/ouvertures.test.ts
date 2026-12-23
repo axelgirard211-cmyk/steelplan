@@ -4,7 +4,7 @@ import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { add, scale, v3, type Vec3 } from '../../math/vec3';
 import { plateFrame } from '../connections/geom';
-import { railLevels } from '../secondaire/facades';
+import { railLevels } from '../secondaire/niveaux';
 import {
   ouverturesRefusees,
   ouverturesValides,
@@ -310,7 +310,7 @@ describe('ce qui tient un chevêtre', () => {
   it('sans lisse au-dessus, il en reçoit une : une seule, dans sa travée', () => {
     const sans = buildProject(avec([]));
     const { m } = montantEtTete(avec([{ ...PORTAIL, hauteur: 5000 }]));
-    const lisses = (x: typeof m) => x.members.filter((q) => q.role === 'lisse' && q.start.y < 0 && q.start.z > 4800);
+    const lisses = (x: typeof m) => x.members.filter((q) => q.role === 'lisse' && q.start.y < 0 && q.start.z > 5100);
     expect(lisses(sans)).toHaveLength(0);
     expect(lisses(m)).toHaveLength(1);
     expect(lisses(m)[0]?.position).toContain('lisse de tête');

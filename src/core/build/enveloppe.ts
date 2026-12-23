@@ -5,7 +5,7 @@ import { buildingLength, leftSlopeRad, rightSlopeRad, roofNormal, roofZ } from '
 import type { FaceOuverture, Ouverture } from '../model/ouvertures';
 import type { ProjectParams } from '../model/project';
 import { dessusDuPorteur } from './secondaire/commun';
-import { appuiDesLisses, railLevels } from './secondaire/facades';
+import { appuiDesLisses, tronconsDeLisses } from './secondaire/facades';
 import { ouverturesValides } from './secondaire/ouvertures';
 import { purlinLines, riveDeToiture } from './secondaire/pannes';
 
@@ -64,15 +64,27 @@ export interface PanneauEnveloppe {
   readonly haut: readonly (readonly [number, number])[];
   /** Ouvertures qui mordent sur le pan, bornées à lui. */
   readonly percements: readonly TrouDePan[];
-  /** Cotes `v` des appuis — pannes ou lisses — qui portent les éléments. */
-  readonly appuis: readonly number[];
+  /** Pannes ou lisses qui portent les éléments, du bas vers le haut ; une lisse coupée par une ouverture y est deux fois. */
+  readonly appuis: readonly AppuiDePan[];
   /** Surface hors ouvertures déduites (m²), et surface nette. */
   readonly surfaceBrute: number;
   readonly surfaceNette: number;
 }
 
+/** Une panne ou une lisse derrière un pan : sa cote `v`, et la part du pan qu'elle porte (mm). */
+export interface AppuiDePan {
+  readonly v: number;
+  readonly s0: number;
+  readonly s1: number;
+}
+
 /** Le bardage descend sous l'axe de la première lisse, pour couvrir sa semelle et le soubassement (mm). */
 const RECOUVREMENT_SOUBASSEMENT = 100;
+
+/** Altitude du pied du bardage (mm). */
+export function piedDuBardage(p: ProjectParams): number {
+  return Math.max(0, p.secondary.rails.sillHeight - RECOUVREMENT_SOUBASSEMENT);
+}
 
 /** Façades réellement bardées : cochées, ET pourvues de lisses où fixer le bac. */
 export function facadesBardees(p: ProjectParams): FaceOuverture[] {
@@ -130,6 +142,15 @@ export function sousFaceDeCouverture(p: ProjectParams): { z: (y: number) => numb
   return { z: (y) => (y <= yF ? gauche.z(y) : droite.z(y)), yFaitage: yF };
 }
 
+/** Altitude du haut d'un mur à l'abscisse `s` de sa façade : la sous-face de la couverture, au dos du bardage (mm). */
+export function hautDeFacade(p: ProjectParams, face: FaceOuverture): (s: number) => number {
+  const { z } = sousFaceDeCouverture(p);
+  if (face.startsWith('pignon')) return z;
+  const nu = nuDeFacade(p, face);
+  const haut = z(face === 'long-pan-gauche' ? -nu : p.grid.span + nu);
+  return () => haut;
+}
+
 /** Tous les pans de l'enveloppe : versants, puis façades bardées. */
 export function buildEnveloppe(p: ProjectParams): PanneauEnveloppe[] {
   return [...pansDeCouverture(p), ...facadesBardees(p).map((f) => pansDeFacade(p, f))];
@@ -181,7 +202,7 @@ function pansDeCouverture(p: ProjectParams): PanneauEnveloppe[] {
       ],
       // Pannes du versant, ramenées à la distance depuis l'égout.
       appuis: p.secondary.purlins.enabled
-        ? (lignes.get(cote) ?? []).map((a) => (a.y - yBas) * ondes.y + (a.z - plan.z(yBas)) * ondes.z)
+        ? (lignes.get(cote) ?? []).map((a) => ({ v: (a.y - yBas) * ondes.y + (a.z - plan.z(yBas)) * ondes.z, s0: 0, s1: x1 - x0 }))
         : [],
     });
   };
@@ -199,18 +220,12 @@ function pansDeFacade(p: ProjectParams, face: FaceOuverture): PanneauEnveloppe {
     : ['pignon-ouest', 'pignon-est'];
   const sMin = -nuDeFacade(p, voisine0);
   const sMax = (pignon ? g.span : L) + nuDeFacade(p, voisine1);
-  const z0 = Math.max(0, p.secondary.rails.sillHeight - RECOUVREMENT_SOUBASSEMENT);
-  const toit = sousFaceDeCouverture(p);
+  const z0 = piedDuBardage(p);
+  const sommet = hautDeFacade(p, face);
 
-  const haut: [number, number][] = [];
-  if (pignon) {
-    haut.push([0, toit.z(sMin) - z0]);
-    if (toit.yFaitage > sMin && toit.yFaitage < sMax) haut.push([toit.yFaitage - sMin, toit.z(toit.yFaitage) - z0]);
-    haut.push([sMax - sMin, toit.z(sMax) - z0]);
-  } else {
-    const h = toit.z(face === 'long-pan-gauche' ? -nu : g.span + nu) - z0;
-    haut.push([0, h], [sMax - sMin, h]);
-  }
+  const { yFaitage } = sousFaceDeCouverture(p);
+  const sommets = pignon && yFaitage > sMin && yFaitage < sMax ? [sMin, yFaitage, sMax] : [sMin, sMax];
+  const haut = sommets.map((s): [number, number] => [s - sMin, sommet(s) - z0]);
 
   const point: Record<FaceOuverture, Vec3> = {
     'long-pan-gauche': v3(sMin, -nu, z0),
@@ -240,7 +255,7 @@ function pansDeFacade(p: ProjectParams, face: FaceOuverture): PanneauEnveloppe {
     normale: normale[face],
     largeur: sMax - sMin,
     haut,
-    appuis: railLevels(p).map((z) => z - z0),
+    appuis: appuisDeFacade(p, face, sMin, sMax, z0),
     percements: ouverturesValides(p)
       .filter((o) => o.face === face)
       .map((o) => ({ s0: o.position - sMin, s1: o.position + o.largeur - sMin, v0: o.allege - z0, v1: o.allege + o.hauteur - z0, ouverture: o })),
@@ -248,6 +263,19 @@ function pansDeFacade(p: ProjectParams, face: FaceOuverture): PanneauEnveloppe {
 }
 
 /* ------------------------------------------------------------------ */
+
+/** Les lisses d'une façade, bout à bout tant que rien ne les coupe, et suivies jusqu'aux angles que la tôle recouvre. */
+function appuisDeFacade(p: ProjectParams, face: FaceOuverture, sMin: number, sMax: number, z0: number): AppuiDePan[] {
+  const longueur = face.startsWith('pignon') ? p.grid.span : buildingLength(p.grid);
+  const out: { v: number; s0: number; s1: number }[] = [];
+  for (const { z, a, b } of tronconsDeLisses(p, face)) {
+    const x = { v: z - z0, s0: a < 1 ? 0 : a - sMin, s1: (b > longueur - 1 ? sMax : b) - sMin };
+    const suite = out.find((y) => Math.abs(y.v - x.v) < 1 && Math.abs(y.s1 - x.s0) < 1);
+    if (suite) suite.s1 = x.s1;
+    else out.push(x);
+  }
+  return out.sort((x, y) => x.v - y.v || x.s0 - y.s0);
+}
 
 type Ebauche = Pick<PanneauEnveloppe, 'id' | 'nature' | 'libelle' | 'origine' | 'pose' | 'ondes' | 'normale' | 'largeur' | 'haut' | 'appuis'> & {
   readonly percements?: readonly TrouDePan[];

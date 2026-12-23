@@ -40,7 +40,7 @@ La barre des étapes, en haut de l'écran, résume l'avancement : erreurs de sai
 - **Validation avant génération** : les erreurs bloquent, les avertissements laissent passer. Exemples : pinces sous les minima de l'EN 1993-1-8, tiges d'ancrage hors du poteau, bâtiment de plus de 100 m sans joint.
 - **Barres libres** (bracons, potences, poutres de reprise) : ajoutées à la main et dupliquables en série.
 
-Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) génère 389 barres, 12 jarrets, 204 tôles, 888 boulons et 60 tiges d'ancrage, et 514 cordons (213,6 m). Cela représente 41 repères, 30,21 t et 902 m² à peindre, tôles comprises : le même chiffre en Vue 3D, dans les nomenclatures et au chiffrage.
+Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) génère 393 barres, 12 jarrets, 204 tôles, 896 boulons et 60 tiges d'ancrage, et 514 cordons (213,6 m). Cela représente 38 repères, 30,55 t et 913 m² à peindre, tôles comprises : le même chiffre en Vue 3D, dans les nomenclatures et au chiffrage.
 
 ### Calcul et vérifications
 

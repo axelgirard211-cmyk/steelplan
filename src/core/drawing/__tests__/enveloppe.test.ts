@@ -72,6 +72,26 @@ describe('planches de couverture et de bardage', () => {
     expect(at?.kind === 'texte' && at.at.x > milieu).toBe(true);
   });
 
+  it('trace chaque lisse là où elle passe, et la cote', () => {
+    const { sheets } = dossier(PERCE);
+    const s = sheets.find((x) => x.id === 'enveloppe-pignon-ouest') as Sheet;
+    const traits = s.scene.entities.flatMap((e) => (e.kind === 'ligne' && e.layer === 'axe' ? [Math.abs(e.b.x - e.a.x) * s.echelle] : []));
+    // Quatre d'un angle à l'autre, et celle qui ne tient qu'aux potelets du milieu.
+    expect(traits.map((x) => Math.round(x / 10) * 10)).toEqual([20_720, 20_720, 20_720, 20_720, 10_000]);
+    expect(textes(s)).toEqual(expect.arrayContaining(['100', '1440', '2780', '4120', '5300']));
+    // Au portail, la lisse coupée ne se cote qu'une fois.
+    const d = sheets.find((x) => x.id === 'enveloppe-long-pan-droit') as Sheet;
+    expect(textes(d).filter((x) => x === '1440')).toHaveLength(1);
+  });
+
+  it('dit les portées de la tôle, que le poseur compare à la fiche du fabricant', () => {
+    const { sheets } = dossier(DEFAULT_PROJECT);
+    const dit = (id: string): string => sheets.filter((x) => x.id.startsWith(id)).flatMap(textes).join(' ');
+    expect(dit('enveloppe-long-pan-gauche')).toMatch(/1\s340 mm au plus d’une lisse à l’autre, 1\s386 mm au-dessus de la dernière/);
+    expect(dit('enveloppe-versant-gauche')).toMatch(/1\s\d{3} mm au plus d’une panne à l’autre/);
+    expect(dit('enveloppe-commande')).toMatch(/portée.*couverture 1\s\d{3} mm, bardage 1\s\d{3} mm/);
+  });
+
   it('remet au poseur ses calepinages, la commande et les plans d’ensemble', () => {
     const { sheets } = dossier(DEFAULT_PROJECT);
     const ids = planchesDuPoste(sheets, 'enveloppe').map((x) => x.sheet.id);

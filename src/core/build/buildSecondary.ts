@@ -14,7 +14,8 @@ import { corniereSousPanne, passageDesLiernes, purlinLines, purlinSpacing, saill
  * ici : le point d'entrée de l'ossature secondaire reste unique, quel que soit
  * le découpage interne.
  */
-export { gablePostStations, railLevels } from './secondaire/facades';
+export { gablePostStations } from './secondaire/facades';
+export { railLevels } from './secondaire/niveaux';
 export { purlinSpacing, purlinStations, saillieDeLierne } from './secondaire/pannes';
 
 /**

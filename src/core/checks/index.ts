@@ -17,6 +17,7 @@ import type { MemberRole } from '../geometry/member';
 import { frameStations } from '../model/grid';
 import type { ProjectParams } from '../model/project';
 import { longueurMaille, longueurMaintien, verifierElement } from './element';
+import { longueursLibresDesPoteaux } from './lisses';
 import { kFlambementPlan } from './buckling';
 import { cmDepuisDiagramme, type TronconMoment } from './interaction';
 import { effortsAuxNoeuds, verifierAssemblages, type EffortsDuPortique } from './assemblages/index';
@@ -131,18 +132,18 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
   };
 
   const reperes = new Map(model.members.map((m) => [m.id, m.mark]));
-  /** Repères des pièces homologues d'une barre dans les files représentées, s'ils diffèrent du sien. */
-  const homologues = (memberId: string | undefined, represente: readonly number[]): string[] => {
-    const coupe = memberId?.indexOf('-') ?? -1;
-    if (!memberId || coupe < 0) return [];
-    const suffixe = memberId.slice(coupe + 1);
-    const sien = reperes.get(memberId);
-    return [
-      ...new Set(
-        represente.map((j) => reperes.get(`${j}-${suffixe}`)).filter((r): r is string => r !== undefined && r !== sien),
-      ),
-    ];
+  /** Pièces homologues d'une barre dans les files représentées, elle comprise. */
+  const homologues = (memberId: string, represente: readonly number[]): string[] => {
+    const coupe = memberId.indexOf('-');
+    return coupe < 0 ? [memberId] : represente.map((j) => `${j}-${memberId.slice(coupe + 1)}`);
   };
+  /** Leurs repères, quand ils diffèrent du sien. */
+  const autresReperes = (memberId: string | undefined, represente: readonly number[]): string[] => {
+    if (!memberId) return [];
+    const sien = reperes.get(memberId);
+    return [...new Set(homologues(memberId, represente).map((id) => reperes.get(id)).filter((r): r is string => r !== undefined && r !== sien))];
+  };
+  const libres = longueursLibresDesPoteaux(model);
 
   const enveloppe = new EnveloppeReactions();
   /*
@@ -157,6 +158,11 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
 
   for (const { fm, tributary, represente } of perimetre === 'secondaire' ? [] : aVerifier) {
     const chargé = { ...fm, tributary };
+    // Le poteau analysé répond pour le moins tenu des siens : une ouverture ôte ses lisses à l'un d'eux.
+    const entreLisses = (memberId: string): number => {
+      const l = homologues(memberId, represente).flatMap((id) => libres.get(id) ?? []);
+      return l.length > 0 ? Math.max(...l) : Infinity;
+    };
     for (const comb of combs.flatMap(sensDAplomb)) {
       const input = chargerModele(chargé, p, q, comb);
       let res: Frame2dResult;
@@ -170,7 +176,7 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
       const sens = sensibilite(chargé, input);
       if (!pireSensibilite || sens.alphaCr < pireSensibilite.alphaCr) pireSensibilite = sens;
 
-      for (const ligne of lignesDuPortique(p, model, chargé, input, res, comb, reperes, sens)) {
+      for (const ligne of lignesDuPortique(p, model, chargé, input, res, comb, reperes, sens, entreLisses)) {
         retenir(ligne);
         /*
          * ⚠ Le portique analysé vaut pour les files qu'il REPRÉSENTE, mais leurs
@@ -178,7 +184,7 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
          * poutre au vent en prend un autre. Chacun reçoit la ligne de sa pièce
          * homologue, sans quoi il sortirait du rapport sans vérification.
          */
-        for (const autre of homologues(ligne.memberId, represente)) retenir({ ...ligne, mark: autre });
+        for (const autre of autresReperes(ligne.memberId, represente)) retenir({ ...ligne, mark: autre });
       }
       if (!complet) continue;
       releverReactions(enveloppe, chargé, res, `${comb.id} — ${comb.label}`, represente, files);
@@ -298,6 +304,7 @@ function lignesDuPortique(
   comb: Combination,
   reperes: ReadonlyMap<string, string>,
   sens: SensibiliteSecondOrdre,
+  entreLisses: (memberId: string) => number,
 ): CheckLine[] {
   // Les segments portent leur propre index : le retrouver par recherche serait
   // quadratique, et surtout fragile si deux segments devenaient égaux.
@@ -348,7 +355,7 @@ function lignesDuPortique(
       role,
       longueur,
       model.spacings.purlins,
-      model.spacings.rails,
+      role === 'poteau' ? entreLisses(memberId) : 0,
       maille,
     );
 

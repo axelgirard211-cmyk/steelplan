@@ -30,6 +30,12 @@ const avec = (items: readonly Ouverture[], ouvertures: Partial<ProjectParams['ou
   ouvertures: { enabled: true, profile: 'UPE 160', grade: 'S235', items, ...ouvertures },
 });
 
+/** Pour les calculs à la main : sans pannes, la tôle s'arrête à l'égout, et les lisses tombent à 1 000, 2 250, 3 500 et 4 750. */
+const aLaMain = (items: readonly Ouverture[]): ProjectParams => ({
+  ...avec(items),
+  secondary: { ...P.secondary, purlins: { ...P.secondary.purlins, enabled: false } },
+});
+
 function verifier(p: ProjectParams) {
   const model = buildProject(p);
   const r = runChecks(p, model);
@@ -45,7 +51,7 @@ const U = getProfile('UPE 160');
 const POIDS_U = (U.G * 9.81) / 1000;
 
 describe('chevêtres d’ouverture', () => {
-  const cas = verifier(avec([PORTAIL, CHASSIS]));
+  const cas = verifier(aLaMain([PORTAIL, CHASSIS]));
 
   it('sont tous au rapport, aucun n’est « non déterminable »', () => {
     expect(cas.r.nonVerifiables.filter((x) => x.role === 'chevetre')).toEqual([]);
@@ -80,7 +86,7 @@ describe('chevêtres d’ouverture', () => {
     // Sur l'axe faible, son poids et la moitié du bardage qui le surmonte, haut de 250 mm.
     expect(l.mzEd).toBeCloseTo((1.35 * (POIDS_U + BARDAGE * 0.125) * 3.99 ** 2) / 8, 3);
     // Porte de 2 700 au pignon, lisse de tête à 3 500.
-    const porte = verifier(avec([{ ...CHASSIS, type: 'porte', hauteur: 2700, allege: 0 }]));
+    const porte = verifier(aLaMain([{ ...CHASSIS, type: 'porte', hauteur: 2700, allege: 0 }]));
     expect(porte.ligne('F1-LT').myEd).toBeCloseTo((VENT * 1.75 * 1.99 ** 2) / 8, 2);
   });
 
@@ -96,13 +102,14 @@ describe('chevêtres d’ouverture', () => {
   it('la lisse qui tient les montants reçoit leur réaction en plus de sa bande', () => {
     const lisse = cas.model.members.find((m) => m.role === 'lisse' && m.holes.some((h) => h.from === 'P1-MG-ALT'))!;
     const l = cas.r.lines.find((x) => x.mark === lisse.mark)!;
-    // Bande de 1 250 sous le vent des lisses, et la tête des montants à 965 mm de chaque poteau.
+    // C'est la dernière, à 4 750 sous un mur de 6 145 : 625 mm de bardage au-dessous d'elle, 697 au-dessus,
+    // sous le vent des lisses. Et la tête des montants, à 965 mm de chaque poteau.
     const reaction = 1.5 * 3.244;
-    const q = 1.5 * Math.max(ventPression, ventDepression) * 1.25;
+    const q = 1.5 * Math.max(ventPression, ventDepression) * 1.322;
     expect(l.myEd).toBeCloseTo((q * 36) / 8 + reaction * 0.965, 1);
     expect(l.vEd).toBeCloseTo((q * 6) / 2 + reaction, 1);
-    // Service : 9,9 mm sous la charge répartie et 7,1 mm sous les deux montants, pour L/200.
-    expect(l.fleche?.valeur).toBeCloseTo(9.92 + 7.11, 1);
+    // Service : 10,5 mm sous la charge répartie et 7,1 mm sous les deux montants, pour L/200.
+    expect(l.fleche?.valeur).toBeCloseTo(10.49 + 7.11, 1);
     expect(l.fleche?.limite).toBeCloseTo(30, 6);
     // Les autres lisses de la travée n'ont rien de plus.
     const courante = cas.r.lines.find((x) => x.mark === cas.model.members.find((m) => m.id === 'LI-03-2')!.mark)!;
@@ -111,14 +118,14 @@ describe('chevêtres d’ouverture', () => {
 
   it('prend près d’un angle la succion locale, comme les lisses', () => {
     // 2,80 m : e/5, e = min(20 m ; 2 × 7 m). La travée de rive commence sous cette limite.
-    const rive = verifier(avec([{ ...PORTAIL, position: 1000 }]));
+    const rive = verifier(aLaMain([{ ...PORTAIL, position: 1000 }]));
     expect(rive.ligne('P1-MG').vEd / cas.ligne('P1-MG').vEd).toBeCloseTo(ventDepression / ventPression, 6);
   });
 
   it('garde la pire des ouvertures quand leurs montants sont la même pièce', () => {
     // Même hauteur, donc même montant ; le plus étroit est donné en premier.
     const etroit: Ouverture = { ...PORTAIL, id: 'P0', position: 13_800, largeur: 2400 };
-    const deux = verifier(avec([etroit, PORTAIL]));
+    const deux = verifier(aLaMain([etroit, PORTAIL]));
     expect(deux.barre('P0-MG').mark).toBe(deux.barre('P1-MG').mark);
     expect(deux.ligne('P0-MG').myEd).toBeCloseTo(cas.ligne('P1-MG').myEd, 6);
   });
@@ -133,8 +140,8 @@ describe('chevêtres d’ouverture', () => {
      */
     const basse: Ouverture = { ...PORTAIL, largeur: 1500, hauteur: 2200 };
     const haute: Ouverture = { ...PORTAIL, id: 'P2', position: 9300, largeur: 1500 };
-    expect(verifier(avec([haute, basse])).ligne('P2-MG').myEd).toBeCloseTo(1.5 * 3.196, 2);
-    expect(verifier(avec([haute])).ligne('P2-MG').myEd).toBeCloseTo(1.5 * 4.069, 2);
+    expect(verifier(aLaMain([haute, basse])).ligne('P2-MG').myEd).toBeCloseTo(1.5 * 3.196, 2);
+    expect(verifier(aLaMain([haute])).ligne('P2-MG').myEd).toBeCloseTo(1.5 * 4.069, 2);
   });
 
   it('une porte de service près d’un angle ne condamne pas la lisse au-dessus d’elle', () => {
@@ -178,7 +185,7 @@ describe('chevêtres d’ouverture', () => {
 });
 
 describe('pieds des montants d’ouverture', () => {
-  const { model, r } = verifier(avec([PORTAIL]));
+  const { model, r } = verifier(aLaMain([PORTAIL]));
   const montant = model.members.find((m) => m.id === 'P1-MG')!;
   const pied = r.piedsDeFacade.find((x) => x.mark === montant.mark)!;
 
@@ -188,7 +195,7 @@ describe('pieds des montants d’ouverture', () => {
     expect(pied.ventSeul).toBeCloseTo(3.431, 2);
     expect(pied.combinaison).toContain('1,50 W');
     // Sous un châssis en hauteur, c'est la tête qui reçoit le plus : le pied, lui, garde sa part.
-    const haut = verifier(avec([{ ...CHASSIS, allege: 2000, hauteur: 1000 }]));
+    const haut = verifier(aLaMain([{ ...CHASSIS, allege: 2000, hauteur: 1000 }]));
     const [l, a] = [haut.ligne('F1-MG'), haut.r.piedsDeFacade.find((x) => x.mark === haut.barre('F1-MG').mark)!];
     expect(a.v).toBeLessThan(l.vEd);
   });
@@ -213,8 +220,8 @@ describe('dimensionnement automatique des chevêtres', () => {
   });
 
   it('les renforce seuls, à la hauteur des lisses, quand le portail est exposé', () => {
-    // 5 m de haut, vent fort : la lisse de tête cède avant les lisses courantes.
-    const p = avec([{ ...PORTAIL, position: 6800, largeur: 4400, hauteur: 5000 }]);
+    // Vent fort : la lisse de tête cède avant les lisses courantes.
+    const p = avec([PORTAIL]);
     const fort: ProjectParams = { ...p, loads: { ...p.loads, loads: { ...p.loads.loads, ventPression: 1, ventDepression: 1 } } };
     const avant = verifier(fort);
     const lisse = avant.model.members.find((m) => m.holes.some((h) => h.from === 'P1-MG-ALT'))!;

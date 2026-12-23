@@ -82,7 +82,7 @@ describe('calepinage de l’enveloppe', () => {
     for (const x of colonne) expect(x.longueur).toBeLessThanOrEqual(sys.longueurMax);
     const [bas, haut] = colonne as [(typeof colonne)[0], (typeof colonne)[0]];
     // L'élément du haut part d'une panne ; celui du bas la dépasse du recouvrement.
-    expect(versant.appuis.some((v) => Math.abs(v - haut.v0) < 1e-6)).toBe(true);
+    expect(versant.appuis.some((a) => Math.abs(a.v - haut.v0) < 1e-6)).toBe(true);
     expect(bas.v1 - haut.v0).toBeCloseTo(sys.recouvrement, 6);
   });
 
@@ -128,6 +128,56 @@ describe('calepinage de l’enveloppe', () => {
     expect(e.gouttieres).toBeCloseTo((2 * v.largeur) / 1000, 6);
     // 30,5 m par égout : deux descentes chacun.
     expect(e.descentes).toBe(4);
+  });
+
+  it('visse le bardage sur chaque lisse qui passe derrière, et en tête', () => {
+    const vis = (p: ProjectParams) => enveloppeBom(p).fixations.find((x) => x.nature === 'bardage' && x.designation.startsWith('Vis autoperceuse'))?.nombre;
+    const b = DEFAULT_PROJECT.enveloppe.bardage;
+    const facades = (patch: Partial<typeof b>, p = DEFAULT_PROJECT): ProjectParams => ({ ...p, enveloppe: { ...p.enveloppe, bardage: { ...b, longPanGauche: false, longPanDroit: false, pignonOuest: false, pignonEst: false, ...patch } } });
+    // Long pan de 30 560 : 31 largeurs, quatre lisses et la tête. Le pied tient à la première, 100 mm plus haut.
+    expect(vis(facades({ longPanGauche: true }))).toBe(31 * 5 * 3);
+    // Pignon de 20 720 : 21 largeurs, quatre lisses et la tête ; une cinquième lisse derrière neuf d'entre
+    // elles, et derrière une partie de deux autres, 640 et 360 mm sur 1 000.
+    expect(vis(facades({ pignonOuest: true }))).toBe(21 * 5 * 3 + 9 * 3 + 2 + 2);
+    /*
+     * Portail de 7 à 11 m, soit de 7 280 à 11 280 sur le pan : trois largeurs y sont prises en entier. Elles
+     * partent du linteau : vissées dessus, sur la lisse de tête et en rive, au lieu de cinq rangs. Les deux
+     * entamées gardent les trois lisses coupées, derrière 200 et 640 mm de leur largeur : une vis et deux.
+     */
+    const portail: ProjectParams = { ...DEFAULT_PROJECT, ouvertures: { ...PERCE.ouvertures, items: [PORTAIL] } };
+    expect(vis(facades({ longPanGauche: true }, portail))).toBe(26 * 5 * 3 + 3 * 3 * 3 + 2 * 2 * 3 + 3 * (1 + 2));
+  });
+
+  it('coupe un bardage trop haut sur une lisse qui le porte sur toute sa largeur', () => {
+    // Pignon de 17 m : la lisse la plus haute sous 12 m ne court pas partout, coupée par un châssis à cheval.
+    const haut: ProjectParams = {
+      ...DEFAULT_PROJECT,
+      grid: { ...DEFAULT_PROJECT.grid, eaveHeight: 15_000 },
+      ouvertures: { enabled: true, profile: 'UPE 160', grade: 'S235', items: [{ ...CHASSIS, position: 6300, allege: 10_500, hauteur: 1000 }] },
+    };
+    const e = enveloppeBom(haut);
+    const x = e.pans.find((y) => y.id === 'pignon-ouest')!;
+    const coupes = e.poses.filter((q) => q.pan === x.id && q.v0 > 1 && !x.percements.some((t) => Math.abs(t.v1 - q.v0) < 1));
+    expect(coupes.length).toBeGreaterThan(10);
+    for (const q of coupes) {
+      const porte = x.appuis.some((a) => Math.abs(a.v - q.v0) < 1 && a.s0 < q.s0 + 1 && a.s1 > q.s1 - 1);
+      expect(porte, `coupe à ${q.v0.toFixed(0)}, de ${q.s0} à ${q.s1}`).toBe(true);
+    }
+  });
+
+  it('donne la plus grande portée de chaque lot, à comparer à celle du fabricant', () => {
+    const portee = (p: ProjectParams, n: 'couverture' | 'bardage') => enveloppeBom(p).lots.find((l) => l.nature === n)?.portee;
+    // Pannes à 1 675 d'équerre au rampant, sauf la faîtière, posée d'aplomb : 36 mm de plus sous elle.
+    expect(portee(DEFAULT_PROJECT, 'couverture')).toBeCloseTo(1711, 0);
+    // Au long pan, de la dernière lisse à 5 020 jusqu'à la rive à 6 406 ; au pignon, le mur monte jusqu'au
+    // premier potelet, où la tête du poteau d'angle ne laisse pas de place à une lisse de plus.
+    const b = DEFAULT_PROJECT.enveloppe.bardage;
+    const longsPans: ProjectParams = { ...DEFAULT_PROJECT, enveloppe: { ...DEFAULT_PROJECT.enveloppe, bardage: { ...b, pignonOuest: false, pignonEst: false } } };
+    expect(portee(longsPans, 'bardage')).toBeCloseTo(6406 - 5020, 0);
+    expect(portee(DEFAULT_PROJECT, 'bardage')).toBeCloseTo(6406 + 500 - 5020, 0);
+    // Sous une ferme, rien ne porte de lisse au-dessus de l'entrait : la tôle du pignon fait le reste d'un trait.
+    const ferme = TEMPLATES.find((t) => t.id === 'ferme-treillis')!.build();
+    expect(portee(ferme, 'bardage')).toBeGreaterThan(3000);
   });
 
   it('regroupe les fermetures identiques', () => {
