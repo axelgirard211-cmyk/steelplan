@@ -1,5 +1,6 @@
 import { systemeEnveloppe, type SystemeEnveloppeId } from '../model/enveloppe';
 import type { ProjectParams } from '../model/project';
+import { sansObjet } from '../model/sansObjet';
 import { rubriqueDe } from '../model/validate';
 
 /**
@@ -70,38 +71,6 @@ export function resumerParametres(l: readonly ParametreModifie[], max = 4): stri
 }
 
 const estObjet = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/**
- * Réglage d'un organe absent des deux côtés : il ne change rien à l'ouvrage.
- * Dire « membrure L 120 → L 100 » d'un portique à âme pleine serait du bruit.
- */
-function sansObjet(chemin: string, p: ProjectParams): boolean {
-  const regles: readonly (readonly [string, boolean])[] = [
-    ['truss.', p.truss.enabled],
-    ['frame.rafterProfile', p.frame.enabled],
-    ['frame.haunch.', p.frame.enabled && p.frame.haunch.enabled],
-    ['frame.ridgeHaunch.', p.frame.enabled && p.frame.ridgeHaunch.enabled],
-    ['frame.gable', p.frame.distinctGableFrame],
-    ['secondary.purlins.sagBars.', p.secondary.purlins.enabled && p.secondary.purlins.sagBars.enabled],
-    ['secondary.purlins.', p.secondary.purlins.enabled],
-    ['secondary.rails.', p.secondary.rails.enabled],
-    ['secondary.gablePosts.', p.secondary.gablePosts.enabled],
-    ['ouvertures.', p.ouvertures.enabled],
-    ['enveloppe.couverture.', p.enveloppe.couverture.enabled],
-    ['enveloppe.bardage.', p.enveloppe.bardage.enabled],
-    ['bracing.roof.', p.bracing.roof.enabled],
-    ['bracing.wall.', p.bracing.wall.enabled],
-    ['bracing.gable.', p.bracing.gable.enabled],
-    ['connections.splice.', p.connections.splice.enabled],
-    ['connections.rafterToColumn.', p.frame.enabled],
-    ['connections.ridge.', p.frame.enabled],
-  ];
-  if (chemin.endsWith('.enabled')) return false;
-  if (chemin === 'grid.slopeRight') return !p.grid.asymmetric;
-  if (chemin === 'secondary.purlins.count') return p.secondary.purlins.mode !== 'nombre';
-  if (chemin === 'secondary.purlins.spacing') return p.secondary.purlins.mode !== 'entraxe';
-  return regles.some(([debut, present]) => chemin.startsWith(debut) && !present);
-}
 
 /* ------------------------------------------------------------------ */
 

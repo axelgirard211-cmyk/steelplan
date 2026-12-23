@@ -167,11 +167,12 @@ export function intervallesInterrompus(
    * châssis et au-dessus du linteau, les montants passent : les lisses de ces niveaux
    * sont coupées autour d'eux.
    */
+  const percees = ouverturesValides(p).filter((o) => o.face === face);
+  if (percees.length === 0) return [];
   const { largeur } = encombrement(p);
   const autour = largeur + demiLargeur(p.secondary.rails.profile) + JEU;
   const out: [number, number][] = [];
-  for (const o of ouverturesValides(p)) {
-    if (o.face !== face) continue;
+  for (const o of percees) {
     const g = o.position;
     const d = o.position + o.largeur;
     const [rg, rd] = [g - largeur - JEU, d + largeur + JEU];
@@ -321,8 +322,10 @@ export function repereFacade(
 /** Montants, linteaux et traverses basses de toutes les ouvertures posables. */
 export function buildOuvertures(p: ProjectParams, out: Member[]): void {
   const par = p.ouvertures;
+  const percees = ouverturesValides(p);
+  if (percees.length === 0) return;
   const { dos } = encombrement(p);
-  for (const o of ouverturesValides(p)) {
+  for (const o of percees) {
     const lelong = o.face.startsWith('long-pan') ? EX : EY;
     /**
      * Pose une barre de [s0, z0] à [s1, z1], ses ailes vers `dehors` et son dos au vide :

@@ -17,9 +17,9 @@ export interface GridParams {
   readonly nBays: number;
   /** Entraxe des portiques (mm). */
   readonly baySpacing: number;
-  /** Portée, de nu extérieur à nu extérieur de poteau (mm). */
+  /** Portée, d'axe en axe des poteaux (mm). */
   readonly span: number;
-  /** Hauteur à l'égout, du pied de poteau au dessus de la traverse (mm). */
+  /** Hauteur à l'égout, du pied de poteau au croisement des axes du poteau et de la toiture (mm). */
   readonly eaveHeight: number;
   readonly roofType: RoofType;
   readonly slopeUnit: SlopeUnit;
@@ -27,7 +27,7 @@ export interface GridParams {
   readonly slope: number;
   /** Pente du versant droit ; ignorée en monopente. */
   readonly slopeRight: number;
-  /** Versants dissymétriques : si faux, `slopeRight` suit `slope`. */
+  /** Versants dissymétriques : si faux, `slopeRight` suit `slope`. Sans objet en monopente. */
   readonly asymmetric: boolean;
 }
 
@@ -41,9 +41,9 @@ export function leftSlopeRad(g: GridParams): number {
   return slopeAngle(g.slopeUnit, g.slope);
 }
 
-/** Pente du versant droit (rad). */
+/** Pente du versant droit (rad). Un toit à une seule pente n'en a pas : celle de gauche en tient lieu. */
 export function rightSlopeRad(g: GridParams): number {
-  return slopeAngle(g.slopeUnit, g.asymmetric ? g.slopeRight : g.slope);
+  return slopeAngle(g.slopeUnit, g.roofType === 'bipente' && g.asymmetric ? g.slopeRight : g.slope);
 }
 
 /**

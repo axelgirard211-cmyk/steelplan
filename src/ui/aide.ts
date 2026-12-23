@@ -23,11 +23,15 @@ const ENTREES: readonly Entree[] = [
   // Trame
   { cle: 'Travées', fiche: 'Trame', texte: 'Intervalles entre portiques le long du bâtiment : n travées donnent n + 1 files de portiques, numérotées 1, 2, 3… sur les plans.' },
   { cle: 'Entraxe des portiques', texte: 'Distance d’axe en axe entre deux portiques. C’est la portée des pannes et des lisses ; couramment 5 000 à 8 000 mm en bâtiment industriel.' },
-  { cle: 'Portée', fiche: 'Trame', texte: 'Largeur du portique, de nu extérieur à nu extérieur des poteaux.' },
-  { cle: 'Hauteur à l’égout', texte: 'Du pied de poteau (arase de la fondation) au-dessus de la traverse, au droit du poteau.' },
+  { cle: 'Portée', fiche: 'Trame', texte: 'Largeur du portique, d’axe en axe des poteaux, comme elle est cotée sur les plans. Le bâtiment mesure une hauteur de poteau de plus, bardage non compris.' },
+  { cle: 'Hauteur à l’égout', texte: 'Du pied de poteau (arase de la fondation) au croisement des axes du poteau et de la toiture. Le passage libre est plus bas : voir les grandeurs déduites.' },
   { cle: 'Pente', fiche: 'Trame', texte: 'Pente des versants, en % ou en degrés selon l’unité choisie dans « Toiture » (10 % ≈ 5,7°).' },
   // Toiture et portique
   { cle: 'Versants dissymétriques', texte: 'Deux pentes différentes : le faîtage n’est plus au milieu de la portée.' },
+  { cle: 'hauteur à l’appui', fiche: 'Toiture', texte: 'Hauteur de la ferme au droit des poteaux, entre axes des membrures. Le poteau s’arrête sous l’entrait : une ferme plus haute laisse moins de passage.' },
+  { cle: 'hauteur au faîtage', fiche: 'Toiture', texte: 'Hauteur de la ferme au faîtage, entre axes des membrures. Avec un entrait droit, la pente l’impose ; sinon elle se choisit.' },
+  { cle: 'hauteur côté haut', fiche: 'Toiture', texte: 'Hauteur de la ferme au poteau haut, entre axes des membrures. Avec un entrait droit, la pente l’impose ; sinon elle se choisit.' },
+  { cle: 'entrait droit', fiche: 'Toiture', texte: 'Membrure basse horizontale d’un poteau à l’autre. Décoché, elle remonte vers le faîtage : plus de hauteur libre au milieu, pour des barres plus chargées.' },
   { cle: 'Portée par', texte: 'Traverse à âme pleine (portique en IPE ou HEA, avec jarrets) ou ferme treillis (membrures et barres), plus légère en grande portée.' },
   { cle: 'Nuance', texte: 'Qualité de l’acier, par sa limite d’élasticité en N/mm² : S235, S355… (EN 10025-2). Elle entre dans toutes les vérifications.' },
   { cle: 'Pieds de poteaux', texte: 'Articulé : platine à 2 tiges, aucun moment transmis à la fondation. Encastré : 4 tiges ou plus, moment repris par la fondation, portique plus raide.' },
@@ -36,6 +40,7 @@ const ENTREES: readonly Entree[] = [
   { cle: 'Jarret de genou — hauteur au genou', texte: 'Hauteur totale, traverse et jarret, au droit du poteau. Elle doit dépasser celle de la traverse seule et rester sous le double environ : le jarret se découpe dans le même profil.' },
   { cle: 'Jarret de faîtage', texte: 'Renfort sous l’assemblage des deux traverses au faîtage : plus de hauteur de platine, donc plus de rangées de boulons.' },
   { cle: 'Portique de pignon distinct', texte: 'Profils propres aux portiques de rive : ne portant qu’une demi-travée, ils peuvent être plus légers que les portiques courants.' },
+  { cle: 'Poteaux de pignon distincts', texte: 'Profil propre aux poteaux des deux files de rive : ne portant qu’une demi-travée, ils peuvent être plus légers que les autres.' },
   // Ossature secondaire
   { cle: 'Pannes — répartition', texte: 'Entraxe imposé : les pannes sont posées au plus à l’entraxe demandé, l’entraxe réel est coté sur les plans. Nombre imposé : l’entraxe en découle.' },
   { cle: 'Pannes — entraxe demandé', texte: 'Distance entre pannes mesurée le long du rampant. Elle se règle sur la portée admissible de la couverture (bac acier, panneau).' },
@@ -54,6 +59,7 @@ const ENTREES: readonly Entree[] = [
   { cle: 'Lisses de bardage — arase du soubassement', texte: 'Hauteur de la première lisse au-dessus du sol : le dessus du soubassement maçonné ou béton, quand il y en a un.' },
   { cle: 'Lisses de bardage — lisses sur pignons', texte: 'Poser des lisses aussi sur les façades pignons, en plus des long-pans.' },
   { cle: 'Potelets de pignon', texte: 'Poteaux secondaires des pignons : ils reprennent le vent sur la façade et portent les lisses, entre les poteaux d’angle.' },
+  { cle: 'Potelets de pignon — nombre par pignon', texte: 'Potelets entre les deux poteaux d’angle, à intervalles égaux. Un nombre pair laisse libre le milieu du pignon, pour un portail sous le faîtage.' },
   { cle: 'Potelets de pignon — course des oblongs de tête', texte: 'Jeu vertical des trous oblongs de l’attache de tête : le potelet ne doit pas porter la traverse de pignon quand elle fléchit. La vérification compare cette course à la flèche.' },
   { cle: 'Profil du chevêtre', texte: 'Profil des montants, des linteaux et de la lisse qui tient la tête des montants. Il a la hauteur des lisses : bardage plan, attaches plaquées.' },
   // Contreventements
@@ -74,6 +80,7 @@ const ENTREES: readonly Entree[] = [
   { cle: 'tiges d’ancrage', texte: 'Tiges scellées dans la fondation qui tiennent la platine de pied : nombre et diamètre. 2 pour un pied articulé, 4 ou plus si encastré.' },
   { cle: 'classe des tiges', texte: 'Résistance des tiges d’ancrage. 4.6 et 5.6 : acier doux, qui se cintre et se soude. 8.8 : haute résistance, ni cintrage ni soudure.' },
   { cle: 'scellement', texte: 'Longueur de la tige noyée dans le béton.' },
+  { cle: 'béton de la fondation', texte: 'Classe du béton sous la platine. Elle fixe la pression admissible, donc la taille et l’épaisseur de la platine de pied.' },
   { cle: 'mortier de calage', texte: 'Épaisseur du mortier sans retrait coulé sous la platine après réglage : elle laisse la place de caler le poteau d’aplomb et à niveau.' },
   { cle: 'bêche de cisaillement', texte: 'Plat ou profilé soudé sous la platine et noyé dans le béton : il reprend l’effort horizontal en pied, que les tiges reprennent mal.' },
   { cle: 'marge de tôle', texte: 'Tôle laissée au-delà du dernier trou d’un gousset, pour la pince et la découpe.' },

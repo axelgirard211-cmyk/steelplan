@@ -1,18 +1,23 @@
-import { decimal } from '../math/nombre';
+import { decimal, milliers } from '../math/nombre';
 import { findProfile } from '../catalog/index';
 import { rad2deg } from '../math/tolerance';
 import { minEdgeDistance, minGauge, minPitch, positionsDesAncrages, tigeDAncrage, type EndPlateParams } from './connections';
 import { grilleDePlatine, semellesDerrierePlatine } from '../geometry/holes';
+import { horsBornes } from './bornes';
 import { defautsDesTravees, dilatation } from './bracing';
-import { leftSlopeRad, ridgeHeight, ridgeY, rightSlopeRad } from './grid';
+import { memeHauteurDePoteau } from './frame';
+import { leftSlopeRad, rafterLength, ridgeHeight, rightSlopeRad } from './grid';
 import { ETATS_MAX } from './etats';
 import { longueursTropCourtes } from './longueurs';
 import { barresEstimees, PLAFONDS } from './plafonds';
 import type { ProjectParams } from './project';
+import { sansObjet } from './sansObjet';
+import { distribute } from './secondary';
 import { CLASSES_EXECUTION } from './atelier';
 import { verifierChiffrage } from './validationChiffrage';
 import { verifierEnveloppe } from './validationEnveloppe';
 import { verifierFacades } from './validationFacades';
+import { verifierFerme } from './validationFerme';
 import { verifierGenou } from './validationGenou';
 import { verifierJarrets } from './validationJarrets';
 
@@ -56,6 +61,9 @@ const RUBRIQUES: Partial<Record<keyof ProjectParams, string>> = {
   freeMembers: 'Barres libres',
 };
 
+/** Au-delà, ce n'est plus un toit que ce logiciel sait poser : la traverse longe le poteau (rad). */
+const PENTE_MAXI = (75 * Math.PI) / 180;
+
 /**
  * Validation du modèle à la frontière du système : un projet chargé depuis un
  * fichier ou saisi dans l'interface passe obligatoirement par ici avant d'être
@@ -63,8 +71,20 @@ const RUBRIQUES: Partial<Record<keyof ProjectParams, string>> = {
  * `avertissement` la laisse passer en signalant un choix douteux.
  */
 export function validateProject(p: ProjectParams): Issue[] {
-  const out: Issue[] = [];
-  const err = (path: string, message: string) => out.push({ level: 'erreur', path, message });
+  /*
+   * ⚠ Une erreur suspend le dessin : elle ne porte que sur un réglage qui agit. La platine
+   * d'une traverse restée fausse bloquait la ferme qui l'a remplacée, au nom d'un champ que
+   * l'écran ne montre plus.
+   */
+  const agit = ({ path }: { readonly path: string }): boolean => !sansObjet(path, p);
+  const courtes = longueursTropCourtes(p).filter(agit);
+  const insenses = [...courtes, ...horsBornes(p).filter((b) => agit(b) && !courtes.some((c) => c.path === b.path))];
+  const out: Issue[] = insenses.map((i) => ({ level: 'erreur', ...i }));
+  /** Un nombre hors de sens est déjà refusé à son champ : rien à en déduire. */
+  const insense = (debut: string): boolean => insenses.some((i) => i.path.startsWith(debut));
+  const err = (path: string, message: string) => {
+    if (agit({ path }) && !insenses.some((i) => i.path === path)) out.push({ level: 'erreur', path, message });
+  };
   const warn = (path: string, message: string) =>
     out.push({ level: 'avertissement', path, message });
 
@@ -81,9 +101,6 @@ export function validateProject(p: ProjectParams): Issue[] {
     if (!(v > 0)) err(path, `${label} : une valeur strictement positive est attendue.`);
   };
 
-  const courtes = longueursTropCourtes(p);
-  for (const { path, message } of courtes) err(path, message);
-  const dejaSignale = (path: string): boolean => out.some((i) => i.path === path);
 
   /* --- Atelier ----------------------------------------------------- */
   const at = p.atelier;
@@ -100,7 +117,7 @@ export function validateProject(p: ProjectParams): Issue[] {
   if (!(at.chuteMaxi > 0 && at.chuteMaxi <= 1)) {
     err('atelier.chuteMaxi', `La chute maximale est une part, entre 0 et 1 (saisi : ${at.chuteMaxi}).`);
   }
-  if (at.barreLaminee < 6000 && !dejaSignale('atelier.barreLaminee')) {
+  if (at.barreLaminee < 6000 && !insense('atelier.barreLaminee')) {
     warn('atelier.barreLaminee', `Barres de ${at.barreLaminee} mm : les laminés se livrent couramment en 12 m.`);
   }
 
@@ -132,7 +149,7 @@ export function validateProject(p: ProjectParams): Issue[] {
     ['grid.slopeRight', rightSlopeRad(g)],
   ] as const) {
     if (rad <= 0) err(path, 'La pente doit être strictement positive.');
-    else if (rad >= Math.PI / 2) err(path, 'La pente doit rester inférieure à 90°.');
+    else if (!(rad <= PENTE_MAXI)) err(path, `La pente doit rester sous ${Math.round(rad2deg(PENTE_MAXI))}° (${Math.round(100 * Math.tan(PENTE_MAXI))} %).`);
     else if (rad > Math.PI / 4) {
       warn(path, `Pente de ${decimal(rad2deg(rad), 1)}° : inhabituelle en bâtiment industriel.`);
     }
@@ -162,16 +179,14 @@ export function validateProject(p: ProjectParams): Issue[] {
     err('truss.enabled', 'Traverse à âme pleine et ferme treillis sont activées simultanément : choisir l’une des deux.');
   }
 
-  if (p.frame.enabled) {
-    const f = p.frame;
-    profil('frame.columnProfile', f.columnProfile);
-    profil('frame.rafterProfile', f.rafterProfile);
-    if (f.distinctGableFrame) {
-      profil('frame.gableColumnProfile', f.gableColumnProfile);
-      profil('frame.gableRafterProfile', f.gableRafterProfile);
-    }
-    verifierJarrets(p, trameValide, err, warn);
-  }
+  // Une ferme pose sur les mêmes poteaux qu'une traverse.
+  const f = p.frame;
+  profil('frame.columnProfile', f.columnProfile);
+  profil('frame.gableColumnProfile', f.gableColumnProfile);
+  profil('frame.rafterProfile', f.rafterProfile);
+  profil('frame.gableRafterProfile', f.gableRafterProfile);
+  const platinesIllisibles = insense('connections.rafterToColumn.thickness') || insense('connections.ridge.thickness');
+  if (f.enabled && !insense('frame.') && !platinesIllisibles) verifierJarrets(p, trameValide, err, warn);
 
   if (p.truss.enabled) {
     const t = p.truss;
@@ -179,63 +194,23 @@ export function validateProject(p: ProjectParams): Issue[] {
     profil('truss.bottomChordProfile', t.bottomChordProfile);
     profil('truss.postProfile', t.postProfile);
     profil('truss.diagonalProfile', t.diagonalProfile);
-    if (!Number.isInteger(t.nPanels) || t.nPanels < 2) {
-      err('truss.nPanels', 'Une ferme treillis compte au moins 2 panneaux.');
-    }
     plafond('truss.nPanels', t.nPanels, PLAFONDS.panneaux, `Une ferme compte au plus ${PLAFONDS.panneaux} panneaux.`);
-    if (t.type === 'warren' && t.nPanels % 2 !== 0) {
-      warn('truss.nPanels', 'Un treillis Warren se répartit mieux sur un nombre pair de panneaux.');
-    }
-    positif('truss.heightAtSupport', t.heightAtSupport, "La hauteur de ferme à l'appui");
-    positif('truss.heightAtRidge', t.heightAtRidge, 'La hauteur de ferme au faîtage');
-
-    // L'entrait repose sur la tête du poteau : la ferme se loge SOUS la hauteur
-    // à l'égout, elle ne peut donc pas être plus haute que le bâtiment.
-    if (!trameValide) {
-      // La hauteur à l'égout est déjà signalée : rien à comparer.
-    } else if (t.heightAtSupport >= g.eaveHeight) {
-      err(
-        'truss.heightAtSupport',
-        `Hauteur de ferme à l'appui (${t.heightAtSupport} mm) supérieure ou égale à la hauteur à l'égout (${g.eaveHeight} mm) : il ne resterait pas de poteau.`,
-      );
-    } else if (t.heightAtSupport > g.eaveHeight / 2) {
-      warn('truss.heightAtSupport', 'La ferme occupe plus de la moitié de la hauteur du bâtiment.');
-    }
-
-    if (t.straightTie && trameValide) {
-      // Avec un entrait droit, la hauteur au faîtage découle de la pente.
-      const deduite = t.heightAtSupport + ridgeY(g) * Math.tan(leftSlopeRad(g));
-      if (Math.abs(deduite - t.heightAtRidge) > 5) {
-        warn(
-          'truss.heightAtRidge',
-          `Ignorée : avec un entrait droit la hauteur au faîtage est imposée par la pente et vaut ${Math.round(deduite)} mm.`,
-        );
-      }
-    }
+    verifierFerme(p, trameValide, err, warn);
   }
 
   /* --- Ossature secondaire ----------------------------------------- */
   const s = p.secondary;
   if (s.purlins.enabled) {
     profil('secondary.purlins.profile', s.purlins.profile);
-    if (s.purlins.mode === 'entraxe') positif('secondary.purlins.spacing', s.purlins.spacing, "L'entraxe des pannes");
-    else positif('secondary.purlins.count', s.purlins.count, 'Le nombre de pannes');
-    if (s.purlins.spacing > 2500) {
-      warn('secondary.purlins.spacing', `Entraxe de pannes de ${s.purlins.spacing} mm : vérifier la portée admissible du bac.`);
-    }
-    if (s.purlins.sagBars.enabled) {
-      positif('secondary.purlins.sagBars.diameter', s.purlins.sagBars.diameter, 'Le diamètre des liernes');
-      if (s.purlins.sagBars.rows < 1) {
-        err('secondary.purlins.sagBars.rows', 'Au moins une file de liernes doit être posée si elles sont activées.');
+    // L'entraxe OBTENU, sur le versant où elles sont le plus écartées : c'est lui que franchit le bac.
+    if (trameValide && !insense('secondary.purlins')) {
+      const versants = g.roofType === 'monopente' ? (['gauche'] as const) : (['gauche', 'droite'] as const);
+      const { mode, spacing, count } = s.purlins;
+      const obtenu = Math.round(Math.max(...versants.map((c) => distribute(rafterLength(g, c), mode, spacing, count).actualSpacing)));
+      if (obtenu > 2500) {
+        warn(`secondary.purlins.${mode === 'entraxe' ? 'spacing' : 'count'}`, `Entraxe de pannes de ${obtenu} mm : vérifier la portée admissible du bac.`);
       }
-      plafond('secondary.purlins.sagBars.rows', s.purlins.sagBars.rows, PLAFONDS.filesLiernes, `Au plus ${PLAFONDS.filesLiernes} files de liernes par travée.`);
     }
-  }
-  for (const [path, v] of [
-    ['secondary.purlins.raideurPeau', s.purlins.raideurPeau],
-    ['secondary.rails.raideurPeau', s.rails.raideurPeau],
-  ] as const) {
-    if (v < 0) err(path, 'La raideur du maintien par la peau ne peut pas être négative (0 : déduite du système choisi).');
   }
   if (s.rails.enabled) {
     profil('secondary.rails.profile', s.rails.profile);
@@ -245,8 +220,10 @@ export function validateProject(p: ProjectParams): Issue[] {
   }
   if (s.gablePosts.enabled) {
     profil('secondary.gablePosts.profile', s.gablePosts.profile);
-    positif('secondary.gablePosts.courseTete', s.gablePosts.courseTete, 'La course des oblongs de tête de potelet');
   }
+
+  profil('ouvertures.profile', p.ouvertures.profile);
+  profil('connections.purlinCleat.profile', p.connections.purlinCleat.profile);
 
   /*
    * ⚠ GARDE SUR LE NOMBRE DE BARRES. Les plafonds de trame ne suffisent pas : un
@@ -254,10 +231,10 @@ export function validateProject(p: ProjectParams): Issue[] {
    * Le compte est estimé à partir des seuls paramètres, AVANT toute génération.
    */
   // Un entraxe trop court, déjà signalé à son champ, ferait compter des milliers de barres.
-  if (trameValide && !courtes.some((c) => c.path.startsWith('secondary.'))) {
+  if (trameValide && !insense('secondary.')) {
     const { total, principal } = barresEstimees(p);
     if (!(total <= PLAFONDS.barres)) {
-      err(principal, `Environ ${Number.isFinite(total) ? Math.round(total) : '∞'} barres à générer (au plus ${PLAFONDS.barres}) : augmenter l’entraxe ou réduire le nombre d’éléments.`);
+      err(principal, `Environ ${Number.isFinite(total) ? milliers(total) : '∞'} barres à générer (au plus ${milliers(PLAFONDS.barres)}) : augmenter l’entraxe ou réduire le nombre d’éléments.`);
     }
   }
   plafond('ouvertures.items', p.ouvertures.items.length, PLAFONDS.ouvertures, `Au plus ${PLAFONDS.ouvertures} ouvertures.`);
@@ -281,10 +258,10 @@ export function validateProject(p: ProjectParams): Issue[] {
 
   /* --- Assemblages -------------------------------------------------- */
   const platine = (path: string, e: EndPlateParams) => {
-    positif(`${path}.thickness`, e.thickness, "L'épaisseur de platine");
-    if (e.rows < 2) err(`${path}.rows`, 'Une platine d’about comporte au moins 2 rangées de boulons.');
+    if (!(Number.isInteger(e.rows) && e.rows >= 2)) err(`${path}.rows`, 'Une platine d’about comporte au moins 2 rangées de boulons.');
     plafond(`${path}.rows`, e.rows, PLAFONDS.rangees, `Au plus ${PLAFONDS.rangees} rangées de boulons par platine.`);
     plafond(`${path}.cols`, e.cols, PLAFONDS.filesBoulons, `Au plus ${PLAFONDS.filesBoulons} files de boulons par platine.`);
+    if (insense(`${path}.bolt`)) return;
     const eMin = minEdgeDistance(e.bolt);
     if (e.edgeDistance < eMin) {
       err(`${path}.edgeDistance`, `Pince de ${e.edgeDistance} mm inférieure au minimum EN 1993-1-8 (${eMin.toFixed(0)} mm pour un M${e.bolt.d}).`);
@@ -296,13 +273,12 @@ export function validateProject(p: ProjectParams): Issue[] {
   };
   platine('connections.rafterToColumn', p.connections.rafterToColumn);
   platine('connections.ridge', p.connections.ridge);
-  if (p.frame.enabled) verifierGenou(p, err, warn);
+  if (p.frame.enabled && !insense('connections.rafterToColumn')) verifierGenou(p, err, warn);
 
   // Éclisse posée : bornée comme une platine (un million de rangées figeait la génération).
   if (p.connections.splice.enabled) {
     const sp = p.connections.splice;
-    positif('connections.splice.thickness', sp.thickness, "L'épaisseur d'éclisse");
-    if (sp.rows < 2) err('connections.splice.rows', 'Une éclisse comporte au moins 2 rangées de boulons.');
+    if (!(Number.isInteger(sp.rows) && sp.rows >= 2)) err('connections.splice.rows', 'Une éclisse comporte au moins 2 rangées de boulons.');
     plafond('connections.splice.rows', sp.rows, PLAFONDS.rangees, `Au plus ${PLAFONDS.rangees} rangées de boulons par éclisse.`);
   }
 
@@ -313,9 +289,10 @@ export function validateProject(p: ProjectParams): Issue[] {
    */
   const rafter = findProfile(p.frame.rafterProfile);
   // Une grille démesurée est déjà refusée plus haut : ne pas la construire.
-  const grillesRaisonnables = [p.connections.rafterToColumn, p.connections.ridge].every(
-    (e) => e.rows <= PLAFONDS.rangees && e.cols <= PLAFONDS.filesBoulons,
-  );
+  const grillesRaisonnables =
+    !insense('connections.rafterToColumn') &&
+    !insense('connections.ridge') &&
+    [p.connections.rafterToColumn, p.connections.ridge].every((e) => e.rows <= PLAFONDS.rangees && e.cols <= PLAFONDS.filesBoulons);
   if (trameValide && grillesRaisonnables && p.frame.enabled && rafter && rafter.shape === 'I') {
     const cosA = Math.cos(leftSlopeRad(p.grid));
     for (const [path, e, haunch] of [
@@ -335,27 +312,18 @@ export function validateProject(p: ProjectParams): Issue[] {
     }
   }
 
-  /*
-   * ⚠ Portique de pignon distinct : ses POTEAUX doivent avoir la hauteur de
-   * section des poteaux courants. Les lisses de long pan se plaquent sur la face
-   * extérieure des poteaux, sur un seul plan : un poteau de pignon plus haut y
-   * entre, un plus bas laisse les lisses d'angle en l'air. Sa traverse, elle,
-   * peut différer — le portique est relevé pour en aligner le dessus.
-   */
-  if (p.frame.enabled && p.frame.distinctGableFrame) {
-    const courant = findProfile(p.frame.columnProfile);
-    const pignon = findProfile(p.frame.gableColumnProfile);
-    if (courant && pignon && Math.abs(courant.h - pignon.h) > 0.5) {
-      err(
-        'frame.gableColumnProfile',
-        `Poteau de pignon ${pignon.id} (h = ${pignon.h} mm) de hauteur différente du poteau courant ${courant.id} (h = ${courant.h} mm) : les lisses de long pan ne seraient plus dans un même plan. Choisir un profil de même hauteur.`,
-      );
-    }
+  // Portique de pignon distinct : ses POTEAUX ont la hauteur des poteaux courants. Sa traverse, elle,
+  // peut différer : le portique est relevé pour en aligner le dessus.
+  const [courant, pignon] = [findProfile(f.columnProfile), findProfile(f.gableColumnProfile)];
+  if (courant && pignon && !memeHauteurDePoteau(courant.id, pignon.id)) {
+    err(
+      'frame.gableColumnProfile',
+      `Poteau de pignon ${pignon.id} (h = ${pignon.h} mm) de hauteur différente du poteau courant ${courant.id} (h = ${courant.h} mm) : les lisses de long pan ne seraient plus dans un même plan. Choisir un profil de même hauteur.`,
+    );
   }
 
   const cb = p.connections.columnBase;
-  positif('connections.columnBase.thickness', cb.thickness, "L'épaisseur de platine de pied");
-  if (p.frame.enabled && cb.anchorCount <= PLAFONDS.ancrages) {
+  if (cb.anchorCount <= PLAFONDS.ancrages && !insense('connections.columnBase')) {
     const col = findProfile(p.frame.columnProfile);
     if (col && cb.length < col.h) {
       err('connections.columnBase.length', `Platine de pied (${cb.length} mm) plus courte que la hauteur du poteau ${col.id} (${col.h} mm).`);
@@ -391,14 +359,11 @@ export function validateProject(p: ProjectParams): Issue[] {
 
   /* --- Charges ------------------------------------------------------ */
   const l = p.loads;
-  for (const [k, v] of Object.entries(l.loads)) {
-    if (typeof v === 'number' && v < 0) err(`loads.loads.${k}`, 'Une charge ne peut pas être négative.');
-  }
-  if (l.loads.neige === 0 && l.loads.exploitation === 0) {
+  if (p.site.mode !== 'eurocode' && l.loads.neige === 0 && l.loads.exploitation === 0) {
     warn('loads.loads', 'Ni neige ni charge d’exploitation : les vérifications seront peu représentatives.');
   }
   for (const [k, v] of Object.entries(l.deflection)) {
-    if (v < 50) warn(`loads.deflection.${k}`, `Limite de flèche L/${v} : très permissive.`);
+    if (v < 50 && !insense(`loads.deflection.${k}`)) warn(`loads.deflection.${k}`, `Limite de flèche L/${v} : très permissive.`);
   }
 
   /* --- Barres libres ------------------------------------------------ */

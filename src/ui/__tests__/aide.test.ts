@@ -23,6 +23,20 @@ describe('aide des paramètres', () => {
     expect(lisses).not.toBe(pannes);
   });
 
+  it('dit entre quoi se mesurent la portée et la hauteur à l’égout : des axes, comme sur les plans', () => {
+    // ⚠ Elle annonçait des nus extérieurs : le bâtiment fait une hauteur de poteau de plus.
+    expect(aideDuChamp('Portée', 'Portée', 'Trame — paramètres')).toMatch(/d’axe en axe/);
+    expect(aideDuChamp('Hauteur à l’égout', 'Hauteur à l’égout', 'Trame — paramètres')).toMatch(/axes/);
+  });
+
+  it('explique les réglages propres à une ferme, au pignon et aux fondations', () => {
+    expect(aideDuChamp('Portée par — entrait droit', 'entrait droit', 'Toiture')).toMatch(/remonte/);
+    expect(aideDuChamp('Portée par — hauteur au faîtage', 'hauteur au faîtage', 'Toiture')).toMatch(/membrures/);
+    expect(aideDuChamp('Poteaux de pignon distincts', 'Poteaux de pignon distincts', 'Portique')).toMatch(/rive/);
+    expect(aideDuChamp('Potelets de pignon — nombre par pignon', 'nombre par pignon', 'Ossature secondaire')).toMatch(/pair/);
+    expect(aideDuChamp('Pied de poteau — béton de la fondation', 'béton de la fondation', 'Assemblages')).toMatch(/pression/);
+  });
+
   it('ne dit rien d’un champ qu’elle ne connaît pas', () => {
     expect(aideDuChamp('Client', 'Client', 'Cartouche et indices')).toBeNull();
   });
