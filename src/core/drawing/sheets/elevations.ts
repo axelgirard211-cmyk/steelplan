@@ -1,6 +1,5 @@
 import type { StructuralModel } from '../../build/types';
 import type { Member } from '../../geometry/member';
-import { v3 } from '../../math/vec3';
 import { buildingLength, frameStations } from '../../model/grid';
 import type { FaceOuverture } from '../../model/ouvertures';
 import type { ProjectParams } from '../../model/project';
@@ -10,16 +9,19 @@ import { bulleDeFile, etiqueterPieces } from '../reperage';
 import { ECHELLES } from '../scale';
 import { DrawScene, pt, unionBbox, type Bbox, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
+import { emprise, silhouette, tracer } from '../silhouette';
 import {
   appliquer,
   cadrer,
   project,
   VUE_LONG_PAN,
+  VUE_LONG_PAN_ARRIERE,
+  VUE_PIGNON_OUEST,
   VUE_TRANSVERSALE,
   type Transform2D,
   type ViewDir,
 } from '../view';
-import { emprise, silhouette, tracer, type EnsembleOptions } from './ensemble';
+import type { EnsembleOptions } from './ensemble';
 
 /**
  * PLANCHE D'ÉLÉVATIONS — toutes les faces du bâtiment sur UNE feuille.
@@ -52,20 +54,6 @@ interface Vue {
   readonly files: readonly { readonly x: number; readonly libelle: string }[];
 }
 
-/** Long pan ARRIÈRE vu de l'extérieur : on regarde vers les y décroissants. */
-const VUE_LONG_PAN_ARRIERE: ViewDir = {
-  origin: v3(0, 0, 0),
-  right: v3(-1, 0, 0),
-  up: v3(0, 0, 1),
-};
-
-/** Pignon OUEST vu de l'extérieur : on regarde vers les x croissants. */
-const VUE_PIGNON_OUEST: ViewDir = {
-  origin: v3(0, 0, 0),
-  right: v3(0, -1, 0),
-  up: v3(0, 0, 1),
-};
-
 export function sheetElevations(
   model: StructuralModel,
   p: ProjectParams,
@@ -74,16 +62,10 @@ export function sheetElevations(
   const format = opts.format ?? 'A1';
   const vues = vuesDe(model, p);
 
-  const s = new DrawScene();
-  dessinerCadre(s, format, {
-    meta: opts.meta,
-    titre: 'Plan d’élévation',
-    echelle: 0, // remplacé plus bas : l'échelle n'est connue qu'après cadrage
-    page: opts.page,
-    total: opts.total,
-  });
-
+  // ⚠ L'échelle se choisit AVANT le cadre : le cartouche annonçait « 1:0 ».
   const { echelle, cases } = mettreEnPage(fenetreDe(format), vues);
+  const s = new DrawScene();
+  dessinerCadre(s, format, { meta: opts.meta, titre: 'Plan d’élévation', echelle, page: opts.page, total: opts.total });
 
   for (const [i, vue] of vues.entries()) {
     const cellule = cases[i] as Bbox;

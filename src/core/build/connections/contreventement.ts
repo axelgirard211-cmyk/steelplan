@@ -2,7 +2,7 @@ import { getProfile } from '../../catalog/index';
 import { fibreAbscissa, memberFrame, type Member } from '../../geometry/member';
 import type { Pt2 } from '../../geometry/section';
 import { add, cross, dot, normalize, scale, sub, type Vec3 } from '../../math/vec3';
-import { holeDiameter, minEdgeDistance, type BoltSpec } from '../../model/connections';
+import { entraxeDesBoulons, holeDiameter, minEdgeDistance, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import type { Plate } from '../types';
 import { enveloppe, rectangle } from './geom';
@@ -152,7 +152,7 @@ export function dispositionDAttache(
   const bolt = p.connections.gusset.bolt;
   const d0 = holeDiameter(bolt);
   const pince = Math.max(1.5 * d0, minEdgeDistance(bolt));
-  const entraxe = 3 * d0;
+  const entraxe = entraxeDesBoulons(bolt);
   const largeurPlat = Math.ceil((diametreTube + 20) / 10) * 10;
 
   /*

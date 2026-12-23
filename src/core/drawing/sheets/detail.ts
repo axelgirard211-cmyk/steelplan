@@ -4,10 +4,12 @@ import { LIBELLE_TOLE, type Plate, type StructuralModel } from '../../build/type
 import type { Member } from '../../geometry/member';
 import type { Pt2 } from '../../geometry/section';
 import { designationSoudure } from '../../geometry/weld';
+import { roundMm } from '../../math/tolerance';
 import { add, cross, dot, normalize, scale, sub, type Vec3 } from '../../math/vec3';
 import { buildingLength, type RoofType } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
-import { chaineDeCotes } from '../dimension';
+import { chaineDeCotes, coteLineaire } from '../dimension';
+import { poserAuMieux } from '../encombrement';
 import { dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '../layout';
 import { DrawScene, pt, type Bbox, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
@@ -16,7 +18,6 @@ import { dessinerElevationDuNoeud, reperesEnMarge, rupture } from './detailVues'
 import { poserSoudures } from './souduresDuNoeud';
 import { contourJarret } from '../../build/jarret';
 import type { Haunch } from '../../build/types';
-import { coteLineaire } from '../dimension';
 import { dessinerNomenclatureDuNoeud, hauteurDeLaNomenclature, lignesDuNoeud } from './detailNomenclature';
 import { dessinerToleAPlat } from './toleAPlat';
 
@@ -129,8 +130,8 @@ export function sheetDetail(
   // Place prise par les cotes sous le dessin : les bulles du bas se posent au-delà.
   let occupe = vue.dessin;
   if (principale && kind === 'pied') {
-    coterAncrages(s, vue.t, principale, v, p);
-    occupe = { min: pt(vue.dessin.min.x, vue.dessin.min.y - 26), max: vue.dessin.max };
+    coterAncrages(s, vue.t, principale, v, p, zoneVue);
+    occupe = { min: pt(vue.dessin.min.x, vue.dessin.min.y - 28), max: vue.dessin.max };
   }
 
   // Repères : une bulle par repère, en marge, reliée à la partie VISIBLE de la pièce.
@@ -220,37 +221,49 @@ function platinePrincipale(kind: DetailKind, toles: readonly Plate[], noeud: Vec
  * Tiges d'ancrage en élévation : leur entraxe sous la platine, et leur
  * scellement dans le massif, qu'on dessine en caché.
  */
-function coterAncrages(s: DrawScene, t: Transform2D, pl: Plate, v: ViewDir, p: ProjectParams): void {
-  const P = (q: Vec3): Pt => appliquer(t, project(q, v));
+function coterAncrages(s: DrawScene, t: Transform2D, pl: Plate, v: ViewDir, p: ProjectParams, zone: Bbox): void {
   const cb = p.connections.columnBase;
-  const points = pl.holes.map((h) => sommetDe(pl, h.at));
-  const xs = [...new Set(points.map((q) => Math.round(P(q).x * 100) / 100))].sort((a, b) => a - b);
-  const bord = pl.outline.map((q) => P(sommetDe(pl, q)));
-  const yBas = Math.min(...bord.map((q) => q.y));
-  const gauche = Math.min(...bord.map((q) => q.x));
-  const droite = Math.max(...bord.map((q) => q.x));
-  const lignes = [gauche, ...xs, droite];
+  // Positions dans le modèle : relevées sur le papier, les pinces perdaient un demi-millimètre.
+  const dans = (q: Pt2): Pt => project(sommetDe(pl, q), v);
+  const bord = pl.outline.map(dans);
+  const bas = Math.min(...bord.map((q) => q.y));
+  const [gauche, droite] = [Math.min(...bord.map((q) => q.x)), Math.max(...bord.map((q) => q.x))];
+  const tiges = [...new Set(pl.holes.map((h) => roundMm(dans(h.at).x * 10) / 10))].sort((a, b) => a - b);
+  const P = (x: number, z: number): Pt => appliquer(t, pt(x, z));
+
+  const reperes = [gauche, ...tiges, droite];
   chaineDeCotes(
     s,
-    lignes.map((x) => pt(x, yBas)),
-    -10,
-    lignes.slice(1).map((x, i) => Math.round((x - (lignes[i] as number)) / t.facteur)),
-    { total: true, decalageTotal: -20 },
+    reperes.map((x) => P(x, bas)),
+    -14,
+    reperes.slice(1).map((x, i) => x - (reperes[i] as number)),
+    { total: true, decalageTotal: -23 },
   );
   /*
    * Scellement : les tiges descendent dans le massif, sous l'arase du béton —
    * interrompues sur le papier : 500 mm au 1:5 sortiraient de la feuille.
    */
-  const calage = cb.groutThickness * t.facteur;
-  const scellement = Math.min(cb.anchorEmbedment * t.facteur, 30);
-  const arase = yBas - calage;
-  for (const x of xs) {
-    s.ligne(pt(x, arase), pt(x, arase - scellement), 'cachee');
-    rupture(s, pt(x - 3, arase - scellement), pt(x + 3, arase - scellement));
+  const arase = P(0, bas - cb.groutThickness).y;
+  const fond = arase - Math.min(cb.anchorEmbedment * t.facteur, 30);
+  for (const x of tiges.map((q) => P(q, 0).x)) {
+    s.ligne(pt(x, arase), pt(x, fond), 'cachee');
+    rupture(s, pt(x - 3, fond), pt(x + 3, fond));
   }
-  s.ligne(pt(gauche - 25, arase), pt(droite + 25, arase), 'contour-fin');
-  s.texte(pt(droite + 27, arase), `arase béton — calage ${cb.groutThickness} mm`, { hauteur: 2, ligneDeBase: 'milieu' });
-  s.texte(pt(droite + 27, arase - scellement), `scellement ${cb.anchorEmbedment} mm`, { hauteur: 2, ligneDeBase: 'milieu' });
+  const [g, d] = [P(gauche, 0).x, P(droite, 0).x];
+  s.ligne(pt(g - 25, arase), pt(d + 25, arase), 'contour-fin');
+  const ecrire = (x: number, y: number, texte: string, ancrage: 'gauche' | 'droite', ligneDeBase: 'milieu' | 'haut') => (b: DrawScene): void => {
+    b.texte(pt(x, y), texte, { hauteur: 2, ancrage, ligneDeBase });
+  };
+  // Au bout du trait quand la colonne voisine en laisse la place, sinon dessous.
+  const niveau = `arase béton — calage ${cb.groutThickness} mm`;
+  poserAuMieux(
+    s,
+    [ecrire(d + 27, arase, niveau, 'gauche', 'milieu'), ecrire(d + 3, arase - 1.2, niveau, 'gauche', 'haut'), ecrire(g - 3, arase - 1.2, niveau, 'droite', 'haut')],
+    zone,
+  );
+  const [x0, x1] = [P(tiges[0] as number, 0).x, P(tiges[tiges.length - 1] as number, 0).x];
+  const scellement = `scellement ${cb.anchorEmbedment} mm`;
+  poserAuMieux(s, [ecrire(x1 + 5, fond, scellement, 'gauche', 'milieu'), ecrire(x0 - 5, fond, scellement, 'droite', 'milieu')], zone);
 }
 
 /** Jarret : sa longueur le long de la traverse et sa hauteur à la racine. */

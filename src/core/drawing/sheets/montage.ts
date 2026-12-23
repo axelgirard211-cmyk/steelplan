@@ -5,15 +5,15 @@ import { v3 } from '../../math/vec3';
 import { buildingLength, frameStations } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { coteLineaire } from '../dimension';
+import { bulleDeFile } from '../reperage';
 import { dessinerCadre, fenetreDe, meilleurFormat, type CartoucheData } from '../layout';
 import { choisirEchelle, SANS_ECHELLE } from '../scale';
 import { DrawScene, pt, unionBbox, type Bbox, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
 import { elementsAFabriquer } from './element';
 import { appliquer, cadrer, project, VUE_LONG_PAN, VUE_PLAN, VUE_TRANSVERSALE, type Transform2D, type ViewDir } from '../view';
-import { silhouette } from './ensemble';
+import { silhouette } from '../silhouette';
 import {
-  bulleDAxe,
   etiquetteDeBarre,
   poserEtiquettes,
   tracerBarre,
@@ -271,28 +271,29 @@ function sol(s: DrawScene, t: Transform2D, v: ViewDir, membres: readonly Member[
  */
 function axesDuBatiment(s: DrawScene, t: Transform2D, p: ProjectParams, v: ViewDir, occupe: Bbox[], files: boolean): void {
   const g = p.grid;
-  const bas = Math.min(...[0, ...frameStations(g)].map((x) => appliquer(t, project({ x, y: 0, z: 0 }, v)).y));
-  const yBulle = (v === VUE_PLAN ? appliquer(t, project({ x: 0, y: -0, z: 0 }, v)).y - 14 : bas - 12);
+  const yBulle = appliquer(t, project({ x: 0, y: 0, z: 0 }, v)).y - 14;
   const marque = (c: Pt, texte: string): void => {
-    bulleDAxe(s, c, texte);
+    bulleDeFile(s, c, texte);
     occupe.push({ min: pt(c.x - 5, c.y - 5), max: pt(c.x + 5, c.y + 5) });
   };
   if (files || v === VUE_PLAN) {
     for (const [i, x] of frameStations(g).entries()) {
       const q = appliquer(t, project({ x, y: 0, z: 0 }, v));
-      marque(pt(q.x, Math.min(yBulle, q.y - 14)), `${i + 1}`);
+      marque(pt(q.x, yBulle), `${i + 1}`);
     }
     const stations = frameStations(g);
     if (stations.length >= 2) {
       const a = appliquer(t, project({ x: stations[0] as number, y: 0, z: 0 }, v));
       const b = appliquer(t, project({ x: stations[stations.length - 1] as number, y: 0, z: 0 }, v));
-      coteLineaire(s, pt(a.x, yBulle - 6), pt(b.x, yBulle - 6), 0, buildingLength(g), { hauteurTexte: 2.2, attaches: false });
+      // Sous les bulles : avec un nombre impair de files, celle du milieu est sur le total.
+      const yTotal = yBulle - 8.5;
+      coteLineaire(s, pt(a.x, yTotal), pt(b.x, yTotal), 0, buildingLength(g), { hauteurTexte: 2.2, attaches: false });
     }
   }
   if (!files || v === VUE_PLAN) {
     for (const [lettre, y] of [['A', 0], ['B', g.span]] as const) {
       const q = appliquer(t, project({ x: 0, y, z: 0 }, v));
-      marque(v === VUE_PLAN ? pt(q.x - 14, q.y) : pt(q.x, bas - 12), lettre);
+      marque(v === VUE_PLAN ? pt(q.x - 14, q.y) : pt(q.x, yBulle), lettre);
     }
   }
 }

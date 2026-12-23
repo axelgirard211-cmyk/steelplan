@@ -2,6 +2,7 @@ import type { Plate } from '../../build/types';
 import { contourDeTrou, designationDeTrou } from '../../geometry/holes';
 import type { Pt2 } from '../../geometry/section';
 import { chaineDeCotes, coteLineaire, coteRepetee } from '../dimension';
+import { etaler } from '../encombrement';
 import { choisirEchelle } from '../scale';
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import { appliquer, cadrer } from '../view';
@@ -130,8 +131,8 @@ export function dessinerToleAPlat(s: DrawScene, pl: Plate, nombre: number, zone:
 
 /**
  * Cotes cumulées sur un axe VERTICAL de la tôle : la ligne à gauche de la vue,
- * les valeurs écrites à l'horizontale, écartées vers le haut quand deux
- * ordonnées sont trop proches pour deux textes.
+ * les valeurs écrites à l'horizontale, écartées quand deux ordonnées sont trop
+ * proches pour deux textes.
  */
 function cotesCumuleesVerticales(
   s: DrawScene,
@@ -146,14 +147,14 @@ function cotesCumuleesVerticales(
   s.texte(pt(xLigne - 2.4, o.y), '0', { hauteur: 1.9, ancrage: 'droite', ligneDeBase: 'milieu' });
   const yMax = Math.max(...valeurs.map((v) => papierDe(v).y));
   s.ligne(pt(xLigne, o.y), pt(xLigne, yMax), 'cotation');
-  let dernier = o.y;
-  for (const v of valeurs) {
+  // Sans remonter sur le zéro, écrit à l'origine.
+  const textes = etaler(valeurs.map((v) => papierDe(v).y), 2.6, o.y + 2.6);
+  for (const [i, v] of valeurs.entries()) {
     const p = papierDe(v);
+    const yt = textes[i] as number;
     s.ligne(pt(p.x - 1.5, p.y), pt(xLigne - 0.8, p.y), 'cotation');
-    const yt = Math.max(p.y, dernier + 2.6);
-    if (yt > p.y + 0.05) s.ligne(pt(xLigne - 0.8, p.y), pt(xLigne - 2.2, yt), 'cotation');
+    if (Math.abs(yt - p.y) > 0.05) s.ligne(pt(xLigne - 0.8, p.y), pt(xLigne - 2.2, yt), 'cotation');
     s.texte(pt(xLigne - 2.4, yt), `${Math.round(v - origine)}`, { hauteur: 1.9, ancrage: 'droite', ligneDeBase: 'milieu' });
-    dernier = yt;
   }
 }
 

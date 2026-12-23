@@ -247,6 +247,26 @@ export function cutAngleDeg(m: Member, bout: 'start' | 'end'): number {
   return Math.round(rad2deg(cutAngle(m, bout)) * 10) / 10;
 }
 
+/**
+ * Inclinaison d'une coupe dans chacun des deux plans où elle se règle (rad), en
+ * pente signée de l'abscisse : `ame`, vue de face, quand on monte vers +z ;
+ * `semelles`, vue de dessus, quand on va vers +y. Zéro : d'équerre dans ce plan.
+ *
+ * ⚠ Une scie a deux réglages, un par plan. L'angle total de `cutAngle` ne dit
+ * pas lequel tourner, ni de quel côté.
+ */
+export function inclinaisonDeCoupe(m: Member, bout: 'start' | 'end'): { readonly ame: number; readonly semelles: number } {
+  const f = memberFrame(m);
+  const n = bout === 'start' ? m.cutStart.normal : m.cutEnd.normal;
+  const nx = dot(n, f.ax);
+  if (Math.abs(nx) < EPS) throw new Error('Plan de coupe parallèle à l’axe de la barre : géométrie impossible.');
+  const pente = (v: Vec3): number => {
+    const i = Math.atan(-dot(n, v) / nx);
+    return Math.abs(i) < EPS ? 0 : i;
+  };
+  return { ame: pente(f.az), semelles: pente(f.ay) };
+}
+
 /** Plan de coupe droit, perpendiculaire à l'axe, passant par `point`. */
 export function squareCut(point: Vec3, axisDir: Vec3, sortant: 1 | -1): CutPlane {
   return { point, normal: scale(normalize(axisDir), sortant) };

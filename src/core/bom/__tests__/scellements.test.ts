@@ -70,7 +70,7 @@ describe('types de scellement', () => {
     const [poteaux, potelets] = scellements(buildProject(P), P);
     expect(poteaux!.tiges.map((t) => [Math.round(t.x), Math.round(t.y)])).toEqual([[-130, -230], [130, -230], [-130, 230], [130, 230]]);
     // Pied de potelet : deux tiges sur l'axe du pignon, de part et d'autre de l'âme.
-    expect(potelets!.tiges.map((t) => [Math.round(t.x), Math.round(Math.abs(t.y))])).toEqual([[0, 44], [0, 44]]);
+    expect(potelets!.tiges.map((t) => [Math.round(t.x), Math.round(Math.abs(t.y))])).toEqual([[0, 45], [0, 45]]);
   });
 
   it('donne le déport des montants d’ouverture, en dehors de l’axe de façade', () => {

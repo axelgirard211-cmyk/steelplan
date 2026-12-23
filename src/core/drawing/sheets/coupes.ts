@@ -5,8 +5,11 @@ import { contourDeTrou } from '../../geometry/holes';
 import { fibreAbscissa, memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline, type Pt2 } from '../../geometry/section';
 import { add, dot, scale } from '../../math/vec3';
+import { ligneDeTrace } from '../../model/trusquinage';
+import { aTracer, nombreDeTrace } from '../barre/trace';
 import { dansLaBarre } from '../barre/vue';
 import { bulleRepere } from '../dimension';
+import { etaler } from '../encombrement';
 import { ECHELLES } from '../scale';
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import { symboleSoudure } from '../weldSymbol';
@@ -268,8 +271,10 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
     s.polyligne(ext, true, 'contour');
     for (const r of trous) s.polyligne(r, true, 'contour');
   }
-  // Axes du profil : c'est d'eux que partent les cotes.
-  const o = P({ x: 0, y: 0 });
+  // Lignes de trace du profil : c'est d'elles que partent les cotes.
+  const trace = ligneDeTrace(profil);
+  const [xTrace, yTrace] = [X(trace.y), trace.z];
+  const o = P({ x: xTrace, y: yTrace });
   s.ligne(pt(P({ x: xMin, y: 0 }).x - 3, o.y), pt(P({ x: xMax, y: 0 }).x + 3, o.y), 'axe');
   s.ligne(pt(o.x, P({ x: 0, y: yMin }).y - 3), pt(o.x, P({ x: 0, y: yMax }).y + 3), 'axe');
 
@@ -283,9 +288,9 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
 
   /* --- Perçages : en vraie forme s'ils sont vus de face, par leur axe sinon --- */
   const bornes = (v: (q: { x: number; y: number }) => number): number[] =>
-    [objetPts, ...autresPts].flatMap((pts) => [Math.round(Math.min(...pts.map(v))), Math.round(Math.max(...pts.map(v)))]);
-  const cotesX = new Set<number>(bornes((q) => q.x));
-  const cotesY = new Set<number>(bornes((q) => q.y));
+    [objetPts, ...autresPts].flatMap((pts) => [Math.min(...pts.map(v)), Math.max(...pts.map(v))]).map(aTracer);
+  const cotesX = new Set<number>(bornes((q) => q.x - xTrace));
+  const cotesY = new Set<number>(bornes((q) => q.y - yTrace));
   if (designe.kind === 'tole') {
     const pl = designe.pl;
     const f = memberFrame(m);
@@ -298,8 +303,8 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
         if (h.oblong) s.polyligne(contourDeTrou(h, 16).map((q) => versPapier(local(q))), true, 'contour');
         else s.cercle(centre, Math.max(0.4, h.d / 2 / d), 'contour');
         const q = local(h.at);
-        cotesX.add(Math.round(X(q.y)));
-        cotesY.add(Math.round(q.z));
+        cotesX.add(aTracer(X(q.y) - xTrace));
+        cotesY.add(aTracer(q.z - yTrace));
       } else {
         // L'axe du boulon, à travers la tôle et un peu au-delà.
         const a = versPapier(dansLaBarre(f, m.start, add(add(pl.origin, add(scale(pl.u, h.at.y), scale(pl.v, h.at.z))), scale(n, pl.thickness + 6))));
@@ -309,11 +314,11 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
     }
   }
 
-  /* --- Cotes depuis l'axe : en travers sous le dessin, en hauteur à gauche --- */
+  /* --- Cotes depuis la ligne de trace : en travers sous le dessin, en hauteur à gauche --- */
   const yLigne = P({ x: 0, y: yMin }).y - 6;
   const xLigne = P({ x: xMin, y: 0 }).x - 6;
-  ordonnees(s, [...cotesX].sort((a, b) => a - b), (v) => P({ x: v, y: yMin }), o, yLigne, 'h');
-  ordonnees(s, [...cotesY].sort((a, b) => a - b), (v) => P({ x: xMin, y: v }), o, xLigne, 'v');
+  ordonnees(s, [...cotesX].sort((a, b) => a - b), (v) => P({ x: xTrace + v, y: yMin }), o, yLigne, 'h');
+  ordonnees(s, [...cotesY].sort((a, b) => a - b), (v) => P({ x: xMin, y: yTrace + v }), o, xLigne, 'v');
 
   /* --- Soudure au joint, repère de la pièce --- */
   const id = designe.kind === 'tole' ? designe.pl.id : designe.m.id;
@@ -335,7 +340,7 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
     .reduce((a, q) => (Math.abs(q.y - (yMinC + yMaxC) / 2) < Math.abs(a.y - (yMinC + yMaxC) / 2) ? q : a));
   const xLibre = Math.max(xDroit, ...ext.map((q) => q.x)) + 8;
   const bulle = pt(Math.min(zone.max.x - 5, xLibre), Math.max(zone.min.y + MARGE_B, Math.min(zone.max.y - MARGE_H - 4, (yMinC + yMaxC) / 2)));
-  bulleRepere(s, bulle, flanc, c.repere, 3.4);
+  bulleRepere(s, bulle, flanc, c.repere);
   if (w) {
     const joint = w.pourtour
       ? P({ x: Math.max(...profilPts.map((q) => q.x)), y: Math.max(...profilPts.map((q) => q.y)) })
@@ -377,8 +382,11 @@ function aLAbout(e: ElementFabrication, c: Coupe): boolean {
   );
 }
 
+/** Entre deux nombres de 1,8 mm écrits côte à côte (mm papier). */
+const ECART_DES_NOMBRES = 2.6;
+
 /**
- * Cotes en ordonnées depuis l'axe du profil : une ligne d'attache par valeur,
+ * Cotes en ordonnées depuis la ligne de trace : une ligne d'attache par valeur,
  * la valeur ABSOLUE écrite près de la ligne de cote — le traceur pointe de part
  * et d'autre de l'axe —, les textes écartés quand ils se toucheraient.
  */
@@ -405,14 +413,17 @@ export function ordonnees(
     s.ligne(pt(ligne, extremes[0] as number), pt(ligne, extremes[1] as number), 'cotation');
     s.cercle(pt(ligne, o), 0.8, 'cotation');
   }
-  let dernier = -Infinity;
-  for (const v of [...vals].sort((a, b) => pos(a) - pos(b))) {
+  const rangees = [...vals].sort((a, b) => pos(a) - pos(b));
+  const textes = etaler(rangees.map(pos), ECART_DES_NOMBRES);
+  for (const [i, v] of rangees.entries()) {
     const p = papierDe(v);
     const q = pos(v);
-    const t = Math.max(q, dernier + 3);
+    const t = textes[i] as number;
+    const ecarte = Math.abs(t - q) > 0.05;
     if (sens === 'h') {
       s.ligne(pt(q, p.y + cote), pt(q, ligne - cote * 0.8), 'cotation');
-      s.texte(pt(t + 0.6, ligne + cote * 1.6), `${Math.abs(v)}`, {
+      if (ecarte) s.ligne(pt(q, ligne), pt(t, ligne + cote * 1.4), 'cotation');
+      s.texte(pt(t + 0.6, ligne + cote * 1.6), nombreDeTrace(v), {
         hauteur: 1.8,
         rotation: 90,
         ancrage: cote < 0 ? 'droite' : 'gauche',
@@ -420,13 +431,13 @@ export function ordonnees(
       });
     } else {
       s.ligne(pt(p.x - cote, q), pt(ligne + cote * 0.8, q), 'cotation');
-      s.texte(pt(ligne + cote * 1.4, t), `${Math.abs(v)}`, {
+      if (ecarte) s.ligne(pt(ligne, q), pt(ligne + cote * 1.2, t), 'cotation');
+      s.texte(pt(ligne + cote * 1.4, t), nombreDeTrace(v), {
         hauteur: 1.8,
         ancrage: cote < 0 ? 'droite' : 'gauche',
         ligneDeBase: 'milieu',
       });
     }
-    dernier = t;
   }
 }
 

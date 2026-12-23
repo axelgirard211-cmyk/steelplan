@@ -18,6 +18,54 @@ export function textesSuperposes(s: Sheet, jeu = 0): string[] {
   return out;
 }
 
+/**
+ * Textes qu'un trait traverse, une fois la planche peinte dans l'ordre donné.
+ *
+ * Un fond de papier efface ce qui est tracé avant lui ; ce qui vient après barre
+ * de nouveau. Frôler n'est pas barrer : le texte est rentré d'un cheveu.
+ */
+export function textesBarres(entites: readonly DrawEntity[]): string[] {
+  const traits = entites.map((e) => (e.layer === 'cadre' || e.layer === 'cartouche' ? [] : segmentsDe(e)));
+  return entites.flatMap((e, i) => {
+    if (e.kind !== 'texte') return [];
+    const coins = coinsDe(e);
+    const milieu = { x: (coins[0]!.x + coins[2]!.x) / 2, y: (coins[0]!.y + coins[2]!.y) / 2 };
+    let fond = -1;
+    for (const [j, z] of entites.entries()) if (j < i && z.kind === 'remplissage' && z.gris === 1 && contient(z.contour, milieu)) fond = j;
+    // Rentré de 0,25 mm sur chaque bord, vers le milieu.
+    const r = coins.map((q) => ({ x: q.x + (milieu.x - q.x) * Math.min(0.5, 0.35 / Math.hypot(milieu.x - q.x, milieu.y - q.y)), y: q.y + (milieu.y - q.y) * Math.min(0.5, 0.25 / Math.max(0.01, Math.abs(milieu.y - q.y))) }));
+    const barre = traits.some((l, j) => j > fond && l.some(([a, b]) => traverse(r, a, b)));
+    return barre ? [e.texte] : [];
+  });
+}
+
+function segmentsDe(e: DrawEntity): [Pt, Pt][] {
+  const suite = (l: readonly Pt[], fermee: boolean): [Pt, Pt][] => l.flatMap((q, i): [Pt, Pt][] => (i > 0 ? [[l[i - 1]!, q]] : fermee ? [[l.at(-1)!, q]] : []));
+  if (e.kind === 'ligne') return [[e.a, e.b]];
+  if (e.kind === 'polyligne') return suite(e.points, e.fermee);
+  if (e.kind !== 'cercle' && e.kind !== 'arc') return [];
+  const [a0, a1] = e.kind === 'arc' ? [e.a0, e.a1] : [0, 2 * Math.PI];
+  return suite(Array.from({ length: 41 }, (_, i) => ({ x: e.c.x + e.r * Math.cos(a0 + ((a1 - a0) * i) / 40), y: e.c.y + e.r * Math.sin(a0 + ((a1 - a0) * i) / 40) })), false);
+}
+
+function contient(poly: readonly Pt[], q: Pt): boolean {
+  let dedans = false;
+  for (const [i, a] of poly.entries()) {
+    const b = poly[(i + 1) % poly.length]!;
+    if (a.y > q.y !== b.y > q.y && q.x < ((b.x - a.x) * (q.y - a.y)) / (b.y - a.y) + a.x) dedans = !dedans;
+  }
+  return dedans;
+}
+
+function traverse(poly: readonly Pt[], a: Pt, b: Pt): boolean {
+  if (contient(poly, a) || contient(poly, b)) return true;
+  const cote = (p: Pt, q: Pt, r: Pt): number => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  return poly.some((p, i) => {
+    const q = poly[(i + 1) % poly.length]!;
+    return cote(a, b, p) * cote(a, b, q) < 0 && cote(p, q, a) * cote(p, q, b) < 0;
+  });
+}
+
 /** Les quatre coins du texte, de sa ligne de base au sommet de ses capitales. */
 export function coinsDe(e: Extract<DrawEntity, { kind: 'texte' }>): Pt[] {
   const l = largeurTexte(e.texte, e.hauteur, e.gras);

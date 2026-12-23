@@ -11,7 +11,8 @@ import { bulleRepere, chaineDeCotes, coteLineaire } from '../dimension';
 import { choisirEchelle } from '../scale';
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import { appliquer, cadrer, project, viewNormal, type Transform2D, type ViewDir } from '../view';
-import { sectionCoupee, silhouette } from './ensemble';
+import { silhouette } from '../silhouette';
+import { sectionCoupee } from './ensemble';
 
 /**
  * VUE D'ÉLÉVATION D'UN NŒUD — ce que l'atelier regarde pour préfabriquer.
@@ -318,7 +319,7 @@ export function reperesEnMarge(
         haut: pt(x.pos, dessin.max.y + 10),
         bas: pt(x.pos, dessin.min.y - 10),
       }[cote];
-      bulleRepere(s, at, x.vers, x.repere, 4);
+      bulleRepere(s, at, x.vers, x.repere);
     }
   }
 }

@@ -1,5 +1,6 @@
 import { decimal } from '../math/nombre';
 import { rad2deg, roundMm } from '../math/tolerance';
+import { largeurTexte } from './metriques';
 import { pt, type DrawScene, type Pt } from './scene';
 
 /**
@@ -116,6 +117,9 @@ export function coteLineaire(
  *
  * La première se trace à rebours : trop courte pour son nombre, elle l'écrit
  * alors hors de la chaîne, et non sur la cote suivante.
+ *
+ * ⚠ Les valeurs s'arrondissent en CUMULÉ, depuis le début de la chaîne : chacune
+ * pour soi, « 55 + 589 + 55 » faisait 699 sous une platine de 700.
  */
 export function chaineDeCotes(
   s: DrawScene,
@@ -126,21 +130,26 @@ export function chaineDeCotes(
 ): void {
   if (points.length < 2) return;
   const { total: avecTotal, decalageTotal, ...cote } = opts;
+  let cumul = 0;
+  const entieres = valeurs.map((v) => {
+    const avant = roundMm(cumul);
+    cumul += v;
+    return roundMm(cumul) - avant;
+  });
   for (let i = 0; i < points.length - 1; i++) {
     const a = points[i] as Pt;
     const b = points[i + 1] as Pt;
     const options = { attaches: true, ...cote };
-    if (i === 0 && points.length > 2) coteLineaire(s, b, a, -decalage, valeurs[i] ?? 0, options);
-    else coteLineaire(s, a, b, decalage, valeurs[i] ?? 0, options);
+    if (i === 0 && points.length > 2) coteLineaire(s, b, a, -decalage, entieres[i] ?? 0, options);
+    else coteLineaire(s, a, b, decalage, entieres[i] ?? 0, options);
   }
   if (avecTotal !== false && points.length > 2) {
-    const total = valeurs.reduce((a, b) => a + b, 0);
     coteLineaire(
       s,
       points[0] as Pt,
       points[points.length - 1] as Pt,
       decalageTotal ?? decalage + 10,
-      total,
+      cumul,
       { ...cote, attaches: false },
     );
   }
@@ -149,6 +158,8 @@ export function chaineDeCotes(
 /**
  * Cote d'entraxes répétés, notée « n × entraxe = total ». Une seule cote
  * remplace n cotes identiques : c'est plus court à lire et sans ambiguïté.
+ *
+ * L'entraxe prend une décimale quand, au millimètre, l'égalité serait fausse.
  */
 export function coteRepetee(
   s: DrawScene,
@@ -157,10 +168,12 @@ export function coteRepetee(
   decalage: number,
   nombre: number,
   entraxe: number,
+  opts: CoteOptions = {},
 ): void {
-  coteLineaire(s, a, b, decalage, nombre * entraxe, {
-    texte: `${nombre} × ${roundMm(entraxe)} = ${roundMm(nombre * entraxe)}`,
-  });
+  const total = nombre * entraxe;
+  const juste = nombre * roundMm(entraxe) === roundMm(total);
+  const texte = `${nombre} × ${juste ? roundMm(entraxe) : decimal(entraxe, 1)} = ${roundMm(total)}`;
+  coteLineaire(s, a, b, decalage, total, nombre > 1 ? { ...opts, texte } : opts);
 }
 
 /** Cote angulaire : arc entre deux directions partant d'un sommet. */
@@ -189,33 +202,42 @@ export function coteAngulaire(
 
 /**
  * Cote de niveau : le triangle normalisé posé sur la ligne, avec l'altitude en
- * mètres. C'est la notation utilisée pour les hauteurs d'un bâtiment.
+ * mètres. C'est la notation utilisée pour les hauteurs d'un bâtiment. `sens` dit
+ * de quel côté du triangle elle s'écrit : +1 à droite, −1 à gauche.
  */
-export function coteNiveau(s: DrawScene, at: Pt, altitudeMm: number, longueurTrait = 18): void {
+export function coteNiveau(s: DrawScene, at: Pt, altitudeMm: number, longueurTrait = 18, sens: 1 | -1 = 1): void {
   const t = 2.4;
   s.polyligne([pt(at.x, at.y), pt(at.x - t, at.y + t * 1.6), pt(at.x + t, at.y + t * 1.6)], true, 'cotation');
-  s.ligne(at, pt(at.x + longueurTrait, at.y), 'cotation');
-  s.texte(pt(at.x + longueurTrait - 1, at.y + 1.2), formatNiveau(altitudeMm), {
+  s.ligne(at, pt(at.x + sens * longueurTrait, at.y), 'cotation');
+  s.texte(pt(at.x + sens * (longueurTrait - 1), at.y + 1.2), formatNiveau(altitudeMm), {
     hauteur: 2.2,
-    ancrage: 'droite',
+    ancrage: sens > 0 ? 'droite' : 'gauche',
   });
 }
 
-/** Altitude en mètres avec trois décimales et signe explicite : « +7.000 ». */
+/** Altitude en mètres, trois décimales et signe explicite : « +7,000 », et « ±0,000 » pour le niveau de référence. */
 export function formatNiveau(mm: number): string {
-  const m = mm / 1000;
-  const signe = m >= 0 ? '+' : '−';
-  return `${signe}${decimal(Math.abs(m), 3)}`;
+  const arrondi = Math.round(mm);
+  const signe = arrondi === 0 ? '±' : arrondi > 0 ? '+' : '−';
+  return `${signe}${decimal(Math.abs(arrondi) / 1000, 3)}`;
+}
+
+const HAUTEUR_REPERE = 2.5;
+/** Trois signes y tiennent : toutes les bulles d'un dossier courant ont la même taille. */
+const RAYON_BULLE = 4.2;
+
+/**
+ * Rayon d'une bulle : le repère tient dedans, coins compris.
+ * ⚠ Choisi planche par planche (3,2 mm sur les plans d'assemblage), il laissait
+ * « GC3 » dépasser des deux côtés, le cercle passant sur ses lettres.
+ */
+export function rayonDeBulle(repere: string): number {
+  return Math.max(RAYON_BULLE, Math.hypot(largeurTexte(repere, HAUTEUR_REPERE, true), HAUTEUR_REPERE) / 2 + 0.35);
 }
 
 /** Bulle de repère : le cercle contenant le repère de la pièce, et son attache. */
-export function bulleRepere(
-  s: DrawScene,
-  at: Pt,
-  vers: Pt,
-  repere: string,
-  rayon = 4.5,
-): void {
+export function bulleRepere(s: DrawScene, at: Pt, vers: Pt, repere: string): void {
+  const rayon = rayonDeBulle(repere);
   const l = norme(at, vers);
   if (l > 1e-9) {
     const ux = (vers.x - at.x) / l;
@@ -224,7 +246,7 @@ export function bulleRepere(
   }
   s.cercle(at, rayon, 'reperage');
   s.texte(at, repere, {
-    hauteur: 2.5,
+    hauteur: HAUTEUR_REPERE,
     ancrage: 'centre',
     ligneDeBase: 'milieu',
     gras: true,

@@ -1,6 +1,7 @@
 import type { Plate, StructuralModel } from '../../build/types';
 import { getProfile } from '../../catalog/index';
 import type { FinitionParams } from '../../model/finition';
+import { ligneDeTrace } from '../../model/trusquinage';
 import { dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '../layout';
 import { SANS_ECHELLE } from '../scale';
 import { DrawScene, pt, type Bbox } from '../scene';
@@ -28,7 +29,7 @@ import { dessinerToleAPlat, largeurNecessaire } from './toleAPlat';
  *  - BULLES DE REPÈRE rangées au-dessus de la vue, une par repère ;
  *  - un TRAIT DE COUPE à chaque pièce soudée, et la COUPE correspondante en bas
  *    de planche, à grande échelle : profil tranché, pièce à sa place, cotes
- *    depuis l'axe du profil, symbole de soudure au joint ;
+ *    depuis sa ligne de trace, symbole de soudure au joint ;
  *  - la NOMENCLATURE et les NOTES — tolérances, soudage, traitement.
  *
  * Les tôles à plat ont leurs planches de découpe ; la gamme a sa fiche. Chacune
@@ -77,7 +78,7 @@ export function sheetFabrication(e: ElementFabrication, opts: FabricationOptions
     // Une vue de bout seule se place sous SON extrémité, pas au milieu.
     const x0De = (i: number): number =>
       cases[i]?.c === plan.droite ? droite - largeur : fenetre.min.x + i * largeur;
-    s.texte(pt(fenetre.min.x, fenetre.min.y + hBas - 1), 'VUES DE BOUT ET COUPES — cotes depuis l’axe du profil', {
+    s.texte(pt(fenetre.min.x, fenetre.min.y + hBas - 2.4), `VUES DE BOUT ET COUPES — cotes depuis ${ligneDeTrace(profil).nom}`, {
       hauteur: 2.4,
       gras: true,
     });
