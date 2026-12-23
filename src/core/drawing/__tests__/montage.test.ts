@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { buildProject } from '../../build/buildProject';
+import { buildProject, plateMassKg } from '../../build/buildProject';
+import { milliers } from '../../math/nombre';
+import { v3 } from '../../math/vec3';
 import { frameStations } from '../../model/grid';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { TEMPLATES } from '../../model/templates';
 import { FORMATS } from '../layout';
 import type { DrawEntity } from '../scene';
 import type { Sheet } from '../sheet';
+import { elementsAFabriquer, tolesLibres } from '../sheets/element';
 import { sheetsMontage } from '../sheets/montage';
+import { emplacement, type Lieu } from '../sheets/ordreDeMontage';
 import { H_REPERE } from '../sheets/reperageVues';
 
 /**
@@ -30,6 +34,8 @@ const planche = (id: string): Sheet => {
   return s;
 };
 const VUES = ['montage-plan', 'montage-avant', 'montage-arriere', 'montage-pignons'];
+/** L'ordre de montage tient sur autant de planches que sa liste en demande. */
+const ordreDe = (planches: readonly Sheet[]): Sheet[] => planches.filter((s) => s.id.startsWith('montage-ordre'));
 
 const textes = (s: Sheet): string[] =>
   s.scene.entities.flatMap((e: DrawEntity) => (e.kind === 'texte' ? [e.texte] : []));
@@ -52,7 +58,9 @@ describe('repérage pièce par pièce', () => {
      * ⚠ Une seule élévation superposait les deux long-pans : le monteur ne
      * savait pas de quel côté était la palée qu'il lisait. Une vue par façade.
      */
-    expect(PLANCHES.map((s) => s.id)).toEqual([...VUES, 'montage-ordre']);
+    expect(PLANCHES.slice(0, 4).map((s) => s.id)).toEqual(VUES);
+    expect(ordreDe(PLANCHES).length).toBe(PLANCHES.length - 4);
+    expect(ordreDe(PLANCHES).length).toBeGreaterThan(0);
     for (const s of PLANCHES) expect(s.kind).toBe('montage');
   });
 
@@ -110,7 +118,13 @@ describe('repérage pièce par pièce', () => {
 });
 
 describe('ordre de montage', () => {
-  const table = textes(planche('montage-ordre')).join('\n');
+  const table = ordreDe(PLANCHES).flatMap(textes).join('\n');
+  /** Les cellules de la ligne d'un repère, de gauche à droite. */
+  const cellule = (repere: string): string[] => {
+    const e = ordreDe(PLANCHES).map((s) => s.scene.entities.flatMap((x) => (x.kind === 'texte' ? [x] : []))).find((l) => l.some((x) => x.texte === repere))!;
+    const y = e.find((x) => x.texte === repere)!.at.y;
+    return e.filter((x) => Math.abs(x.at.y - y) < 0.01).sort((a, b) => a.at.x - b.at.x).map((x) => x.texte);
+  };
 
   it('lève les poteaux avant les traverses, et les contreventements avant les pannes', () => {
     /*
@@ -122,12 +136,9 @@ describe('ordre de montage', () => {
     const rang = (t: string): number => table.indexOf(t);
     expect(rang('1 — Poteaux et potelets')).toBeGreaterThanOrEqual(0);
     expect(rang('1 — Poteaux et potelets')).toBeLessThan(rang('2 — Traverses et fermes'));
-    expect(rang('2 — Traverses et fermes')).toBeLessThan(
-      rang('3 — Contreventements (avant de libérer la grue)'),
-    );
-    expect(rang('3 — Contreventements (avant de libérer la grue)')).toBeLessThan(
-      rang('4 — Pannes, lisses et liernes'),
-    );
+    expect(rang('2 — Traverses et fermes')).toBeLessThan(rang('3 — Contreventements'));
+    expect(rang('3 — Contreventements')).toBeLessThan(rang('4 — Pannes, lisses et liernes'));
+    expect(table).toContain('Le contreventement d’une travée se pose AVANT de libérer la grue.');
   });
 
   it('N’OUBLIE AUCUN REPÈRE du modèle', () => {
@@ -140,7 +151,7 @@ describe('ordre de montage', () => {
     // Les repères d'ASSEMBLAGE des pièces qui se lèvent : une échantignolle
     // soudée arrive avec sa traverse, elle ne se monte pas seule.
     const attendus = new Set(MODEL.members.filter((m) => m.porteur === null).map((m) => m.assemblage));
-    const listes = new Set(textes(planche('montage-ordre')));
+    const listes = new Set(ordreDe(PLANCHES).flatMap(textes));
     const manquants = [...attendus].filter((m) => !listes.has(m));
     expect(manquants, `absents du tableau de montage : ${manquants.join(', ')}`).toEqual([]);
   });
@@ -157,17 +168,108 @@ describe('ordre de montage', () => {
       },
     } as const;
     const m = buildProject(p);
-    const ordre = sheetsMontage(m, p, { page: 1, total: 60, meta: META }).find((s) => s.id === 'montage-ordre');
-    const listes = new Set(ordre ? textes(ordre) : []);
+    const listes = new Set(ordreDe(sheetsMontage(m, p, { page: 1, total: 60, meta: META })).flatMap(textes));
     const chevetres = new Set(m.members.filter((x) => x.role === 'chevetre' && x.porteur === null).map((x) => x.assemblage));
     expect(chevetres.size).toBeGreaterThan(0);
     expect([...chevetres].filter((c) => !listes.has(c))).toEqual([]);
   });
 
+  it('titre ses colonnes', () => {
+    /*
+     * ⚠ Les titres étaient relégués en note de bas de liste, « Repère · Profil ·
+     * Nb · kg/pièce », et la liste elle-même n'en portait aucun.
+     */
+    const t = textes(ordreDe(PLANCHES)[0]!);
+    for (const titre of ['Repère', 'Pièce', 'Profil', 'Longueur', 'Nb', 'kg / pièce', 'kg', 'Où elle se monte']) expect(t).toContain(titre);
+  });
+
+  it('dit de chaque repère où il se monte', () => {
+    // Un poteau par croisement de file : c'est ainsi que le chantier l'appelle.
+    const deplier = (t: string): string[] =>
+      t.split(', ').flatMap((x) => {
+        const [de, a] = x.split(' à ').map((c) => Number(c.slice(1)));
+        return Array.from({ length: (a ?? de!) - de! + 1 }, (_, i) => `${x[0]}${de! + i}`);
+      });
+    const poteaux = MODEL.members.filter((m) => m.role === 'poteau');
+    for (const repere of new Set(poteaux.map((m) => m.assemblage))) {
+      const attendus = poteaux.filter((m) => m.assemblage === repere).map((m) => `${m.start.y < P.grid.span / 2 ? 'A' : 'B'}${Math.round(m.start.x / P.grid.baySpacing) + 1}`);
+      expect(deplier(cellule(repere).at(-1)!).sort(), repere).toEqual(attendus.sort());
+    }
+    expect(cellule(MODEL.members.find((m) => m.role === 'panne')!.assemblage).at(-1)).toBe('toutes les travées');
+  });
+
+  it('nomme files, travées et côtés comme le plan de repérage', () => {
+    const g = P.grid; // 5 travées de 6 m, 20 m de portée
+    const barre = (x0: number, y0: number, x1: number, y1: number): Lieu => ({ a: v3(x0, y0, 0), b: v3(x1, y1, 0) });
+    expect(emplacement([barre(0, 0, 0, 0)], g)).toBe('A1');
+    expect(emplacement([12_000, 18_000, 24_000, 0].map((x) => barre(x, 20_000, x, 20_000)), g)).toBe('B1, B3 à B5');
+    expect(emplacement([barre(12_000, 200, 12_000, 9_990)], g)).toBe('file 3, côté A');
+    expect(emplacement([barre(12_000, 200, 12_000, 9_990), barre(18_000, 19_800, 18_000, 10_010)], g)).toBe('côté A : file 3 ; côté B : file 4');
+    expect(emplacement([0, 30_000].flatMap((x) => [5_000, 10_000, 15_000].map((y) => barre(x, y, x, y))), g)).toBe('files 1, 6');
+    expect(emplacement([0, 1, 2, 3, 4].map((i) => barre(i * 6000, 5_000, (i + 1) * 6000, 5_000)), g)).toBe('toutes les travées, côté A');
+    // Une panne continue sur deux travées, puis le montant d'un portail entre deux files.
+    expect(emplacement([barre(0, 5_000, 12_000, 5_000)], g)).toBe('travées 1-2, 2-3, côté A');
+    expect(emplacement([barre(7_000, 0, 7_000, 0)], g)).toBe('travée 2-3, côté A');
+    // Un seul versant : c'est la mi-portée qui sépare les deux façades.
+    expect(emplacement([barre(6_000, 0, 6_000, 20_000)], { ...g, roofType: 'monopente' })).toBe('file 2');
+  });
+
   it('donne la masse unitaire ET celle de la phase', () => {
     // L'une décide de l'engin, l'autre de la journée.
-    expect(table).toContain('Masse de la phase');
-    expect(table).toMatch(/Repère . Profil . Nb . kg\/pièce/);
+    const poteaux = elementsAFabriquer(MODEL).filter((x) => x.membre.role === 'poteau' || x.membre.role === 'potelet');
+    const n = poteaux.reduce((somme, x) => somme + x.quantite, 0);
+    const kg = poteaux.reduce((somme, x) => somme + x.quantite * x.masseUnitaire, 0);
+    expect(table).toContain(`1 — Poteaux et potelets — ${n} pièces, ${milliers(kg)} kg`);
+    const un = poteaux[0]!;
+    const cells = cellule(un.repere);
+    expect(cells).toContain(un.masseUnitaire.toFixed(0));
+    expect(cells).toContain(milliers(un.masseUnitaire * un.quantite));
+  });
+
+  it('compte aussi les goussets et éclisses, boulonnés au montage et soudés à rien', () => {
+    /*
+     * ⚠ Une halle sur fermes se monte avec ses goussets : deux tonnes et demie de
+     * tôles qui ne figuraient dans aucune phase, donc sur aucune liste du chantier.
+     */
+    for (const gabarit of TEMPLATES) {
+      const p = gabarit.build();
+      const m = buildProject(p);
+      const t = ordreDe(sheetsMontage(m, p, { page: 1, total: 60, meta: p.meta })).flatMap(textes);
+      for (const mark of new Set(tolesLibres(m).map((pl) => pl.mark))) expect(t, `${gabarit.id} ${mark}`).toContain(mark);
+      const phases = t.flatMap((x) => /^\d — .* pièces?, ([\d\s]+) kg$/.exec(x)?.[1] ?? []).map((x) => Number(x.replace(/\s/g, '')));
+      expect(Math.abs(phases.reduce((a, b) => a + b, 0) - m.stats.massKg), gabarit.id).toBeLessThanOrEqual(phases.length / 2 + 0.01);
+    }
+  });
+
+  it('annonce ce que la grue lève de plus lourd, ferme assemblée au sol comprise', () => {
+    expect(table).toMatch(/La plus lourde : TR1[A-Z], \d+ kg/);
+    const p = TEMPLATES.find((x) => x.id === 'ferme-treillis')!.build();
+    const m = buildProject(p);
+    const t = ordreDe(sheetsMontage(m, p, { page: 1, total: 60, meta: p.meta })).flatMap(textes).join('\n');
+    // Une ferme se lève d'un bloc : ses barres et ses goussets, sur une file.
+    const barres = elementsAFabriquer(m);
+    const file = (x: number): number => Math.round(x / p.grid.baySpacing);
+    const parFile = frameStations(p.grid).map(
+      (_, i) =>
+        m.members
+          .filter((x) => ['membrure-sup', 'membrure-inf', 'montant', 'diagonale'].includes(x.role) && file(x.start.x) === i)
+          .reduce((somme, x) => somme + barres.find((e) => e.repere === x.assemblage)!.masseUnitaire, 0) +
+        tolesLibres(m).filter((pl) => pl.kind === 'gousset' && file(pl.origin.x) === i).reduce((somme, pl) => somme + plateMassKg(pl), 0),
+    );
+    const ferme = Math.max(...parFile);
+    const annonce = /Une ferme assemblée au sol : ([\d\s]+) kg/.exec(t)?.[1]?.replace(/\s/g, '');
+    expect(Math.abs(Number(annonce) - ferme)).toBeLessThan(1);
+  });
+});
+
+describe('pignons', () => {
+  it('se dessinent aussi grand que la planche le permet, côte à côte ou l’un sur l’autre', () => {
+    // ⚠ Côte à côte, deux pignons de 15 ou de 20 m imposaient un A2 rempli au quart.
+    for (const id of ['hangar-agricole', 'vierge']) {
+      const p = TEMPLATES.find((x) => x.id === id)!.build();
+      const s = sheetsMontage(buildProject(p), p, { page: 1, total: 60, meta: p.meta }).find((x) => x.id === 'montage-pignons')!;
+      expect([s.format, s.echelle], id).toEqual(['A3', 100]);
+    }
   });
 });
 

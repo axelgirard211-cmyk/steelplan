@@ -2,6 +2,7 @@ import type { Draft } from 'immer';
 import { chargesClimatiques } from '../../core/climat/index';
 import { ZONES_NEIGE, type ZoneNeige } from '../../core/climat/neige';
 import { LIBELLE_TERRAIN, TERRAINS, ZONES_VENT, type CategorieTerrain, type ZoneVent } from '../../core/climat/vent';
+import { systemesPour, type EmploiEnveloppe, type SystemeEnveloppeId } from '../../core/model/enveloppe';
 import { buildingLength, footprintArea, ridgeHeight } from '../../core/model/grid';
 import type { ProjectParams } from '../../core/model/project';
 import { TEMPLATES } from '../../core/model/templates';
@@ -130,7 +131,7 @@ export function EtapeOssature({ p, maj }: PropsEtape): JSX.Element {
   const s = p.secondary;
   return (
     <div className="fiche">
-      <h3>Ossature secondaire et stabilité</h3>
+      <h3>Ossature secondaire, stabilité et habillage</h3>
       <dl className="paires">
         <dt>Pannes</dt>
         <dd>
@@ -168,11 +169,40 @@ export function EtapeOssature({ p, maj }: PropsEtape): JSX.Element {
         <dd>
           <Bascule valeur={p.bracing.wall.enabled} onChange={(v) => maj((d) => void (d.bracing.wall.enabled = v))} />
         </dd>
+        <dt>Couverture</dt>
+        <dd>
+          <ChoixHabillage lot="couverture" aucun="aucune" p={p} maj={maj} />
+        </dd>
+        <dt>Bardage</dt>
+        <dd>
+          <ChoixHabillage lot="bardage" aucun="aucun" p={p} maj={maj} />
+        </dd>
       </dl>
       <p className="note" style={{ marginBottom: 0 }}>
-        Profils, liernes, ouvertures et assemblages gardent les valeurs du gabarit : ils se règlent ensuite dans l’onglet Projet.
+        Profils, liernes, ouvertures et assemblages gardent les valeurs du gabarit : ils se règlent ensuite dans Concevoir → Paramètres.
       </p>
     </div>
+  );
+}
+
+/** « Aucun » ou un système, en une seule liste : c'est une seule question pour l'utilisateur. */
+function ChoixHabillage({ lot, aucun, p, maj }: PropsEtape & { lot: EmploiEnveloppe; aucun: string }): JSX.Element {
+  const e = p.enveloppe[lot];
+  const options: (readonly [SystemeEnveloppeId | 'aucun', string])[] = [
+    ['aucun', aucun],
+    ...systemesPour(lot).map((s) => [s.id, s.nom] as const),
+  ];
+  return (
+    <ChampChoix<SystemeEnveloppeId | 'aucun'>
+      valeur={e.enabled ? e.systeme : 'aucun'}
+      options={options}
+      onChange={(v) =>
+        maj((d) => {
+          d.enveloppe[lot].enabled = v !== 'aucun';
+          if (v !== 'aucun') d.enveloppe[lot].systeme = v;
+        })
+      }
+    />
   );
 }
 

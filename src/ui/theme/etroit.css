@@ -1,0 +1,181 @@
+/*
+ * FENÊTRES ÉTROITES — la tablette de l'atelier, le téléphone du chantier.
+ *
+ * Posé en dernier. Sous 960 px, la navigation latérale passe AU-DESSUS du contenu et se range en
+ * ligne : à 230 px fixes, elle poussait hors de l'écran la colonne des montants du chiffrage et la
+ * masse totale de la liste de débit.
+ */
+
+/* ---- Un tableau plus large que l'écran le dit : une ombre reste sur le bord où il continue ---- */
+
+:root {
+  --ombre-de-suite: rgb(0 0 0 / 0.22);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='clair']) {
+    --ombre-de-suite: rgb(0 0 0 / 0.7);
+  }
+}
+
+:root[data-theme='sombre'] {
+  --ombre-de-suite: rgb(0 0 0 / 0.7);
+}
+
+.tableau-enveloppe,
+.tableau-defilant {
+  background:
+    linear-gradient(to left, var(--fond-panneau) 40%, transparent) right / 44px 100% no-repeat local,
+    linear-gradient(to left, var(--ombre-de-suite), transparent) right / 16px 100% no-repeat scroll,
+    var(--fond-panneau);
+}
+
+@media (max-width: 1100px) {
+  table.profils th,
+  table.profils td,
+  table.nomenclature th,
+  table.nomenclature td {
+    padding-inline: 6px;
+  }
+}
+
+/* Deux fiches de front et la grande dessous : à trois, la grande laissait un trou à droite. */
+@media (min-width: 680px) and (max-width: 1203px) {
+  .grille-fiches:has(> .sur-deux) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---- Tablette en portrait ---- */
+
+/* La liste des planches, à cette largeur, devient une liste déroulante. */
+.choix-planche {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .corps {
+    flex-direction: column;
+  }
+
+  .laterale,
+  .laterale.sommaire {
+    width: auto;
+    max-height: none;
+    overflow: visible;
+    padding: 8px 12px;
+    border-right: none;
+    border-bottom: 1px solid var(--bord);
+  }
+
+  .laterale > .familles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .laterale > .familles button {
+    width: auto;
+    padding: 5px 10px;
+    white-space: nowrap;
+  }
+
+  /* Paramètres : la recherche et le choix de l'affichage sur une ligne, les rubriques dessous. */
+  .laterale.sommaire {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 166px;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .sommaire .bascule-affichage {
+    margin: 0;
+  }
+
+  .sommaire .trouves,
+  .sommaire .lien-recherche,
+  .sommaire > .familles {
+    grid-column: 1 / -1;
+  }
+
+  /* L'aperçu 3D n'a pas la place de s'afficher : sa case ne commanderait rien. */
+  .sommaire > .titre-groupe,
+  .sommaire > .bascule-apercu {
+    display: none;
+  }
+
+  /* Plans : le dossier et son bouton sur une ligne, le filtre et la planche sur la suivante. */
+  .laterale.planches {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 8px;
+  }
+
+  .planches .poste-courant {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    padding: 6px 10px;
+  }
+
+  .planches .poste-courant .titre-groupe,
+  .planches .liste-planches {
+    display: none;
+  }
+
+  .planches .poste-courant button {
+    margin: 0 0 0 auto;
+  }
+
+  .planches .filtre-planches {
+    margin: 0;
+  }
+
+  .planches .choix-planche {
+    display: block;
+    min-width: 0;
+  }
+}
+
+/* ---- Téléphone ---- */
+
+@media (max-width: 560px) {
+  .principal {
+    padding: 12px;
+  }
+
+  /* Les quatre étapes tiennent entières : leur nom suffit, le numéro s'efface. */
+  .etapes .etape {
+    gap: 0;
+    padding: 7px 6px;
+  }
+
+  .etapes .numero {
+    display: none;
+  }
+
+  /* Une seule ligne de rubriques, qui défile du doigt : dix lignes prenaient la moitié de l'écran. */
+  .laterale > .familles {
+    flex-wrap: nowrap;
+    margin-inline: -12px;
+    padding-inline: 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  /* La planche garde plus de la moitié de l'écran ; ce qui l'entoure défile. */
+  .principal.plans {
+    overflow: auto;
+  }
+
+  .plans .visionneuse {
+    flex: none;
+    height: 62vh;
+  }
+
+  .visionneuse-outils .aide-gestes {
+    display: none;
+  }
+}

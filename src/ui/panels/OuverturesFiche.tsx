@@ -1,3 +1,4 @@
+import { passagesBarres } from '../../core/build/palees';
 import { ouverturesRefusees } from '../../core/build/secondaire/ouvertures';
 import {
   FACES_OUVERTURE,
@@ -9,8 +10,18 @@ import {
   type TypeOuverture,
 } from '../../core/model/ouvertures';
 import { useProjectStore } from '../../state/store';
-import { Bascule, ChampNuance, ChampProfil } from '../champs';
+import { Bascule, ChampNombre, ChampNuance, ChampProfil } from '../champs';
 import { num } from '../format';
+
+/** Ce qui se change sur une ouverture, nommé dans l'annulation et aux lecteurs d'écran. */
+const NOMS = {
+  face: 'façade',
+  type: 'nature',
+  position: 'position',
+  largeur: 'largeur',
+  hauteur: 'hauteur',
+  allege: 'allège',
+} as const;
 
 /**
  * OUVERTURES DE FAÇADE — portails, portes et châssis.
@@ -33,6 +44,8 @@ export function OuverturesFiche(): JSX.Element {
   const refus = new Map(
     ouverturesRefusees(project).map((r) => [r.ouverture.id, r.raison] as const),
   );
+  const fausse = useProjectStore((s) => s.issues.some((i) => i.level === 'erreur'));
+  const barres = fausse ? [] : passagesBarres(project);
 
   const ajouter = (): void => {
     edit('Ajouter une ouverture', (d) => {
@@ -48,8 +61,8 @@ export function OuverturesFiche(): JSX.Element {
     });
   };
 
-  const maj = <K extends keyof Ouverture>(id: string, champ: K, v: Ouverture[K]): void => {
-    edit(`${id} — ${champ}`, (d) => {
+  const maj = <K extends keyof typeof NOMS>(id: string, champ: K, v: Ouverture[K]): void => {
+    edit(`${id} — ${NOMS[champ]}`, (d) => {
       const x = d.ouvertures.items.find((y) => y.id === id);
       if (x) x[champ] = v;
     });
@@ -106,6 +119,7 @@ export function OuverturesFiche(): JSX.Element {
                     <td className="designation">{x.id}</td>
                     <td>
                       <select
+                        aria-label={`${x.id} — ${NOMS.face}`}
                         value={x.face}
                         onChange={(e) => maj(x.id, 'face', e.target.value as FaceOuverture)}
                       >
@@ -118,6 +132,7 @@ export function OuverturesFiche(): JSX.Element {
                     </td>
                     <td>
                       <select
+                        aria-label={`${x.id} — ${NOMS.type}`}
                         value={x.type}
                         onChange={(e) => maj(x.id, 'type', e.target.value as TypeOuverture)}
                       >
@@ -130,7 +145,13 @@ export function OuverturesFiche(): JSX.Element {
                     </td>
                     {(['position', 'largeur', 'hauteur', 'allege'] as const).map((champ) => (
                       <td key={champ} className="nombre">
-                        <Mm valeur={x[champ]} onChange={(v) => maj(x.id, champ, v)} />
+                        <ChampNombre
+                          valeur={x[champ]}
+                          pas={100}
+                          largeur={76}
+                          precision={`${x.id} — ${NOMS[champ]}`}
+                          onChange={(v) => maj(x.id, champ, v)}
+                        />
                       </td>
                     ))}
                     <td>
@@ -153,28 +174,35 @@ export function OuverturesFiche(): JSX.Element {
         {o.items.length > 0 && (
           <span className="compte">
             {' '}
-            façade la plus longue : {num(longueurFacade(project.grid, 'long-pan-gauche') / 1000, 2)} m
+            façade la plus longue : {num(longueurFacade(project.grid, 'long-pan-gauche') / 1000, 2)}{'\u00a0'}m
           </span>
         )}
       </p>
 
-      {refus.size > 0 && (
+      {(refus.size > 0 || barres.length > 0) && (
         <ul className="anomalies">
           {[...refus].map(([id, raison]) => (
-            <li key={id} className="error">
+            <li key={id} className="erreur">
               <span className="chemin">{id}</span>
               {raison} — cette ouverture n’est ni percée ni dessinée.
+            </li>
+          ))}
+          {barres.map(({ ouverture: { id }, raison }) => (
+            <li key={id} className="avertissement">
+              <span className="chemin">{id}</span>
+              {raison}
             </li>
           ))}
         </ul>
       )}
 
       <p className="note">
-        Les lisses traversées sont coupées à leurs jambages et un chevêtre les reprend : deux
-        montants montant jusqu’à la première lisse continue au-dessus du linteau, un linteau, et
-        une traverse basse s’il y a une allège. Position et allège se mesurent depuis l’origine de
-        la façade et depuis le sol, en millimètres. SteelPlan ne choisit pas la menuiserie et ne
-        vérifie pas l’ancrage du dormant.
+        Largeur et hauteur sont celles du passage libre, entre nus d’acier. La position se mesure
+        depuis l’origine de la façade et l’allège depuis le sol, en millimètres. Les lisses
+        traversées s’arrêtent aux montants, qui montent jusqu’à la première lisse au-dessus du
+        linteau ; s’il n’en passe aucune, une lisse est ajoutée. Montants, linteau et lisse de tête
+        sont vérifiés sous le vent. Le poids du portail n’est pas compté, ni la menuiserie choisie,
+        ni l’ancrage du dormant vérifié.
       </p>
     </div>
   );
@@ -196,23 +224,4 @@ function nouvelle(existantes: readonly Ouverture[], entraxe: number): Ouverture 
     hauteur: 2100,
     allege: 0,
   };
-}
-
-function Mm({
-  valeur,
-  onChange,
-}: {
-  valeur: number;
-  onChange: (v: number) => void;
-}): JSX.Element {
-  return (
-    <input
-      type="number"
-      step={100}
-      value={valeur}
-      style={{ width: 76, textAlign: 'right' }}
-      onWheel={(e) => e.currentTarget.blur()}
-      onChange={(e) => onChange(Number(e.target.value) || 0)}
-    />
-  );
 }

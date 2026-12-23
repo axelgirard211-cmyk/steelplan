@@ -1,3 +1,4 @@
+import { decimal } from '../../math/nombre';
 import { describe, expect, it } from 'vitest';
 import { buildProject } from '../../build/buildProject';
 import { groupByMark } from '../../build/marks';
@@ -119,9 +120,11 @@ describe('cotation — la valeur inscrite vient du modèle', () => {
   });
 
   it('écrit les niveaux en mètres, signés, à trois décimales', () => {
-    expect(formatNiveau(7000)).toBe('+7.000');
-    expect(formatNiveau(0)).toBe('+0.000');
-    expect(formatNiveau(-1250)).toBe('−1.250');
+    expect(formatNiveau(7000)).toBe('+7,000');
+    expect(formatNiveau(0)).toBe('±0,000');
+    // Un écart d'arrondi ne donne pas de signe au niveau de référence.
+    expect(formatNiveau(-0.2)).toBe('±0,000');
+    expect(formatNiveau(-1250)).toBe('−1,250');
   });
 
   it('redresse le texte des cotes pour qu’il reste lisible', () => {
@@ -173,7 +176,7 @@ describe('cartouche', () => {
 
 describe('dossier de plans', () => {
   it('produit les plans d’ensemble, puis un plan de débit par repère', () => {
-    const reperes = groupByMark(M.members).size;
+    const reperes = groupByMark(M.members).size + new Set(M.haunches.map((h) => h.mark)).size;
     /*
      * Vue en plan, PLANCHE D'ÉLÉVATION réunissant les quatre faces, puis les
      * quatre façades détaillées, 2 coupes, 3 détails d'assemblage, puis les
@@ -205,7 +208,7 @@ describe('dossier de plans', () => {
      * Une pièce nue n'en a pas : le dossier éditait pour elle deux planches
      * identiques, la même barre avec les mêmes trous.
      */
-    const reperesDeDebit = new Set(M.members.map((m) => m.mark));
+    const reperesDeDebit = new Set([...M.members, ...M.haunches].map((x) => x.mark));
     const pieces = SHEETS.filter((s) => s.kind === 'debit');
     expect(new Set(pieces.map((s) => s.id))).toEqual(new Set([...reperesDeDebit].map((r) => `debit-${r}`)));
     const soudes = elementsAFabriquer(M).filter((e) => e.toles.length + e.jarrets.length + e.pieces.length > 0);
@@ -297,16 +300,17 @@ describe('plan de débit', () => {
     return s;
   };
 
-  it('porte la longueur de coupe et les fibres extrêmes du poteau', () => {
+  it('porte la longueur du poteau d’une pointe à l’autre, et celle de son petit côté', () => {
     const poteau = groupByMark(M.members).get('PO1')?.[0] as Member;
     const l = cutLengths(poteau);
     const t = textes(parRepere('PO1'));
-    expect(t).toContain(`${roundMm(l.axis)}`);
-    expect(t).toContain(`maxi ${roundMm(l.max)} — mini ${roundMm(l.min)}`);
+    expect(t).toContain(`${roundMm(l.horsTout)}`);
+    expect(t).toContain(`petit côté ${roundMm(l.min)}`);
     // ⚠ Le poteau ne fait PAS la hauteur d'égout : il monte jusqu'au plan du
-    // dessus de traverse, 6000 + 180 / cos α. C'est cette longueur-là qu'on
-    // débite, et donc celle que porte le plan.
+    // dessus de traverse, 6000 + 180 / cos α sur son axe, et 20 mm de plus sur sa
+    // semelle intérieure — celle où l'on accroche le mètre.
     expect(roundMm(l.axis)).toBe(6181);
+    expect(roundMm(l.horsTout)).toBe(6201);
   });
 
   it('porte l’angle de coupe tel qu’il se règle sur la scie', () => {
@@ -314,7 +318,7 @@ describe('plan de débit', () => {
     const surLaScie = 90 - cutAngleDeg(poteau, 'end');
     const t = textes(parRepere('PO1'));
     expect(t).toContain('90°'); // pied scié droit
-    expect(t).toContain(`${surLaScie.toFixed(1)}°`); // 47.9° au genou
+    expect(t).toContain(`${decimal(surLaScie, 1)}°`); // 47,9° au genou
   });
 
   it('note 90° aux deux abouts d’une pièce coupée droite', () => {
@@ -341,7 +345,15 @@ describe('plan de débit', () => {
     expect(t).toContain('IPE 400');
     expect(t).toContain('S235');
     expect(t).toContain('12'); // 12 poteaux identiques
-    expect(t.some((x) => x.endsWith(' kg'))).toBe(true);
+    // Une pièce, puis les douze : ce que lève le pontier, ce que porte le chariot.
+    expect(t.some((x) => /^409,8 kg — lot de 12 : 4\s918 kg$/u.test(x))).toBe(true);
+  });
+
+  it('nomme ce que montre l’élévation : l’âme d’un I, l’aile d’une cornière', () => {
+    const titre = (mark: string) => textes(parRepere(mark)).find((x) => x.startsWith('ÉLÉVATION'));
+    expect(titre('PO1')).toContain('face v (âme)');
+    expect(titre('AT1')).toContain('face v (aile)');
+    expect(titre('CV1')).toMatch(/^ÉLÉVATION — face v — 1:/);
   });
 
   it('trace la section hachurée de la pièce', () => {
@@ -374,17 +386,16 @@ describe('plans d’ensemble', () => {
   it('cote hauteur d’égout et niveaux en élévation', () => {
     const t = textes(elevation);
     expect(t).toContain(`${P.grid.eaveHeight}`);
-    expect(t).toContain('+0.000');
-    expect(t).toContain('+6.000');
+    expect(t).toContain('±0,000');
+    expect(t).toContain('+6,000');
   });
 
   it('cote portée, hauteurs, pente et niveaux en coupe', () => {
     const t = textes(coupe);
     expect(t).toContain(`${P.grid.span}`);
     expect(t).toContain(`${P.grid.eaveHeight}`);
-    expect(t).toContain('+7.000'); // faîtage
-    expect(t).toContain('pente 10 %');
-    expect(t.some((x) => x === '5.7°')).toBe(true);
+    expect(t).toContain('+7,000'); // faîtage
+    expect(t).toContain('pente 10 % (5,7°)');
   });
 
   it('hachure les pannes coupées par le plan de coupe', () => {

@@ -108,6 +108,9 @@ export function semellesDerrierePlatine(
  * ou trop près pour la clé, saute au-dessus ou au-dessous, au plus près, sans
  * jamais se rapprocher de ses voisines à moins de 2,2 d0.
  *
+ * Les rangées sont à des millimètres ENTIERS depuis le haut : l'entraxe s'arrondit
+ * vers le bas, et la dernière pince prend le reste.
+ *
  * C'est la SEULE écriture : la platine, le perçage du porteur et le calcul de
  * l'assemblage la lisent tous ici.
  */
@@ -121,10 +124,10 @@ export function grilleDePlatine(o: {
   readonly semelles?: readonly (readonly [number, number])[];
 }): Pt2[] {
   const H = o.hauteurUtile;
-  const pas = pitchFor(H, o.rows, o.edgeDistance);
+  const pas = Math.floor(pitchFor(H, o.rows, o.edgeDistance) + 1e-6);
   const cle = (0.75 * o.bolt.d) / Math.cos(Math.PI / 6) + 2;
   const pasMini = 2.2 * holeDiameter(o.bolt);
-  const interdits = (o.semelles ?? []).map(([a, b]) => [a - cle, b + cle] as const);
+  const interdits = (o.semelles ?? []).map(([a, b]) => [Math.floor(a - cle), Math.ceil(b + cle)] as const);
   const dans = (d: number): (readonly [number, number]) | undefined => interdits.find(([a, b]) => d > a && d < b);
   const rangees: number[] = [];
   for (let i = 0; i < o.rows; i++) {
@@ -153,42 +156,6 @@ export function grilleDePlatine(o: {
 export function pitchFor(hauteurUtile: number, rows: number, edgeDistance: number): number {
   if (rows < 2) return 0;
   return (hauteurUtile - 2 * edgeDistance) / (rows - 1);
-}
-
-/**
- * Signature d'un jeu de perçages, pour le repérage.
- *
- * ⚠ Elle doit être invariante par les MOUVEMENTS RÉELS de la pièce, sinon deux
- * pièces identiques recevraient deux repères. Concrètement : sur une section
- * doublement symétrique (I, tube, plat, rond), retourner la barre d'un demi-tour
- * autour de son axe donne la même pièce, ce qui envoie (y, z) sur (−y, −z). Un
- * poteau percé sur sa semelle intérieure gauche et son symétrique percé sur sa
- * semelle intérieure droite sont donc bien une seule et même pièce.
- *
- * On ne va pas plus loin : le retournement bout pour bout n'est PAS considéré
- * comme équivalent, car il n'est licite que si les deux abouts sont identiques,
- * ce que la présence de perçages rend rarement vrai.
- */
-export function holeSignature(
-  holes: readonly Hole[],
-  options: { readonly demiTourAutourDeLAxe: boolean } = { demiTourAutourDeLAxe: false },
-): string {
-  const brut = clef(holes, 1);
-  if (!options.demiTourAutourDeLAxe) return brut;
-  const tourne = clef(holes, -1);
-  // On retient la plus petite des deux : deux orientations d'une même pièce
-  // aboutissent ainsi à la même signature.
-  return brut < tourne ? brut : tourne;
-}
-
-function clef(holes: readonly Hole[], signe: 1 | -1): string {
-  return [...holes]
-    .map(
-      (h) =>
-        `${Math.round(h.s)}:${Math.round(signe * h.at.y)}:${Math.round(signe * h.at.z)}:${h.d}${h.through}`,
-    )
-    .sort()
-    .join(',');
 }
 
 /**

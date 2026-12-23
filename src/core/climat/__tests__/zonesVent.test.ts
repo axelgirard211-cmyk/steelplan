@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildProject } from '../../build/buildProject';
-import { buildFrameModel, chargerModele, currentFrameX, secondaryLoadKnM2 } from '../../analysis/frameModel';
+import { buildFrameModel, chargerModele, currentFrameX } from '../../analysis/frameModel';
 import { combinaisonsSecondaires, combinations, intensities, type Combination } from '../../analysis/loadCases';
+import { poidsMort } from '../../analysis/poidsMort';
 import { runChecks } from '../../checks/index';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { ridgeHeight, ridgeY, type GridParams } from '../../model/grid';
@@ -187,6 +188,17 @@ describe('combinaisons avec cas de vent et neige dissymétrique', () => {
     expect(new Set(cles).size).toBe(cles.length);
     expect(sec.length).toBeLessThan(combs.length);
   });
+
+  it('ne prête pas à l’ossature secondaire une zone de vent qu’elle ne reçoit pas', () => {
+    // Un potelet de pignon citait « W (→ cpi +0,2) », le vent de travers d'un portique.
+    const sec = combinaisonsSecondaires(combs);
+    expect(sec.filter((c) => c.factors.W).length).toBeGreaterThan(0);
+    for (const c of sec) {
+      expect(c.label).not.toMatch(/cpi|pignon|[()]/);
+      expect(c.vent).toBeUndefined();
+    }
+    expect(sec.map((c) => c.label)).toContain('1,00 G + 1,50 W');
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -196,7 +208,7 @@ describe('transfert au portique', () => {
   const model = buildProject(p);
   const fm = { ...buildFrameModel(p, model, currentFrameX(p)), tributary: p.grid.baySpacing };
   const qp = chargesClimatiques(p).vent.qp;
-  const q = intensities(modeleDeCharges(p), secondaryLoadKnM2(p, model), qp);
+  const q = intensities(modeleDeCharges(p), poidsMort(p, model), qp);
   const b = p.grid.baySpacing;
   const yr = ridgeY(p.grid);
 

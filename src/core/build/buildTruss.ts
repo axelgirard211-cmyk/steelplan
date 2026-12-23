@@ -4,7 +4,8 @@ import { add, cross, dot, normalize, scale, sub, v3, EX, type Vec3 } from '../ma
 import { sectionOutline } from '../geometry/section';
 import { frameStations, ridgeHeight, ridgeY, roofZ, type GridParams } from '../model/grid';
 import type { ProjectParams } from '../model/project';
-import { debordStructurel, pointDeRive } from './genou';
+import { pointDeRive } from './genou';
+import { riveDeToiture } from './secondaire/pannes';
 import { degagerLesNoeuds } from './degagementTreillis';
 import { reserveSousArbaletrier } from './connections/contreventementFerme';
 import type { TrussParams } from '../model/truss';
@@ -88,7 +89,7 @@ export function buildTruss(p: ProjectParams): Member[] {
   for (const [i, x] of frameStations(p.grid).entries()) {
     const depuis = out.length;
     ferme(out, p, x, i, `ferme ${i + 1}`);
-    degagerLesNoeuds(out, depuis, JEU_DE_TREILLIS);
+    degagerLesNoeuds(out, depuis, JEU_DE_TREILLIS, p.grid.roofType === 'monopente' ? null : ridgeY(p.grid));
   }
   return out;
 }
@@ -134,7 +135,7 @@ function ferme(out: Member[], p: ProjectParams, x: number, i: number, file: stri
    */
   const jeuHaut = JEU_DE_TREILLIS + reserveSousArbaletrier(p);
   const jeuA = (surLeHaut: boolean): number => (surLeHaut ? jeuHaut : JEU_DE_TREILLIS);
-  const reculA = (p0: Vec3, versLInterieur: Vec3, axe: Vec3, profilBarre: string): number => {
+  const reculA = (p0: Vec3, versLInterieur: Vec3, hautDeBarre: Vec3, profilBarre: string): number => {
     const surLeHaut = Math.abs(p0.z - roofZ(g, p0.y)) < Math.abs(p0.z - tieZ(g, t, p0.y));
     const chaine = surLeHaut ? T : B;
     const profilMembrure = surLeHaut ? t.topChordProfile : t.bottomChordProfile;
@@ -167,7 +168,7 @@ function ferme(out: Member[], p: ProjectParams, x: number, i: number, file: stri
         const n = scale(hautMembrure, signe);
         const sin = Math.max(Math.sqrt(0.15), dot(versLInterieur, n)); // borne : pas de recul infini
         const face = Math.max(...hauteurs(profilMembrure).map((z) => z * signe));
-        const penche = dot(upDansLePlan(axe), n);
+        const penche = dot(hautDeBarre, n);
         const avance = Math.min(...hauteurs(profilBarre).map((z) => z * penche));
         return (face + jeuA(surLeHaut) - avance) / sin;
       }),
@@ -183,11 +184,20 @@ function ferme(out: Member[], p: ProjectParams, x: number, i: number, file: stri
     position: string,
     abouts: Abouts = {},
   ): void => {
+    const u = normalize(sub(b, a));
     if (role !== 'montant' && role !== 'diagonale') {
-      emit(out, p, id, role, profileId, a, b, position, abouts.ebout, abouts.coupes);
+      emit(out, p, id, role, profileId, a, b, upDansLePlan(u), position, abouts.ebout, abouts.coupes);
       return;
     }
-    const u = normalize(sub(b, a));
+    /*
+     * ⚠ Rien, dans l'axe d'un montant d'aplomb, ne dit de quel côté tourner son
+     * talon. Tous le tournaient du même : à droite du faîtage, ils abordaient
+     * l'arbalétrier par l'autre bord et sortaient 5 mm plus longs que leurs
+     * jumeaux de gauche. Tourné vers le faîtage des deux côtés, le versant de
+     * droite est celui de gauche retourné, pièce pour pièce.
+     */
+    const aDroite = g.roofType !== 'monopente' && (a.y + b.y) / 2 > (T[iFaitage] as Vec3).y + 1;
+    const haut = Math.abs(u.y) < 1e-9 && aDroite ? scale(upDansLePlan(u), -1) : upDansLePlan(u);
     /*
      * ⚠ L'ébout passe par les PLANS DE COUPE, jamais par les points d'about.
      * Ceux-ci sont les points de travail : le modèle de calcul y construit ses
@@ -195,9 +205,9 @@ function ferme(out: Member[], p: ProjectParams, x: number, i: number, file: stri
      * triangulation — la ferme devient un mécanisme, et le solveur refuse de la
      * résoudre. La barre raccourcit, son épure ne bouge pas.
      */
-    emit(out, p, id, role, profileId, a, b, position, {
-      debut: reculA(a, u, u, profileId),
-      fin: reculA(b, scale(u, -1), u, profileId),
+    emit(out, p, id, role, profileId, a, b, haut, position, {
+      debut: reculA(a, u, haut, profileId),
+      fin: reculA(b, scale(u, -1), haut, profileId),
     });
   };
 
@@ -210,7 +220,7 @@ function ferme(out: Member[], p: ProjectParams, x: number, i: number, file: stri
    * d'appui devient un point intérieur de la membrure, ce que le modèle de
    * calcul sait traiter.
    */
-  const debord = debordStructurel(p);
+  const debord = riveDeToiture(p).porteur;
   const rive = (appui: Vec3, versLeHaut: Vec3): Vec3 => pointDeRive(appui, normalize(versLeHaut), debord);
   const T0 = T[0] as Vec3;
   const TN = noeud(T, N);
@@ -421,6 +431,7 @@ function emit(
   profileId: string,
   a: Vec3,
   b: Vec3,
+  up: Vec3,
   position: string,
   ebout: { debut: number; fin: number } = { debut: 0, fin: 0 },
   coupes: Abouts['coupes'] = {},
@@ -448,7 +459,7 @@ function emit(
     grade: p.truss.grade,
     start: a,
     end: b,
-    up: upDansLePlan(axe),
+    up,
     mirrored: false,
     holes: [],
     notches: [],

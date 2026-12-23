@@ -1,8 +1,8 @@
 import { getProfile } from '../../catalog/index';
 import { EN_ATTENTE, hole, type Hole } from '../../geometry/holes';
 import { memberFrame, type Member } from '../../geometry/member';
-import { add, dot, scale, sub } from '../../math/vec3';
-import { holeDiameter, minEdgeDistance } from '../../model/connections';
+import { add, dot, scale, sub, type Vec3 } from '../../math/vec3';
+import { entraxeDesBoulons, holeDiameter, minEdgeDistance } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import { distanceAuSegment, longueurAxe, pointSurLAxe } from './geom';
 
@@ -44,7 +44,7 @@ export function semelleInferieure(
   }
   if (profil.shape === 'Z' || profil.shape === 'C') {
     // L'aile basse du catalogue est la plus large, et part vers les y positifs.
-    return { z: -profil.cz, yCentre: (profil.t + profil.aile) / 2 - profil.cy };
+    return { z: -profil.cz, yCentre: Math.round((profil.t + profil.aile) / 2) - profil.cy };
   }
   return null;
 }
@@ -56,7 +56,7 @@ export function attachesDePannes(
 ): void {
   if (!p.secondary.purlins.enabled) return;
   const bolt = p.connections.secondaryBolt;
-  const entraxe = 3 * holeDiameter(bolt);
+  const entraxe = entraxeDesBoulons(bolt);
 
   // ⚠ Une pince est indispensable : un boulon posé à l'about même déchirerait la
   // semelle, et de toute façon aucun outil ne perce à 0 mm du bout d'une barre.
@@ -84,7 +84,7 @@ export function attachesDePannes(
       );
       // Tolérance déduite de l'empilage réel des pièces, pas choisie au hasard.
       const portee = -semelle.z + getProfile(p.connections.purlinCleat.profile).h + 20;
-      const cleat = attaches.find((c) => distanceAuSegment(point, c) < portee);
+      const cleat = laPlusProche(attaches, point, portee);
       const provenance = cleat ? cleat.id : 'échantignole';
 
       const trousPanne: Hole[] = [];
@@ -156,4 +156,24 @@ export function percerEnSymetrie(
       .map((h) => ({ ...h, s: longueur - h.s, from: EN_ATTENTE }));
     l.push(...manquants);
   }
+}
+
+/**
+ * La cornière la plus proche d'un point, à moins de `portee`.
+ *
+ * ⚠ La plus proche, pas la première : près de l'égout, la panne de rive et celle
+ * du poteau peuvent n'être qu'à vingt centimètres l'une de l'autre, et la
+ * première trouvée recevait alors les trous de sa voisine.
+ */
+function laPlusProche(attaches: readonly Member[], point: Vec3, portee: number): Member | undefined {
+  let mieux: Member | undefined;
+  let dMin = portee;
+  for (const c of attaches) {
+    // Loin en travers d'un seul axe suffit à l'écarter : le cas de presque toutes.
+    const borne = dMin + longueurAxe(c);
+    if (Math.abs(c.start.x - point.x) > borne || Math.abs(c.start.y - point.y) > borne) continue;
+    const d = distanceAuSegment(point, c);
+    if (d < dMin) [mieux, dMin] = [c, d];
+  }
+  return mieux;
 }

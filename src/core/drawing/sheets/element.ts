@@ -1,14 +1,13 @@
-import { getProfile } from '../../catalog/index';
 import {
   haunchMassKg,
   haunchPaintM2,
   plateMassKg,
   platePaintM2,
 } from '../../build/buildProject';
+import { groupByMark, grouperParRepere, parFamille } from '../../build/marks';
 import type { Haunch, Plate, StructuralModel } from '../../build/types';
 import {
   cutLengths,
-  fibreAbscissa,
   memberFrame,
   memberMassKg,
   memberPaintM2,
@@ -16,6 +15,7 @@ import {
   type CutPlane,
   type MemberFrame,
 } from '../../geometry/member';
+import { aLEndroit } from '../../geometry/retournements';
 import type { Weld } from '../../geometry/weld';
 import { dot, sub, type Vec3 } from '../../math/vec3';
 import { plateFrame } from '../../build/connections/geom';
@@ -35,7 +35,7 @@ import { fenteDuPlat } from '../../build/connections/contreventement';
  */
 
 export interface ElementFabrication {
-  /** Barre principale représentant le repère : celle qu'on débite d'abord. */
+  /** Barre principale représentant le repère : celle qu'on débite d'abord, remise à l'endroit. */
   readonly membre: Member;
   /** Repère d'ASSEMBLAGE — celui qu'on peint sur la pièce finie. */
   readonly repere: string;
@@ -68,20 +68,12 @@ export interface ElementFabrication {
  * le poteau — et par la géométrie pour les jarrets.
  */
 export function elementsAFabriquer(model: StructuralModel): ElementFabrication[] {
-  const parRepere = new Map<string, Member[]>();
-  for (const m of model.members) {
-    if (m.porteur !== null) continue;
-    const l = parRepere.get(m.assemblage);
-    if (l) l.push(m);
-    else parRepere.set(m.assemblage, [m]);
-  }
-
   const out: ElementFabrication[] = [];
-  for (const [repere, membres] of parRepere) {
-    const membre = membres[0] as Member;
+  for (const [repere, membres] of grouperParRepere(model.members.filter((m) => m.porteur === null), (m) => m.assemblage)) {
+    const membre = aLEndroit(membres[0] as Member);
     const toles = model.plates.filter((pl) => pl.porteur === membre.id);
     const jarrets = model.haunches.filter((h) => h.porteur === membre.id);
-    const pieces = model.members.filter((x) => x.porteur === membre.id);
+    const pieces = model.members.filter((x) => x.porteur === membre.id).map(aLEndroit);
     const ids = new Set([
       membre.id,
       ...toles.map((x) => x.id),
@@ -110,12 +102,14 @@ export function elementsAFabriquer(model: StructuralModel): ElementFabrication[]
     });
   }
 
-  // Ordre de l'atelier : les pièces les plus lourdes d'abord, ce sont celles qui
-  // occupent le poste le plus longtemps et qui commandent le planning.
-  return out.sort((a, b) => b.masseUnitaire * b.quantite - a.masseUnitaire * a.quantite);
+  // Ordre de l'atelier : les familles les plus lourdes d'abord, ce sont celles qui
+  // occupent le poste le plus longtemps et qui commandent le planning. Dans une
+  // famille, l'ordre des repères : TR1B se cherche entre TR1A et TR1C.
+  const masse = (l: readonly ElementFabrication[]): number => l.reduce((s, e) => s + e.masseUnitaire * e.quantite, 0);
+  return parFamille(out, (e) => e.repere).sort((a, b) => masse(b) - masse(a)).flat();
 }
 
-/** Une pièce de débit : un repère de barre et le nombre d'exemplaires. */
+/** Une pièce de débit : un repère de barre, remise à l'endroit, et le nombre d'exemplaires. */
 export interface PieceDeDebit {
   readonly membre: Member;
   readonly quantite: number;
@@ -131,13 +125,7 @@ export interface PieceDeDebit {
  * programmer que les éléments laissait les échantignolles sans fichier.
  */
 export function piecesDeDebit(model: StructuralModel): PieceDeDebit[] {
-  const parRepere = new Map<string, { membre: Member; quantite: number }>();
-  for (const m of model.members) {
-    const deja = parRepere.get(m.mark);
-    if (deja) deja.quantite += 1;
-    else parRepere.set(m.mark, { membre: m, quantite: 1 });
-  }
-  return [...parRepere.values()];
+  return [...groupByMark(model.members).values()].map((l) => ({ membre: aLEndroit(l[0] as Member), quantite: l.length }));
 }
 
 /**
@@ -199,7 +187,8 @@ export interface Implantation {
   /** Abscisse du centre de la tôle dans le repère de la barre, pour le tracé. */
   readonly s: number;
   /**
-   * Distance depuis l'ABOUT d'origine — la cote que lit l'assembleur.
+   * Distance depuis la POINTE de l'about d'origine — la cote que lit
+   * l'assembleur, là où il accroche son mètre.
    *
    * ⚠ Ce n'est pas `s`. Sur une barre éboutée le point de travail et l'about
    * sont distants de plusieurs centimètres, et une platine posée à la mauvaise
@@ -225,8 +214,7 @@ export interface Implantation {
  */
 export function implantations(e: ElementFabrication): Implantation[] {
   const f = memberFrame(e.membre);
-  const axe = { y: 0, z: 0 };
-  const s0 = fibreAbscissa(f, e.membre.start, e.membre.cutStart, axe);
+  const { s0 } = cutLengths(e.membre);
 
   return e.toles
     .map((pl) => {
@@ -277,22 +265,5 @@ export function encombrementTole(pl: Plate): { largeur: number; hauteur: number 
 
 /** Tôles distinctes de l'élément : une vue de découpe par REPÈRE, pas par pièce. */
 export function tolesDistinctes(e: ElementFabrication): { pl: Plate; nombre: number }[] {
-  const out: { pl: Plate; nombre: number }[] = [];
-  for (const pl of e.toles) {
-    const deja = out.find((x) => x.pl.mark === pl.mark);
-    if (deja) deja.nombre += 1;
-    else out.push({ pl, nombre: 1 });
-  }
-  return out;
-}
-
-/** Longueur de coupe et angles, tels qu'ils se règlent sur la scie. */
-export function debitDe(m: Member): {
-  axe: number;
-  mini: number;
-  maxi: number;
-  profil: string;
-} {
-  const l = cutLengths(m);
-  return { axe: l.axis, mini: l.min, maxi: l.max, profil: getProfile(m.profileId).id };
+  return grouperParRepere(e.toles, (pl) => pl.mark).map(([, toles]) => ({ pl: toles[0] as Plate, nombre: toles.length }));
 }

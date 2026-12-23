@@ -1,6 +1,11 @@
-import { getProfile } from '../../core/catalog/index';
+import { entraxePotelets } from '../../core/build/secondaire/facades';
+import { soubassementTropHaut } from '../../core/build/secondaire/niveaux';
+import { riveDeToiture } from '../../core/build/secondaire/pannes';
+import { getProfile, ROND_DIAMETERS } from '../../core/catalog/index';
+import { maintienDeLaPeau } from '../../core/checks/semelleLibre';
+import { systemeEnveloppe, type EnveloppeParams } from '../../core/model/enveloppe';
 import type { SpacingMode } from '../../core/model/secondary';
-import { useStructuralModel } from '../../state/derived';
+import { useProjetEffectif, useStructuralModel } from '../../state/derived';
 import { useProjectStore } from '../../state/store';
 import {
   Bascule,
@@ -14,6 +19,7 @@ import {
 } from '../champs';
 import { m2parM, mm } from '../format';
 import { ReglagesFins } from '../ReglagesFins';
+import { useMontre } from '../useMontre';
 
 /**
  * OSSATURE SECONDAIRE, ENTIÈREMENT MODIFIABLE.
@@ -31,7 +37,9 @@ const MODES: readonly (readonly [SpacingMode, string])[] = [
 export function SecondaireFiche(): JSX.Element {
   const project = useProjectStore((s) => s.project);
   const edit = useProjectStore((s) => s.edit);
+  const montre = useMontre();
   const model = useStructuralModel();
+  const effectif = useProjetEffectif();
   const s = project.secondary;
 
   return (
@@ -103,6 +111,14 @@ export function SecondaireFiche(): JSX.Element {
             */}
             <dt>— entraxe réel obtenu</dt>
             <dd className="derive">{mm(model.spacings.purlins)} mm</dd>
+            <MaintienParLaPeau
+              profil={s.purlins.profile}
+              peau={project.enveloppe.couverture}
+              saisie={s.purlins.raideurPeau}
+              onChange={(v) =>
+                edit('Maintien des pannes par la couverture', (d) => void (d.secondary.purlins.raideurPeau = v))
+              }
+            />
             <ReglagesFins quoi="nuance, débord, sablière, faîtière, liernes">
               <dt>— nuance</dt>
               <dd>
@@ -123,6 +139,7 @@ export function SecondaireFiche(): JSX.Element {
                   }
                 />
               </dd>
+              <PanneDeRive />
               <dt>— panne sablière</dt>
               <dd>
                 <Bascule
@@ -168,14 +185,12 @@ export function SecondaireFiche(): JSX.Element {
                   </dd>
                   <dt>— diamètre du rond</dt>
                   <dd>
-                    <ChampNombre
-                      valeur={s.purlins.sagBars.diameter}
-                      pas={2}
-                      min={8}
-                      unite="mm"
+                    <ChampChoix
+                      valeur={String(s.purlins.sagBars.diameter)}
+                      options={ROND_DIAMETERS.map((d) => [String(d), `${d} mm`] as const)}
                       onChange={(v) =>
                         edit('Diamètre de lierne', (d) => {
-                          d.secondary.purlins.sagBars.diameter = v;
+                          d.secondary.purlins.sagBars.diameter = Number(v);
                         })
                       }
                     />
@@ -233,7 +248,7 @@ export function SecondaireFiche(): JSX.Element {
               </>
             ) : (
               <>
-                <dt>— nombre par façade</dt>
+                <dt>— nombre en long pan</dt>
                 <dd>
                   <ChampNombre
                     valeur={s.rails.count}
@@ -248,6 +263,15 @@ export function SecondaireFiche(): JSX.Element {
             )}
             <dt>— entraxe réel obtenu</dt>
             <dd className="derive">{mm(model.spacings.rails)} mm</dd>
+            <SoubassementTropHaut />
+            <MaintienParLaPeau
+              profil={s.rails.profile}
+              peau={project.enveloppe.bardage}
+              saisie={s.rails.raideurPeau}
+              onChange={(v) =>
+                edit('Maintien des lisses par le bardage', (d) => void (d.secondary.rails.raideurPeau = v))
+              }
+            />
             <ReglagesFins quoi="nuance, soubassement, pignons">
               <dt>— nuance</dt>
               <dd>
@@ -297,19 +321,49 @@ export function SecondaireFiche(): JSX.Element {
                 }
               />
             </dd>
-            <dt>— entraxe demandé</dt>
+            <dt>— répartition</dt>
             <dd>
-              <ChampNombre
-                valeur={s.gablePosts.spacing}
-                pas={250}
-                min={500}
-                unite="mm"
+              <ChampChoix<SpacingMode>
+                valeur={s.gablePosts.mode}
+                options={MODES}
                 onChange={(v) =>
-                  edit('Entraxe des potelets', (d) => void (d.secondary.gablePosts.spacing = v))
+                  edit('Répartition des potelets', (d) => void (d.secondary.gablePosts.mode = v))
                 }
               />
             </dd>
-            <ReglagesFins quoi="nuance, course des oblongs">
+            {s.gablePosts.mode === 'entraxe' ? (
+              <>
+                <dt>— entraxe demandé</dt>
+                <dd>
+                  <ChampNombre
+                    valeur={s.gablePosts.spacing}
+                    pas={250}
+                    min={500}
+                    unite="mm"
+                    onChange={(v) =>
+                      edit('Entraxe des potelets', (d) => void (d.secondary.gablePosts.spacing = v))
+                    }
+                  />
+                </dd>
+              </>
+            ) : (
+              <>
+                <dt>— nombre par pignon</dt>
+                <dd>
+                  <ChampNombre
+                    valeur={s.gablePosts.count}
+                    pas={1}
+                    min={1}
+                    onChange={(v) =>
+                      edit('Nombre de potelets', (d) => void (d.secondary.gablePosts.count = Math.round(v)))
+                    }
+                  />
+                </dd>
+              </>
+            )}
+            <dt>— entraxe réel obtenu</dt>
+            <dd className="derive">{mm(entraxePotelets(effectif))} mm</dd>
+            <ReglagesFins quoi={montre('secondary.gablePosts.courseTete') ? 'nuance, course des oblongs' : 'nuance'}>
               <dt>— nuance</dt>
               <dd>
                 <ChampNuance
@@ -319,22 +373,97 @@ export function SecondaireFiche(): JSX.Element {
                   }
                 />
               </dd>
-              <dt>— course des oblongs de tête</dt>
-              <dd>
-                <ChampNombre
-                  valeur={s.gablePosts.courseTete}
-                  pas={5}
-                  min={5}
-                  unite="mm"
-                  onChange={(v) =>
-                    edit('Course de tête des potelets', (d) => void (d.secondary.gablePosts.courseTete = v))
-                  }
-                />
-              </dd>
+              {montre('secondary.gablePosts.courseTete') && (
+                <>
+                  <dt>— course des oblongs de tête</dt>
+                  <dd>
+                    <ChampNombre
+                      valeur={s.gablePosts.courseTete}
+                      pas={5}
+                      min={5}
+                      unite="mm"
+                      onChange={(v) =>
+                        edit('Course de tête des potelets', (d) => void (d.secondary.gablePosts.courseTete = v))
+                      }
+                    />
+                  </dd>
+                </>
+              )}
             </ReglagesFins>
           </>
         )}
       </dl>
     </div>
+  );
+}
+
+/**
+ * Maintien d'une panne ou d'une lisse formée à froid par la peau qu'elle porte.
+ *
+ * ⚠ Une panne mince doit l'essentiel de sa tenue sous dépression au bac qui
+ * l'empêche de tourner : la même section passe de 0,87 à 1,97 selon qu'on le
+ * compte ou non. Le réglage n'apparaît donc que pour un Z ou un C, avec la valeur
+ * RETENUE et sa raison : un zéro inexpliqué ferait croire à un oubli.
+ */
+function MaintienParLaPeau(props: {
+  profil: string;
+  peau: EnveloppeParams['couverture'] | EnveloppeParams['bardage'];
+  saisie: number;
+  onChange: (v: number) => void;
+}): JSX.Element | null {
+  const profil = getProfile(props.profil);
+  if (profil.shape !== 'Z' && profil.shape !== 'C') return null;
+  const systeme = props.peau.enabled ? systemeEnveloppe(props.peau.systeme) : null;
+  const { cd, origine } = maintienDeLaPeau(props.saisie, systeme, Math.min(profil.aile, profil.aile2));
+  return (
+    <>
+      <dt>— raideur du maintien par la peau</dt>
+      <dd>
+        <ChampNombre valeur={props.saisie} pas={50} min={0} unite="N·m/m/rad" onChange={props.onChange} />
+      </dd>
+      <dt>— maintien retenu</dt>
+      <dd className="derive">
+        {cd > 0 ? `${mm(cd)} N·m/m/rad` : 'aucun'} ({origine})
+      </dd>
+    </>
+  );
+}
+
+/** La première lisse se pose sur l'arase du soubassement : trop haute, elle tombe dans la tête des poteaux. */
+function SoubassementTropHaut(): JSX.Element | null {
+  const limite = soubassementTropHaut(useProjetEffectif());
+  if (limite === null) return null;
+  return (
+    <>
+      <dt>— soubassement trop haut</dt>
+      <dd className="alerte">{mm(limite)}&nbsp;mm au plus : la première lisse rencontre la tête des poteaux</dd>
+    </>
+  );
+}
+
+/** Où se pose la panne de rive : le débord demandé est un maximum, le bardage décide du reste. */
+function PanneDeRive(): JSX.Element | null {
+  const { panne, place, devantDes } = riveDeToiture(useProjetEffectif());
+  if (place === 'aucune') return null;
+  const ou = {
+    demandee: `à ${mm(panne)} mm de l’axe du poteau`,
+    logee: `à ${mm(panne)} mm, derrière le bardage`,
+    devant: `à ${mm(panne)} mm, devant le bardage`,
+    serree: 'aucune, la place manque',
+  }[place];
+  const suite =
+    place === 'logee' && devantDes !== null
+      ? ` ; devant lui dès ${mm(devantDes)} mm de débord`
+      : place === 'devant'
+        ? ', à découper au droit de chaque console'
+        : '';
+  return (
+    <>
+      <dt>— panne de rive</dt>
+      <dd className="derive">
+        {ou}
+        {suite}
+      </dd>
+    </>
   );
 }

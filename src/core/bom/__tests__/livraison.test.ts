@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { buildProject, plateMassKg, platePaintM2 } from '../../build/buildProject';
 import { elementsAFabriquer, tolesLibres } from '../../drawing/sheets/element';
+import { sheetsExpedition } from '../../drawing/sheets/expedition';
 import { cutLengths } from '../../geometry/member';
+import { milliers } from '../../math/nombre';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
 import { TEMPLATES } from '../../model/templates';
 import { buildBom } from '../index';
-import { colisage, masseALivrer, PLATEAU_STANDARD } from '../colisage';
+import { camionsAuMoins, colisage, enCamions, masseALivrer, PLATEAU_STANDARD, type Colisage } from '../colisage';
 import { GRILLE_PAR_DEFAUT, valoriser } from '../valorisation';
 
 const P = DEFAULT_PROJECT;
@@ -186,6 +188,60 @@ describe('colisage', () => {
     expect(rang('Contreventements')).toBeLessThan(rang('Pannes'));
   });
 
+  it('range les repères d’un colis des plus longs aux plus courts, et par ordre à longueur égale', () => {
+    for (const { nom, p } of CAS) {
+      for (const colis of colisage(buildProject(p)).colis) {
+        for (const [i, b] of colis.lignes.entries()) {
+          const a = colis.lignes[i - 1];
+          if (!a) continue;
+          const [la, lb] = [Math.round(a.longueur), Math.round(b.longueur)];
+          const range = la > lb || (la === lb && a.mark.localeCompare(b.mark, 'fr', { numeric: true }) <= 0);
+          expect(range, `${nom}, colis ${colis.numero} : ${a.mark} (${la}) avant ${b.mark} (${lb})`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('dit combien de camions réserver au moins, chargés dans l’ordre du montage', () => {
+    const avec = (...tonnes: number[]): Colisage => ({
+      colis: tonnes.map((t, i) => ({ numero: i + 1, phase: '', lignes: [], masse: t * 1000, longueurMax: 6000, masseUnitaireMax: 100 })),
+      masseTotale: tonnes.reduce((s, t) => s + t * 1000, 0),
+      horsGabarit: [],
+      transport: PLATEAU_STANDARD,
+    });
+    expect(camionsAuMoins(avec())).toBe(0);
+    expect(camionsAuMoins(avec(6.8, 8.2, 1.1))).toBe(1);
+    expect(camionsAuMoins(avec(6.8, 8.2, 1.1, 14.4))).toBe(2);
+    expect(camionsAuMoins(avec(13, 13, 13))).toBe(2);
+    // 14 et 12 tiendraient ensemble, mais les 12 se montent après les 20 : on ne livre pas dans le désordre.
+    expect(camionsAuMoins(avec(14, 20, 12))).toBe(3);
+    for (const { nom, p } of CAS) {
+      const c = colisage(buildProject(p));
+      expect(camionsAuMoins(c), nom).toBeGreaterThanOrEqual(Math.ceil(c.masseTotale / PLATEAU_STANDARD.chargeUtile));
+      expect(camionsAuMoins(c), nom).toBeLessThanOrEqual(c.colis.length);
+    }
+  });
+
+  it('le bordereau d’expédition annonce les camions, et des masses qui se lisent d’un coup d’œil', () => {
+    const c = colisage(M);
+    const textes = sheetsExpedition(c, P.meta).flatMap((s) => s.scene.entities.flatMap((e) => (e.kind === 'texte' ? [e.texte] : [])));
+    const titre = textes.find((t) => t.startsWith(`${c.colis.length} colis`)) ?? '';
+    expect(titre).toContain(enCamions(camionsAuMoins(c)));
+    expect(titre).toContain(`${milliers(c.masseTotale)} kg`);
+    // Aucun nombre de cinq chiffres d'un seul tenant : « 30548 kg » se lit chiffre à chiffre.
+    expect(textes.filter((t) => /\d{5}/.test(t))).toEqual([]);
+  });
+
+  it('le numéro du colis ne se confond pas avec celui de la phase de montage', () => {
+    // Un petit plateau : plusieurs colis par phase, donc deux numéros qui diffèrent.
+    const c = colisage(M, { longueurUtile: 12_000, chargeUtile: 6_000, libelle: 'Petit' });
+    const textes = sheetsExpedition(c, P.meta).flatMap((s) => s.scene.entities.flatMap((e) => (e.kind === 'texte' ? [e.texte] : [])));
+    const titres = textes.filter((t) => /^Colis \d/.test(t));
+    expect(titres).toEqual(c.colis.map((x) => `Colis ${x.numero}, phase ${x.phase}`));
+    // « Colis 5 — 2 — Traverses… » laissait deviner lequel des deux nombres se peint sur le paquet.
+    expect(titres.some((t) => /^Colis (\d+), phase (?!\1 )\d/.test(t))).toBe(true);
+  });
+
   it('un plateau plus petit produit plus de colis, jamais moins de masse', () => {
     const petit = colisage(M, { longueurUtile: 12_000, chargeUtile: 12_000, libelle: 'Petit' });
     expect(petit.colis.length).toBeGreaterThan(C.colis.length);
@@ -234,6 +290,29 @@ describe('valorisation', () => {
     expect(galva.total).toBeGreaterThan(peint.total);
   });
 
+  it('chiffre une panne à froid à son prix au kilo, sans atelier ni peinture', () => {
+    const Pz: ProjectParams = {
+      ...P,
+      secondary: { ...P.secondary, purlins: { ...P.secondary.purlins, profile: 'Z 200x2.0', grade: 'S355' } },
+    };
+    const bom = buildBom(Pz, buildProject(Pz));
+    const pannes = bom.debit.filter((d) => d.profileId === 'Z 200x2.0');
+    const masse = pannes.reduce((s, d) => s + d.massTotal, 0);
+    const pieces = pannes.reduce((s, d) => s + d.quantity, 0);
+    const v = valoriser(bom, Pz.finition);
+
+    const froid = v.lignes.find((l) => l.poste.startsWith('Pannes et lisses à froid'));
+    expect(froid?.quantite).toBeCloseTo(masse, 6);
+    expect(froid?.prixUnitaire).toBe(GRILLE_PAR_DEFAUT.froid);
+    // Ni comptée dans l'acier de sa nuance, ni dans les pièces de l'atelier, ni au peintre.
+    const acier = v.lignes.filter((l) => l.poste.startsWith('Acier')).reduce((s, l) => s + l.quantite, 0);
+    expect(acier + masse).toBeCloseTo(bom.totals.massSteel, 6);
+    const debit = v.lignes.find((l) => l.poste.startsWith('Débit'));
+    expect(debit?.quantite).toBe(bom.debit.reduce((s, d) => s + d.quantity, 0) - pieces);
+    expect(pannes.every((d) => d.paintM2 === 0)).toBe(true);
+    expect(v.masseKg).toBeCloseTo(bom.totals.massSteel, 6);
+  });
+
   it('une nuance inconnue retombe sur un prix, jamais sur NaN', () => {
     const bidon = valoriser(buildBom(P, M), P.finition, {
       ...GRILLE_PAR_DEFAUT,
@@ -249,17 +328,19 @@ describe('chiffrage complet : chantier, frais et marge', () => {
   const base = valoriser(bom, P.finition);
 
   it('dit ce que la grille par défaut ne chiffre pas', () => {
-    expect(base.nonChiffres).toEqual(['transport', 'montage', 'frais généraux', 'aléas', 'marge']);
+    expect(base.nonChiffres).toEqual(['transport', 'montage', 'gouttières et descentes', 'frais généraux', 'aléas', 'marge']);
     expect(base.deboursSec).toBeCloseTo(base.total, 6);
   });
 
   it('chiffre transport et montage à la tonne, frais et aléas sur le déboursé, la marge sur le revient', () => {
-    const g = { ...GRILLE_PAR_DEFAUT, transport: 60, montage: 500, fraisGeneraux: 10, aleas: 5, marge: 8 };
+    const g = { ...GRILLE_PAR_DEFAUT, transport: 60, montage: 500, gouttiere: 45, fraisGeneraux: 10, aleas: 5, marge: 8 };
     const v = valoriser(bom, P.finition, g);
     const ligne = (poste: string) => v.lignes.find((l) => l.poste === poste);
     expect(ligne('Transport')?.montant).toBeCloseTo((bom.totals.massTotal / 1000) * 60, 6);
     expect(ligne('Montage et levage')?.montant).toBeCloseTo((base.masseKg / 1000) * 500, 6);
-    expect(v.deboursSec).toBeCloseTo(base.total + (ligne('Transport')?.montant ?? 0) + (ligne('Montage et levage')?.montant ?? 0), 6);
+    expect(ligne('Gouttières et descentes')?.montant).toBeCloseTo(bom.enveloppe.gouttieres * 45, 6);
+    const ajoutes = ['Transport', 'Montage et levage', 'Gouttières et descentes'].reduce((s, x) => s + (ligne(x)?.montant ?? 0), 0);
+    expect(v.deboursSec).toBeCloseTo(base.total + ajoutes, 6);
     expect(ligne('Frais généraux')?.montant).toBeCloseTo(v.deboursSec * 0.1, 6);
     expect(ligne('Aléas')?.montant).toBeCloseTo(v.deboursSec * 0.05, 6);
     expect(ligne('Marge')?.montant).toBeCloseTo(v.deboursSec * 1.15 * 0.08, 6);

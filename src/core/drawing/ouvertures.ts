@@ -1,6 +1,7 @@
 import { ouverturesValides, repereFacade } from '../build/secondaire/ouvertures';
 import { LIBELLE_TYPE, type FaceOuverture, type Ouverture } from '../model/ouvertures';
 import type { ProjectParams } from '../model/project';
+import { poserAuMieux } from './encombrement';
 import { pt, type DrawScene, type Pt } from './scene';
 import { appliquer, project, type Transform2D, type ViewDir } from './view';
 
@@ -62,6 +63,8 @@ function coinsDe(
   ];
 }
 
+const HAUTEUR = { repere: 2.2, designation: 1.87 };
+
 /**
  * Désignation et dimensions, au centre du vide.
  *
@@ -69,27 +72,38 @@ function coinsDe(
  * une nomenclature pour connaître la largeur d'un portail oblige à changer de
  * feuille au moment précis où l'on mesure — et c'est là que naissent les
  * ouvertures percées à la mauvaise cote.
+ *
+ * Au 1:100 une porte d'un mètre est plus étroite que sa désignation : elle s'y
+ * écrit debout, et celle d'un petit châssis juste à côté de lui.
  */
 function etiqueter(s: DrawScene, coins: readonly Pt[], o: Ouverture): void {
-  const cx = coins.reduce((a, q) => a + q.x, 0) / coins.length;
-  const cy = coins.reduce((a, q) => a + q.y, 0) / coins.length;
-  const hauteurTexte = 2.2;
-
-  s.texte(pt(cx, cy + hauteurTexte * 0.7), o.id, {
-    hauteur: hauteurTexte,
-    gras: true,
-    ancrage: 'centre',
-    ligneDeBase: 'milieu',
-    layer: 'texte',
-  });
-  s.texte(
-    pt(cx, cy - hauteurTexte * 0.9),
-    `${LIBELLE_TYPE[o.type]} ${o.largeur} × ${o.hauteur}`,
-    {
-      hauteur: hauteurTexte * 0.85,
-      ancrage: 'centre',
-      ligneDeBase: 'milieu',
-      layer: 'texte',
+  const [xs, ys] = [coins.map((q) => q.x), coins.map((q) => q.y)];
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const c = pt((x0 + x1) / 2, (y0 + y1) / 2);
+  const designation = `${LIBELLE_TYPE[o.type]} ${o.largeur} × ${o.hauteur}`;
+  type Ancrage = 'gauche' | 'centre' | 'droite';
+  const repere = (b: DrawScene, q: Pt, rotation = 0): void => {
+    b.texte(q, o.id, { hauteur: HAUTEUR.repere, gras: true, ancrage: 'centre', ligneDeBase: 'milieu', rotation, layer: 'texte' });
+  };
+  const dire = (b: DrawScene, q: Pt, ancrage: Ancrage = 'centre', rotation = 0): void => {
+    b.texte(q, designation, { hauteur: HAUTEUR.designation, ancrage, ligneDeBase: 'milieu', rotation, layer: 'texte' });
+  };
+  const aCote = (q: Pt, ancrage: Ancrage) => (b: DrawScene): void => {
+    repere(b, c);
+    dire(b, q, ancrage);
+  };
+  poserAuMieux(s, [
+    (b) => {
+      repere(b, pt(c.x, c.y + 1.5));
+      dire(b, pt(c.x, c.y - 2));
     },
-  );
+    (b) => {
+      repere(b, pt(c.x - 1.5, c.y), 90);
+      dire(b, pt(c.x + 2, c.y), 'centre', 90);
+    },
+    ...[2.5, 4, 6, 8, 10].flatMap((e) =>
+      [0, -5, 5, -9, 9].flatMap((d) => [aCote(pt(c.x + d, y1 + e), 'centre'), aCote(pt(c.x + d, y0 - e), 'centre')]),
+    ),
+    ...[2, 4].flatMap((e) => [0, 2.5, -2.5, 5, -5].flatMap((d) => [aCote(pt(x1 + e, c.y + d), 'gauche'), aCote(pt(x0 - e, c.y + d), 'droite')])),
+  ]);
 }

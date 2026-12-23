@@ -114,7 +114,8 @@ export function tetesDePotelets(
           { y: -largeur / 2, z: hauteur },
         ],
         holes: [-1, 1].map((k) => ({
-          at: { y: k * xb, z: coiffe.zSous - zB },
+          // Au millimètre : l'oblong reprend le reste.
+          at: { y: k * xb, z: Math.round(coiffe.zSous - zB) },
           d: d0,
           oblong: { longueur: d0 + 2 * courseDeTete(p), sens: 'z' as const },
         })),

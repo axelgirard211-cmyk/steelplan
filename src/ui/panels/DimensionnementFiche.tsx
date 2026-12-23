@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { MOTIFS, type Proposition } from '../../core/checks/dimensionner';
-import { dimensionnerEnFond, type Avancement } from '../dimensionnerEnFond';
+import type { Proposition } from '../../core/checks/dimensionner';
+import { MOTIFS } from '../../core/checks/motifs';
+import { sansEtats } from '../../core/model/etats';
+import { calculerEnFond } from '../calculsEnFond';
+import type { Avancement } from '../enFond';
 import { FAMILY_LABELS } from '../../core/catalog/index';
 import { useProjectStore } from '../../state/store';
 import { num } from '../format';
@@ -33,7 +36,7 @@ export function DimensionnementFiche(): JSX.Element {
     setCalcul(true);
     setAvancement(null);
     // À côté de l'interface : l'écran reste vivant et suit l'avancement.
-    const tache = dimensionnerEnFond(project, { changerDeFamille, assemblages }, setAvancement);
+    const tache = calculerEnFond('dimensionnement', { projet: sansEtats(project), options: { changerDeFamille, assemblages } }, setAvancement);
     interrompre.current = tache.interrompre;
     tache.resultat
       .then(setProp)
@@ -68,6 +71,7 @@ export function DimensionnementFiche(): JSX.Element {
       // Les réglages d'assemblage : seulement les sous-objets qu'ils touchent.
       if (p.assemblages && p.assemblages.reglages.length > 0) {
         d.connections.rafterToColumn = p.projet.connections.rafterToColumn;
+        d.connections.raidisseurs = p.projet.connections.raidisseurs;
         d.connections.ridge = p.projet.connections.ridge;
         d.connections.columnBase = p.projet.connections.columnBase;
         d.connections.gusset = p.projet.connections.gusset;
@@ -105,7 +109,7 @@ export function DimensionnementFiche(): JSX.Element {
             setProp(null);
           }}
         />{' '}
-        Régler aussi les assemblages (platines, tiges d’ancrage, goussets, boulons, oblongs)
+        Régler aussi les assemblages (platines, raidisseurs, tiges d’ancrage, goussets, boulons, oblongs)
       </label>
 
       <button type="button" className="primaire" onClick={lancer} disabled={calcul}>
@@ -163,7 +167,7 @@ function Resultat({
               <th>Actuel</th>
               <th>Proposé</th>
               <th className="nombre">Taux</th>
-              <th className="nombre">kg/m</th>
+              <th className="nombre grandeur">kg/m</th>
               <th>Motif</th>
             </tr>
           </thead>
@@ -171,8 +175,8 @@ function Resultat({
             {prop.changements.map((c) => (
               <tr key={c.poste}>
                 <td>{c.poste}</td>
-                <td>{c.avant}</td>
-                <td>
+                <td className="profil">{c.avant}</td>
+                <td className="profil">
                   <strong>{c.apres}</strong>
                 </td>
                 <td className="nombre">

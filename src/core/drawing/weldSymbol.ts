@@ -20,6 +20,22 @@ const COTE_TRIANGLE = 3.4;
 const HAUTEUR_TEXTE = 2.2;
 
 /**
+ * Place que prend le symbole autour de sa ligne de référence, fût de flèche non
+ * compris : gorge, triangles et longueur écrite. Le sens est celui que
+ * `symboleSoudure` déduira de l'ancrage.
+ */
+export function empriseDuSymbole(ancrage: Pt, versLaDroite: boolean): { x0: number; y0: number; x1: number; y1: number } {
+  const demi = COTE_TRIANGLE + 0.6;
+  const loin = LONGUEUR_REF + 3;
+  return {
+    x0: versLaDroite ? ancrage.x : ancrage.x - loin,
+    x1: versLaDroite ? ancrage.x + loin : ancrage.x,
+    y0: ancrage.y - demi,
+    y1: ancrage.y + demi,
+  };
+}
+
+/**
  * Trace le symbole d'un cordon.
  * @param at point du dessin où pointe la flèche (le cordon lui-même)
  * @param ancrage origine de la ligne de référence ; sa direction en découle

@@ -24,6 +24,18 @@ export function isZero(a: number, eps = EPS): boolean {
 }
 
 /**
+ * `a` dépasse-t-il `b` au-delà des arrondis du calcul ?
+ *
+ * ⚠ Sur un bâtiment symétrique, la neige à gauche et la neige à droite donnent
+ * EXACTEMENT le même taux. Départagées à la seizième décimale, elles changeaient
+ * la combinaison écrite dans la note — et la planche d'un indice à l'autre — au
+ * gré d'un arrondi. À égalité, la première trouvée reste.
+ */
+export function depasse(a: number, b: number): boolean {
+  return a > b + 1e-9 * (1 + Math.abs(b));
+}
+
+/**
  * Arrondi de fabrication : les cotes portées sur un plan d'atelier sont
  * arrondies au millimètre. Utiliser UNIQUEMENT à l'affichage / cotation,
  * jamais dans une chaîne de calcul (l'erreur s'accumulerait).

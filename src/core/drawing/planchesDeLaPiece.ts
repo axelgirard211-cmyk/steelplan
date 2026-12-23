@@ -30,7 +30,7 @@ const ORDRE: readonly SheetKind[] = ['detail', 'montage', 'elevation', 'coupe', 
 /** Planches qui dessinent sans être des tableaux. */
 function dessine(s: Sheet): boolean {
   if (!ORDRE.includes(s.kind)) return false;
-  if (s.id === 'montage-ordre') return false;
+  if (s.id.startsWith('montage-ordre')) return false;
   // Documents de poste : seule la tôlerie dessine les pièces (imbrication, découpe).
   return s.kind !== 'atelier' || s.id.startsWith('tolerie');
 }

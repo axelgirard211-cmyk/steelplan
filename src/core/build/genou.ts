@@ -101,7 +101,7 @@ export function genou(
    * la couverture, et heurté l'échantignolle de la panne sablière.
    */
   const hauteurUtile = zHaut - zBas;
-  const hauteur = hauteurUtile + ep.overhang;
+  const hauteur = Math.ceil(hauteurUtile + ep.overhang);
   const centre = v3(
     travail.x,
     travail.y + signe * (po.h / 2 + ep.thickness / 2),
@@ -158,7 +158,7 @@ export function consoleDeDebord(
   const racine = surLAxeEnY(travail, d, yCoupe);
   const cosA = Math.max(0.2, Math.hypot(d.x, d.y));
   const hauteurUtile = tr.h / cosA;
-  const hauteur = hauteurUtile + ep.overhang;
+  const hauteur = Math.ceil(hauteurUtile + ep.overhang);
   const zHaut = racine.z + hauteurUtile / 2;
   return {
     coupe: { point: v3(travail.x, yCoupe, racine.z), normal: v3(0, -signe, 0) },
@@ -171,22 +171,6 @@ export function consoleDeDebord(
       zGrille: racine.z,
     },
   };
-}
-
-/**
- * Débord STRUCTUREL, en projection horizontale depuis l'axe du poteau (mm) :
- * jusqu'où va la pièce qui porte le débord de toiture.
- *
- * ⚠ Plus loin que la panne de rive, de la largeur de son échantignolle. La
- * console s'arrêtait SOUS l'axe de cette panne : la moitié de sa semelle et de
- * son échantignolle étaient en l'air, et l'échantignolle cherchait en vain un
- * acier où être soudée.
- */
-export function debordStructurel(p: ProjectParams): number {
-  const pu = p.secondary.purlins;
-  if (!pu.enabled || pu.eaveOverhang <= 0) return 0;
-  const c = p.connections.purlinCleat;
-  return pu.eaveOverhang + (c.enabled ? getProfile(c.profile).b : 0);
 }
 
 /**

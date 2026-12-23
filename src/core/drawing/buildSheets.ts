@@ -3,9 +3,11 @@ import { frameStations } from '../model/grid';
 import { lettreDeCoupe } from './coupeRepere';
 import type { ProjectParams } from '../model/project';
 import { sheetDebit } from './sheets/debit';
+import { sheetsJarrets } from './sheets/jarret';
 import { sheetsCalepinage } from './sheets/calepinage';
 import { calepiner } from '../bom/calepinage';
 import { imbriquer } from '../bom/imbrication';
+import { jarretsHorsProfil } from '../bom/jarrets';
 import { sheetsTolerie } from './sheets/tolerie';
 import { sheetsCommande } from './sheets/commande';
 import { sheetsPeinture } from './sheets/peinture';
@@ -14,16 +16,19 @@ import { sheetsExpedition } from './sheets/expedition';
 import { colisage } from '../bom/colisage';
 import { elementsAFabriquer, piecesDeDebit } from './sheets/element';
 import { PAGE_A_NUMEROTER } from './layout';
-import { sheetFabrication, sheetsTolesAPlat } from './sheets/fabrication';
+import { sheetFabrication } from './sheets/fabrication';
+import { sheetsTolesAPlat } from './sheets/tolesAPlat';
 import { sheetsGammes } from './sheets/gammes';
 import { fileDesDetails, sheetDetail, zoneDeDetail, type DetailKind } from './sheets/detail';
-import { sheetFondations } from './sheets/fondations';
+import { sheetsFondations } from './sheets/fondations';
 import { sheetsMontage } from './sheets/montage';
-import { sheetCoupe, sheetPlan, type CoupeRepere } from './sheets/ensemble';
+import { sheetCoupe } from './sheets/ensemble';
 import { sheetElevations } from './sheets/elevations';
+import { sheetsEnveloppe } from './sheets/enveloppe';
 import { sheetFacade, type Face } from './sheets/facades';
 import { sheetsNomenclature } from './sheets/nomenclature';
 import { sheetsNote } from './sheets/note';
+import { sheetPlan, type CoupeRepere } from './sheets/plan';
 import type { ChecksReport } from '../checks/types';
 import type { Bom } from '../bom/index';
 import type { Sheet } from './sheet';
@@ -155,10 +160,10 @@ export function buildSheets(
    * pas un détail d'ordre : c'est la première planche que le chantier utilise.
    * Les semelles se coulent des semaines avant que l'acier n'arrive.
    */
-  if (checks) {
-    const f = sheetFondations(model, checks, sansNumero);
-    if (f) sheets.push(f);
-  }
+  if (checks) sheets.push(...sheetsFondations(model, p, checks, sansNumero));
+
+  // Couverture et bardage : le dernier lot du chantier, souvent confié à un poseur.
+  if (bom) sheets.push(...sheetsEnveloppe(bom.enveloppe, p.meta));
 
   /*
    * L'atelier commence par l'ACHAT : la commande matière se passe des semaines
@@ -167,11 +172,12 @@ export function buildSheets(
    */
   const calepinage = calepiner(model, p.atelier);
   const imbrication = imbriquer(model, p.atelier);
-  if (bom) sheets.push(...sheetsCommande(calepinage, imbrication, bom.bolts, model.stats.massKg, p.meta));
+  if (bom) sheets.push(...sheetsCommande(calepinage, imbrication, bom.bolts, model.stats.massKg, p.meta, jarretsHorsProfil(model)));
   sheets.push(...sheetsCalepinage(calepinage, { meta: p.meta }));
   for (const { membre, quantite } of pieces) {
     sheets.push(sheetDebit(membre, { ...sansNumero, quantite }));
   }
+  sheets.push(...sheetsJarrets(model, p.atelier.traitDeScie, sansNumero));
   // La tôlerie découpe les platines avant que l'assemblage ne les soude.
   if (model.plates.length > 0) {
     sheets.push(...sheetsTolerie(imbrication, model.plates, p.meta));

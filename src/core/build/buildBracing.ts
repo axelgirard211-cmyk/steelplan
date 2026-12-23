@@ -49,22 +49,7 @@ export function buildBracing(
   const stations = frameStations(g);
   const b = p.bracing;
 
-  /*
-   * ⚠ Le niveau de tête est un POINT DE TRAVAIL, pas une face. Y mener les
-   * palées les fait entrer dans la traverse — ou dans l'entrait d'une ferme —
-   * d'une demi-hauteur de section. On descend donc sous la pièce qui coiffe le
-   * poteau, ce qui est aussi l'endroit réel du gousset d'attache.
-   */
-  const hTete = p.truss.enabled
-    ? getProfile(p.truss.bottomChordProfile).h
-    : getProfile(p.frame.rafterProfile).h;
-  const zTete = (p.truss.enabled ? tieLevel(g, p.truss) : g.eaveHeight) - hTete / 2;
-  // Sous une ferme, l'entrait au droit du poteau haut ; sous une traverse, l'égout haut.
-  const zTeteDroite = p.truss.enabled
-    ? tieZ(g, p.truss, g.span) - hTete / 2
-    : g.roofType === 'monopente'
-      ? zTete + (ridgeHeight(g) - g.eaveHeight)
-      : zTete;
+  const [zTete, zTeteDroite] = tetesDePalee(p);
 
   /* --- Poutre au vent, dans le plan des versants --- */
   const niveaux = p.frame.enabled ? null : niveauxSurFerme(p);
@@ -159,6 +144,7 @@ export function buildBracing(
      * potelets s'arrêtent, pas la toiture : la tête de maille visée sous le
      * rampant montait dans le treillis de la ferme de pignon.
      */
+    const hTete = getProfile(p.truss.enabled ? p.truss.bottomChordProfile : p.frame.rafterProfile).h;
     const sousToiture = (y: number): number =>
       y <= 0
         ? zTete
@@ -188,6 +174,23 @@ export function buildBracing(
   }
 
   return { members: out, attaches };
+}
+
+/**
+ * Niveau de tête des palées, long-pan de gauche puis de droite (mm).
+ *
+ * ⚠ Le niveau de tête est un POINT DE TRAVAIL, pas une face. Y mener les
+ * palées les fait entrer dans la traverse — ou dans l'entrait d'une ferme —
+ * d'une demi-hauteur de section. On descend donc sous la pièce qui coiffe le
+ * poteau, ce qui est aussi l'endroit réel du gousset d'attache.
+ */
+export function tetesDePalee(p: ProjectParams): readonly [gauche: number, droite: number] {
+  const g = p.grid;
+  const hTete = getProfile(p.truss.enabled ? p.truss.bottomChordProfile : p.frame.rafterProfile).h;
+  const gauche = (p.truss.enabled ? tieLevel(g, p.truss) : g.eaveHeight) - hTete / 2;
+  // Sous une ferme, l'entrait au droit du poteau haut ; sous une traverse, l'égout haut.
+  if (p.truss.enabled) return [gauche, tieZ(g, p.truss, g.span) - hTete / 2];
+  return [gauche, g.roofType === 'monopente' ? gauche + (ridgeHeight(g) - g.eaveHeight) : gauche];
 }
 
 /** Ce que la pose d'une diagonale doit connaître du reste du modèle. */

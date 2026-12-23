@@ -1,205 +1,403 @@
+import { decimal } from '../../math/nombre';
 import { getGrade, getProfile } from '../../catalog/index';
-import type { SteelGradeId } from '../../catalog/types';
+import type { IProfile, SteelGradeId } from '../../catalog/types';
 import { grilleDePlatine } from '../../geometry/holes';
+import type { RaidisseurDeNiveau } from '../../geometry/raidisseur';
 import { cordonsDePlatine, gorgeUsuelle } from '../../geometry/weld';
 import { minEdgeDistance, type EndPlateParams } from '../../model/connections';
-import { designationBoulon, fbRd, ftRd, fvRd, interactionVT } from '../boulons';
+import { designationBoulon, fbRd, fvRd } from '../boulons';
 import { GAMMA_M0 } from '../section';
 import { tauxCordon } from '../soudures';
-import { longueurEfficace, troncon } from './troncon';
+import {
+  ameComprimee,
+  ameTendue,
+  elancementDuRaidisseur,
+  hauteurDroite,
+  panneauCisaille,
+  semelleComprimee,
+  type AppuiComprime,
+} from './composantes';
+import type { EffortsAssemblage } from './efforts';
+import {
+  longueursDuGroupe,
+  momentDesRangees,
+  rangeesMobilisees,
+  rangeesTendues,
+  toleFlechie,
+  type ComposantTendu,
+  type LongueursEfficaces,
+  type Rangee,
+} from './rangees';
 import { assembler, verif, type AssemblageCheck, type VerifAssemblage } from './types';
 
 /**
  * PLATINE D'ABOUT BOULONNÉE — genou traverse-poteau, faîtage.
  *
  * ⚠ La géométrie n'est pas redécrite ici : elle est RELUE du même générateur qui
- * dessine la platine et perce le poteau (`grilleDePlatine`). Recalculer les
- * positions de boulons à côté aurait laissé le calcul et le plan diverger au
- * premier changement de pince — et c'est le plan qui part en atelier.
+ * dessine la platine et perce le poteau (`grilleDePlatine`, `raidisseurDuPoteau`).
+ * Recalculer les positions de boulons à côté aurait laissé le calcul et le plan
+ * diverger au premier changement de pince — et c'est le plan qui part en atelier.
  *
- * Le modèle de résistance est celui des rangées : le moment est repris par des
- * rangées de boulons tendues autour d'un centre de compression placé à la fibre
- * extrême comprimée. Chaque rangée est plafonnée par son tronçon en T.
+ * La méthode est celle des composants (EN 1993-1-8 § 6.2) : des rangées de
+ * boulons tendues équilibrent une semelle comprimée. Au genou, tout l'effort
+ * passe ensuite dans le poteau : sa semelle fléchie, son âme tirée, écrasée et
+ * cisaillée sont vérifiées avec la platine, et non plus laissées au lecteur.
+ *
+ * ⚠ Le SIGNE du moment compte. Sous la neige, le haut de la platine est tendu et
+ * le jarret comprimé ; sous un vent de soulèvement c'est l'inverse, et la
+ * compression arrive en tête d'un poteau qui s'arrête là. Les deux sens ont
+ * chacun leurs rangées, leur centre de compression et leurs résistances.
  */
 
-export interface EffortsAssemblage {
-  /** Moment fléchissant (N·mm), effort tranchant et effort normal (N). */
-  readonly m: number;
-  readonly v: number;
-  readonly n: number;
-  readonly combinaison: string;
+export interface PoteauDuGenou {
+  readonly profil: IProfile;
+  readonly nuance: SteelGradeId;
+  readonly haut?: RaidisseurDeNiveau;
+  readonly bas?: RaidisseurDeNiveau;
 }
 
 export interface ContextePlatine {
   readonly id: string;
   readonly libelle: string;
   readonly ep: EndPlateParams;
-  /** Hauteur de l'assemblage : celle du jarret s'il y en a un, sinon du profil. */
+  /** Hauteur VERTICALE entre le dessus et le dessous des semelles assemblées (mm). */
   readonly hauteurAssemblage: number;
-  /** Profil qui reçoit la platine (poteau au genou, traverse au faîtage). */
-  readonly profilPorteur: string;
+  /** Largeur de la semelle qui reçoit la platine : elle en fixe la largeur (mm). */
+  readonly largeurPorteur: number;
   /** Profil de la barre qui porte la platine soudée. */
   readonly profilBarre: string;
   readonly nuance: SteelGradeId;
-  /** Semelles derrière la platine, que les rangées évitent (voir `grilleDePlatine`). */
-  readonly semelles?: readonly (readonly [number, number])[];
+  /** Semelles derrière la platine, depuis le haut (voir `semellesDerrierePlatine`). */
+  readonly semelles: readonly (readonly [number, number])[];
+  /** Profondeur de l'axe de la barre sous le haut de l'assemblage (mm). */
+  readonly axe: number;
+  /** Cosinus de l'inclinaison des semelles extrêmes : la traverse en haut, son jarret en bas. */
+  readonly cosinus: { readonly haut: number; readonly bas: number };
+  /** La semelle basse est-elle celle d'un jarret ? */
+  readonly jarret: boolean;
+  /** Le poteau, au genou ; absent au faîtage, où deux platines se font face. */
+  readonly poteau?: PoteauDuGenou;
 }
 
-export function verifierPlatineAbout(
-  c: ContextePlatine,
-  e: EffortsAssemblage,
-): AssemblageCheck {
-  const ep = c.ep;
-  const porteur = getProfile(c.profilPorteur);
+/** Ce que tient l'assemblage dans UN sens de flexion : tout ce qui ne dépend pas des efforts. */
+interface Sens {
+  readonly rangees: readonly Rangee[];
+  readonly mRd: number;
+  /** Bras de levier de l'axe de la barre jusqu'au centre de compression (mm). */
+  readonly brasAxe: number;
+  readonly semelle: number;
+  readonly panneau: number | null;
+  readonly appui: AppuiComprime;
+  readonly raidisseur: RaidisseurDeNiveau | undefined;
+}
+
+/** Vérificateur d'une platine : ses résistances sont établies une fois pour toutes les combinaisons. */
+export interface VerificateurDePlatine {
+  readonly verifier: (e: EffortsAssemblage & { readonly lieu?: string; readonly poteau?: { readonly n: number; readonly m: number } }) => AssemblageCheck;
+}
+
+export function platineAbout(c: ContextePlatine): VerificateurDePlatine {
   const barre = getProfile(c.profilBarre);
-  const tw = barre.shape === 'I' || barre.shape === 'U' ? barre.tw : barre.h / 10;
-
-  const grille = grilleDePlatine({ ...ep, hauteurUtile: c.hauteurAssemblage, semelles: c.semelles ?? [] });
-  const zs = [...new Set(grille.map((g) => g.z))].sort((a, b) => b - a);
-  // Entraxe le plus serré : c'est lui qui borne les longueurs efficaces et la pression diamétrale.
-  const pas = zs.length > 1 ? Math.min(...zs.slice(1).map((z, i) => (zs[i] as number) - z)) : 0;
-  const nBoulons = grille.length;
-  const verifs: VerifAssemblage[] = [];
-
-  /* ---------------- Géométrie du tronçon en T ---------------- */
-  const gorge = gorgeUsuelle(ep.thickness, tw);
-  // m : de l'axe du boulon à la face de l'âme, le pied du cordon déduit.
-  const m = ep.gauge / 2 - tw / 2 - 0.8 * gorge * Math.SQRT2;
-  const largeurPlatine = porteur.b + 2 * ep.overhang;
-  const e2 = largeurPlatine / 2 - ep.gauge / 2;
-
-  /* ---------------- Moment résistant par rangées ---------------- */
-  /*
-   * ⚠ Le centre de compression est pris à la fibre extrême de l'assemblage, du
-   * côté opposé aux rangées tendues. C'est l'hypothèse usuelle du calcul
-   * simplifié : la semelle comprimée transmet par contact direct, la platine ne
-   * travaillant qu'en traction de l'autre côté.
-   */
-  const zCompression = -c.hauteurAssemblage / 2;
-  const rangees = [...new Set(grille.map((g) => g.z))].sort((a, b) => b - a);
-
-  let mRd = 0;
-  let ftRdRangeeMax = 0;
-  let modeCritique = 'boulons';
-  const brasParRangee: { z: number; bras: number; ft: number }[] = [];
-
-  for (const [i, z] of rangees.entries()) {
-    const bras = z - zCompression;
-    if (bras <= 0) continue;
-    // Une rangée d'extrémité dispose de toute la tôle ; une rangée intérieure
-    // partage la sienne avec ses voisines.
-    const interieure = i > 0 && i < rangees.length - 1;
-    const leff = longueurEfficace(m, e2, interieure ? pas : undefined);
-    const t = troncon({ leff, tp: ep.thickness, m, e: e2, nBoulons: ep.cols }, ep.bolt, c.nuance);
-    mRd += t.ftRd * bras;
-    brasParRangee.push({ z, bras, ft: t.ftRd });
-    if (t.ftRd > ftRdRangeeMax) {
-      ftRdRangeeMax = t.ftRd;
-      modeCritique = t.mode;
-    }
-  }
-  verifs.push(verif('moment de l’assemblage', Math.abs(e.m) / 1e6, mRd / 1e6, 'kN·m'));
-
-  /* ---------------- Cisaillement des boulons ---------------- */
-  const vParBoulon = Math.abs(e.v) / Math.max(1, nBoulons);
-  verifs.push(
-    verif('cisaillement des boulons', vParBoulon / 1000, fvRd(ep.bolt) / 1000, 'kN'),
-  );
-
-  /* ---------------- Pression diamétrale ---------------- */
-  /*
-   * ⚠ Sur les DEUX tôles traversées : la platine d'about et la semelle du
-   * porteur. C'est la plus mince qui gouverne, et ce n'est pas toujours la
-   * platine — une semelle d'IPE 400 fait 13,5 mm quand la platine en fait 20.
-   */
-  const e1 = Math.max(ep.edgeDistance, minEdgeDistance(ep.bolt));
-  for (const [nom, epaisseur] of [
-    ['platine d’about', ep.thickness],
-    ['semelle du porteur', porteur.shape === 'I' || porteur.shape === 'U' ? porteur.tf : porteur.h],
-  ] as const) {
-    const rd = fbRd(ep.bolt, epaisseur, c.nuance, { e1, p1: pas, e2, p2: ep.gauge });
-    verifs.push(verif(`pression diamétrale — ${nom}`, vParBoulon / 1000, rd / 1000, 'kN'));
-  }
-
-  /* ---------------- Interaction cisaillement + traction ---------------- */
-  /*
-   * La rangée la plus tendue reçoit sa part du moment ET sa part du tranchant.
-   * Vérifier les deux séparément laisserait passer l'assemblage où chacun est à
-   * 80 % : leur interaction, elle, dépasse 1.
-   */
-  const rangeeHaute = brasParRangee[0];
-  if (rangeeHaute && mRd > 0) {
-    // Traction du boulon le plus sollicité : sa part du moment appliqué, plus sa
-    // part d'un effort normal de traction s'il y en a un.
-    const part = Math.min(1, Math.abs(e.m) / mRd);
-    const traction =
-      (part * rangeeHaute.ft) / ep.cols + (e.n > 0 ? e.n / Math.max(1, nBoulons) : 0);
-    const taux = interactionVT(vParBoulon, traction, ep.bolt);
-    verifs.push(verif('interaction cisaillement + traction', taux, 1, '—'));
-  }
-
-  /* ---------------- Traction directe des boulons ---------------- */
-  if (e.n > 0) {
-    // Effort normal de TRACTION : il se répartit sur tous les boulons.
-    const tParBoulon = e.n / Math.max(1, nBoulons);
-    verifs.push(verif('traction des boulons', tParBoulon / 1000, ftRd(ep.bolt) / 1000, 'kN'));
-  }
-
-  /* ---------------- Cordons de la platine ---------------- */
-  /*
-   * La semelle tendue transmet M/h à la platine par ses cordons ; l'âme
-   * transmet le tranchant par les siens.
-   */
-  /*
-   * ⚠ Le bras de levier est la hauteur de l'ASSEMBLAGE, jarret compris : la
-   * semelle tendue de la traverse et la semelle comprimée du jarret. Le prendre
-   * sur la seule traverse doublait presque l'effort de semelle d'un genou à
-   * jarret — et condamnait son cordon à 1,10 quand il travaillait à 0,55.
-   */
-  const hSemelles = Math.max(1, c.hauteurAssemblage - (barre.shape === 'I' ? barre.tf : 0));
-  const effortSemelle = Math.abs(e.m) / hSemelles;
   const enI = barre.shape === 'I' || barre.shape === 'U';
-  // La règle même du modèle : ce qui est vérifié est ce qui part au plan d'atelier.
-  const cordons = cordonsDePlatine(ep.thickness, enI ? barre.tf : barre.h, tw, ep.soudureSemelles ?? 'angle');
-  if (cordons.semelle.type === 'bout-a-bout') {
-    // Pleine pénétration : la soudure résiste comme la semelle elle-même.
-    const nRd = (barre.b * (enI ? barre.tf : barre.h) * getGrade(c.nuance).fy) / GAMMA_M0;
-    verifs.push(verif('soudure de semelle à pleine pénétration', effortSemelle / 1000, nRd / 1000, 'kN'));
-  } else {
-    verifs.push(
-      verif(
-        `cordon de semelle a${cordons.semelle.gorge}`,
-        tauxCordon(effortSemelle, 2 * barre.b, cordons.semelle.gorge, c.nuance),
-        1,
-        '—',
-      ),
+  const tw = enI ? barre.tw : barre.h / 10;
+  const tf = enI ? barre.tf : barre.h / 10;
+  const cordons = cordonsDePlatine(c.ep.thickness, tf, tw, c.ep.soudureSemelles);
+  const profondeurs = [...new Set(grilleDePlatine({ ...c.ep, hauteurUtile: c.hauteurAssemblage, semelles: c.semelles }).map((g) => c.hauteurAssemblage / 2 - g.z))].sort((a, b) => a - b);
+  const haut = resistances(c, 'haut', profondeurs, tw, tf, cordons.semelle);
+  const bas = resistances(c, 'bas', profondeurs, tw, tf, cordons.semelle);
+  return { verifier: (e) => lignes(c, e, e.m >= 0 ? haut : bas, e.m >= 0 ? 'haut' : 'bas', profondeurs, { tf, cordons }) };
+}
+
+/* ------------------------------------------------------------------ */
+/* Résistances                                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Résistances quand le `tendu` est en traction. Les rangées sont rangées à partir
+ * du côté tendu, la plus éloignée de la compression en premier.
+ */
+function resistances(
+  c: ContextePlatine,
+  tendu: 'haut' | 'bas',
+  profondeurs: readonly number[],
+  tw: number,
+  tf: number,
+  semelle: { readonly type: string; readonly gorge: number },
+): Sens {
+  const { ep, poteau } = c;
+  const H = c.hauteurAssemblage;
+  const [premiere, derniere] = [c.semelles[0] ?? [0, 0], c.semelles[c.semelles.length - 1] ?? [H, H]];
+  // Centre de compression : à mi-épaisseur de la semelle comprimée (§ 6.2.7.1).
+  const comprimee = tendu === 'haut' ? derniere : premiere;
+  const centre = (comprimee[0] + comprimee[1]) / 2;
+  const d = tendu === 'haut' ? [...profondeurs] : [...profondeurs].reverse();
+  const entraxes = (a: number, b: number): number[] => d.slice(a + 1, b + 1).map((x, i) => Math.abs(x - (d[a + i] as number)));
+  // Une semelle entre deux rangées les sépare : la platine n'y plastifie pas d'un seul tenant.
+  const separe = (i: number): boolean => {
+    const [x, y] = [Math.min(d[i] as number, d[i + 1] as number), Math.max(d[i] as number, d[i + 1] as number)];
+    return c.semelles.some(([a, b]) => a >= x && b <= y);
+  };
+
+  /* --- La platine et l'âme de la barre --------------------------------- */
+  const largeur = c.largeurPorteur + 2 * ep.overhang;
+  const m = ep.gauge / 2 - tw / 2 - 0.8 * Math.SQRT2 * gorgeUsuelle(ep.thickness, tw);
+  const e = largeur / 2 - ep.gauge / 2;
+  const eSemelle = poteau ? poteau.profil.b / 2 - ep.gauge / 2 : e;
+  const eMini = Math.max(1, Math.min(e, eSemelle));
+  const longueurs = (a: number, b: number): LongueursEfficaces => longueursDuGroupe(m, e, entraxes(a, b));
+  const fy = getGrade(c.nuance).fy;
+  const composants: ComposantTendu[] = [
+    toleFlechie({ nom: 'la platine d’about', tp: ep.thickness, nuance: c.nuance, boulon: ep.bolt, m, e, eMini, longueurs, separe }),
+    {
+      nom: 'l’âme de la traverse',
+      groupe: (a, b) => {
+        const l = longueurs(a, b);
+        return (Math.min(l.circulaire, l.nonCirculaire) * tw * fy) / GAMMA_M0;
+      },
+      separe,
+    },
+  ];
+
+  /* --- La semelle et l'âme du poteau ----------------------------------- */
+  const raidiHaut = poteau?.haut;
+  if (poteau) {
+    const po = poteau.profil;
+    const mp = ep.gauge / 2 - po.tw / 2 - 0.8 * po.r;
+    const dernier = d.length - 1;
+    // Sans raidisseur en tête, la semelle du poteau s'arrête au ras de la platine.
+    const about = (a: number, b: number): number[] => {
+      if (raidiHaut) return [];
+      const libre = profondeurs[0] as number;
+      return [tendu === 'haut' && a === 0 ? libre : Infinity, tendu === 'bas' && b === dernier ? libre : Infinity];
+    };
+    const duPoteau = (a: number, b: number): LongueursEfficaces => longueursDuGroupe(mp, eSemelle, entraxes(a, b), about(a, b));
+    const voisin = tendu === 'haut' ? poteau.haut : poteau.bas;
+    composants.push(
+      toleFlechie({ nom: 'la semelle du poteau', tp: po.tf, nuance: poteau.nuance, boulon: ep.bolt, m: mp, e: eSemelle, eMini, longueurs: duPoteau }),
+      {
+        nom: 'l’âme tendue du poteau',
+        groupe: (a, b) => {
+          const l = duPoteau(a, b);
+          return ameTendue(po, poteau.nuance, Math.min(l.circulaire, l.nonCirculaire), a === 0 ? voisin : undefined);
+        },
+      },
     );
   }
-  verifs.push(
-    verif(
-      `cordon d’âme a${cordons.ame.gorge}`,
-      // Le long de l'âme de la traverse seule : le jarret a ses propres cordons.
-      tauxCordon(Math.abs(e.v), 2 * Math.max(1, barre.h - 2 * (enI ? barre.tf : 0)), cordons.ame.gorge, c.nuance),
-      1,
-      '—',
-    ),
+
+  const rangees = rangeesTendues(
+    d.map((x) => (tendu === 'haut' ? centre - x : x - centre)),
+    composants,
+    ep.bolt,
   );
+
+  /* --- La compression --------------------------------------------------- */
+  const cosinus = tendu === 'haut' ? c.cosinus.bas : c.cosinus.haut;
+  const barre = getProfile(c.profilBarre);
+  const raidisseurs = [poteau?.haut, poteau?.bas].filter((r): r is RaidisseurDeNiveau => r !== undefined);
+  return {
+    rangees,
+    mRd: momentDesRangees(rangees),
+    brasAxe: Math.abs(centre - c.axe),
+    semelle: barre.shape === 'I' ? semelleComprimee(barre, c.nuance, H, cosinus) : (barre.b * tf * fy * cosinus) / GAMMA_M0,
+    panneau: poteau
+      ? panneauCisaille(poteau.profil, poteau.nuance, {
+          entraxe: Math.abs((derniere[0] + derniere[1] - premiere[0] - premiere[1]) / 2),
+          raidisseurs,
+        })
+      : null,
+    appui: {
+      tfb: comprimee[1] - comprimee[0],
+      gorge: semelle.type === 'bout-a-bout' ? 0 : semelle.gorge,
+      epPlatine: ep.thickness,
+      // La platine affleure en tête et déborde en pied.
+      debord: tendu === 'haut' ? ep.overhang : 0,
+      ...(tendu === 'bas' ? { about: centre } : {}),
+    },
+    raidisseur: tendu === 'haut' ? poteau?.bas : poteau?.haut,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Vérifications sous une combinaison                                   */
+/* ------------------------------------------------------------------ */
+
+function lignes(
+  c: ContextePlatine,
+  e: Parameters<VerificateurDePlatine['verifier']>[0],
+  s: Sens,
+  tendu: 'haut' | 'bas',
+  profondeurs: readonly number[],
+  soudure: { readonly tf: number; readonly cordons: ReturnType<typeof cordonsDePlatine> },
+): AssemblageCheck {
+  const { ep, poteau } = c;
+  const barre = getProfile(c.profilBarre);
+  const nBoulons = profondeurs.length * ep.cols;
+  const verifs: VerifAssemblage[] = [];
+
+  /*
+   * Équilibre autour du centre de compression : l'effort normal passe par l'axe
+   * de la barre, à distance de ce centre. Une compression soulage les boulons et
+   * charge d'autant la semelle comprimée ; une traction fait l'inverse.
+   */
+  const moment = Math.max(0, Math.abs(e.m) + e.n * s.brasAxe);
+  const traction = rangeesMobilisees(s.rangees, moment);
+  const compression = Math.max(0, traction.somme - e.n);
+
+  const faible = s.rangees[0]?.composant ?? 'la platine d’about';
+  verifs.push(verif(`moment, effort normal compris — limité par ${faible}`, moment / 1e6, s.mRd / 1e6, 'kN·m'));
+
+  /* --- Boulons ----------------------------------------------------------- */
+  /*
+   * ⚠ Un boulon tendu cisaille moins (tableau 3.4) : chaque rangée n'apporte que
+   * ce que sa traction lui laisse. Répartir le tranchant sur tous les boulons
+   * sans regarder lesquels tirent laisserait passer la platine où chacune des
+   * deux vérifications est à 80 %.
+   */
+  const fv = fvRd(ep.bolt);
+  const vRd = s.rangees.reduce((somme, r, i) => {
+    const taux = r.ftRd > 0 ? Math.min(1, (traction.efforts[i] ?? 0) / r.ftRd) : 0;
+    return somme + ep.cols * fv * (1 - taux / 1.4);
+  }, 0);
+  verifs.push(verif('cisaillement des boulons, traction déduite', Math.abs(e.v) / 1000, vRd / 1000, 'kN'));
+  if (e.n > 0) {
+    const nRd = s.rangees.reduce((somme, r) => somme + r.ftRd, 0);
+    verifs.push(verif('traction des boulons', e.n / 1000, nRd / 1000, 'kN'));
+  }
+
+  /*
+   * ⚠ Pression diamétrale sur les DEUX tôles traversées, chacune avec SA pince :
+   * la semelle du poteau est plus étroite que la platine, et souvent plus mince —
+   * 13,5 mm sur un IPE 400 pour une platine de 20.
+   */
+  const entraxes = profondeurs.slice(1).map((x, i) => x - (profondeurs[i] as number));
+  const pinces = { e1: Math.max(ep.edgeDistance, minEdgeDistance(ep.bolt)), p1: entraxes.length > 0 ? Math.min(...entraxes) : 0, p2: ep.gauge };
+  const dernierBoulon = ((ep.cols - 1) * ep.gauge) / 2;
+  const tolesTraversees: [string, number, number, SteelGradeId][] = [
+    ['platine d’about', ep.thickness, c.largeurPorteur / 2 + ep.overhang - dernierBoulon, c.nuance],
+  ];
+  if (poteau) tolesTraversees.push(['semelle du poteau', poteau.profil.tf, poteau.profil.b / 2 - dernierBoulon, poteau.nuance]);
+  for (const [nom, epaisseur, e2, nuance] of tolesTraversees) {
+    verifs.push(
+      verif(`pression diamétrale — ${nom}`, Math.abs(e.v) / Math.max(1, nBoulons) / 1000, fbRd(ep.bolt, epaisseur, nuance, { ...pinces, e2 }) / 1000, 'kN'),
+    );
+  }
+
+  /* --- Compression et poteau ---------------------------------------------- */
+  const semelleComprimeeNom = tendu === 'haut' && c.jarret ? 'du jarret' : 'de la traverse';
+  verifs.push(verif(`compression de la semelle ${semelleComprimeeNom}`, compression / 1000, s.semelle / 1000, 'kN'));
+  if (poteau && s.panneau !== null) verifs.push(...duPoteau(poteau, s, e, tendu, traction.somme, compression));
+
+  /* --- Cordons de la platine ---------------------------------------------- */
+  verifs.push(...cordonsDeLaPlatine(c, e, tendu, soudure));
 
   return assembler({
     id: c.id,
     libelle: c.libelle,
     boulon: `${ep.rows} × ${ep.cols} ${designationBoulon(ep.bolt)}`,
-    sollicitations:
-      `M = ${(Math.abs(e.m) / 1e6).toFixed(1)} kN·m · ` +
-      `V = ${(Math.abs(e.v) / 1000).toFixed(1)} kN · ` +
-      `N = ${(e.n / 1000).toFixed(1)} kN`,
+    sollicitations: [
+      `M = ${dixieme(Math.abs(e.m) / 1e6)} kN·m${tendu === 'bas' ? ' (fibre basse tendue)' : ''}`,
+      `V = ${dixieme(Math.abs(e.v) / 1000)} kN`,
+      `N = ${dixieme(e.n / 1000)} kN`,
+      ...(e.lieu ? [e.lieu] : []),
+    ].join(' · '),
     combinaison: e.combinaison,
     verifs,
     nonCouvert: [
-      'panneau d’âme du poteau au cisaillement (EN 1993-1-8 § 6.2.6.1)',
-      'flexion de la semelle du poteau et traction de son âme',
-      'raidisseurs éventuels, qui augmenteraient la résistance calculée ici',
-      `mode de ruine du tronçon en T retenu : ${modeCritique}`,
+      ...(c.id === 'genou' && !poteau ? ['semelle et âme du poteau : la méthode ne couvre que les profils en I'] : []),
+      ...(c.jarret ? [`déviation de l’effort à la pointe du jarret, dans l’âme de ${barre.id}`] : []),
+      ...(ep.cols > 2 ? ['files de boulons extérieures, négligées en traction'] : []),
+      'rigidité de l’assemblage : le portique est calculé à nœuds rigides (EN 1993-1-8 § 5.2)',
     ],
   });
+}
+
+const dixieme = (v: number): string => decimal(v, 1);
+
+/** Panneau d'âme, écrasement de l'âme et raidisseur du poteau. */
+function duPoteau(
+  poteau: PoteauDuGenou,
+  s: Sens,
+  e: { readonly poteau?: { readonly n: number; readonly m: number } },
+  tendu: 'haut' | 'bas',
+  traction: number,
+  compression: number,
+): VerifAssemblage[] {
+  const po = poteau.profil;
+  const out: VerifAssemblage[] = [];
+  /*
+   * Rien au-dessus du genou : tout l'effort horizontal appliqué en tête descend
+   * par l'âme jusqu'à l'autre niveau. C'est la traction des boulons quand le haut
+   * est tendu, la compression de la semelle quand il est comprimé.
+   */
+  const cisaillement = tendu === 'haut' ? traction : compression;
+  out.push(verif('cisaillement de l’âme du poteau', cisaillement / 1000, (s.panneau ?? 0) / 1000, 'kN'));
+
+  // Compression longitudinale à la racine du congé, là où l'âme s'écrase. En
+  // tête, le poteau s'arrête : il n'y a rien à cumuler.
+  const sigma =
+    tendu === 'haut' && e.poteau
+      ? Math.max(0, -e.poteau.n) / po.A + (Math.abs(e.poteau.m) * hauteurDroite(po)) / 2 / po.Iy
+      : 0;
+  const ame = ameComprimee(po, poteau.nuance, s.appui, sigma, s.raidisseur);
+  out.push(verif(`écrasement de l’âme du poteau${s.raidisseur ? ', raidie' : ''}`, compression / 1000, ame.rd / 1000, 'kN'));
+
+  const r = s.raidisseur;
+  if (r) {
+    const el = elancementDuRaidisseur(r);
+    out.push(verif('élancement du raidisseur', el.ed, el.rd, '—'));
+    // Part de l'effort que prend le raidisseur, au prorata de sa résistance au contact.
+    const contact = 2 * (r.largeur - r.coin);
+    const nr = contact * r.epaisseur * getGrade(r.nuance).fy;
+    const part = compression * (nr / (nr + ame.ameSeule));
+    const gorge = gorgeUsuelle(r.epaisseur, po.tf);
+    out.push(verif(`cordons du raidisseur a${gorge}`, tauxCordon(part, 2 * contact, gorge, r.nuance), 1, '—'));
+  }
+  return out;
+}
+
+/**
+ * Cordons des semelles et de l'âme sur la platine.
+ *
+ * ⚠ Le bras de levier est la hauteur de l'ASSEMBLAGE, jarret compris : la semelle
+ * haute de la traverse et la semelle basse du jarret. Le prendre sur la seule
+ * traverse doublait presque l'effort de semelle d'un genou à jarret — et
+ * condamnait son cordon à 1,10 quand il travaillait à 0,55.
+ */
+function cordonsDeLaPlatine(
+  c: ContextePlatine,
+  e: EffortsAssemblage,
+  tendu: 'haut' | 'bas',
+  { tf, cordons }: { readonly tf: number; readonly cordons: ReturnType<typeof cordonsDePlatine> },
+): VerifAssemblage[] {
+  const barre = getProfile(c.profilBarre);
+  const z = Math.max(1, c.hauteurAssemblage - tf);
+  const signe = tendu === 'haut' ? 1 : -1;
+  const enHaut = (Math.abs(e.m) / z + (signe * e.n) / 2) / c.cosinus.haut;
+  const enBas = (Math.abs(e.m) / z - (signe * e.n) / 2) / c.cosinus.bas;
+  const bouts: [string, number][] = c.jarret
+    ? [['', enHaut], [' du jarret', enBas]]
+    : [['', Math.max(enHaut, enBas)]];
+
+  const out: VerifAssemblage[] = [];
+  for (const [ou, effort] of bouts) {
+    if (cordons.semelle.type === 'bout-a-bout') {
+      // Pleine pénétration : la soudure résiste comme la semelle elle-même.
+      const nRd = (barre.b * tf * getGrade(c.nuance).fy) / GAMMA_M0;
+      out.push(verif(`soudure de semelle${ou} à pleine pénétration`, effort / 1000, nRd / 1000, 'kN'));
+    } else {
+      out.push(
+        verif(`cordon de semelle${ou} a${cordons.semelle.gorge}`, tauxCordon(effort, 2 * barre.b, cordons.semelle.gorge, c.nuance), 1, '—'),
+      );
+    }
+  }
+  out.push(
+    verif(
+      `cordon d’âme a${cordons.ame.gorge}`,
+      // Le long de l'âme de la traverse seule : le jarret a ses propres cordons.
+      tauxCordon(Math.abs(e.v), 2 * Math.max(1, barre.h - 2 * tf), cordons.ame.gorge, c.nuance),
+      1,
+      '—',
+    ),
+  );
+  return out;
 }

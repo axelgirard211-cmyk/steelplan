@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { buildFrameModel, chargerModele, secondaryLoadKnM2 } from '../../analysis/frameModel';
+import { buildFrameModel, chargerModele } from '../../analysis/frameModel';
 import { solveFrame2d } from '../../analysis/frame2d';
 import { intensities } from '../../analysis/loadCases';
+import { poidsMort } from '../../analysis/poidsMort';
 import { buildBom } from '../../bom/index';
 import { buildProject } from '../../build/buildProject';
 import { runChecks } from '../../checks/index';
@@ -26,6 +27,9 @@ describe('gabarits de départ', () => {
     for (const t of TEMPLATES) {
       const erreurs = validateProject(t.build()).filter((i) => i.level === 'erreur');
       expect(erreurs, `${t.id} : ${erreurs.map((e) => e.message).join(' ; ')}`).toEqual([]);
+      // Ni avertissement d'assemblage : un gabarit montre des pinces correctes.
+      const pinces = validateProject(t.build()).filter((i) => i.path.startsWith('connections.'));
+      expect(pinces.map((i) => i.message), t.id).toEqual([]);
     }
   });
 
@@ -46,6 +50,10 @@ describe('gabarits de départ', () => {
         .filter((l) => l.ratio > 1)
         .map((l) => `${l.mark} (${l.profileId}) = ${l.ratio.toFixed(2)} / ${l.gouverne}`);
       expect(dépassements, `${t.id} — ${t.nom}`).toEqual([]);
+      // ⚠ Les assemblages aussi : ce test ne lisait que les barres, et le bâtiment
+      // industriel s'ouvrait sur des pieds à 2,06, l'auvent sur un genou à 1,45.
+      const assemblages = rapport.assemblages.filter((a) => a.ratio > 1).map((a) => `${a.libelle} = ${a.ratio.toFixed(2)} / ${a.gouverne}`);
+      expect(assemblages, `${t.id} — ${t.nom}`).toEqual([]);
       // Et pas grossièrement surdimensionnés non plus : un gabarit doit montrer
       // un dimensionnement crédible, pas une marge de dix.
       expect(rapport.maxRatio, `${t.id} : taux maximal ${rapport.maxRatio.toFixed(2)}`)
@@ -109,7 +117,7 @@ describe('charge appliquée au portique', () => {
       const base = t.build();
       const model = buildProject(base);
       const fm = buildFrameModel(base, model);
-      const q = intensities(base.loads, secondaryLoadKnM2(base, model));
+      const q = intensities(base.loads, poidsMort(base, model));
 
       // Une seule action, et sans poids propre : on isole la charge de surface.
       const p = {
@@ -132,7 +140,14 @@ describe('charge appliquée au portique', () => {
       // tolérance vers le haut.
       const developpe =
         (rafterLength(base.grid, 'gauche') + rafterLength(base.grid, 'droite')) / 1000;
-      const attendu = q.gToit * developpe * (base.grid.baySpacing / 1000);
+      // Les façades pendent aux deux poteaux, sur leur hauteur (sous une ferme, ils s'arrêtent à l'entrait).
+      const facades = fm.segments
+        .filter((s) => s.role === 'poteau')
+        .reduce((t, s) => {
+          const [a, b] = [fm.nodes[s.a]!, fm.nodes[s.b]!];
+          return t + (q.gMurs[a.y < base.grid.span / 2 ? 0 : 1] * Math.hypot(b.y - a.y, b.z - a.z)) / 1000;
+        }, 0);
+      const attendu = (q.gToit * developpe + facades) * (base.grid.baySpacing / 1000);
 
       expect(reaction / attendu, `${t.id} : ${reaction.toFixed(1)} kN pour ${attendu.toFixed(1)} kN`)
         .toBeGreaterThan(0.99);

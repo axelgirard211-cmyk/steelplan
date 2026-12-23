@@ -92,6 +92,18 @@ body {
   font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
+/* Un navigateur donne aux boutons et aux champs sa propre police : deux écritures sur la même page. */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+a {
+  color: var(--accent);
+}
+
 /* ---- Structure ---- */
 
 .app {
@@ -241,6 +253,8 @@ button.plat:disabled {
 input[type='search'],
 input[type='text'],
 input[type='number'],
+input[type='date'],
+textarea,
 select {
   background: var(--fond-panneau);
   color: var(--texte);
@@ -311,6 +325,12 @@ select {
   background: var(--fond-panneau);
 }
 
+/* Deux tableaux à la suite, ou un tableau et ce qui le suit, ne se touchent pas. */
+.tableau-enveloppe + .tableau-enveloppe,
+.note + .fiche {
+  margin-top: 14px;
+}
+
 table.profils {
   border-collapse: collapse;
   width: 100%;
@@ -349,8 +369,6 @@ table.profils thead th.groupe {
 table.profils td.designation,
 table.profils th.designation {
   text-align: left;
-  font-family: var(--mono);
-  font-size: 12px;
   position: sticky;
   left: 0;
   background: var(--fond-panneau);
@@ -359,6 +377,12 @@ table.profils th.designation {
 table.profils thead th.designation {
   background: var(--fond-alt);
   z-index: 1;
+}
+
+/* Un repère se lit en chasse fixe ; l'en-tête, le total et une désignation sont des mots. */
+table.profils tbody tr:not(.total) td.designation:not(.lettres) {
+  font-family: var(--mono);
+  font-size: 12px;
 }
 
 table.profils tbody tr:hover td {
@@ -409,8 +433,9 @@ dl.paires {
   display: grid;
   /* Libellés jamais écrasés à un mot par ligne : un choix long (catégorie de
      terrain, traitement de surface) se tronque dans sa colonne au lieu de faire
-     déborder la fiche. */
-  grid-template-columns: minmax(7.5em, 1fr) auto;
+     déborder la fiche, et une valeur en toutes lettres passe à la ligne au lieu
+     de serrer tous les libellés. */
+  grid-template-columns: minmax(7.5em, 1fr) fit-content(62%);
   gap: 4px 12px;
   font-size: 13px;
 }
@@ -428,6 +453,24 @@ dl.paires dd {
 
 dl.paires dd select {
   max-width: 100%;
+}
+
+/* Une fiche qui a toute la page pour elle se lit sur deux colonnes : étirée, elle
+   mettait un mètre de blanc entre « Boulon posé » et son prix. */
+@media (min-width: 1100px) {
+  .principal > .fiche > dl.paires {
+    grid-template-columns: minmax(7.5em, 1fr) fit-content(30%) minmax(7.5em, 1fr) fit-content(30%);
+    column-gap: 32px;
+  }
+
+  /* Les champs partent du même bord ; les unités, de largeurs inégales, suivent. */
+  .principal > .fiche > dl.paires dd {
+    text-align: left;
+  }
+}
+
+.fiche > dl.paires + .barre-outils {
+  margin-top: 14px;
 }
 
 .derive {
@@ -708,6 +751,30 @@ table.profils tr.total td {
   background: var(--fond-alt);
 }
 
+/* Titre d'un groupe de lignes — un lot du chiffrage — avec son sous-total. */
+/* Une ligne refusée : son repère en rouge, comme la raison écrite sous le tableau. */
+table.profils tr.anomalie td.designation {
+  color: var(--erreur);
+  font-weight: 600;
+}
+
+table.profils tr.groupe td {
+  border-top: 1px solid var(--bord-fort);
+  font-weight: 600;
+  color: var(--texte);
+}
+
+/* Aperçu d'une teinte RAL à côté de sa liste. */
+.pastille-teinte {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  border: 1px solid var(--bord-fort);
+  border-radius: 3px;
+  vertical-align: -2px;
+}
+
 /* ------------------------------------------------------------------ */
 /* Vérifications Eurocode 3                                            */
 /* ------------------------------------------------------------------ */
@@ -762,6 +829,58 @@ p.avertissement.fort {
   max-width: 100%;
   min-width: 0;
   margin-bottom: 16px;
+  border: 1px solid var(--bord);
+  border-radius: 8px;
+  background: var(--fond-panneau);
+}
+
+/* Les tableaux qui se déplient ou se saisissent. Mêmes traits que `table.profils`,
+   mais ils portent surtout des mots : seules les colonnes `.nombre` vont à droite. */
+table.nomenclature {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+table.nomenclature th,
+table.nomenclature td {
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--bord);
+  text-align: left;
+}
+
+table.nomenclature > thead th {
+  background: var(--fond-alt);
+  color: var(--texte-doux);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  border-bottom-color: var(--bord-fort);
+}
+
+table.nomenclature .nombre {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Une grandeur et son unité gardent leur casse : « My (kN·m) », pas « MY (KN·M) ». */
+table.nomenclature > thead th.grandeur {
+  text-transform: none;
+}
+
+table.nomenclature > tbody > tr:last-child > td {
+  border-bottom: none;
+}
+
+table.nomenclature > tbody > tr.depliable {
+  cursor: pointer;
+}
+
+table.nomenclature > tbody > tr.depliable:hover > td {
+  background: var(--accent-doux);
 }
 
 .nomenclature tr.depasse {
@@ -769,12 +888,54 @@ p.avertissement.fort {
 }
 
 .nomenclature td.sansobjet {
-  color: var(--texte-doux);
-  opacity: 0.6;
+  color: color-mix(in srgb, var(--texte-doux) 60%, transparent);
+}
+
+/* Un nom de profil ne se coupe pas : « CHS » d'un côté, « 60.3×4 » de l'autre. */
+.nomenclature td.profil {
+  white-space: nowrap;
+}
+
+.nomenclature td.au-dela {
+  color: var(--erreur);
+  font-weight: 600;
+}
+
+/* La couleur à gauche du nombre, sur la même ligne. */
+.nomenclature .pastille {
+  display: inline-block;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+
+/* Une fiche qui porte des phrases ou un tableau prend deux colonnes, s'il y en a deux. */
+@media (min-width: 680px) {
+  .grille-fiches > .sur-deux {
+    grid-column: span 2;
+  }
+}
+
+.note.sous-titre {
+  margin: -6px 0 10px;
+}
+
+.fiche .liste-hypotheses {
+  margin-bottom: 0;
 }
 
 .nomenclature tr.detail > td {
   background: var(--fond-alt);
+}
+
+/* Le tableau déplié : resserré, et ses nombres près de leur libellé. */
+.nomenclature tr.detail table.nomenclature {
+  width: auto;
+  min-width: min(100%, 640px);
+  margin-bottom: 8px;
+}
+
+.nomenclature tr.detail table.nomenclature td {
+  padding: 4px 24px 4px 4px;
 }
 
 .detail-verif {
@@ -957,6 +1118,23 @@ kbd {
 
 .banniere span {
   flex: 1;
+}
+
+/* Un projet survole la fenêtre : toute la page l'accepte. Le cadre laisse voir
+   ce qui est ouvert, et `pointer-events` la page recevoir le dépôt. */
+.depot {
+  position: fixed;
+  inset: 10px;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  border-radius: var(--rayon);
+  background: color-mix(in srgb, var(--fond-panneau) 82%, transparent);
+  color: var(--accent);
+  font-size: 18px;
+  font-weight: 600;
+  pointer-events: none;
 }
 
 .ligne-actions {

@@ -4,10 +4,10 @@ import { buildBom } from '../core/bom/index';
 import type { ChecksReport } from '../core/checks/types';
 import { buildSheets } from '../core/drawing/buildSheets';
 import { indexDesTextes } from '../core/drawing/planchesDeLaPiece';
-import type { RetouchesDePlanche } from '../core/drawing/retouches';
+import { appliquerRetouches, type RetouchesDePlanche } from '../core/drawing/retouches';
 import type { Sheet } from '../core/drawing/sheet';
 import type { ProjectParams } from '../core/model/project';
-import { useChecksReport, useProjetEffectif, useStructuralModel } from '../state/derived';
+import { checksReport, projetEffectif, structuralModel, useChecksReport, useProjetEffectif, useStructuralModel } from '../state/derived';
 import { useProjectStore } from '../state/store';
 
 /**
@@ -50,4 +50,10 @@ export function useDossier(): {
   const liste = useProjectStore((s) => s.project.retouches);
   const retouches = useMemo(() => new Map(liste.map((x) => [x.planche, x])), [liste]);
   return { dossier, index, retouches };
+}
+
+/** Les planches telles qu'elles s'impriment, retouches posées : pour un export, hors composant. */
+export function dossierImprimable(p: ProjectParams): Sheet[] {
+  const retouches = new Map(p.retouches.map((r) => [r.planche, r]));
+  return dossierDe(structuralModel(p), projetEffectif(p), checksReport(p)).dossier.map((s) => appliquerRetouches(s, retouches.get(s.id)).sheet);
 }

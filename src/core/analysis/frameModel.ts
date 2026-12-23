@@ -1,7 +1,8 @@
 import { getProfile } from '../catalog/index';
+import { entraxePotelets } from '../build/secondaire/facades';
 import type { StructuralModel } from '../build/types';
-import { cutLengths, type MemberRole } from '../geometry/member';
-import { frameStations, roofArea, roofNormal, roofSide } from '../model/grid';
+import type { MemberRole } from '../geometry/member';
+import { frameStations, roofNormal, roofSide } from '../model/grid';
 import { ventSurPortique, type VentSurPortique } from '../climat/zonesVent';
 import type { ProjectParams } from '../model/project';
 import type { Element2, Frame2dInput, Node2, Support } from './frame2d';
@@ -111,26 +112,6 @@ export function currentFrameX(p: ProjectParams): number {
   const files = frameStations(p.grid);
   if (files.length <= 2) return files[0] ?? 0;
   return files[Math.floor(files.length / 2)] as number;
-}
-
-/**
- * Poids de l'ossature secondaire ramené au m² de toiture (kN/m²).
- *
- * Cette valeur n'est pas saisie : les pannes existent dans le modèle, leur masse
- * est connue. La demander à l'utilisateur serait lui faire ressaisir une donnée
- * que le logiciel possède — et donc autoriser un écart entre les deux.
- */
-export function secondaryLoadKnM2(p: ProjectParams, model: StructuralModel): number {
-  const aire = roofArea(p.grid);
-  if (aire <= 0) return 0;
-
-  let kg = 0;
-  for (const m of model.members) {
-    if (m.role === 'panne' || m.role === 'lierne') {
-      kg += (getProfile(m.profileId).G * cutLengths(m).axis) / 1000;
-    }
-  }
-  return (kg * 9.81) / 1000 / aire;
 }
 
 /* ------------------------------------------------------------------ */
@@ -319,6 +300,8 @@ export function chargerModele(
   p: ProjectParams,
   q: ActionIntensities,
   comb: Combination,
+  /** `parfait` : une action seule, sans l'imperfection qui accompagne une combinaison. */
+  aplomb: 'defaut' | 'parfait' = 'defaut',
 ): Frame2dInput {
   const g = (a: ActionId): number => comb.factors[a] ?? 0;
   const b = fm.tributary; // largeur reprise (mm)
@@ -362,6 +345,13 @@ export function chargerModele(
       }
     }
 
+    if (seg.role === 'poteau') {
+      // La façade pend au poteau : elle le comprime sans le fléchir. Celui de
+      // l'angle porte en plus un demi-entraxe de pignon.
+      const demiPignon = fm.tributary < p.grid.baySpacing - 1 ? (entraxePotelets(p) / 2) * seg.partDeCharge : 0;
+      vz -= (g('G') * (q.gMurs[estPoteauGauche(fm, seg) ? 0 : 1] * bande + q.gPignon * demiPignon)) / 1000;
+    }
+
     if (seg.role === 'poteau' && zones) {
       // Les DEUX long-pans : pression au vent, succion sous le vent — toutes
       // deux poussent le portique dans le sens du vent.
@@ -398,6 +388,8 @@ export function chargerModele(
     supports: fm.supports,
     nodalLoads: new Map(),
   };
+
+  if (aplomb === 'parfait') return brut;
 
   /*
    * ⚠ IMPERFECTION D'APLOMB, EN 1993-1-1 § 5.3.2. Elle manquait entièrement.

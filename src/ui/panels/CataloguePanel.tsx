@@ -7,6 +7,7 @@ import {
   type ProfileFamily,
 } from '../../core/catalog/index';
 import { cm, cm2, cm3, cm4, dim, m2parM, num } from '../format';
+import { ListeLaterale } from '../ListeLaterale';
 
 /**
  * Écran de contrôle du catalogue : il sert à vérifier à l'œil, famille par
@@ -35,31 +36,20 @@ export function CataloguePanel(): JSX.Element {
 
   return (
     <>
-      <nav className="laterale">
-        <ul className="familles">
-          {FAMILY_ORDER.map((f) => (
-            <li key={f}>
-              <button
-                type="button"
-                aria-current={!recherche && f === famille}
-                onClick={() => {
-                  setRecherche('');
-                  setFamille(f);
-                }}
-              >
-                <span>{FAMILY_LABELS[f]}</span>
-                <span className="compte">{parFamille.get(f)?.length ?? 0}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </nav>
+      <ListeLaterale
+        rubriques={FAMILY_ORDER.map((f) => ({ id: f, libelle: FAMILY_LABELS[f], compte: parFamille.get(f)?.length ?? 0 }))}
+        choisie={recherche ? null : famille}
+        choisir={(f) => {
+          setRecherche('');
+          setFamille(f);
+        }}
+      />
 
       <section className="principal">
         <div className="barre-outils">
           <input
             type="search"
-            placeholder="Rechercher un profil (ex. IPE 300, SHS 100)"
+            placeholder="Rechercher un profil : IPE 300…"
             value={recherche}
             onChange={(e) => setRecherche(e.target.value)}
             style={{ minWidth: 280 }}

@@ -1,0 +1,168 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ROND_DIAMETERS } from '../../core/catalog/index';
+import { LIBELLES } from '../../core/comparaison/parametres';
+import { DEFAULT_PROJECT } from '../../core/model/defaults';
+import type { ProjectParams } from '../../core/model/project';
+import { getTemplate } from '../../core/model/templates';
+import { useAffichage } from '../../state/affichage';
+import { useProjectStore } from '../../state/store';
+import { AssemblagesFiche } from '../panels/AssemblagesFiche';
+import { PortiqueFiche } from '../panels/PortiqueFiche';
+import { SecondaireFiche } from '../panels/SecondaireFiche';
+import { StructureFiche } from '../panels/StructureFiche';
+import { TrameDeduite } from '../panels/TrameFiches';
+
+/*
+ * UNE FICHE MONTRE CE QUI SE RÈGLE SUR LE BÂTIMENT DÉCRIT, ET RIEN D'AUTRE.
+ *
+ * ⚠ Une ferme montrait les platines, les raidisseurs et les jarrets de la traverse qu'elle
+ * remplace ; le nombre de potelets et le béton des fondations, eux, ne se réglaient nulle part.
+ */
+
+const treillis = getTemplate('ferme-treillis')!.build();
+const auvent = getTemplate('auvent-monopente')!.build();
+
+// Le modèle attend la première image de l'application : ici, elle est passée.
+vi.mock('../premiereImage', () => ({ usePremiereImagePassee: () => true }));
+
+/** La fiche, tous réglages dépliés. Le rendu serveur lit l'état INITIAL des magasins : on le prépare. */
+function rendre(fiche: () => JSX.Element, p: ProjectParams): string {
+  Object.assign(useProjectStore.getInitialState(), { project: p, issues: [] });
+  Object.assign(useAffichage.getInitialState(), { complet: true });
+  return renderToStaticMarkup(createElement(fiche));
+}
+
+/** Les lignes d'une fiche, « Pannes — liernes » pour une sous-ligne, et ce qui suit leur libellé. */
+function lignes(fiche: () => JSX.Element, p: ProjectParams): Map<string, string> {
+  const out = new Map<string, string>();
+  let rubrique = '';
+  for (const m of rendre(fiche, p).matchAll(/<dt[^>]*>(.*?)<\/dt>\s*<dd[^>]*>(.*?)<\/dd>/gs)) {
+    const libelle = (m[1] as string).replace(/<[^>]+>/g, '').trim();
+    if (!libelle.startsWith('—')) rubrique = libelle;
+    out.set(libelle.startsWith('—') ? `${rubrique} ${libelle}` : libelle, m[2] as string);
+  }
+  return out;
+}
+
+const SOURCES = import.meta.glob<string>('../**/*.tsx', { query: '?raw', import: 'default', eager: true });
+
+// Le champ numérique se recale par un effet de mise en page, que le rendu serveur signale et ignore.
+beforeAll(() => void vi.spyOn(console, 'error').mockImplementation(() => undefined));
+afterAll(() => void vi.restoreAllMocks());
+
+describe('ce qui se règle', () => {
+  it('chaque réglage de l’ouvrage se saisit quelque part', () => {
+    const ecrans = Object.values(SOURCES).join('\n');
+    // « d.frame.haunch.length = v », « d.bracing[cle].shape = v », ou l'objet entier : « d.connections.gusset.bolt = b ».
+    const saisi = (chemin: string): boolean => {
+      const cles = chemin.split('.');
+      const formes = [
+        chemin,
+        ...cles.map((_, i) => cles.map((c, j) => (i === j ? '[cle]' : c)).join('.').replaceAll('.[', '[')),
+      ];
+      return formes.some((f) => ecrans.includes(`d.${f} =`) || ecrans.includes(`d.${f}.bolt =`));
+    };
+    const parGroupe = /\.bolt\.|^connections\.secondaryBolt\.|^ouvertures\.items|^finition\.couches|^freeMembers/;
+    expect(Object.keys(LIBELLES).filter((c) => !parGroupe.test(c) && !saisi(c))).toEqual([]);
+  });
+
+  it('les liernes se choisissent parmi les ronds qui se fabriquent', () => {
+    // ⚠ Le diamètre se tapait : un 13, et le dessin se figeait.
+    const choix = lignes(SecondaireFiche, DEFAULT_PROJECT).get('Pannes — diamètre du rond') ?? '';
+    expect([...choix.matchAll(/<option value="(\d+)"/g)].map((m) => Number(m[1]))).toEqual([...ROND_DIAMETERS]);
+    expect(choix).toContain('selected="">16 mm');
+  });
+
+  it('les potelets se règlent en nombre ou par entraxe, et l’entraxe obtenu se lit', () => {
+    // 20 m de portée. Trois potelets laissent quatre intervalles de 5 m.
+    const enNombre = lignes(SecondaireFiche, DEFAULT_PROJECT);
+    expect(enNombre.get('Potelets de pignon — nombre par pignon')).toContain('value="3"');
+    expect(enNombre.get('Potelets de pignon — entraxe réel obtenu')).toMatch(/^5\s000 mm$/);
+    // 4,5 m au plus : cinq intervalles de 4 m.
+    const gp = DEFAULT_PROJECT.secondary.gablePosts;
+    const parEntraxe = lignes(SecondaireFiche, {
+      ...DEFAULT_PROJECT,
+      secondary: { ...DEFAULT_PROJECT.secondary, gablePosts: { ...gp, mode: 'entraxe', spacing: 4500 } },
+    });
+    expect(parEntraxe.has('Potelets de pignon — nombre par pignon')).toBe(false);
+    expect(parEntraxe.get('Potelets de pignon — entraxe demandé')).toContain('value="4500"');
+    expect(parEntraxe.get('Potelets de pignon — entraxe réel obtenu')).toMatch(/^4\s000 mm$/);
+  });
+});
+
+describe('grandeurs déduites', () => {
+  const deduites = (p: ProjectParams): Map<string, string> => lignes(TrameDeduite, p);
+
+  it('donnent le passage libre, platine du genou comprise', () => {
+    const portique = deduites(DEFAULT_PROJECT);
+    expect(portique.get('Largeur libre entre poteaux')).toMatch(/^19\s600 mm$/);
+    expect(portique.get('Hauteur libre sous jarret')).toMatch(/^5\s460 mm$/);
+    expect(deduites(treillis).get('Hauteur libre sous ferme')).toMatch(/^4\s571 mm$/);
+  });
+
+  it('ne donnent pas celui du bâtiment d’avant quand la saisie est fausse', () => {
+    deduites(DEFAULT_PROJECT);
+    const faux = deduites({ ...DEFAULT_PROJECT, frame: { ...DEFAULT_PROJECT.frame, columnProfile: 'IPE 405' } });
+    expect(faux.get('Largeur libre entre poteaux')).toBe('—');
+    expect(faux.get('Hauteur libre')).toBe('—');
+    expect(faux.get('Hauteur au faîtage')).toMatch(/^7\s000 mm$/);
+  });
+
+  it('ne parlent ni de faîtage ni de droite et de gauche sous une seule pente', () => {
+    const une = deduites(auvent);
+    expect(une.get('Hauteur du côté haut')).toMatch(/^4\s960 mm$/);
+    expect([...une.keys()]).toContain('Rampant');
+    expect([...une.keys()].filter((l) => /faîtage|gauche|droit/.test(l))).toEqual([]);
+  });
+
+  it('donnent chaque versant quand ils diffèrent, et un seul quand ils sont pareils', () => {
+    expect([...deduites(DEFAULT_PROJECT).keys()].filter((l) => /Pente|Rampant/.test(l))).toEqual(['Pente', 'Rampant']);
+    const deux = deduites({ ...DEFAULT_PROJECT, grid: { ...DEFAULT_PROJECT.grid, asymmetric: true, slope: 5, slopeRight: 25 } });
+    expect(deux.get('Pente gauche')).toBe('2,86 °');
+    expect(deux.get('Pente droite')).toBe('14,04 °');
+    // Égouts au même niveau : 5 % sur 16,67 m montent autant que 25 % sur 3,33 m.
+    expect(deux.get('Position du faîtage')).toMatch(/^16\s667 mm$/);
+    expect(deux.get('Rampant gauche')).toMatch(/^16\s687 mm$/);
+    expect(deux.get('Rampant droit')).toMatch(/^3\s436 mm$/);
+  });
+});
+
+describe('ce qui ne se règle pas sur ce bâtiment ne se montre pas', () => {
+  it('sous une ferme : ni traverse, ni jarrets, ni platines d’about, ni éclisse', () => {
+    const portique = [...lignes(PortiqueFiche, treillis).keys()];
+    expect(portique).toContain('Poteaux');
+    expect(portique).toContain('Pieds de poteaux');
+    expect(portique.filter((l) => /traverse|jarret/i.test(l))).toEqual([]);
+
+    const assemblages = [...lignes(AssemblagesFiche, treillis).keys()];
+    expect(assemblages).toContain('Pied de poteau');
+    expect(assemblages).toContain('Goussets — marge de tôle');
+    expect(assemblages.filter((l) => /traverse|faîtage|raidisseur|jarret|clisse/i.test(l))).toEqual([]);
+
+    const potelets = (p: ProjectParams): string[] => [...lignes(SecondaireFiche, p).keys()];
+    expect(potelets(treillis)).not.toContain('Potelets de pignon — course des oblongs de tête');
+    expect(potelets(DEFAULT_PROJECT)).toContain('Potelets de pignon — course des oblongs de tête');
+  });
+
+  it('sous une seule pente : ni second versant, ni faîtage', () => {
+    expect([...lignes(StructureFiche, auvent).keys()]).not.toContain('Versants dissymétriques');
+    expect([...lignes(PortiqueFiche, auvent).keys()]).not.toContain('Jarret de faîtage');
+    expect([...lignes(AssemblagesFiche, auvent).keys()]).not.toContain('Platine de faîtage');
+    // Sur deux versants, tout y est.
+    expect([...lignes(StructureFiche, DEFAULT_PROJECT).keys()]).toContain('Versants dissymétriques');
+    expect([...lignes(PortiqueFiche, DEFAULT_PROJECT).keys()]).toContain('Jarret de faîtage');
+    expect([...lignes(AssemblagesFiche, DEFAULT_PROJECT).keys()]).toContain('Platine de faîtage');
+  });
+
+  it('la marge de tôle ne sert qu’aux goussets d’une ferme', () => {
+    expect([...lignes(AssemblagesFiche, DEFAULT_PROJECT).keys()]).not.toContain('Goussets — marge de tôle');
+  });
+
+  it('la hauteur de ferme au faîtage se saisit dès que l’entrait n’est plus droit', () => {
+    const retroussee = { ...treillis, truss: { ...treillis.truss, straightTie: false, heightAtRidge: 2100 } };
+    expect(lignes(StructureFiche, treillis).get('Portée par — hauteur au faîtage')).toMatch(/^2\s750 mm$/);
+    expect(lignes(StructureFiche, retroussee).get('Portée par — hauteur au faîtage')).toContain('value="2100"');
+  });
+});

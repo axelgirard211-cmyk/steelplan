@@ -6,7 +6,10 @@ import type { BracingParams } from './bracing';
 import type { ConnectionParams } from './connections';
 import type { FrameParams } from './frame';
 import type { GridParams } from './grid';
+import type { EnveloppeParams } from './enveloppe';
 import type { FinitionParams } from './finition';
+import type { DevisParams } from './devis';
+import type { EtatFige } from './etats';
 import type { GrillePrix } from './prix';
 import type { LoadModel } from './loads';
 import type { OuvertureParams } from './ouvertures';
@@ -85,6 +88,8 @@ export interface ProjectParams {
   readonly secondary: SecondaryParams;
   /** Portails, portes et châssis percés dans les façades. */
   readonly ouvertures: OuvertureParams;
+  /** Couverture et bardage : le clos-couvert. */
+  readonly enveloppe: EnveloppeParams;
   readonly bracing: BracingParams;
   readonly connections: ConnectionParams;
   /** Le site : région de neige, région de vent, terrain, altitude. */
@@ -96,10 +101,16 @@ export interface ProjectParams {
   readonly atelier: AtelierParams;
   /** Grille de prix du chiffrage, enregistrée avec le projet. */
   readonly prix: GrillePrix;
+  /** Ce que le devis client ajoute au chiffrage : destinataire, lots, conditions. */
+  readonly devis: DevisParams;
   readonly freeMembers: readonly FreeMember[];
   /**
    * Retouches du dessinateur sur les planches générées, planche par planche.
    * Elles survivent à la régénération du dossier (voir `drawing/retouches`).
    */
   readonly retouches: readonly RetouchesDePlanche[];
+  /** Nom de la variante en cours d'étude ; vide tant qu'il n'y en a qu'une. */
+  readonly variante: string;
+  /** Variantes mises de côté et états diffusés (voir `model/etats`). */
+  readonly etats: readonly EtatFige[];
 }

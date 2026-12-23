@@ -1,14 +1,17 @@
-import { getProfile } from '../../catalog/index';
+import { formeAFroid, getProfile } from '../../catalog/index';
 import { designationDeTrou } from '../../geometry/holes';
-import { cutAngleDeg } from '../../geometry/member';
-import { designationSoudure, longueurDeposee } from '../../geometry/weld';
+import { phraseDeCoupe, phraseDesRives } from '../../geometry/coupe';
+import { cutLengths } from '../../geometry/member';
+import type { NotchSide } from '../../geometry/notches';
+import { brins, longueurDeposee } from '../../geometry/weld';
 import {
   designationFinition,
   teinteFinition,
   zincExigible,
   type FinitionParams,
 } from '../../model/finition';
-import { debitDe, implantations, tolesDistinctes, type ElementFabrication } from './element';
+import { cordonsDesPieces, DES_DEUX_COTES, phraseDesCordons } from './cordons';
+import { implantations, tolesDistinctes, type ElementFabrication } from './element';
 
 /**
  * GAMME DE FABRICATION — l'ordre des postes, du débit à la peinture.
@@ -30,7 +33,13 @@ export interface EtapeGamme {
 }
 
 const mm = (v: number): string => `${Math.round(v)} mm`;
-const deg = (v: number): string => `${v.toFixed(1).replace('.', ',')}°`;
+
+const COTE_GRUGE: Readonly<Record<NotchSide, string>> = {
+  sup: 'semelle supérieure',
+  inf: 'semelle inférieure',
+  gauche: 'côté gauche',
+  droite: 'côté droit',
+};
 
 export function gammeDeFabrication(
   e: ElementFabrication,
@@ -42,34 +51,22 @@ export function gammeDeFabrication(
   };
 
   const m = e.membre;
-  const d = debitDe(m);
-  const a0 = cutAngleDeg(m, 'start');
-  const a1 = cutAngleDeg(m, 'end');
+  const profil = getProfile(m.profileId);
+  const l = cutLengths(m);
 
   /* --- 1. Débit --- */
-  const debit = [`${d.profil} — nuance ${m.grade} — ${e.quantite} pièce(s)`];
-  if (a0 <= 0.05 && a1 <= 0.05) {
-    debit.push(`Longueur de coupe : ${mm(d.axe)}, coupes d’équerre aux deux abouts`);
-  } else if (Math.abs(d.maxi - d.mini) < 0.5) {
-    /*
-     * ⚠ Toutes les fibres de même longueur ne veut PAS dire coupes d'équerre :
-     * deux coupes biaises PARALLÈLES — une traverse sciée d'aplomb au genou et
-     * au faîtage — donnent la même longueur partout. La gamme annonçait alors
-     * « coupes d'équerre » sur une pièce à scier à 84,3° aux deux bouts.
-     */
-    debit.push(`Longueur de coupe : ${mm(d.axe)} sur toutes les fibres — coupes biaises parallèles`);
-  } else {
-    /*
-     * ⚠ Sur une coupe biaise, c'est la fibre la PLUS LONGUE qu'on trace et qu'on
-     * scie ; la longueur à l'axe ne se mesure nulle part sur la pièce. Donner
-     * seulement celle-ci obligerait le débiteur à la reconstruire — et il se
-     * tromperait un jour sur deux.
-     */
-    debit.push(`Longueur à l’axe : ${mm(d.axe)} — à tracer : ${mm(d.maxi)} (fibre longue)`);
-    debit.push(`Fibre courte : ${mm(d.mini)}`);
-  }
-  if (a0 > 0.05) debit.push(`Coupe about origine : ${deg(90 - a0)} sur la scie`);
-  if (a1 > 0.05) debit.push(`Coupe about extrémité : ${deg(90 - a1)} sur la scie`);
+  const debit = [`${profil.id} — nuance ${m.grade} — ${e.quantite} pièce(s)`];
+  /*
+   * ⚠ La longueur d'une pointe à l'autre, la seule que donne un mètre. Celle de
+   * l'axe ne se mesure nulle part sur la pièce, et deux coupes PARALLÈLES cachent
+   * leur biais : une traverse sciée d'aplomb au genou et au faîtage a deux bords
+   * égaux de 9 809 mm, et en mesure pourtant 9 845.
+   */
+  const rives = phraseDesRives(l);
+  debit.push(`Longueur hors tout : ${mm(l.horsTout)}${rives ? ` — ${rives}` : ''}`);
+  const [c0, c1] = [phraseDeCoupe(m, 'start'), phraseDeCoupe(m, 'end')];
+  if (c0 === 'd’équerre' && c1 === c0) debit.push('Coupes d’équerre aux deux abouts');
+  else debit.push(`Coupe de l’about origine : ${c0}`, `Coupe de l’about extrémité : ${c1}`);
   /*
    * La fente qui reçoit le plat d'about se scie au débit, tube encore nu : une
    * fois l'autre about équipé, la pièce ne repasse plus sur la scie.
@@ -80,6 +77,22 @@ export function gammeDeFabrication(
         `largeur ${f.largeur} mm, dans le plan du plat d’attache`,
     );
   }
+  const surLaBarre = groupesDeTrous(m.holes.map((h) => h.d)).map(
+    ([diam, n]) => `${n} trou(s) Ø${diam} sur la barre — cotés sur la vue de l’élément`,
+  );
+  /*
+   * Un profil à froid ne passe ni à la scie, ni à la perceuse, ni chez le
+   * peintre : le profileur le livre fini. L'atelier le commande et le contrôle.
+   */
+  if (formeAFroid(profil)) {
+    pousser('COMMANDE AU PROFILEUR', [...debit, ...surLaBarre, 'Livré galvanisé, à longueur et percé : aucun traitement à l’atelier']);
+    pousser('CONTRÔLE À RÉCEPTION', [
+      `Longueur hors tout : ${mm(l.horsTout)}`,
+      ...(m.holes.length > 0 ? ['Entraxes de perçage et pinces'] : []),
+      'Galvanisation intacte, ailes non voilées par le transport',
+    ]);
+    return etapes;
+  }
   pousser('DÉBIT', debit);
 
   /*
@@ -89,9 +102,7 @@ export function gammeDeFabrication(
    * les platines hors gamme : une platine d'about porte huit trous Ø22 que rien
    * n'annonçait au poste de perçage, alors que la barre, elle, n'en a aucun.
    */
-  const percage = groupesDeTrous(m.holes.map((h) => h.d)).map(
-    ([diam, n]) => `${n} trou(s) Ø${diam} sur la barre — cotés sur la vue de l’élément`,
-  );
+  const percage = [...surLaBarre];
   for (const { pl, nombre } of tolesDistinctes(e)) {
     const parForme = new Map<string, number>();
     for (const h of pl.holes) parForme.set(designationDeTrou(h), (parForme.get(designationDeTrou(h)) ?? 0) + 1);
@@ -113,8 +124,8 @@ export function gammeDeFabrication(
     'GRUGEAGE',
     m.notches.map(
       (n) =>
-        `Entaille ${n.side === 'sup' ? 'semelle supérieure' : 'semelle inférieure'} : ` +
-        `de ${mm(n.s0)} à ${mm(n.s1)}, profondeur ${mm(n.depth)}${n.reason ? ` (${n.reason})` : ''}`,
+        `Entaille ${COTE_GRUGE[n.side]} : de ${mm(n.s0 - l.s0)} à ${mm(n.s1 - l.s0)} depuis l’about origine, ` +
+        `profondeur ${mm(n.depth)}${n.reason ? ` (${n.reason})` : ''}`,
     ),
   );
 
@@ -142,22 +153,16 @@ export function gammeDeFabrication(
   pousser('ASSEMBLAGE ET POINTAGE', assemblage);
 
   /* --- 5. Soudure --- */
-  const soudure: string[] = [];
-  const vues = new Set<string>();
-  for (const w of e.soudures) {
-    const t = designationSoudure(w);
-    if (vues.has(t)) continue;
-    vues.add(t);
-    soudure.push(t);
-  }
+  const soudure = cordonsDesPieces(e).map(phraseDesCordons);
   if (soudure.length > 0) {
+    if (e.soudures.some((w) => brins(w) === 2)) soudure.push(DES_DEUX_COTES);
     const metres = e.soudures.reduce((s, w) => s + longueurDeposee(w), 0) / 1000;
     soudure.push(`Longueur totale déposée : ${metres.toFixed(2).replace('.', ',')} m par pièce`);
   }
   pousser('SOUDURE', soudure);
 
   /* --- 6. Contrôle --- */
-  const controle = [`Longueur hors-tout : ${mm(d.maxi)}`];
+  const controle = [`Longueur hors tout : ${mm(l.horsTout)}`];
   if (m.holes.length > 0) controle.push('Entraxes de perçage et pinces');
   if (e.toles.length > 0) controle.push('Implantation et équerrage des tôles');
   if (e.pieces.length > 0) controle.push('Implantation des pièces soudées, en long et en travers');

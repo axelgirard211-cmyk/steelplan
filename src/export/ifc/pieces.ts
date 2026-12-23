@@ -100,22 +100,22 @@ export function corpsDeJarret(g: Geometrie, h: Haunch): Corps | null {
   const L = dot(sub(c.pointe, c.haut), ax);
   const bas = { s: dot(versBas, ax), d: dot(versBas, az) };
 
-  // Semelle : côté extérieur de l'hypoténuse, sur l'épaisseur tf.
-  const dir = { s: L - bas.s, d: -bas.d };
-  const n = Math.hypot(dir.s, dir.d) || 1;
-  const nx = { s: -dir.d / n, d: dir.s / n };
-  const ext = nx.d >= 0 ? nx : { s: -nx.s, d: -nx.d };
-  const e = profil.tf;
+  /*
+   * ⚠ La semelle est DANS le contour, contre l'hypoténuse : la hauteur au genou
+   * se mesure à sa face extérieure, comme sur les plans et dans la masse. Posée
+   * dehors, elle abaissait le jarret de l'épaisseur de sa semelle sous la platine.
+   * Ses deux abouts suivent la racine et le dessous de la traverse.
+   */
+  const hauteurDuTriangle = (L * bas.d) / (Math.hypot(L - bas.s, bas.d) || 1);
+  const k = 1 - Math.min(1, profil.tf / hauteurDuTriangle);
+  const basAme = { s: bas.s * k, d: bas.d * k };
+  const pointeAme = { s: L * k, d: 0 };
 
   // Repère : X le long de la traverse, Z selon l'épaisseur ; Y = Z × X = −az.
   const r: Repere = { o: c.haut, x: ax, z: ay };
   const plan = (pts: readonly { s: number; d: number }[]): Pt2[] => trigo(pts.map((p) => ({ y: p.s, z: -p.d })));
-  const ame = g.profil(`jarret-ame:${h.id}`, null, plan([{ s: 0, d: 0 }, bas, { s: L, d: 0 }]));
-  const semelle = g.profil(
-    `jarret-semelle:${h.id}`,
-    null,
-    plan([bas, { s: bas.s + ext.s * e, d: bas.d + ext.d * e }, { s: L + ext.s * e, d: ext.d * e }, { s: L, d: 0 }]),
-  );
+  const ame = g.profil(`jarret-ame:${h.id}`, null, plan([{ s: 0, d: 0 }, basAme, pointeAme]));
+  const semelle = g.profil(`jarret-semelle:${h.id}`, null, plan([bas, { s: L, d: 0 }, pointeAme, basAme]));
   return {
     repere: r,
     solides: [g.extrusion(ame, -profil.tw / 2, profil.tw), g.extrusion(semelle, -profil.b / 2, profil.b)],

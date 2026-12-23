@@ -6,12 +6,15 @@ import { DEFAULT_PROJECT } from '../../model/defaults';
 import { TEMPLATES } from '../../model/templates';
 import type { ProjectParams } from '../../model/project';
 import { deg2rad } from '../../math/tolerance';
-import type { DrawEntity } from '../scene';
+import { chaineDeCotes, coteLineaire, coteRepetee } from '../dimension';
+import { DrawScene, pt, type DrawEntity, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
 import { sheetDebit } from '../sheets/debit';
 import { sheetFacade, type Face } from '../sheets/facades';
 import { elementsAFabriquer } from '../sheets/element';
-import { sheetFabrication, sheetsTolesAPlat } from '../sheets/fabrication';
+import { sheetFabrication } from '../sheets/fabrication';
+import { sheetsTolesAPlat } from '../sheets/tolesAPlat';
+import { coinsDe } from './textesSuperposes';
 
 /**
  * LISIBILITÉ DE LA COTATION SUR LES PLANS D'ATELIER.
@@ -39,7 +42,7 @@ const CHASSE = 0.55;
 const TOLERANCE = 1.2;
 
 /** Un libellé de cote : nombre seul, cote répétée, angle, cote préfixée. */
-const EST_UNE_COTE = /^(mini |maxi )?[\d\s×.,°=-]+$/u;
+const EST_UNE_COTE = /^[\d\s×.,°=-]+$/u;
 
 interface Boite {
   readonly texte: string;
@@ -154,5 +157,66 @@ describe('cotation des planches d’atelier', () => {
         expect(recouvrements(s), `${t.id} — ${s.titre}`).toEqual([]);
       }
     }
+  });
+});
+
+describe('cote linéaire, quel que soit le sens où on la trace', () => {
+  /*
+   * ⚠ Une façade vue de l'autre côté se cote de droite à gauche. Le texte, ramené
+   * à l'endroit, passait alors SOUS le trait et se trouvait barré ; serrée, la
+   * cote s'écrivait sur la queue de sa flèche.
+   */
+  const o = pt(100, 100);
+  const sens: [string, number][] = [['à droite', 0], ['à gauche', 180], ['en haut', 90], ['en bas', -90], ['en biais', 35], ['en biais, à rebours', 215]];
+
+  /** Le point est-il dans le quadrilatère (convexe) du texte ? */
+  const dedans = (q: Pt, c: readonly Pt[]): boolean =>
+    c.every((a, i) => {
+      const b = c[(i + 1) % c.length] as Pt;
+      return (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x) > 0;
+    });
+
+  for (const [nom, angle] of sens) {
+    for (const [cas, l] of [['large', 60], ['serrée', 5]] as const) {
+      it(`${cas}, tracée ${nom} : aucun trait ne barre le nombre`, () => {
+        const s = new DrawScene();
+        const b = pt(o.x + l * Math.cos(deg2rad(angle)), o.y + l * Math.sin(deg2rad(angle)));
+        coteLineaire(s, o, b, 0, 1234, { attaches: false });
+        const texte = s.entities.find((e) => e.kind === 'texte') as Extract<DrawEntity, { kind: 'texte' }>;
+        const coins = coinsDe(texte);
+        for (const e of s.entities) {
+          if (e.kind !== 'ligne') continue;
+          for (let k = 0; k <= 200; k++) {
+            const q = pt(e.a.x + ((e.b.x - e.a.x) * k) / 200, e.a.y + ((e.b.y - e.a.y) * k) / 200);
+            expect(dedans(q, coins), `${q.x.toFixed(1)} ; ${q.y.toFixed(1)}`).toBe(false);
+          }
+        }
+      });
+    }
+  }
+});
+
+describe('cotes qui s’additionnent', () => {
+  const nombres = (s: DrawScene): string[] => s.entities.flatMap((e) => (e.kind === 'texte' ? [e.texte] : []));
+
+  it('une chaîne fait toujours son total, arrondis compris', () => {
+    // Pinces de 55,5 mm sur une platine de 700 : « 55 + 589 + 55 » faisait 699.
+    const s = new DrawScene();
+    chaineDeCotes(s, [0, 55.5, 644.5, 700].map((x) => pt(x, 0)), -10, [55.5, 589, 55.5], { decalageTotal: -20 });
+    const [a, b, c, total] = nombres(s).map(Number);
+    expect(total).toBe(700);
+    expect((a as number) + (b as number) + (c as number)).toBe(700);
+  });
+
+  it('des entraxes répétés ne disent jamais une égalité fausse', () => {
+    const repete = (n: number, e: number): string | undefined => {
+      const s = new DrawScene();
+      coteRepetee(s, pt(0, 0), pt(200, 0), 5, n, e);
+      return nombres(s)[0];
+    };
+    expect(repete(5, 122)).toBe('5 × 122 = 610');
+    // « 5 × 122 = 612 » : le lecteur qui refait le compte ne sait plus lequel croire.
+    expect(repete(5, 122.36)).toBe('5 × 122,4 = 612');
+    expect(repete(6, 6000)).toBe('6 × 6000 = 36000');
   });
 });

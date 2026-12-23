@@ -3,7 +3,7 @@ import { boltGrid, hole, pitchFor, type Hole } from '../../geometry/holes';
 import { fibreAbscissa, memberFrame, type Member } from '../../geometry/member';
 import { add, dot, normalize, scale, sub, v3, type Vec3 } from '../../math/vec3';
 import { sectionOutline, type Pt2 } from '../../geometry/section';
-import { holeDiameter, minEdgeDistance, type BoltSpec } from '../../model/connections';
+import { entraxeDesBoulons, holeDiameter, minEdgeDistance, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import { frameStations } from '../../model/grid';
 import type { Plate, PlateHole } from '../types';
@@ -37,7 +37,7 @@ export function eclisses(
   const bolt = sp.bolt;
   const dTrou = holeDiameter(bolt);
   const pince = Math.max(2 * dTrou, minEdgeDistance(bolt));
-  const pas = 3 * dTrou;
+  const pas = entraxeDesBoulons(bolt);
 
   // On repère les joints : deux tronçons de traverse qui se touchent bout à bout.
   const traverses = members.filter((m) => m.role === 'traverse');
@@ -64,7 +64,8 @@ export function eclisses(
       // Rangées réparties sur la hauteur d'âme utile, et DEUX files de boulons
       // de chaque côté du joint : une seule file ne transmettrait pas le moment.
       const hAme = profil.h - 2 * profil.tf;
-      const pitch = pitchFor(hAme, sp.rows, pince);
+      // Pair, pour que les rangées restent à des millimètres entiers de l'axe.
+      const pitch = 2 * Math.floor(pitchFor(hAme, sp.rows, pince) / 2);
       const rangees = boltGrid(sp.rows, 1, pitch, 0).map((g) => g.z);
       const distances = [pince, pince + pas]; // depuis le joint
 
@@ -81,7 +82,7 @@ export function eclisses(
 
       // Deux éclisses, une par face d'âme, à cheval sur le joint.
       const largeur = 2 * (pince + pas) + 2 * pince;
-      const hauteur = hAme - 4;
+      const hauteur = Math.floor(hAme - 4);
       const trousTole = rangees.flatMap((z) =>
         distances.flatMap((d) => [
           { at: { y: -d, z }, d: dTrou },
@@ -151,8 +152,8 @@ function fibreDeBoulonnage(profil: ReturnType<typeof getProfile>, bolt: BoltSpec
  */
 export function trusquinage(profil: { a: number; t: number; r: number }, bolt: BoltSpec): number {
   const cle = (0.75 * bolt.d) / Math.cos(Math.PI / 6);
-  const mini = profil.t + profil.r + cle;
-  const maxi = profil.a - minEdgeDistance(bolt);
+  const mini = Math.ceil(profil.t + profil.r + cle);
+  const maxi = Math.floor(profil.a - minEdgeDistance(bolt));
   const usuel = Math.round((0.55 * profil.a + 1) / 5) * 5;
   return Math.max(mini, Math.min(maxi, usuel));
 }
@@ -175,7 +176,7 @@ export function goussets(
   const bolt = gu.bolt;
   const dTrou = holeDiameter(bolt);
   const pince = Math.max(gu.edgeMargin, minEdgeDistance(bolt));
-  const entraxe = 3 * dTrou;
+  const entraxe = entraxeDesBoulons(bolt);
 
   const treillis = members.filter(
     (m) => m.role === 'montant' || m.role === 'diagonale',

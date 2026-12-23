@@ -3,7 +3,7 @@ import { buildProject } from '../../core/build/buildProject';
 import { runChecks } from '../../core/checks/index';
 import { DEFAULT_PROJECT } from '../../core/model/defaults';
 import type { ProjectParams } from '../../core/model/project';
-import { resumerVerifications } from '../useEtatDuProjet';
+import { resumerVerifications } from '../../core/checks/types';
 
 /**
  * ⚠ La pastille de l'onglet Vérifications et le Parcours ne comptaient que les

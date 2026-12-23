@@ -1,5 +1,5 @@
 import { trussDepthAtRidge } from '../../core/build/buildTruss';
-import type { RoofType, SlopeUnit } from '../../core/model/grid';
+import { dansLUnite, type RoofType, type SlopeUnit } from '../../core/model/grid';
 import type { TrussType } from '../../core/model/truss';
 import { useProjectStore } from '../../state/store';
 import {
@@ -11,6 +11,7 @@ import {
   FAMILLES_TREILLIS,
 } from '../champs';
 import { mm } from '../format';
+import { useMontre } from '../useMontre';
 
 /**
  * TRAME ET TYPE DE TOITURE.
@@ -29,6 +30,7 @@ const TYPES_TREILLIS: readonly (readonly [TrussType, string])[] = [
 export function StructureFiche(): JSX.Element {
   const project = useProjectStore((s) => s.project);
   const edit = useProjectStore((s) => s.edit);
+  const montre = useMontre();
   const g = project.grid;
   const t = project.truss;
   const treillis = t.enabled;
@@ -62,17 +64,28 @@ export function StructureFiche(): JSX.Element {
               ['pourcent', 'pourcent'],
               ['degres', 'degrés'],
             ]}
-            onChange={(v) => edit('Unité de pente', (d) => void (d.grid.slopeUnit = v))}
+            onChange={(v) =>
+              edit('Unité de pente', (d) => {
+                const { slope, slopeRight } = dansLUnite(d.grid, v);
+                d.grid.slopeUnit = v;
+                d.grid.slope = slope;
+                d.grid.slopeRight = slopeRight;
+              })
+            }
           />
         </dd>
-        <dt>Versants dissymétriques</dt>
-        <dd>
-          <Bascule
-            valeur={g.asymmetric}
-            onChange={(v) => edit('Versants dissymétriques', (d) => void (d.grid.asymmetric = v))}
-          />
-        </dd>
-        {g.asymmetric && (
+        {montre('grid.asymmetric') && (
+          <>
+            <dt>Versants dissymétriques</dt>
+            <dd>
+              <Bascule
+                valeur={g.asymmetric}
+                onChange={(v) => edit('Versants dissymétriques', (d) => void (d.grid.asymmetric = v))}
+              />
+            </dd>
+          </>
+        )}
+        {montre('grid.slopeRight') && (
           <>
             <dt>— pente du versant droit</dt>
             <dd>
@@ -128,16 +141,34 @@ export function StructureFiche(): JSX.Element {
                 onChange={(v) => edit('Hauteur de ferme', (d) => void (d.truss.heightAtSupport = v))}
               />
             </dd>
-            <dt>— hauteur au faîtage</dt>
-            <dd className="derive">{mm(trussDepthAtRidge(g, t))} mm</dd>
+            <dt>{g.roofType === 'monopente' ? '— hauteur côté haut' : '— hauteur au faîtage'}</dt>
+            {montre('truss.heightAtRidge') ? (
+              <dd>
+                <ChampNombre
+                  valeur={t.heightAtRidge}
+                  pas={50}
+                  min={100}
+                  unite="mm"
+                  onChange={(v) => edit('Hauteur de ferme au faîtage', (d) => void (d.truss.heightAtRidge = v))}
+                />
+              </dd>
+            ) : (
+              <dd className="derive">{mm(trussDepthAtRidge(g, t))} mm</dd>
+            )}
             <dt>— entrait droit</dt>
             <dd>
               <Bascule
                 valeur={t.straightTie}
-                onChange={(v) => edit('Entrait', (d) => void (d.truss.straightTie = v))}
+                onChange={(v) =>
+                  edit('Entrait', (d) => {
+                    // La hauteur devient réglable : elle part de celle qu'on lisait.
+                    if (!v) d.truss.heightAtRidge = Math.round(trussDepthAtRidge(g, t));
+                    d.truss.straightTie = v;
+                  })
+                }
               />
             </dd>
-            {t.type === 'warren' && (
+            {montre('truss.warrenWithPosts') && (
               <>
                 <dt>— avec montants</dt>
                 <dd>

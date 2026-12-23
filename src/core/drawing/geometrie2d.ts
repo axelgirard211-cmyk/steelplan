@@ -1,3 +1,4 @@
+import { largeurTexte } from './metriques';
 import type { EntiteDessin } from './retouches';
 import { pt, type Bbox, type DrawEntity, type Pt } from './scene';
 
@@ -114,12 +115,9 @@ export function transformer(e: EntiteDessin, t: Affine): EntiteDessin {
 /* Emprise et désignation                                              */
 /* ------------------------------------------------------------------ */
 
-/** Largeur moyenne d'un caractère, en fraction de la hauteur de texte. */
-const LARGEUR_CARACTERE = 0.62;
-
-/** Les quatre coins d'un texte sur le papier. */
+/** Les quatre coins d'un texte sur le papier, de sa ligne de base au sommet de ses capitales. */
 export function coinsDuTexte(e: Extract<DrawEntity, { kind: 'texte' }>): Pt[] {
-  const l = e.texte.length * LARGEUR_CARACTERE * e.hauteur;
+  const l = largeurTexte(e.texte, e.hauteur, e.gras);
   const h = e.hauteur;
   const x0 = e.ancrage === 'gauche' ? 0 : e.ancrage === 'centre' ? -l / 2 : -l;
   const y0 = e.ligneDeBase === 'bas' ? 0 : e.ligneDeBase === 'milieu' ? -h / 2 : -h;
@@ -183,7 +181,7 @@ function segmentsDe(l: readonly Pt[], fermee: boolean): [Pt, Pt][] {
   return out;
 }
 
-function dansLePolygone(p: Pt, poly: readonly Pt[]): boolean {
+export function dansLePolygone(p: Pt, poly: readonly Pt[]): boolean {
   let dedans = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const a = poly[i] as Pt;

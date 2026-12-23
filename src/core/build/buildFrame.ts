@@ -3,9 +3,10 @@ import { miterCut, squareCut, type CutPlane, type Member } from '../geometry/mem
 import { frameStations, leftSlopeRad, rafterLength, ridgeHeight, ridgeY } from '../model/grid';
 import type { ProjectParams } from '../model/project';
 import { add, cross, dot, normalize, scale, sub, v3, EX, EY, type Vec3 } from '../math/vec3';
-import { consoleDeDebord, debordStructurel, genou, pointDeRive } from './genou';
+import { consoleDeDebord, genou, pointDeRive } from './genou';
 import { tieLevel, tieZ } from './buildTruss';
 import { sousLEntrait } from './connections/platines';
+import { riveDeToiture } from './secondaire/pannes';
 import type { Haunch } from './types';
 
 /**
@@ -298,24 +299,7 @@ function monopente(
   // Le débord n'existe qu'à l'égout, côté bas : c'est là que la panne de rive est posée.
   poserConsole(members, p, i, file, 'G', genouG, rampant, profilPoteau, profilTraverse);
 
-  members.push({
-    id: `${i}-TR`,
-    role: 'traverse',
-    profileId: profilTraverse,
-    grade: f.grade,
-    start: genouG,
-    end: genouD,
-    up: upRampant(rampant),
-    mirrored: false,
-    holes: [],
-    notches: [],
-    porteur: null,
-    cutStart: kneeG.coupeTraverse,
-    cutEnd: kneeD.coupeTraverse,
-    mark: '',
-    assemblage: '',
-    position: `${file} — versant`,
-  });
+  pousserTraverse(members, p, `${i}-TR`, profilTraverse, genouG, genouD, upRampant(rampant), kneeG.coupeTraverse, kneeD.coupeTraverse, `${file} — versant`);
 
   if (f.haunch.enabled) {
     const h = getProfile(profilTraverse).h;
@@ -343,7 +327,7 @@ function poserConsole(
   profilPoteau: string,
   profilTraverse: string,
 ): void {
-  const debord = debordStructurel(p);
+  const debord = riveDeToiture(p).porteur;
   if (debord <= 0) return;
   const rive = pointDeRive(travail, versLeFaitage, debord);
   const versRive = normalize(sub(rive, travail));
