@@ -3,11 +3,11 @@ import { contourDeTrou, designationDeTrou } from '../../geometry/holes';
 import type { Pt2 } from '../../geometry/section';
 import { chaineDeCotes, coteLineaire, coteRepetee } from '../dimension';
 import { etaler } from '../encombrement';
+import { largeurTexte } from '../metriques';
 import { choisirEchelle } from '../scale';
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import { appliquer, cadrer } from '../view';
 import { marquerAxe } from './debit';
-import { LARGEUR_CARACTERE } from './note';
 import { cotesCumulees } from '../barre/cotes';
 import { ECART_LISIBLE } from '../barre/axial';
 
@@ -120,7 +120,7 @@ export function dessinerToleAPlat(s: DrawScene, pl: Plate, nombre: number, zone:
     ...(trous.length > 0 ? [`${pl.holes.length} × ${trous.join(' / ')}`] : []),
   ];
   for (const [i, l] of lignes.entries()) {
-    const hauteur = Math.max(1.4, Math.min(TEXTE, largeurVue / (l.length * LARGEUR_CARACTERE)));
+    const hauteur = Math.max(1.4, Math.min(TEXTE, (TEXTE * largeurVue) / largeurTexte(l, TEXTE, i === 0)));
     s.texte(pt((zone.min.x + zone.max.x) / 2, zone.min.y - 1 - i * (TEXTE + 0.8)), l, {
       hauteur,
       gras: i === 0,

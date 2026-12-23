@@ -6,6 +6,7 @@ import { dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '
 import { SANS_ECHELLE } from '../scale';
 import { DrawScene, pt, type Bbox } from '../scene';
 import type { Sheet } from '../sheet';
+import { dessinerCordons } from './cordons';
 import { dessinerCoupe, planDeVues } from './coupes';
 import { dessinerVue3D } from './vue3d';
 import { encombrementTole, type ElementFabrication } from './element';
@@ -30,7 +31,7 @@ import { dessinerToleAPlat, largeurNecessaire } from './toleAPlat';
  *  - un TRAIT DE COUPE à chaque pièce soudée, et la COUPE correspondante en bas
  *    de planche, à grande échelle : profil tranché, pièce à sa place, cotes
  *    depuis sa ligne de trace, symbole de soudure au joint ;
- *  - la NOMENCLATURE et les NOTES — tolérances, soudage, traitement.
+ *  - la NOMENCLATURE, les SOUDURES pièce par pièce, et les NOTES.
  *
  * Les tôles à plat ont leurs planches de découpe ; la gamme a sa fiche. Chacune
  * à sa place, et la vue de l'élément a toute la sienne.
@@ -98,7 +99,8 @@ export function sheetFabrication(e: ElementFabrication, opts: FabricationOptions
   );
 
   const bas = dessinerNomenclature(s, e, { min: pt(xTexte, fenetre.min.y), max: fenetre.max });
-  const sousNotes = dessinerNotes(s, e, opts.finition, { min: pt(xTexte, fenetre.min.y), max: pt(fenetre.max.x, bas - 4) });
+  const sousCordons = dessinerCordons(s, e, { min: pt(xTexte, fenetre.min.y), max: pt(fenetre.max.x, bas - 3) });
+  const sousNotes = dessinerNotes(s, e, opts.finition, { min: pt(xTexte, fenetre.min.y), max: pt(fenetre.max.x, sousCordons - 3) });
   // Sous les notes, la pièce en 3D : pour la reconnaître, pas pour la mesurer.
   if (sousNotes - fenetre.min.y >= 45) {
     dessinerVue3D(s, e, { min: pt(xTexte, fenetre.min.y + 2), max: pt(fenetre.max.x, sousNotes - 2) }, raccourci);
