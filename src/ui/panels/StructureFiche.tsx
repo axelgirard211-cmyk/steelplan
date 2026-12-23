@@ -1,5 +1,5 @@
 import { trussDepthAtRidge } from '../../core/build/buildTruss';
-import type { RoofType, SlopeUnit } from '../../core/model/grid';
+import { dansLUnite, type RoofType, type SlopeUnit } from '../../core/model/grid';
 import type { TrussType } from '../../core/model/truss';
 import { useProjectStore } from '../../state/store';
 import {
@@ -64,7 +64,14 @@ export function StructureFiche(): JSX.Element {
               ['pourcent', 'pourcent'],
               ['degres', 'degrés'],
             ]}
-            onChange={(v) => edit('Unité de pente', (d) => void (d.grid.slopeUnit = v))}
+            onChange={(v) =>
+              edit('Unité de pente', (d) => {
+                const { slope, slopeRight } = dansLUnite(d.grid, v);
+                d.grid.slopeUnit = v;
+                d.grid.slope = slope;
+                d.grid.slopeRight = slopeRight;
+              })
+            }
           />
         </dd>
         {montre('grid.asymmetric') && (

@@ -1,4 +1,4 @@
-import { deg2rad } from '../math/tolerance';
+import { deg2rad, rad2deg } from '../math/tolerance';
 
 /** Type de toiture. */
 export type RoofType = 'bipente' | 'monopente';
@@ -34,6 +34,23 @@ export interface GridParams {
 /** Pente exprimée en radians, quelle que soit l'unité de saisie. */
 export function slopeAngle(unit: SlopeUnit, value: number): number {
   return unit === 'degres' ? deg2rad(value) : Math.atan(value / 100);
+}
+
+/**
+ * La même toiture, ses pentes écrites dans l'autre unité.
+ *
+ * ⚠ Seule l'unité changeait : 10 % devenaient 10 degrés, et le bâtiment avec eux. Chaque pente
+ * s'écrit avec le moins de décimales qui la redonnent au dixième de millimètre près sur dix mètres.
+ */
+export function dansLUnite(g: GridParams, unite: SlopeUnit): GridParams {
+  if (g.slopeUnit === unite) return g;
+  const convertir = (v: number): number => {
+    const angle = slopeAngle(g.slopeUnit, v);
+    const exacte = unite === 'degres' ? rad2deg(angle) : 100 * Math.tan(angle);
+    const essais = [0, 1, 2, 3].map((n) => Number(exacte.toFixed(n)));
+    return essais.find((x) => Math.abs(slopeAngle(unite, x) - angle) < 1e-5) ?? exacte;
+  };
+  return { ...g, slopeUnit: unite, slope: convertir(g.slope), slopeRight: convertir(g.slopeRight) };
 }
 
 /** Pente du versant gauche (rad). */
