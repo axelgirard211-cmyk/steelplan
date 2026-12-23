@@ -424,6 +424,20 @@ describe('poignées', () => {
     const [suivi] = e.s.selection();
     proche(sub(boulonsDe(e.m()).get(suivi as string)?.at as Vec3, p.p), v3(4, 0, 0), 0.2);
   });
+
+  it('ne le tire pas hors des pièces qu’il serre, et prévient s’il en entame le bord', () => {
+    const e = essai();
+    const id = [...boulonsDe(e.m())].find(([, x]) => x.pieces.includes('2-PG-PLA'))?.[0] as string;
+    e.s.choisir([id]);
+    const avant = e.depot.projet();
+    prendre(e, (x) => x.sorte === 'entier');
+    e.tape('@400,0,0');
+    expect(e.depot.projet()).toBe(avant);
+    expect(e.journal()).toMatch(/refusé\. Le trou sortirait du métal de P[A-Z]*\d/);
+    e.s.executer('Changer le perçage', (p, m) => changerTout(p, m, [id], { percage: 90 }));
+    expect(e.depot.projet()).not.toBe(avant);
+    expect(e.journal()).toMatch(/⚠ Un trou entame un bord de la pièce/);
+  });
 });
 
 it('le projet de départ n’est jamais touché', () => {

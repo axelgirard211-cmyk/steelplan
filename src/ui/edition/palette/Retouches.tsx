@@ -3,7 +3,7 @@ import type { Constat, StructuralModel } from '../../../core/build/types';
 import type { Retouche } from '../../../core/edition3d/carnet';
 import { effacerTout } from '../../../core/edition3d/ensemble';
 import { rendreAuGenerateur } from '../../../core/edition3d/effacer';
-import { inventaire, nettoyer, type Article, type Changement } from '../../../core/edition3d/inventaire';
+import { inventaire, nettoyer, sansObjet, type Article, type Changement } from '../../../core/edition3d/inventaire';
 import { lexique } from '../../../core/edition3d/lexique';
 import { SANS_RETOUCHE_3D } from '../../../core/model/retouches3d';
 import type { ProjectParams } from '../../../core/model/project';
@@ -50,7 +50,6 @@ export function Retouches({ session, m, articles }: { session: Session; m: Struc
     session.choisir(ids);
     vueDuProjet.cadrer(ids);
   };
-  const sansObjet = m.constats.some((c) => c.nature === 'orpheline');
 
   return (
     <>
@@ -74,7 +73,7 @@ export function Retouches({ session, m, articles }: { session: Session; m: Struc
               );
             })}
           </ul>
-          {sansObjet && (
+          {m.constats.some(sansObjet) && (
             <button type="button" className="plat" onClick={() => faire('Retirer les retouches sans objet', nettoyer)}>
               Retirer les retouches sans objet
             </button>

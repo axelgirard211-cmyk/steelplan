@@ -1,6 +1,7 @@
 import { getProfile } from '../../catalog/index';
 import { EN_ATTENTE, hole, type Hole } from '../../geometry/holes';
 import { memberFrame, sectionPointAt, type Member, type MemberFrame } from '../../geometry/member';
+import { dansSaParoi } from '../../geometry/parois';
 import { add, dot, scale, sub, type Vec3 } from '../../math/vec3';
 import { entraxeDesBoulons, holeDiameter, minEdgeDistance, rayonDeRondelle, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
@@ -45,26 +46,28 @@ export function attachesDeLisses(
     if (ailes.length === 0) continue;
     const f = memberFrame(li);
     const l = Math.hypot(li.end.x - li.start.x, li.end.y - li.start.y, li.end.z - li.start.z);
+    // Aile de la lisse tournée vers l'appui : celle des deux qui en est la plus proche.
+    const aileVers = (appui: Member): AileBoulonnee => {
+      const eloignement = (a: AileBoulonnee): number => horizontale(sectionPointAt(f, li.start, 0, { y: 0, z: a.z }), appui.start);
+      return [...ailes].sort((a, b) => eloignement(a) - eloignement(b))[0] as AileBoulonnee;
+    };
 
     for (const { extremite, s0, sens } of abouts(p, li, f, l, pr.h, appuis)) {
       /*
        * L'appui à cet about : un poteau ou un potelet dont l'axe vertical est au
        * droit de l'about, et qui monte jusqu'à elle — ou, aux angles de pignon,
-       * l'équerre qui y est posée.
+       * l'équerre qui y est posée. Sciée en deux à la main, c'est la moitié que
+       * rencontrent les boulons.
        */
-      const equerre = equerres.find(
-        (e) => Math.abs(e.start.z - extremite.z) < 400 && horizontale(e.start, extremite) < 260,
-      );
+      const equerresAuDroit = equerres.filter((e) => Math.abs(e.start.z - extremite.z) < 400 && horizontale(e.start, extremite) < 260);
+      const equerre = equerresAuDroit.find((e) => aileVers(e).ys.every((y) => auNiveauDe(e, sectionPointAt(f, extremite, 0, { y, z: 0 }), 0))) ?? equerresAuDroit[0];
       const auDroit = appuis.filter(
         (a) => Math.abs(dot(sub(a.start, extremite), f.ax)) < 1 && horizontale(a.start, extremite) < getProfile(a.profileId).h / 2 + pr.h + 1,
       );
       // Un poteau coupé en deux à la main : la moitié qui est en face, avant celle dont le bout n'est pas loin.
       const support = equerre ?? auDroit.find((a) => auNiveauDe(a, extremite, 0)) ?? auDroit.find((a) => auNiveauDe(a, extremite));
       if (!support) continue;
-
-      // Aile de la lisse tournée vers l'appui : celle des deux qui en est la plus proche.
-      const eloignement = (a: AileBoulonnee): number => horizontale(sectionPointAt(f, li.start, 0, { y: 0, z: a.z }), support.start);
-      const aile = [...ailes].sort((a, b) => eloignement(a) - eloignement(b))[0] as AileBoulonnee;
+      const aile = aileVers(support);
 
       // Abscisses des boulons depuis l'about : sur l'équerre, dans le plat de son
       // aile ; sur un poteau ou un potelet, autant que la demi-largeur en loge.
@@ -82,7 +85,7 @@ export function attachesDeLisses(
         // L'axe de perçage est la normale à la face de contact : l'axe z de la
         // lisse, qui est selon y ou z dans le repère de l'appui.
         const through: 'y' | 'z' = Math.abs(dot(f.az, fs.az)) > 0.9 ? 'z' : 'y';
-        const at = { y: dot(d, fs.ay), z: dot(d, fs.az) };
+        const at = dansSaParoi(getProfile(support.profileId), { at: { y: dot(d, fs.ay), z: dot(d, fs.az) }, through });
         // La semelle percée est celle du côté de la lisse : celle du dessous
         // quand la lisse s'attache sous l'axe — l'étiquette suivait la règle
         // « toujours dessus » et mentait pour un poteau sur deux.

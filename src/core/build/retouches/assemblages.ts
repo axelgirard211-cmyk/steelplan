@@ -4,6 +4,7 @@ import type { DrilledPart, Hole } from '../../geometry/holes';
 import { fibreAbscissa, memberFrame, sectionPointAt, type Member } from '../../geometry/member';
 import type { Weld } from '../../geometry/weld';
 import { weld } from '../../geometry/weld';
+import { dansSaParoi } from '../../geometry/parois';
 import { add, distance, dot, normalize, scale, sub, type Vec3 } from '../../math/vec3';
 import type { ProjectParams } from '../../model/project';
 import { A_LA_MAIN, estAjoutee, placeDansLaTole, placeDuTrou, PREFIXE, type RetoucheDePercages, type RetoucheDeTole, type ToleLibre, type TrouDeBarre } from '../../model/retouches3d';
@@ -11,6 +12,7 @@ import { boutDuCote } from '../connections/appuis';
 import { enLAir } from '../connections/enLAir';
 import { longueurAxe, plateFrame } from '../connections/geom';
 import type { Constat, Haunch, Plate, PlateHole } from '../types';
+import { retirerLesTrousPerdus } from './trousPerdus';
 
 /**
  * TÔLES, TROUS ET CORDONS CHANGÉS À LA MAIN, une fois les assemblages posés.
@@ -89,7 +91,8 @@ export function retoucherLesToles(
     const l = longueurAxe(m);
     holes.set(id, percer(id, holes.get(id) ?? [], t, (h) => placeDuTrou(h, l), (x) => trouAjoute(m, x), constats, 'cette barre'));
   }
-  return { plates: out, constats };
+  const perces = retirerLesTrousPerdus(p, members, out, holes);
+  return { plates: perces.plates, constats: [...constats, ...perces.constats] };
 }
 
 /** Les tôles de la main qui ne touchent plus la barre où elles sont soudées : le dire, avant que l'atelier ne le découvre. */
@@ -261,13 +264,15 @@ export function toleAjoutee(t: ToleLibre, porteur: Member | undefined): Plate {
 /* Trous                                                               */
 /* ------------------------------------------------------------------ */
 
-function trouAjoute(m: Member, t: TrouDeBarre): Hole {
+/** Un trou percé à la main, tel qu'il se place dans cette barre. ⚠ Si elle a changé de profil depuis, il reste dans sa semelle. */
+export function trouAjoute(m: Member, t: TrouDeBarre): Hole {
+  const profil = getProfile(m.profileId);
   return {
     s: t.depuis === 'fin' ? longueurAxe(m) - t.s : t.s,
-    at: t.at,
+    at: dansSaParoi(profil, t),
     d: t.d,
     through: t.through,
-    part: paroiPercee(getProfile(m.profileId), t),
+    part: paroiPercee(profil, t),
     from: A_LA_MAIN,
   };
 }

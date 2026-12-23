@@ -11,7 +11,7 @@ import { piece } from '../../build/retouches/__tests__/outils';
 import type { StructuralModel } from '../../build/types';
 import type { Retouche } from '../carnet';
 import type { Creation } from '../recopie';
-import { percer, reprendreTrous, trousDe, trousDuBoulon } from '../percer';
+import { percer, RefusDePercage, reprendreTrous, trousDe, trousDuBoulon } from '../percer';
 import { changer } from '../proprietes';
 import { contourImpossible, redessiner, rogner, sommetsDe, tracerBarre, tracerCordon, tracerTole } from '../tracer';
 
@@ -103,6 +103,36 @@ describe('reprendre un boulon', () => {
     const n = buildProject(avec(D, reprendreTrous(D, M, trous, { d: 26 })));
     expect(boulons(n)).toBe(boulons(M));
     expect(listerBoulons(n.members, n.plates).filter((b) => b.d === 26).length).toBe(1);
+  });
+});
+
+describe('un trou ne quitte pas le métal de sa pièce', () => {
+  const refus = (piece: string, k: number, pas: Vec3): string => {
+    const h = trousDe(D, M, piece)[k];
+    if (!h) throw new Error(`${piece} n’a pas ce trou`);
+    try {
+      reprendreTrous(D, M, [h], { pas });
+      return 'fait';
+    } catch (e) {
+      return e instanceof RefusDePercage ? e.message : 'autre erreur';
+    }
+  };
+
+  it('ni par le côté d’une semelle, ni par le bout d’une barre, ni par le bord d’une tôle', () => {
+    const [po, pl] = [piece(M.members, '2-PG'), piece(M.plates, '2-PG-PLA')];
+    const { ax, ay } = memberFrame(po);
+    expect([15, -15].map((x) => refus('2-PG', 0, scale(ay, x)))).toContain('fait');
+    expect(refus('2-PG', 0, scale(ay, 300))).toBe(`Le trou sortirait du métal de ${po.mark}.`);
+    expect(refus('2-PG', 0, scale(ax, -20000))).toBe(`Le trou sortirait du métal de ${po.mark}.`);
+    expect(refus('2-PG-PLA', 0, scale(plateFrame(pl).u, 900))).toBe(`Le trou sortirait du métal de ${pl.mark}.`);
+  });
+
+  it('et ne se perce pas au-delà d’un about scié à la main', () => {
+    const p: ProjectParams = { ...D, freeMembers: [{ id: 'L1', profile: 'IPE 200', grade: 'S275', start: v3(0, -8000, 0), end: v3(4000, -8000, 0), rotation: 0, label: '', coupeFin: { retrait: 600, normale: v3(1, 0, 0) } }] };
+    const m = buildProject(p);
+    const b = piece(m.members, 'LIBRE-L1');
+    const sur = (s: number): boolean => percer(p, m, add(add(b.start, scale(memberFrame(b).ax, s)), scale(memberFrame(b).ay, 2.8)), memberFrame(b).ay, 18) !== null;
+    expect([sur(3300), sur(3500)]).toEqual([true, false]);
   });
 });
 

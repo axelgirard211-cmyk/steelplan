@@ -33,7 +33,8 @@ describe('couper', () => {
       // Une barre de treillis coupée reçoit un gousset : c'est ce qu'on attend d'elle, et c'est une tôle de plus.
       if (vus.has(b.role) || ['console', 'membrure-inf', 'membrure-sup', 'montant', 'diagonale'].includes(b.role)) continue;
       vus.add(b.role);
-      const r = reussi(couper(p, m, b.id, longueurAxe(b) * 0.45));
+      // Au milieu d'une équerre de lisse, la scie passerait dans ses deux trous.
+      const r = reussi(couper(p, m, b.id, longueurAxe(b) * (b.role === 'equerre' ? 0.25 : 0.45)));
       const n = buildProject(avec(p, r));
       expect(n.members.length, b.id).toBe(m.members.length + 1);
       for (const k of ['haunchCount', 'plateCount', 'boltCount'] as const) expect(n.stats[k], `${b.id} ${k}`).toBe(m.stats[k]);

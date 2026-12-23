@@ -3,9 +3,10 @@ import type { ProjectParams } from '../model/project';
 import { estAjoutee, FAMILLES_AJOUTEES, FAMILLES_DE_FICHES, placeDansLaTole, placeDuTrou, PREFIXE, SANS_RETOUCHE_3D } from '../model/retouches3d';
 import { longueurAxe } from '../build/connections/geom';
 import { buildProject } from '../build/buildProject';
-import type { PlateKind, StructuralModel } from '../build/types';
+import { trouAjoute } from '../build/retouches/assemblages';
+import type { Constat, PlateKind, StructuralModel } from '../build/types';
 import { Carnet, type Retouche } from './carnet';
-import { lexique } from './lexique';
+import { lexique, type Lexique } from './lexique';
 
 /**
  * INVENTAIRE DE CE QUI A ÉTÉ FAIT À LA MAIN : pièces ajoutées, changées, effacées.
@@ -111,15 +112,20 @@ export const genreDe =
     return lx.cordons.has(id) ? { sorte: 'cordon' } : null;
   };
 
+/** Une retouche dont le modèle n'a rien pu faire : sa pièce n'y est plus, ou le métal que son trou perçait. */
+export const sansObjet = (c: Constat): boolean => c.nature === 'orpheline' || c.nature === 'hors-du-metal';
+
 /**
  * Le projet, sans les retouches qui n'ont plus d'objet : une travée retirée a emporté
  * la panne qu'elles changeaient, un assemblage recalculé n'a plus le trou qu'elles
- * rebouchaient.
+ * rebouchaient, une barre raccourcie n'a plus le métal qu'elles perçaient.
  */
 export function nettoyer(p: ProjectParams, m: StructuralModel): Retouche {
   const c = new Carnet(p);
   const lx = lexique(m);
-  const orphelines = new Set(m.constats.filter((x) => x.nature === 'orpheline').map((x) => x.piece));
+  const de = (nature: Constat['nature']): Set<string> => new Set(m.constats.filter((x) => x.nature === nature).map((x) => x.piece));
+  for (const id of de('hors-du-metal')) sansTrousPerdus(c, lx, id);
+  const orphelines = de('orpheline');
   const aTrier: string[] = [];
   for (const id of orphelines) {
     if (estAjoutee(id)) for (const l of [c.barres, c.toles, c.jarrets, c.soudures]) l.retirer(id);
@@ -143,4 +149,20 @@ export function nettoyer(p: ProjectParams, m: StructuralModel): Retouche {
     }
   }
   return c.rendre();
+}
+
+/** Des trous percés à la main, ne garde que ceux que la pièce porte. */
+function sansTrousPerdus(c: Carnet, lx: Lexique, id: string): void {
+  const [b, pl] = [lx.barres.get(id), lx.toles.get(id)];
+  if (b) {
+    const l = longueurAxe(b);
+    const places = new Set(b.holes.map((h) => placeDuTrou(h, l)));
+    c.completer('trousDeBarre', id, { ajoutes: (c.lire('trousDeBarre', id)?.ajoutes ?? []).filter((t) => places.has(placeDuTrou(trouAjoute(b, t), l))) });
+  }
+  if (pl) {
+    const places = new Set(pl.holes.map(placeDansLaTole));
+    const libre = c.toles.lire(id);
+    if (libre) c.toles.poser(id, { ...libre, trous: libre.trous.filter((t) => places.has(placeDansLaTole(t))) });
+    else c.completer('trousDeTole', id, { ajoutes: (c.lire('trousDeTole', id)?.ajoutes ?? []).filter((t) => places.has(placeDansLaTole(t))) });
+  }
 }

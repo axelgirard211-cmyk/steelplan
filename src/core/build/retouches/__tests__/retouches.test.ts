@@ -186,7 +186,7 @@ describe('tôles changées à la main', () => {
   });
 
   it('changent de nuance et de contour sans toucher au reste', () => {
-    const contour = [v3(0, -200, -200), v3(0, 200, -200), v3(0, 200, 300), v3(0, -200, 300)].map((q) => ({ y: q.y, z: q.z }));
+    const contour = [v3(0, -200, -280), v3(0, 200, -280), v3(0, 200, 300), v3(0, -200, 300)].map((q) => ({ y: q.y, z: q.z }));
     const m = retoucher(D, { toles: { '2-PG-PLP': { nuance: 'S355', contour } } });
     const pl = piece(m.plates, '2-PG-PLP');
     expect(pl.grade).toBe('S355');

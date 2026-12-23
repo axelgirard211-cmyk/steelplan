@@ -1,13 +1,15 @@
 import { getProfile } from '../catalog/index';
 import type { Hole } from '../geometry/holes';
 import { memberFrame, sectionPointAt, type Member } from '../geometry/member';
+import { paroisTraversees } from '../geometry/parois';
 import { contient } from '../geometry/polygone';
-import { sectionOutline, type Pt2 } from '../geometry/section';
 import { add, dot, length, normalize, scale, sub, type Vec3 } from '../math/vec3';
 import type { ProjectParams } from '../model/project';
 import { A_LA_MAIN, estAjoutee, placeDansLaTole, placeDuTrou, type TrouDeBarre, type TrouDeTole } from '../model/retouches3d';
 import type { BoltPlacement } from '../build/bolts';
 import { longueurAxe, plateFrame } from '../build/connections/geom';
+import { perceLaBarre, perceLaTole } from '../build/connections/matiere';
+import { trouAjoute } from '../build/retouches/assemblages';
 import type { Plate, StructuralModel } from '../build/types';
 import { Carnet, micron, type Retouche } from './carnet';
 import { trouDeLaMain } from './recopie';
@@ -43,8 +45,6 @@ interface Paroi {
 
 /** Deux pièces à moins de cela sont serrées l'une contre l'autre (mm). */
 const CONTACT = 2;
-/** Plus épais, le foret ne traverse pas une paroi : il part dans la longueur de l'âme (mm). */
-const PAROI_MAXI = 80;
 
 export function percer(p: ProjectParams, m: StructuralModel, point: Vec3, axe: Vec3, d: number, dans?: ReadonlySet<string>): Percage | null {
   const n = normalize(axe);
@@ -72,15 +72,14 @@ function paroisDeBarre(c: Carnet, b: Member, point: Vec3, n: Vec3, d: number): P
   const q = sub(point, b.start);
   const l = longueurAxe(b);
   const s = dot(q, f.ax);
-  if (s < 0 || s > l) return [];
   const [y, z] = [dot(q, f.ay), dot(q, f.az)];
   const sens = dot(n, through === 'z' ? f.az : f.ay) > 0 ? 1 : -1;
   const [fixe, ici] = through === 'z' ? [y, z] : [z, y];
-  return coupes(getProfile(b.profileId), through, fixe).flatMap(([lo, hi]): Paroi[] => {
-    if (hi - lo > PAROI_MAXI) return [];
+  return paroisTraversees(getProfile(b.profileId), through, fixe).flatMap(([lo, hi]): Paroi[] => {
     const bornes = [(lo - ici) * sens, (hi - ici) * sens];
     const milieu = (lo + hi) / 2;
     const h = { s, at: through === 'z' ? { y, z: milieu } : { y: milieu, z }, d, through } as const;
+    if (!perceLaBarre(b, h)) return [];
     return [
       {
         de: Math.min(...bornes),
@@ -124,29 +123,15 @@ function ajouterDansLaTole(c: Carnet, id: string, t: TrouDeTole): void {
   c.poser('trousDeTole', id, { rebouches: r.rebouches, ajoutes: [...r.ajoutes, t] });
 }
 
-/** Matière que rencontre une droite de la section : à `fixe` en largeur si l'on perce selon la hauteur, et l'inverse. */
-export function coupes(profil: ReturnType<typeof getProfile>, through: 'y' | 'z', fixe: number): [number, number][] {
-  const sec = sectionOutline(profil, 4);
-  const x: number[] = [];
-  for (const poly of [sec.outer, ...sec.holes]) {
-    for (let i = 0; i < poly.length; i++) {
-      const [a, b] = [poly[i] as Pt2, poly[(i + 1) % poly.length] as Pt2];
-      const [fa, fb, la, lb] = through === 'z' ? [a.y, b.y, a.z, b.z] : [a.z, b.z, a.y, b.y];
-      if (fa > fixe !== fb > fixe) x.push(la + ((lb - la) * (fixe - fa)) / (fb - fa));
-    }
-  }
-  x.sort((a, b) => a - b);
-  const out: [number, number][] = [];
-  for (let i = 0; i + 1 < x.length; i += 2) out.push([x[i] as number, x[i + 1] as number]);
-  return out;
-}
-
 /* ------------------------------------------------------------------ */
 /* Reprendre des trous                                                 */
 /* ------------------------------------------------------------------ */
 
-/** Ce que l'on fait d'un trou : le déplacer, changer son diamètre, ou le reboucher. */
+/** Ce que l'on fait d'un trou : le déplacer, changer son diamètre, ou le reboucher. Hors de sa pièce, le déplacement est refusé. */
 export type Reprise = { readonly pas?: Vec3; readonly d?: number } | 'reboucher';
+
+/** Le trou n'aurait plus rien à percer : la commande n'écrit rien, et dit de quelle pièce il sortirait. */
+export class RefusDePercage extends Error {}
 
 export function reprendreTrous(p: ProjectParams, m: StructuralModel, trous: Iterable<TrouDesigne>, quoi: Reprise): Retouche {
   const c = new Carnet(p);
@@ -168,9 +153,14 @@ function reprendreEnBarre(c: Carnet, b: Member, place: string, quoi: Reprise): v
   const r = c.lire('trousDeBarre', b.id) ?? { rebouches: [], ajoutes: [] };
   const deLaMain = h.from === A_LA_MAIN;
   // Un trou de la main se reprend dans sa ligne ; un trou du générateur se rebouche, et se reperce ailleurs.
-  const ajoutes = deLaMain ? r.ajoutes.filter((t) => placeDuTrou({ ...t, s: t.depuis === 'fin' ? l - t.s : t.s }, l) !== place) : r.ajoutes;
+  const ajoutes = deLaMain ? r.ajoutes.filter((t) => placeDuTrou(trouAjoute(b, t), l) !== place) : r.ajoutes;
   const rebouches = deLaMain ? r.rebouches : [...new Set([...r.rebouches, place])];
-  const nouveau: TrouDeBarre[] = quoi === 'reboucher' ? [] : [trouDeLaMain({ ...glisse(b, h, quoi.pas), d: quoi.d ?? h.d }, l)];
+  const nouveau: TrouDeBarre[] = [];
+  if (quoi !== 'reboucher') {
+    const la = { ...glisse(b, h, quoi.pas), d: quoi.d ?? h.d };
+    if (!perceLaBarre(b, la)) throw new RefusDePercage(`Le trou sortirait du métal de ${b.mark}.`);
+    nouveau.push(trouDeLaMain(la, l));
+  }
   c.poser('trousDeBarre', b.id, { rebouches, ajoutes: [...ajoutes, ...nouveau] });
 }
 
@@ -184,12 +174,14 @@ function glisse(b: Member, h: Hole, pas: Vec3 | undefined): Hole {
 function reprendreEnTole(c: Carnet, pl: Plate, place: string, quoi: Reprise): void {
   const h = pl.holes.find((x) => placeDansLaTole(x) === place);
   if (!h) return;
-  const { u, v } = plateFrame(pl);
-  const pas = quoi === 'reboucher' ? undefined : quoi.pas;
-  const nouveau: TrouDeTole[] =
-    quoi === 'reboucher'
-      ? []
-      : [{ ...h, at: pas ? { y: micron(h.at.y + dot(pas, u)), z: micron(h.at.z + dot(pas, v)) } : h.at, d: quoi.d ?? h.d, ...(h.oblong && quoi.d ? { oblong: { ...h.oblong, longueur: h.oblong.longueur + quoi.d - h.d } } : {}) }];
+  const nouveau: TrouDeTole[] = [];
+  if (quoi !== 'reboucher') {
+    const { u, v } = plateFrame(pl);
+    const { pas, d = h.d } = quoi;
+    const at = pas ? { y: micron(h.at.y + dot(pas, u)), z: micron(h.at.z + dot(pas, v)) } : h.at;
+    if (!perceLaTole(pl.outline, { at })) throw new RefusDePercage(`Le trou sortirait du métal de ${pl.mark}.`);
+    nouveau.push({ ...h, at, d, ...(h.oblong ? { oblong: { ...h.oblong, longueur: h.oblong.longueur + d - h.d } } : {}) });
+  }
   const libre = c.toles.lire(pl.id);
   if (libre) {
     c.toles.poser(pl.id, { ...libre, trous: [...libre.trous.filter((t) => placeDansLaTole(t) !== place), ...nouveau] });

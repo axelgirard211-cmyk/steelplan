@@ -3,6 +3,7 @@ import type { Retouche } from '../../core/edition3d/carnet';
 import { boulonsDe, estUnBoulon } from '../../core/edition3d/ensemble';
 import { lexique } from '../../core/edition3d/lexique';
 import type { Designation } from '../../core/edition3d/mouvoir';
+import { RefusDePercage } from '../../core/edition3d/percer';
 import type { PlanDeTravail } from '../../core/edition3d/plan';
 import type { Visee } from '../../core/edition3d/visee';
 import type { Vec3 } from '../../core/math/vec3';
@@ -115,7 +116,7 @@ export class Session extends SessionDeDessin<Demande, Reponse, EtatDeSession, Co
       r = faire(p, m);
       refus = r ? this.depot.refus(r) : [];
     } catch (e) {
-      this.dire(`${libelle} : impossible ici (${e instanceof Error ? e.message : String(e)}).`);
+      this.dire(e instanceof RefusDePercage ? `${libelle} : refusé. ${e.message}` : `${libelle} : impossible ici (${e instanceof Error ? e.message : String(e)}).`);
       return null;
     }
     if (!r) return null;
