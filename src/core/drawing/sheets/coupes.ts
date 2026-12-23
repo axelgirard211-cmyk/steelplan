@@ -14,6 +14,7 @@ import { ECHELLES } from '../scale';
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import { symboleSoudure } from '../weldSymbol';
 import type { ElementFabrication } from './element';
+import { annoterPlatine, cordonsDeLaPlatine, jarretsDerriere } from './platineAbout';
 
 /**
  * COUPES DE L'ÉLÉMENT ASSEMBLÉ — une par repère soudé, à grande échelle.
@@ -266,6 +267,7 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
   const trous = section.holes.map((r) => pts2(r).map(P));
   if (derriere) {
     s.polyligne(ext, true, 'cachee');
+    if (designe.kind === 'tole') for (const l of jarretsDerriere(e, designe.pl)) s.polyligne(pts2(l).map(P), false, 'cachee');
   } else {
     s.hachure(ext, trous, 1.2, 45);
     s.polyligne(ext, true, 'contour');
@@ -320,11 +322,25 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
   ordonnees(s, [...cotesX].sort((a, b) => a - b), (v) => P({ x: xTrace + v, y: yMin }), o, yLigne, 'h');
   ordonnees(s, [...cotesY].sort((a, b) => a - b), (v) => P({ x: xMin, y: yTrace + v }), o, xLigne, 'v');
 
+  s.texte(pt((zone.min.x + zone.max.x) / 2, zone.max.y - 4), `${opts.titre ?? titreDeCoupe(c)} — ${c.repere}${c.idem.length > 0 ? ` (idem ${c.idem.join(', ')})` : c.abscisses.length > 1 ? ` (×${c.abscisses.length})` : ''} — 1:${d}`, {
+    hauteur: 2.2,
+    gras: true,
+    ancrage: 'centre',
+  });
+
   /* --- Soudure au joint, repère de la pièce --- */
+  if (derriere && designe.kind === 'tole' && cordonsDeLaPlatine(e, designe.pl).length > 0) {
+    const [xs, ys] = [[...contour, ...ext].map((q) => q.x), contour.map((q) => q.y)];
+    annoterPlatine(s, e, designe.pl, {
+      papier: (x, y) => P({ x, y }),
+      boite: { min: pt(Math.min(...xs), Math.min(...ys)), max: pt(Math.max(...xs), Math.max(...ys)) },
+      zone: { min: zone.min, max: pt(zone.max.x, zone.max.y - MARGE_H - 1) },
+    });
+    return d;
+  }
   const id = designe.kind === 'tole' ? designe.pl.id : designe.m.id;
-  // Une platine d'about porte DEUX cordons — semelles et âme, à des gorges
-  // différentes : un symbole chacun, empilés. Un seul aurait laissé l'âme au
-  // jugement du soudeur.
+  // Un raidisseur porte DEUX cordons — semelles et âme, à des gorges différentes :
+  // un symbole chacun, empilés. Un seul aurait laissé l'âme au jugement du soudeur.
   const cordons = [...new Map(e.soudures.filter((x) => x.between[1] === id).map((x) => [`${x.type}|${x.throat}`, x])).values()];
   const w = cordons[0];
   /*
@@ -352,12 +368,6 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
     const coude = pt(Math.min(zone.max.x - 28, Math.max(joint.x, o.x) + 8), Math.min(zone.max.y - MARGE_H - 1, Math.max(haut, bulle.y + 7)));
     for (const [k, x] of cordons.entries()) symboleSoudure(s, vise(x), pt(coude.x, coude.y - 7 * k), x);
   }
-
-  s.texte(pt((zone.min.x + zone.max.x) / 2, zone.max.y - 4), `${opts.titre ?? titreDeCoupe(c)} — ${c.repere}${c.idem.length > 0 ? ` (idem ${c.idem.join(', ')})` : c.abscisses.length > 1 ? ` (×${c.abscisses.length})` : ''} — 1:${d}`, {
-    hauteur: 2.2,
-    gras: true,
-    ancrage: 'centre',
-  });
   return d;
 }
 
