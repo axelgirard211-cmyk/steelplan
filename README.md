@@ -175,6 +175,10 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 <td width="50%"><img src="docs/captures/plans-postes.jpg" alt="Plans par poste"><br><sub><b>Plans</b> : choix du dossier par poste d'atelier</sub></td>
 </tr>
 <tr>
+<td width="50%"><img src="docs/captures/variantes.jpg" alt="Variantes"><br><sub><b>Variantes</b> : le même bâtiment essayé autrement, prix et tonnage côte à côte</sub></td>
+<td width="50%"><img src="docs/captures/devis.jpg" alt="Devis client"><br><sub><b>Devis client</b> : saisie, mentions attendues et aperçu du PDF</sub></td>
+</tr>
+<tr>
 <td width="50%"><img src="docs/captures/nomenclatures.jpg" alt="Nomenclatures"><br><sub><b>Nomenclatures</b> : liste de débit, exports CSV, DSTV et DXF</sub></td>
 <td width="50%"><img src="docs/captures/chiffrage.jpg" alt="Chiffrage"><br><sub><b>Chiffrage</b> : grille de prix modifiable, total HT</sub></td>
 </tr>
@@ -188,7 +192,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 
 Trois planches du dossier du gabarit « Projet vierge », telles que SteelPlan les produit : elles sont vectorielles et à l'échelle.
 
-<p><img src="docs/captures/planche-assemblage.svg" alt="Détail C — assemblage traverse / poteau, 1:20" width="100%"><br><sub><b>Détail C</b> : assemblage traverse / poteau au 1:20, avec platine d'about en vraie grandeur, symboles de soudure et nomenclature du nœud</sub></p>
+<p><img src="docs/captures/planche-assemblage.svg" alt="Détail C — assemblage traverse / poteau, 1:20" width="100%"><br><sub><b>Détail C</b> : assemblage traverse / poteau au 1:20, avec la platine d'about cotée au 1:10, les symboles de soudure et la nomenclature du nœud</sub></p>
 
 <p><img src="docs/captures/planche-debit.svg" alt="Pièce PO1 — IPE 400, plan de débit et perçage" width="100%"><br><sub><b>Pièce PO1</b> : plan de débit et perçage d'un poteau IPE 400, face par face, avec les cotes cumulées des trous</sub></p>
 
