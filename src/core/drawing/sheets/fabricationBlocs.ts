@@ -1,8 +1,10 @@
 import { milliers } from '../../math/nombre';
 import { haunchMassKg, plateMassKg } from '../../build/buildProject';
+import { grouperParRepere } from '../../build/marks';
 import { getProfile } from '../../catalog/index';
-import { LIBELLE_TOLE } from '../../build/types';
-import { cutLengths, memberMassKg } from '../../geometry/member';
+import { LIBELLE_TOLE, type Haunch } from '../../build/types';
+import { jarretCouche } from '../../geometry/jarret';
+import { cutLengths, memberMassKg, type Member } from '../../geometry/member';
 import { roundMm } from '../../math/tolerance';
 import { designationFinition, teinteFinition, type FinitionParams } from '../../model/finition';
 import { ligneDeTrace } from '../../model/trusquinage';
@@ -72,14 +74,15 @@ export function dessinerNomenclature(
       masse(plateMassKg(pl) * nombre),
     ]);
   }
-  for (const j of e.jarrets) {
+  for (const [mark, jarrets] of grouperParRepere(e.jarrets, (j) => j.mark)) {
+    const j = jarrets[0] as Haunch;
     lignes.push([
-      j.mark,
+      mark,
       `Jarret ${getProfile(j.profileId).id}`,
-      `h racine ${roundMm(j.rootDepth)}`,
+      `L = ${roundMm(jarretCouche(j).longueur)}`,
       j.grade,
-      '1',
-      masse(haunchMassKg(j)),
+      `${jarrets.length}`,
+      masse(haunchMassKg(j) * jarrets.length),
     ]);
   }
   /*
@@ -88,20 +91,15 @@ export function dessinerNomenclature(
    * et l'assembleur cherchait sur le dessin six cornières dont rien ne disait
    * le repère ni la quantité à sortir du magasin.
    */
-  const parRepere = new Map<string, { m: (typeof e.pieces)[number]; n: number }>();
-  for (const x of e.pieces) {
-    const deja = parRepere.get(x.mark);
-    if (deja) deja.n += 1;
-    else parRepere.set(x.mark, { m: x, n: 1 });
-  }
-  for (const [mark, { m: x, n }] of parRepere) {
+  for (const [mark, pieces] of grouperParRepere(e.pieces, (x) => x.mark)) {
+    const x = pieces[0] as Member;
     lignes.push([
       mark,
       getProfile(x.profileId).id,
       `L = ${roundMm(cutLengths(x).horsTout)}`,
       x.grade,
-      `${n}`,
-      masse(memberMassKg(x) * n),
+      `${pieces.length}`,
+      masse(memberMassKg(x) * pieces.length),
     ]);
   }
 

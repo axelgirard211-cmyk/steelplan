@@ -265,11 +265,5 @@ export function encombrementTole(pl: Plate): { largeur: number; hauteur: number 
 
 /** Tôles distinctes de l'élément : une vue de découpe par REPÈRE, pas par pièce. */
 export function tolesDistinctes(e: ElementFabrication): { pl: Plate; nombre: number }[] {
-  const out: { pl: Plate; nombre: number }[] = [];
-  for (const pl of e.toles) {
-    const deja = out.find((x) => x.pl.mark === pl.mark);
-    if (deja) deja.nombre += 1;
-    else out.push({ pl, nombre: 1 });
-  }
-  return out;
+  return grouperParRepere(e.toles, (pl) => pl.mark).map(([, toles]) => ({ pl: toles[0] as Plate, nombre: toles.length }));
 }

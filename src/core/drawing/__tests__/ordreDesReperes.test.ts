@@ -7,6 +7,7 @@ import { TEMPLATES } from '../../model/templates';
 import { buildSheets } from '../buildSheets';
 import type { Sheet } from '../sheet';
 import { elementsAFabriquer, piecesDeDebit } from '../sheets/element';
+import { sheetsOrdreDeMontage } from '../sheets/ordreDeMontage';
 
 /**
  * L'ORDRE DES REPÈRES — dans une liste ou dans un classeur, TR1B se cherche entre TR1A et TR1C.
@@ -32,12 +33,13 @@ function desordres(reperes: readonly string[]): string[] {
   return out;
 }
 
-/** La première colonne d'une liste : ce qui est écrit à l'aplomb du titre « Repère », de haut en bas. */
+/** La première colonne d'une liste : ce qui est écrit à l'aplomb de son titre, de haut en bas, soudures à part. */
 function colonneDesReperes(s: Sheet): string[] {
   const textes = s.scene.entities.flatMap((e) => (e.kind === 'texte' ? [e] : []));
-  const x = textes.find((t) => t.texte === 'Repère')?.at.x;
+  const x = textes.find((t) => t.texte === 'Repère' || t.texte === 'Rep.')?.at.x;
+  const fin = textes.find((t) => t.texte === 'SOUDURES')?.at.y ?? -Infinity;
   return textes
-    .filter((t) => t.at.x === x && /^[A-Z]{2}\d+[A-Z]*$/.test(t.texte))
+    .filter((t) => t.at.x === x && t.at.y > fin && /^[A-Z]{2}\d+[A-Z]*$/.test(t.texte))
     .sort((a, b) => b.at.y - a.at.y)
     .map((t) => t.texte);
 }
@@ -68,8 +70,24 @@ describe('ordre des repères', () => {
       expect(desordres(piecesDeDebit(m).map((x) => x.membre.mark)), 'lot DSTV').toEqual([]);
       expect(montage.length, 'ordre de montage').toBeGreaterThan(3);
       expect(desordres(montage), 'ordre de montage').toEqual([]);
+      for (const s of dossier.filter((x) => x.kind === 'detail' || x.kind === 'fabrication')) {
+        expect(colonneDesReperes(s).length, s.id).toBeGreaterThan(0);
+        expect(desordres(colonneDesReperes(s)), s.id).toEqual([]);
+      }
     });
   }
+
+  it('monte dans l’ordre que le titre de la phase annonce, les goussets après les barres qu’ils tiennent', () => {
+    // « Pannes, lisses et liernes » commençait par les lisses, un peu plus lourdes à la pièce.
+    const familles = (id: string): string[] => {
+      const p = TEMPLATES.find((t) => t.id === id)!.build();
+      const m = buildProject(p);
+      const montage = sheetsOrdreDeMontage(m, p, p.meta).flatMap(colonneDesReperes);
+      return montage.map(lettres).filter((f, i, l) => f !== l[i - 1]);
+    };
+    expect(familles('vierge')).toEqual(['PO', 'PT', 'TR', 'CO', 'CV', 'PA', 'LI', 'LN']);
+    expect(familles('ferme-treillis')).toEqual(['PO', 'PT', 'MS', 'MI', 'MO', 'DI', 'GO', 'CV', 'GC', 'PA', 'LI', 'LN']);
+  });
 
   it('commence par la famille la plus lourde : elle occupe l’atelier le plus longtemps', () => {
     for (const t of TEMPLATES) {
