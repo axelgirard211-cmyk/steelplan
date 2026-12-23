@@ -171,7 +171,7 @@ export function OuverturesFiche(): JSX.Element {
         {o.items.length > 0 && (
           <span className="compte">
             {' '}
-            façade la plus longue : {num(longueurFacade(project.grid, 'long-pan-gauche') / 1000, 2)} m
+            façade la plus longue : {num(longueurFacade(project.grid, 'long-pan-gauche') / 1000, 2)}{'\u00a0'}m
           </span>
         )}
       </p>
@@ -179,7 +179,7 @@ export function OuverturesFiche(): JSX.Element {
       {refus.size > 0 && (
         <ul className="anomalies">
           {[...refus].map(([id, raison]) => (
-            <li key={id} className="error">
+            <li key={id} className="erreur">
               <span className="chemin">{id}</span>
               {raison} — cette ouverture n’est ni percée ni dessinée.
             </li>
