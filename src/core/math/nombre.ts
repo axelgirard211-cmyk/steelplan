@@ -34,5 +34,9 @@ export const enMm = (v: number): string => aLEcran.format(Math.abs(v - Math.roun
 /** Une surface réelle (mm²) : en mètres carrés dès qu'elle en vaut le dixième d'un. */
 export const enSurface = (mm2: number): string => (mm2 >= 1e5 ? `${decimal(mm2 / 1e6, 3)} m²` : `${decimal(mm2 / 100, 1)} cm²`);
 
-/** « 36 056 » : par tranches de trois chiffres, l'espace insécable que l'imprimante connaît. */
-export const milliers = (v: number): string => String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
+/** « 36 056 », ou « 1 293,6 » : par tranches de trois chiffres, l'espace insécable que l'imprimante connaît. */
+export const milliers = (v: number, decimales = 0): string => {
+  const [entier, fraction] = decimales > 0 ? (decimal(v, decimales).split(',') as [string, string]) : [String(Math.round(v))];
+  const groupe = entier.replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
+  return fraction === undefined ? groupe : `${groupe},${fraction}`;
+};

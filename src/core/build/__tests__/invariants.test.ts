@@ -74,6 +74,24 @@ const CONFIGURATIONS: [string, ProjectParams][] = [
     `lisses en ${profile}`,
     { ...DEFAULT_PROJECT, secondary: { ...DEFAULT_PROJECT.secondary, rails: { ...DEFAULT_PROJECT.secondary.rails, profile } } },
   ]),
+  [
+    // Un portail plus haut que l'égout au long pan haut, une porte au pignon, un châssis au long pan bas.
+    'monopente percé de trois ouvertures',
+    {
+      ...DEFAULT_PROJECT,
+      grid: { ...DEFAULT_PROJECT.grid, roofType: 'monopente' },
+      ouvertures: {
+        enabled: true,
+        profile: 'UPE 160',
+        grade: 'S235',
+        items: [
+          { id: 'P1', face: 'long-pan-droit', type: 'portail', position: 7000, largeur: 4000, hauteur: 7000, allege: 0 },
+          { id: 'P2', face: 'pignon-est', type: 'porte', position: 11_000, largeur: 3000, hauteur: 6500, allege: 0 },
+          { id: 'F1', face: 'long-pan-gauche', type: 'chassis', position: 13_000, largeur: 2000, hauteur: 1500, allege: 2000 },
+        ],
+      },
+    },
+  ],
 ];
 
 const modeles: [string, StructuralModel, ProjectParams][] = CONFIGURATIONS.map(([nom, p]) => [
@@ -447,12 +465,12 @@ describe('invariant — comptage de la boulonnerie', () => {
      * 12 consoles × 2 × 2 = 48 ; 6 faîtages × 4 × 2 = 48 (un jeu pour deux
      * platines) ; 75 pannes × 2 abouts × 2 boulons = 300 ;
      * lisses de long pan : 40 × 2 abouts × 2 = 160 ; lisses de pignon : par
-     * pignon, 8 abouts sur équerre × 2 + 24 abouts sur potelet × 1 = 40, soit
-     * 80 ; 6 pieds de potelets × 2 tiges = 12 ; 24 diagonales × 2 abouts × 2
-     * boulons = 96 ; 6 têtes de potelets × 2 = 12. Total : 948.
+     * pignon, 8 abouts sur équerre × 2 + 28 abouts sur potelet × 1 = 44, soit
+     * 88 ; 6 pieds de potelets × 2 tiges = 12 ; 24 diagonales × 2 abouts × 2
+     * boulons = 96 ; 6 têtes de potelets × 2 = 12. Total : 956.
      */
     const [, m] = modeles[0] as [string, StructuralModel, ProjectParams];
-    expect(m.stats.boltCount).toBe(948);
+    expect(m.stats.boltCount).toBe(956);
   });
 
   it('compte les boulons d’échantignole, qui apparaissent des deux côtés', () => {

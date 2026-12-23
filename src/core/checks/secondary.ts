@@ -12,6 +12,7 @@ import type { ProjectParams } from '../model/project';
 import type { ActionId, ActionIntensities, Combination } from '../analysis/loadCases';
 import { chargesDesChevetres, type ChargeDeChevetre } from './chevetres';
 import { verifierElement } from './element';
+import { bandesDesLisses } from './lisses';
 import { semelleLibreComprimee } from './semelleLibre';
 import type { TractionDiagonale } from './assemblages/contreventement';
 import { ventParPalee } from './palees';
@@ -44,25 +45,28 @@ export function checkSecondary(
   retouches: { readonly parts: Reprises; readonly suivi: SuiviDesPieces } | null = null,
 ): { lines: CheckLine[]; exclus: NonVerifie[]; piedsDeFacade: PiedDeFacade[]; tractions: TractionDiagonale[] } {
   const parts = retouches?.parts ?? SANS_RETOUCHE;
-  const chevetres = chargesDesChevetres(p, model, q);
+  const bandes = bandesDesLisses(p, model);
+  const bande = (m: Member): number => bandes.get(m.id) ?? 0;
+  const chevetres = chargesDesChevetres(p, model, q, bandes);
   /*
    * Un représentant par repère : deux pièces interchangeables ont, par construction, la
-   * même vérification. ⚠ Sauf autour d'une ouverture — le même montant borde un portail de
-   * 5 m et une porte de 1 m —, et sauf si la main a changé ce qui les entoure : de deux
-   * pannes identiques, celle dont la voisine est effacée porte davantage. Il y a alors un
-   * représentant par charge reprise.
+   * même vérification. ⚠ Sauf une lisse, posée à plusieurs niveaux : la plus chargée répond
+   * pour toutes. Sauf autour d'une ouverture — le même montant borde un portail de 5 m et une
+   * porte de 1 m —, et sauf si la main a changé ce qui les entoure : de deux pannes identiques,
+   * celle dont la voisine est effacée porte davantage. Il y a alors un représentant par charge
+   * reprise.
    */
   const parRepere = new Map<string, Member[][]>();
-  const empreinte = (m: Member | undefined): string => JSON.stringify([parts.get(m?.id ?? '') ?? null, chevetres.get(m?.id ?? '') ?? null]);
+  const empreinte = (m: Member): string => JSON.stringify([parts.get(m.id) ?? null, chevetres.get(m.id) ?? null, Math.round(bande(m))]);
   for (const m of model.members) {
     if (PORTIQUE.includes(m.role)) continue;
-    const l = parRepere.get(m.mark);
-    if (!l) parRepere.set(m.mark, [[m]]);
-    else if (retouches || chevetres.has(m.id)) {
-      const pareilles = l.find((x) => empreinte(x[0]) === empreinte(m));
-      if (pareilles) pareilles.push(m);
-      else l.push([m]);
-    }
+    const l = parRepere.get(m.mark) ?? [];
+    parRepere.set(m.mark, l);
+    const parCharge = retouches !== null || chevetres.has(m.id);
+    const i = l.findIndex(([x]) => x !== undefined && (parCharge ? empreinte(x) === empreinte(m) : !chevetres.has(x.id)));
+    if (i < 0) l.push([m]);
+    else if (parCharge) l[i]?.push(m);
+    else if (bande(m) > bande(l[i]?.[0] as Member)) l[i] = [m];
   }
 
   const lines: CheckLine[] = [];
@@ -93,7 +97,7 @@ export function checkSecondary(
       let ligne: CheckLine | null = null;
       const charge = chevetres.get(piece.id);
       for (const sv of sens) {
-        const l = verifier(p, model, q, comb, piece, charge, sv, parts.get(piece.id));
+        const l = verifier(p, model, q, comb, piece, bande(piece), charge, sv, parts.get(piece.id));
         if (!l) continue;
         ligne = ligne ? fusionner(ligne, l) : l;
         if (retouches) for (const y of pareilles) retouches.suivi.noter(y, l);
@@ -192,6 +196,8 @@ function verifier(
   q: ActionIntensities,
   comb: Combination,
   m: Member,
+  /** Hauteur de bardage que porte une lisse (mm). */
+  bande: number,
   charge: ChargeDeChevetre | undefined,
   sensVent: SensVent,
   part: Reprise = {},
@@ -252,12 +258,10 @@ function verifier(
     }
 
     case 'lisse': {
-      const e = part.entraxe ?? model.spacings.rails;
-      if (e <= 0) return null;
       // Le vent est la charge dimensionnante d'une lisse ; son poids et celui du
       // bardage qu'elle tient la fléchissent dans l'autre plan.
-      qFort = (g('W') * Math.max(q.wMur, q.wToit) * e) / 1000;
-      qFaible = g('G') * (poidsPropre + (q.gBardage * e) / 1000);
+      qFort = (g('W') * Math.max(q.wMur, q.wToit) * bande) / 1000;
+      qFaible = g('G') * (poidsPropre + (q.gBardage * bande) / 1000);
       limiteFleche = els && lim.rail > 0 ? L / lim.rail : 0;
       break;
     }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PROJECT } from '../../../model/defaults';
+import type { ProjectParams } from '../../../model/project';
 import type { RetoucheDeBarre } from '../../../model/retouches3d';
 import { buildProject } from '../../buildProject';
 import { fermerLesNoeuds } from '../noeuds';
@@ -27,16 +28,18 @@ describe('nœuds refermés après une retouche', () => {
 
   it('donnent aux profils changés à la main la géométrie du réglage « portique de pignon distinct »', () => {
     const [poteau, traverse] = ['IPE 330', 'IPE 300'];
-    const n = D.grid.nBays;
-    const voulu = buildProject({ ...D, frame: { ...D.frame, distinctGableFrame: true, gableColumnProfile: poteau, gableRafterProfile: traverse } });
+    // À 10 %, la dernière lisse du pignon se cale sous la traverse : le réglage la remonterait, pas la main.
+    const p: ProjectParams = { ...D, grid: { ...D.grid, slope: 20 } };
+    const n = p.grid.nBays;
+    const voulu = buildProject({ ...p, frame: { ...p.frame, distinctGableFrame: true, gableColumnProfile: poteau, gableRafterProfile: traverse } });
     const barres: Record<string, RetoucheDeBarre> = {};
-    for (const m of buildProject(D).members) {
+    for (const m of buildProject(p).members) {
       if (!m.id.startsWith('0-') && !m.id.startsWith(`${n}-`)) continue;
       // Le réglage garde l'axe des poteaux et le dessus des traverses.
       if (m.role === 'poteau') barres[m.id] = { profil: poteau, axe: true };
       if (m.role === 'traverse' || m.role === 'console') barres[m.id] = { profil: traverse };
     }
-    const obtenu = retoucher(D, { barres });
+    const obtenu = retoucher(p, { barres });
 
     // Les repères dépendent de l'ordre des familles ; la rive des consoles, de la panne que le réglage déplace.
     const comparer = <T extends { readonly id: string }>(l: readonly T[]): Record<string, unknown> =>

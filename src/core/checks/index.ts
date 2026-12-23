@@ -10,7 +10,8 @@ import { barresAssemblees, enMorceaux, supposeesSolidaires } from '../analysis/r
 import type { StructuralModel } from '../build/types';
 import type { ProjectParams } from '../model/project';
 import { aLaMain } from '../model/retouches3d';
-import { maintiensDesBarres, reprises } from './reprises';
+import { maintiensDesPortiques } from './maintiens';
+import { reprises } from './reprises';
 import { homologues, retouchesAuRapport, SANS_ASSEMBLAGE, SuiviDesPieces, type Semblable } from './retouches';
 import { lignesDuPortique, releverReactions } from './portique';
 import { effortsAuxNoeuds, verifierAssemblages, type EffortsDuPortique } from './assemblages/index';
@@ -111,7 +112,9 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
   let pireSensibilite: SensibiliteSecondOrdre | null = null;
   const courses = new Map<string, CoursePotelet>();
   const effortsAssemblages: EffortsDuPortique[] = [];
-  const maintiens = assemblees ? maintiensDesBarres(model) : null;
+  const tenus = maintiensDesPortiques(model, assemblees);
+  /** Plus grande longueur de poteau sans lisse que le calcul ait retenue (mm). */
+  let poteauLibre = 0;
 
   for (const { calcule, plans: represente } of groupes) {
     const raison = suivi?.sortieDuPlan(calcule);
@@ -122,6 +125,7 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
     const nom = calcule.rive ? 'portique de rive' : 'portique courant';
     const portique = assemblees && represente.length < 2 ? `portique ${calcule.nom}` : nom;
     const semblables: Semblable[] = represente.map((plan) => ({ plan, homologue: homologues(calcule, plan) }));
+    const parMaintien = tenus(calcule, semblables);
 
     const entier = modeleDuPlan(p, calcule, assemblees);
     const lettres = lettresDesPieds(p, entier);
@@ -144,18 +148,21 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
         const sens = sensibilite(fm, input);
         if (!pireSensibilite || sens.alphaCr < pireSensibilite.alphaCr) pireSensibilite = sens;
 
-        for (const brute of lignesDuPortique(p, model, fm, input, res, comb, reperes, sens, maintiens)) {
-          const ligne = solidaires?.has(brute.memberId ?? '') ? { ...brute, avertissements: [...brute.avertissements, SANS_ASSEMBLAGE] } : brute;
-          retenir(ligne);
-          /*
-           * ⚠ Le portique analysé vaut pour ceux qu'il REPRÉSENTE, mais leurs
-           * pièces n'ont pas toujours son repère : un arbalétrier percé pour la
-           * poutre au vent en prend un autre. Chacun reçoit la ligne de sa pièce
-           * homologue, sans quoi il sortirait du rapport sans vérification.
-           */
-          const pieces = semblables.flatMap((x) => x.homologue(ligne.memberId ?? '') ?? []);
-          for (const autre of new Set(pieces.map((m) => m.mark))) if (autre !== ligne.mark) retenir({ ...ligne, mark: autre });
-          if (suivi) for (const m of pieces) suivi.noter(m, ligne);
+        for (const { portiques, libre } of parMaintien) {
+          for (const brute of lignesDuPortique(p, fm, input, res, comb, reperes, sens, libre)) {
+            const ligne = solidaires?.has(brute.memberId ?? '') ? { ...brute, avertissements: [...brute.avertissements, SANS_ASSEMBLAGE] } : brute;
+            /*
+             * ⚠ Le portique analysé vaut pour ceux qu'il REPRÉSENTE, mais leurs
+             * pièces n'ont pas toujours son repère : un arbalétrier percé pour la
+             * poutre au vent en prend un autre. Chacun reçoit la ligne de sa pièce
+             * homologue, sans quoi il sortirait du rapport sans vérification.
+             */
+            const pieces = portiques.flatMap((x) => x.homologue(ligne.memberId ?? '') ?? []);
+            const sien = pieces.some((m) => m.id === ligne.memberId) ? [ligne.mark] : [];
+            for (const mark of new Set([...sien, ...pieces.map((m) => m.mark)])) retenir({ ...ligne, mark });
+            if (suivi) for (const m of pieces) suivi.noter(m, ligne);
+            if (ligne.role === 'poteau') poteauLibre = Math.max(poteauLibre, ligne.lcrZ);
+          }
         }
         if (!complet) continue;
         releverReactions(enveloppe, fm, res, `${comb.id} — ${comb.label}`, lettres, semblables);
@@ -207,7 +214,7 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
     parPiece: suivi?.parPiece() ?? SANS_PIECE,
     horsCalcul: suivi?.horsCalcul ?? [],
     combinations: combs,
-    hypotheses: complet ? [...(suivi ? retouchesAuRapport(p, model, suivi) : []), ...hypotheses(p, model, poids, q, pireSensibilite)] : [],
+    hypotheses: complet ? [...(suivi ? retouchesAuRapport(p, model, suivi) : []), ...hypotheses(p, model, poids, q, pireSensibilite, poteauLibre)] : [],
     secondOrdre: pireSensibilite,
     chargesSaisies: p.site.mode === 'manuel',
     maxRatio: lines.reduce((m, l) => Math.max(m, l.ratio), 0),

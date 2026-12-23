@@ -1,7 +1,7 @@
 import type { ActionIntensities } from '../analysis/loadCases';
 import { surDeuxAppuis, type ChargePonctuelle, type ChargesDePoutre } from '../analysis/poutre';
 import { plateMassKg } from '../build/buildProject';
-import { lissesCourantes, niveauDAppui, ouverturesValides, traveeDe } from '../build/secondaire/ouvertures';
+import { niveauDAppui, ouverturesValides, traveeDe } from '../build/secondaire/ouvertures';
 import type { StructuralModel } from '../build/types';
 import { getProfile } from '../catalog/index';
 import { cutLengths, memberMassKg, type Member } from '../geometry/member';
@@ -10,6 +10,7 @@ import type { Vec3 } from '../math/vec3';
 import { buildingLength, ridgeHeight } from '../model/grid';
 import { longueurFacade, type FaceOuverture, type Ouverture } from '../model/ouvertures';
 import type { ProjectParams } from '../model/project';
+import { plusGrandIntervalle } from './lisses';
 
 /**
  * CE QUE REÇOIVENT LES CHEVÊTRES D'OUVERTURE, et les lisses qui les tiennent.
@@ -43,8 +44,8 @@ export interface ChargeDeChevetre {
 /** Menuiserie d'un châssis, vitrage compris : elle pose sur la traverse basse (kN/m²). */
 const POIDS_DE_CHASSIS = 0.35;
 
-/** Charges des barres de chevêtre et des lisses de tête, par identifiant de barre. */
-export function chargesDesChevetres(p: ProjectParams, model: StructuralModel, q: ActionIntensities): Map<string, ChargeDeChevetre> {
+/** Charges des barres de chevêtre et des lisses de tête, par identifiant de barre ; `bandes` est celui des lisses. */
+export function chargesDesChevetres(p: ProjectParams, model: StructuralModel, q: ActionIntensities, bandes: ReadonlyMap<string, number>): Map<string, ChargeDeChevetre> {
   const out = new Map<string, ChargeDeChevetre>();
   // De la plus basse à la plus haute : une lisse de tête s'appuie sur un montant voisin plus
   // haut qu'elle, jamais l'inverse.
@@ -57,8 +58,8 @@ export function chargesDesChevetres(p: ProjectParams, model: StructuralModel, q:
   const lineique = (m: Member): number => (pese ? (getProfile(m.profileId).G * 9.81) / 1000 : 0);
   const parId = new Map(model.members.map((m) => [m.id, m]));
   const lisses = model.members.filter((m) => m.role === 'lisse');
-  /** Lisses de tête : leur façade, et la réaction des montants qu'elles tiennent. */
-  const tetes = new Map<Member, { readonly face: FaceOuverture; readonly montants: ChargePonctuelle[] }>();
+  /** Lisses de tête : la réaction des montants qu'elles tiennent. */
+  const tetes = new Map<Member, ChargePonctuelle[]>();
 
   for (const { o, appui } of ouvertures) {
     const [mg, md, lt, tb] = ['MG', 'MD', 'LT', 'TB'].map((x) => parId.get(`${o.id}-${x}`));
@@ -102,7 +103,7 @@ export function chargesDesChevetres(p: ProjectParams, model: StructuralModel, q:
         ...dehors.map((li) => {
           const bout = Math.abs(le(li.start) - s) > Math.abs(le(li.end) - s) ? li.start : li.end;
           const autre = plusProche(porteurs, le(bout));
-          const v = w * hauteurReprise(li.start.z, niveauxDehors) * (Math.abs(autre - s) / 2) + reactionAuBout(li, tetes.get(li)?.montants ?? [], bout === li.start);
+          const v = w * hauteurReprise(li.start.z, niveauxDehors) * (Math.abs(autre - s) / 2) + reactionAuBout(li, tetes.get(li) ?? [], bout === li.start);
           return { s: li.start.z, v };
         }),
         ...dedans.map((li) => ({ s: li.start.z, v: w * hauteurReprise(li.start.z, niveauxDedans) * demi })),
@@ -127,16 +128,15 @@ export function chargesDesChevetres(p: ProjectParams, model: StructuralModel, q:
       const lisse = lisses.find((li) => li.holes.some((h) => h.from === `${m.id}-ALT`));
       if (!lisse) continue;
       const trous = lisse.holes.filter((h) => h.from === `${m.id}-ALT`);
-      const tenue = tetes.get(lisse) ?? { face: o.face, montants: [] };
-      tenue.montants.push({ s: trous.reduce((t, h) => t + h.s, 0) / trous.length, v: appuis[1] });
-      tetes.set(lisse, tenue);
+      const tenus = tetes.get(lisse) ?? [];
+      tenus.push({ s: trous.reduce((t, h) => t + h.s, 0) / trous.length, v: appuis[1] });
+      tetes.set(lisse, tenus);
     }
   }
 
-  for (const [li, { face, montants }] of tetes) {
+  for (const [li, montants] of tetes) {
     const portee = cutLengths(li).axis;
-    // Seule sur sa façade, elle en reprend la moitié de la hauteur.
-    const bande = lissesCourantes(p, face).length > 0 ? model.spacings.rails : p.grid.eaveHeight / 2;
+    const bande = bandes.get(li.id) ?? 0;
     out.set(li.id, {
       portee,
       vent: { reparties: [{ de: 0, a: portee, q: (Math.max(q.wMur, q.wToit) * bande) / 1000 }], ponctuelles: montants },
@@ -167,11 +167,6 @@ function hauteurReprise(z: number, niveaux: readonly number[]): number {
 function reactionAuBout(li: Member, charges: readonly ChargePonctuelle[], autreBoutAuDepart: boolean): number {
   const L = cutLengths(li).axis;
   return charges.reduce((t, c) => t + (c.v * (autreBoutAuDepart ? c.s : L - c.s)) / L, 0);
-}
-
-function plusGrandIntervalle(abscisses: readonly number[]): number {
-  const l = [...abscisses].sort((x, y) => x - y);
-  return Math.max(...l.slice(1).map((x, i) => x - (l[i] as number)));
 }
 
 /* ------------------------------------------------------------------ */

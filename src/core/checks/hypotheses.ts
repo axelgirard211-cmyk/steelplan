@@ -1,4 +1,4 @@
-import { decimal } from '../math/nombre';
+import { decimal, milliers } from '../math/nombre';
 import { hypothesesClimat } from '../climat/index';
 import type { StructuralModel } from '../build/types';
 import type { ProjectParams } from '../model/project';
@@ -8,6 +8,7 @@ import type { SensibiliteSecondOrdre } from '../analysis/secondOrdre';
 import { kFlambementPlan } from './buckling';
 import { hypothesesDesOuvertures } from './chevetres';
 import { hypothesesFroid } from './froid';
+import { bandesDesLisses, niveauxDesLisses } from './lisses';
 
 /**
  * Hypothèses de calcul, imprimées avec le rapport.
@@ -23,6 +24,8 @@ export function hypotheses(
   poids: PoidsMort,
   q: ActionIntensities,
   sens: SensibiliteSecondOrdre | null = null,
+  /** Plus grande longueur de poteau sans lisse que le calcul ait retenue (mm) ; nulle, aucun n'a été calculé. */
+  poteauLibre = 0,
 ): string[] {
   const pied = p.frame.baseFixity === 'encastre' ? 'encastrés' : 'articulés';
   const kPoteau = kFlambementPlan(p.frame.baseFixity, 'poteau', sens?.classe ?? 'instable');
@@ -68,7 +71,7 @@ export function hypotheses(
 
   if (model.spacings.purlins > 0) {
     h.push(
-      `Longueur de déversement des traverses : ${decimal(model.spacings.purlins, 0)} mm, ` +
+      `Longueur de déversement des traverses : ${milliers(model.spacings.purlins)} mm, ` +
         'soit l’entraxe réel des pannes — cela suppose la semelle comprimée maintenue. ' +
         'En zone de moment négatif (jarret) et sous soulèvement, c’est la semelle inférieure ' +
         'qui est comprimée : un bracon est alors nécessaire.',
@@ -76,11 +79,7 @@ export function hypotheses(
   } else {
     h.push('Aucune panne dans le modèle : le déversement est calculé sur la longueur entière.');
   }
-  if (model.spacings.rails > 0) {
-    h.push(
-      `Maintien latéral des poteaux : ${decimal(model.spacings.rails, 0)} mm, entraxe réel des lisses.`,
-    );
-  }
+  h.push(...hypothesesDesLisses(p, model, poteauLibre));
 
   h.push(
     ...hypothesesDesOuvertures(p, q),
@@ -158,4 +157,26 @@ function chargePermanente(p: ProjectParams, w: PoidsMort): string {
     `(${decimal(w.toiture, 2)} kN/m²), lisses, bardage et palées des long pans (${facades} kN/m² de façade) ` +
     `et des pignons (${decimal(w.pignons, 2)} kN/m²). Les façades pendent aux poteaux et aux potelets, sans excentrement.`
   );
+}
+
+/** Ce que porte une lisse, et la longueur de poteau qu'elles laissent libre : les deux cas les plus durs. */
+function hypothesesDesLisses(p: ProjectParams, model: StructuralModel, poteauLibre: number): string[] {
+  const h: string[] = [];
+  const bandes = [...bandesDesLisses(p, model).values()];
+  if (bandes.length > 0) {
+    h.push(
+      'Bardage porté par une lisse : de mi-hauteur en mi-hauteur de ses voisines, jusqu’au pied de la tôle pour la ' +
+        `première, et la moitié de ce qui monte à la toiture pour la dernière. ${milliers(Math.max(...bandes))} mm pour la plus chargée.`,
+    );
+  }
+  if (poteauLibre === 0) return h;
+  const niveaux = niveauxDesLisses(model);
+  const tenu = model.members.some((m) => m.role === 'poteau' && m.holes.some((t) => niveaux.has(t.from)));
+  h.push(
+    tenu
+      ? `Maintien latéral des poteaux : ${milliers(poteauLibre)} mm au plus, du pied à la première lisse, ` +
+          'd’une lisse à l’autre ou de la dernière à la tête.'
+      : 'Maintien latéral des poteaux : aucune lisse ne s’y boulonne, il est pris sur la hauteur entière.',
+  );
+  return h;
 }

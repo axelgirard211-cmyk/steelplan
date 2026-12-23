@@ -266,9 +266,9 @@ describe('modèle complet — projet par défaut', () => {
     expect(compte('console')).toBe(12);
     expect(compte('panne')).toBe(75);
     expect(compte('lierne')).toBe(70);
-    // 2 long pans × 4 niveaux × 5 travées, plus 2 pignons × 4 niveaux × 4 travées
-    // entre potelets.
-    expect(compte('lisse')).toBe(40 + 32);
+    // 2 long pans × 4 niveaux × 5 travées, plus 2 pignons × 4 travées entre potelets, de 4 niveaux
+    // aux angles et 5 au milieu.
+    expect(compte('lisse')).toBe(40 + 36);
     expect(compte('potelet')).toBe(6);
     // 8 en poutre au vent, 8 en palées, et 8 en pignon : deux mailles de rive
     // par pignon, entre poteau d'angle et premier potelet.
@@ -279,7 +279,7 @@ describe('modèle complet — projet par défaut', () => {
     // Une équerre d'angle par lisse de pignon arrivant sur un poteau d'angle :
     // 4 niveaux × 2 angles × 2 pignons.
     expect(compte('equerre')).toBe(16);
-    expect(m.members).toHaveLength(389);
+    expect(m.members).toHaveLength(393);
   });
 
   it('ne demande aucune diagonale plus longue qu’une barre de tube du commerce', () => {

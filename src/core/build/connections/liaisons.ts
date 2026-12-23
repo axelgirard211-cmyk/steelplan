@@ -59,7 +59,7 @@ export function traverseDuPoteau(po: Member, traverses: readonly Member[]): Trav
  * C'est la limite haute de tout ce qui se soude sur la face intérieure du
  * poteau : la platine de la traverse y est plaquée sur toute sa largeur.
  */
-export function basDePlatineDeGenou(p: ProjectParams, po: Member, traverses: readonly Member[], jarrets: JarretsParTraverse): number | null {
+export function basDuGenou(p: ProjectParams, po: Member, traverses: readonly Member[], jarrets: JarretsParTraverse): number | null {
   const t = p.frame.enabled ? traverseDuPoteau(po, traverses) : null;
   if (!t) return null;
   const { platine } = genou(p, po.end, t.vers, po.profileId, t.traverse.profileId, sousJarretAuBout(jarrets, t.traverse, po.end), {

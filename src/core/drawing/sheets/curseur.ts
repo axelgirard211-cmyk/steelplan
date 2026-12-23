@@ -1,4 +1,4 @@
-import { dessinerCadre, type CartoucheData } from '../layout';
+import { coinLibre, dessinerCadre, type CartoucheData } from '../layout';
 import { SANS_ECHELLE } from '../scale';
 import { couperEnLignes } from '../metriques';
 import { DrawScene, pt, type Bbox } from '../scene';
@@ -68,6 +68,19 @@ export function tableauAuFil(k: Curseur, titre: string, colonnes: readonly Colon
 export function titrer(k: Curseur, titre: string): void {
   k.s.texte(pt(k.fenetre.min.x, k.y), titre, { hauteur: 3, gras: true });
   k.y -= 5;
+}
+
+/** Notes de fin, dans le coin que le cartouche d'un A3 laisse libre : elles n'ouvrent pas une planche de plus. */
+export function noterAuCoin(k: Curseur, notes: readonly string[]): void {
+  const { min, max } = coinLibre('A3') as Bbox;
+  let y = max.y - 5;
+  for (const note of notes) {
+    for (const ligne of couperEnLignes(note, max.x - min.x, 2.2)) {
+      k.s.texte(pt(min.x, y), ligne, { hauteur: 2.2 });
+      y -= 3.4;
+    }
+    y -= 1.2;
+  }
 }
 
 /** Chaque ligne, devenue autant de lignes imprimées que sa cellule la plus longue en demande. */

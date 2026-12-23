@@ -8,7 +8,7 @@ import type { RetoucheDeBarre } from '../model/retouches3d';
 import { tieLevel, tieZ } from './buildTruss';
 import { aboutDuTube, dispositionDAttache, type AttacheCV, type Disposition, type TypeDAppui } from './connections/contreventement';
 import { niveauxSurFerme } from './connections/contreventementFerme';
-import { basDePlatineDeGenou, jarretsParTraverse, type JarretsParTraverse } from './connections/liaisons';
+import { basDuGenou, jarretsParTraverse, type JarretsParTraverse } from './connections/liaisons';
 import { reserveDeTete } from './connections/potelets';
 import { replacer } from './retouches/barres';
 import { gablePostStations } from './secondaire/facades';
@@ -615,7 +615,7 @@ function plafondDe({ p, traverses, jarrets }: Contexte, m: Member): ((type: Type
     return () => plafond;
   }
   if (m.role !== 'poteau') return undefined;
-  const genou = basDePlatineDeGenou(p, m, traverses, jarrets) ?? undefined;
+  const genou = basDuGenou(p, m, traverses, jarrets) ?? undefined;
   return (type) => (type === 'semelle' ? genou : undefined);
 }
 

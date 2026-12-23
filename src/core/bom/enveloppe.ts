@@ -1,4 +1,4 @@
-import { buildEnveloppe, hauteurDuPan, type IdPan, type PanneauEnveloppe } from '../build/enveloppe';
+import { buildEnveloppe, hauteurDuPan, type AppuiDePan, type IdPan, type PanneauEnveloppe } from '../build/enveloppe';
 import { ouverturesValides } from '../build/secondaire/ouvertures';
 import { systemeEnveloppe, type EmploiEnveloppe, type SystemeEnveloppe } from '../model/enveloppe';
 import { LIBELLE_TYPE, type TypeOuverture } from '../model/ouvertures';
@@ -77,6 +77,8 @@ export interface LotEnveloppe {
   readonly surfaceCommandee: number;
   readonly masse: number;
   readonly metresFaconnes: number;
+  /** Plus grande portée d'un élément entre deux rangs de vis (mm) : à comparer à celle qu'admet le fabricant. */
+  readonly portee: number;
 }
 
 export interface EnveloppeBom {
@@ -125,6 +127,7 @@ export function enveloppeBom(p: ProjectParams): EnveloppeBom {
         surfaceCommandee: somme(commande, (e) => e.surface),
         masse: somme(commande, (e) => e.masse),
         metresFaconnes: somme(faconnes.filter((f) => f.nature === nature), (f) => f.metres),
+        portee: Math.max(...l.map((x) => porteesDuPan(x, poses)).flatMap((x) => [x.entre, x.enTete])),
       },
     ];
   });
@@ -174,7 +177,9 @@ export function calepiner(pan: PanneauEnveloppe, sys: SystemeEnveloppe): Pose[] 
     }
     for (const [a, b] of troncons) {
       if (b - a < ELEMENT_MINI) continue;
-      for (const [v0, v1] of recouper(a, b, pan.appuis, sys)) {
+      // Une coupe se pose sur un appui qui passe derrière toute la largeur.
+      const pleins = pan.appuis.filter((x) => part(x, { s0, s1 }) > 0.999).map((x) => x.v);
+      for (const [v0, v1] of recouper(a, b, pleins, sys)) {
         out.push({ pan: pan.id, nature: pan.nature, s0, s1, v0, v1, longueur: Math.ceil((v1 - v0) / 10 - 1e-6) * 10 });
       }
     }
@@ -198,6 +203,43 @@ function recouper(a: number, b: number, appuis: readonly number[], sys: SystemeE
   }
   out.push([bas, b]);
   return out;
+}
+
+/** Part de la largeur d'un élément que porte un appui, de 0 à 1. */
+function part(a: AppuiDePan, e: { readonly s0: number; readonly s1: number }): number {
+  return Math.max(0, Math.min(a.s1, e.s1) - Math.max(a.s0, e.s0)) / (e.s1 - e.s0);
+}
+
+/** Dépassement au-delà duquel le bout d'un élément de bardage se visse aussi : la première lisse tient le pied, 100 mm plus bas (mm). */
+const BOUT_TENU = 100;
+
+/**
+ * Bouts d'un élément de bardage qui se vissent à part, à la rive de toiture, au linteau ou à la
+ * traverse basse d'une ouverture : ceux qu'aucune lisse ne tient de près.
+ */
+function boutsVisses(pan: PanneauEnveloppe, e: Pick<ElementEnveloppe, 's0' | 's1' | 'v0' | 'v1'>, recouvrement: number): number[] {
+  if (pan.nature !== 'bardage') return [];
+  const v = appuisDe(pan, e);
+  const pres = Math.max(BOUT_TENU, recouvrement) + 1;
+  return [...((v[0] ?? Infinity) - e.v0 > pres ? [e.v0] : []), ...(e.v1 - (v[v.length - 1] ?? -Infinity) > pres ? [e.v1] : [])];
+}
+
+/** Cotes des appuis que croise un élément, du bas vers le haut. */
+function appuisDe(pan: PanneauEnveloppe, e: Pick<ElementEnveloppe, 's0' | 's1' | 'v0' | 'v1'>): number[] {
+  return pan.appuis.filter((a) => part(a, e) > 0.001 && a.v >= e.v0 - 1 && a.v <= e.v1 + 1).map((a) => a.v);
+}
+
+/** Plus grandes portées des éléments d'un pan : d'un appui à l'autre, et au-delà du dernier, jusqu'au bord vissé (mm). */
+export function porteesDuPan(pan: PanneauEnveloppe, poses: readonly ElementEnveloppe[]): { readonly entre: number; readonly enTete: number } {
+  let entre = 0;
+  let enTete = 0;
+  for (const e of poses) {
+    if (e.pan !== pan.id) continue;
+    const v = appuisDe(pan, e);
+    v.forEach((x, i) => (entre = Math.max(entre, i > 0 ? x - (v[i - 1] as number) : 0)));
+    if (pan.nature === 'bardage') enTete = Math.max(enTete, e.v1 - (v[v.length - 1] ?? e.v0));
+  }
+  return { entre, enTete };
 }
 
 const PREFIXE: Readonly<Record<EmploiEnveloppe, string>> = { couverture: 'C', bardage: 'B' };
@@ -310,16 +352,21 @@ function fixations(
   pans: readonly PanneauEnveloppe[],
   systeme: (n: EmploiEnveloppe) => SystemeEnveloppe,
 ): LigneFixation[] {
-  const appuis = new Map(pans.map((x) => [x.id, x.appuis]));
+  const parId = new Map(pans.map((x) => [x.id, x]));
   return (['couverture', 'bardage'] as const).flatMap((nature) => {
     const sys = systeme(nature);
     const l = poses.filter((e) => e.nature === nature);
     if (l.length === 0) return [];
-    const principales = somme(l, (e) => (appuis.get(e.pan) ?? []).filter((v) => v >= e.v0 - 1 && v <= e.v1 + 1).length * sys.fixationsParAppui);
+    // Un appui qui ne passe que derrière une part de l'élément n'en reçoit que ses vis.
+    const principales = somme(l, (e) => {
+      const pan = parId.get(e.pan) as PanneauEnveloppe;
+      const croises = pan.appuis.filter((a) => a.v >= e.v0 - 1 && a.v <= e.v1 + 1);
+      return somme(croises, (a) => Math.ceil(sys.fixationsParAppui * part(a, e) - 1e-6)) + boutsVisses(pan, e, sys.recouvrement).length * sys.fixationsParAppui;
+    });
     // Couture : sur le recouvrement avec l'élément suivant, tant qu'il y en a un.
     const cousus = sys.pasCouture > 0 ? l.filter((e) => l.some((x) => x.pan === e.pan && Math.abs(x.s0 - e.s1) < 1 && x.v0 < e.v1 && x.v1 > e.v0)) : [];
     const couture = somme(cousus, (e) => Math.ceil((e.v1 - e.v0) / sys.pasCouture));
-    const ou = nature === 'couverture' ? 'pannes' : 'lisses';
+    const ou = nature === 'couverture' ? 'pannes' : 'lisses, linteaux et rives';
     return [
       ...(principales > 0 ? [{ nature, designation: `Vis autoperceuse avec rondelle d’étanchéité, sur ${ou}`, nombre: principales }] : []),
       ...(couture > 0 ? [{ nature, designation: 'Vis de couture Ø 4,8 des recouvrements longitudinaux', nombre: couture }] : []),

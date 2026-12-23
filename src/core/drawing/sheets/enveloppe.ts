@@ -1,16 +1,17 @@
 import { hauteurDuPan, type PanneauEnveloppe, type TrouDePan } from '../../build/enveloppe';
-import type { ElementEnveloppe, EnveloppeBom } from '../../bom/enveloppe';
+import { porteesDuPan, type ElementEnveloppe, type EnveloppeBom } from '../../bom/enveloppe';
 import { milliers } from '../../math/nombre';
 import { roundMm } from '../../math/tolerance';
 import { cross, dot, scale } from '../../math/vec3';
 import { LIBELLE_TYPE } from '../../model/ouvertures';
 import { coteLineaire, coteRepetee } from '../dimension';
 import { dessinerCadre, fenetreDe, type CartoucheData } from '../layout';
+import { largeurTexte } from '../metriques';
 import { choisirEchelle } from '../scale';
 import { DrawScene, pt, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
 import { appliquer, cadrer, empriseProjetee, project, type ViewDir } from '../view';
-import { Curseur, planchesDe, tableauAuFil } from './curseur';
+import { Curseur, noterAuCoin, planchesDe, tableauAuFil } from './curseur';
 import type { Colonne } from './nomenclature';
 
 /**
@@ -47,10 +48,9 @@ function sheetDuPan(pan: PanneauEnveloppe, e: EnveloppeBom, meta: CartoucheData[
   const lot = e.lots.find((l) => l.nature === pan.nature);
   const s = new DrawScene();
 
-  const appui = pan.nature === 'couverture' ? 'Pannes' : 'Lisses';
   const entete = [
     ...plier(nomenclatureDuPan(poses), 190),
-    `Vu de l’extérieur, dans le plan du pan. ${appui} en trait mixte. Poser en commençant du côté opposé aux vents dominants.`,
+    `Vu de l’extérieur, dans le plan du pan. ${lireLesAppuis(pan, poses)} Poser en commençant du côté opposé aux vents dominants.`,
   ];
   let y = fenetre.max.y - 4;
   s.texte(
@@ -76,9 +76,9 @@ function sheetDuPan(pan: PanneauEnveloppe, e: EnveloppeBom, meta: CartoucheData[
   const at: Reperage = (sv) => appliquer(t, pt(direct ? sv[0] : -sv[0], sv[1]));
 
   for (const x of poses) dessinerElement(s, pan, x, at);
-  for (const v of pan.appuis) {
+  for (const { v, s0, s1 } of pan.appuis) {
     const l = largeurA(pan, v);
-    if (l) s.ligne(at([l[0], v]), at([l[1], v]), 'axe');
+    if (l) s.ligne(at([Math.max(l[0], s0), v]), at([Math.min(l[1], s1), v]), 'axe');
   }
   s.polyligne(pan.contour.map((q) => appliquer(t, project(q, vue))), true, 'contour');
   for (const o of pan.percements) {
@@ -93,6 +93,17 @@ function sheetDuPan(pan: PanneauEnveloppe, e: EnveloppeBom, meta: CartoucheData[
   const titre = `Calepinage — ${pan.libelle}`;
   dessinerCadre(s, format, { meta, titre, echelle, page: 0, total: 0 });
   return { id: `enveloppe-${pan.id}`, kind: 'enveloppe', titre, format, echelle, scene: s };
+}
+
+/** Ce que sont les traits mixtes, et la portée qu'ils laissent à la tôle. */
+function lireLesAppuis(pan: PanneauEnveloppe, poses: readonly ElementEnveloppe[]): string {
+  const { entre, enTete } = porteesDuPan(pan, poses);
+  const [les, un] = pan.nature === 'couverture' ? ['Pannes', 'une panne'] : ['Lisses', 'une lisse'];
+  const portees = [
+    ...(entre > 0 ? [`${milliers(entre)} mm au plus d’${un} à l’autre`] : []),
+    ...(enTete > 0 ? [`${milliers(enTete)} mm au-dessus de la dernière`] : []),
+  ];
+  return `${les} en trait mixte${portees.map((x) => `, ${x}`).join('')}.`;
 }
 
 /** Repère de l'ouverture et, si le vide les reçoit, sa nature et ses dimensions. */
@@ -121,12 +132,13 @@ function dessinerElement(
   s.polyligne([at([e.s0, e.v0]), at([e.s1, e.v0]), ...bord.reverse().map(at)], true, 'contour-fin');
 
   const milieu = (e.s0 + e.s1) / 2;
-  const c = at([milieu, hauteurDuRepere(pan, e, milieu, haut(milieu))]);
   const largeur = Math.abs(at([e.s1, 0]).x - at([e.s0, 0]).x);
   // Le repère se couche le long de l'élément quand sa largeur ne le reçoit pas.
   const couche = largeur < e.repere.length * TEXTE * 0.65 + 0.8;
-  s.texte(c, e.repere, {
-    hauteur: Math.min(TEXTE, couche ? largeur * 0.8 : TEXTE),
+  const hauteur = Math.min(TEXTE, couche ? largeur * 0.8 : TEXTE);
+  const demi = (((couche ? hauteur : largeurTexte(e.repere, hauteur)) / 2 + 0.4) * (e.s1 - e.s0)) / largeur;
+  s.texte(at([milieu, hauteurDuRepere(pan, e, [milieu - demi, milieu + demi], haut(milieu))]), e.repere, {
+    hauteur,
     ancrage: 'centre',
     ligneDeBase: 'milieu',
     rotation: couche ? 90 : 0,
@@ -135,13 +147,14 @@ function dessinerElement(
 }
 
 /**
- * Où écrire le repère d'un élément : entre deux appuis, au plus près de son
- * milieu, et jamais dans une ouverture — le vide y effacerait le repère.
+ * Où écrire le repère d'un élément, large de [g, d] : entre deux appuis, au plus près de son
+ * milieu, et jamais dans une ouverture ni sur son bord — le vide y effacerait le repère.
  */
-function hauteurDuRepere(pan: PanneauEnveloppe, e: ElementEnveloppe, s: number, haut: number): number {
-  const bornes = [e.v0, ...pan.appuis.filter((v) => v > e.v0 && v < haut), haut].sort((a, b) => a - b);
-  for (const t of pan.percements) if (s > t.s0 && s < t.s1) bornes.push(t.v0, t.v1);
-  bornes.sort((a, b) => a - b);
+function hauteurDuRepere(pan: PanneauEnveloppe, e: ElementEnveloppe, [g, d]: readonly [number, number], haut: number): number {
+  const auDroit = (x: { readonly s0: number; readonly s1: number }): boolean => x.s0 < d && x.s1 > g;
+  const vides = pan.percements.filter(auDroit);
+  const croises = pan.appuis.filter((a) => auDroit(a) && a.v > e.v0 && a.v < haut).map((a) => a.v);
+  const bornes = [e.v0, ...croises, ...vides.flatMap((t) => [t.v0, t.v1]), haut].sort((a, b) => a - b);
   const centre = (e.v0 + haut) / 2;
   let choix = centre;
   let ecart = Infinity;
@@ -149,7 +162,7 @@ function hauteurDuRepere(pan: PanneauEnveloppe, e: ElementEnveloppe, s: number, 
     const [a, b] = [bornes[i - 1] as number, bornes[i] as number];
     const v = (a + b) / 2;
     // Un intervalle trop court ne contient pas un repère ; un vide non plus.
-    if (b - a < 400 || pan.percements.some((t) => s > t.s0 && s < t.s1 && v > t.v0 && v < t.v1)) continue;
+    if (b - a < 400 || vides.some((t) => v > t.v0 && v < t.v1)) continue;
     if (Math.abs(v - centre) < ecart) [choix, ecart] = [v, Math.abs(v - centre)];
   }
   return choix;
@@ -194,9 +207,11 @@ function coter(
    * additionner — et deux pannes voisines, à l'égout, s'écriraient l'une sur l'autre.
    */
   const xLigne = xGauche - 6;
-  s.ligne(niveau(xLigne, 0), niveau(xLigne, Math.max(0, ...pan.appuis)), 'cotation');
+  // Une lisse coupée par une ouverture est deux appuis, et une seule cote.
+  const niveaux = pan.appuis.map((a) => a.v).filter((v, i, l) => l.findIndex((x) => Math.abs(x - v) < 1) === i);
+  s.ligne(niveau(xLigne, 0), niveau(xLigne, Math.max(0, ...niveaux)), 'cotation');
   let plancher = -Infinity;
-  for (const v of [...pan.appuis].sort((a, b) => a - b)) {
+  for (const v of niveaux) {
     const q = niveau(xLigne, v);
     const y = Math.max(q.y, plancher);
     plancher = y + 2.5;
@@ -303,15 +318,12 @@ function sheetsCommandeEnveloppe(e: EnveloppeBom, meta: CartoucheData['meta']): 
       : []),
     ...e.fermetures.map((f) => ['Fermetures', `${f.designation} ${f.dimensions}`, String(f.nombre)]),
   ]);
-  k.reserver(10);
-  for (const ligne of [
+  noterAuCoin(k, [
     'Fixations sans réserve : prévoir la casse et les pertes. Façonnés recouverts de 100 mm entre deux pièces.',
-    'Portée admissible des éléments, densité de fixation en rive et section des gouttières : à valider sur la fiche du fabricant et selon le DTU 40.35.',
-  ]) {
-    k.s.texte(pt(k.fenetre.min.x, k.y), ligne, { hauteur: 2.2 });
-    k.y -= 4;
-  }
+    `Plus grande portée entre deux rangs de vis, à comparer à celle qu’admet la fiche du fabricant : ${e.lots.map((l) => `${NOMS[l.nature].toLowerCase()} ${milliers(l.portee)} mm`).join(', ')}.`,
+    'Densité de fixation en rive et section des gouttières : à valider sur la fiche du fabricant et selon le DTU 40.35.',
+  ]);
   return planchesDe(k, 'enveloppe-commande', 'Commande couverture et bardage', meta, 'enveloppe');
 }
 
-const m2 = (v: number): string => v.toFixed(1).replace('.', ',');
+const m2 = (v: number): string => milliers(v, 1);

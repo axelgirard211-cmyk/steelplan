@@ -4,17 +4,20 @@ import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { add, scale, v3, type Vec3 } from '../../math/vec3';
 import { plateFrame } from '../connections/geom';
-import { railLevels } from '../secondaire/facades';
+import { railLevels } from '../secondaire/niveaux';
 import {
   ouverturesRefusees,
   ouverturesValides,
   soustraire,
 } from '../secondaire/ouvertures';
 import { DEFAULT_PROJECT } from '../../model/defaults';
+import { roofZ } from '../../model/grid';
 import type { Ouverture } from '../../model/ouvertures';
 import type { ProjectParams } from '../../model/project';
+import { getTemplate } from '../../model/templates';
 import { validateProject } from '../../model/validate';
 import { buildProject } from '../buildProject';
+import { buildEnveloppe, piedDuBardage } from '../enveloppe';
 
 const PORTAIL: Ouverture = {
   id: 'P1',
@@ -43,6 +46,8 @@ function avec(items: Ouverture[]): ProjectParams {
     ouvertures: { enabled: true, profile: 'UPE 160', grade: 'S235', items },
   };
 }
+
+const troisiemeLisse = (): number => railLevels(DEFAULT_PROJECT)[2] as number;
 
 /* ================================================================== */
 /* Découpe des lisses                                                  */
@@ -310,7 +315,7 @@ describe('ce qui tient un chevêtre', () => {
   it('sans lisse au-dessus, il en reçoit une : une seule, dans sa travée', () => {
     const sans = buildProject(avec([]));
     const { m } = montantEtTete(avec([{ ...PORTAIL, hauteur: 5000 }]));
-    const lisses = (x: typeof m) => x.members.filter((q) => q.role === 'lisse' && q.start.y < 0 && q.start.z > 4800);
+    const lisses = (x: typeof m) => x.members.filter((q) => q.role === 'lisse' && q.start.y < 0 && q.start.z > 5100);
     expect(lisses(sans)).toHaveLength(0);
     expect(lisses(m)).toHaveLength(1);
     expect(lisses(m)[0]?.position).toContain('lisse de tête');
@@ -367,11 +372,12 @@ describe('ce qui tient un chevêtre', () => {
   });
 
   it('une lisse qui toucherait le linteau ou la traverse basse leur laisse la place', () => {
-    // Le jeu de lisses est à 3 500 : linteaux et allèges tombent autour, à tous les écarts.
+    // Linteaux et allèges autour de la troisième lisse, à tous les écarts.
+    const z = troisiemeLisse();
     for (let ecart = -160; ecart <= 160; ecart += 10) {
       for (const o of [
-        { ...PORTAIL, hauteur: 3500 + ecart },
-        { ...PORTAIL, hauteur: 1000, allege: 3500 + ecart, type: 'chassis' as const },
+        { ...PORTAIL, hauteur: z + ecart },
+        { ...PORTAIL, hauteur: 1000, allege: z + ecart, type: 'chassis' as const },
       ]) {
         const m = buildProject(avec([o]));
         const etendue = (x: Member): { s0: number; s1: number; z0: number; z1: number } => {
@@ -393,8 +399,9 @@ describe('ce qui tient un chevêtre', () => {
   });
 
   it('sur la semelle d’un montant, deux plats ne se recouvrent pas', () => {
+    const z = troisiemeLisse();
     for (let ecart = -100; ecart <= 100; ecart += 20) {
-      const m = buildProject(avec([{ ...PORTAIL, hauteur: 3500 + ecart }]));
+      const m = buildProject(avec([{ ...PORTAIL, hauteur: z + ecart }]));
       for (const id of ['P1-MG', 'P1-MD']) {
         const plats = m.plates
           .filter((x) => x.porteur === id && x.kind === 'attache-lisse')
@@ -403,7 +410,7 @@ describe('ce qui tient un chevêtre', () => {
           .sort((a, b) => a[0] - b[0]);
         for (const [i, x] of plats.entries()) {
           const suivant = plats[i + 1];
-          if (suivant) expect(suivant[0] - x[1], `${id}, portail de ${3500 + ecart}`).toBeGreaterThanOrEqual(4.9);
+          if (suivant) expect(suivant[0] - x[1], `${id}, portail de ${z + ecart}`).toBeGreaterThanOrEqual(4.9);
         }
       }
     }
@@ -431,6 +438,19 @@ describe('ouvertures refusées', () => {
   it('refuse une ouverture dont la tête dépasse l’égout', () => {
     const p = avec([{ ...PORTAIL, hauteur: 8000 }]);
     expect(ouverturesRefusees(p)[0]?.raison).toMatch(/dépasse l’égout/);
+  });
+
+  it('dit de combien réduire celle qui n’a pas la place de tenir ses montants, et tient parole', () => {
+    for (const o of [
+      { ...PORTAIL, hauteur: 5990 },
+      { ...CHASSIS, allege: 0, type: 'porte' as const, hauteur: 6300 },
+    ]) {
+      const raison = ouverturesRefusees(avec([o]))[0]?.raison ?? '';
+      expect(raison).toMatch(/réduire la hauteur de \d+ mm/);
+      const de = Number(/(\d+) mm/.exec(raison)?.[1]);
+      expect(ouverturesValides(avec([{ ...o, hauteur: o.hauteur - de }])), raison).toHaveLength(1);
+      expect(ouverturesValides(avec([{ ...o, hauteur: o.hauteur - de + 10 }])), raison).toHaveLength(0);
+    }
   });
 
   it('refuse la seconde de deux ouvertures qui se chevauchent', () => {
@@ -465,5 +485,66 @@ describe('ouvertures refusées', () => {
   it('accepte deux ouvertures superposées sur des faces différentes', () => {
     const p = avec([PORTAIL, { ...PORTAIL, id: 'P2', face: 'long-pan-droit' }]);
     expect(ouverturesValides(p)).toHaveLength(2);
+  });
+});
+
+/* ================================================================== */
+/* Plus haut que l'égout                                               */
+/* ================================================================== */
+
+describe('ouvertures plus hautes que l’égout', () => {
+  /*
+   * ⚠ Toutes s'arrêtaient à l'égout. Sur le long pan haut d'un bâtiment à une pente — celui par où
+   * entrent les engins —, et sous un pignon pentu, le mur monte plus haut, et ses lisses avec lui.
+   */
+  const auvent = (o: Partial<Ouverture>): ProjectParams => ({
+    ...getTemplate('auvent-monopente')!.build(),
+    ouvertures: { enabled: true, profile: 'UPE 160', grade: 'S235', items: [{ ...PORTAIL, face: 'long-pan-droit', ...o }] },
+  });
+  /** 40 % de pente : le toit est à 8 m au droit du potelet des 5 m, à 10 m au faîtage. */
+  const pentu = (o: Partial<Ouverture>): ProjectParams => {
+    const p = avec([{ ...CHASSIS, allege: 0, type: 'porte', largeur: 3000, ...o }]);
+    return { ...p, grid: { ...p.grid, slope: 40, slopeRight: 40 } };
+  };
+  const cas = [
+    ['long pan haut d’un auvent, 4 m à l’égout et 4,96 m en face', auvent({ hauteur: 4600 })],
+    ['pignon pentu, 6 m à l’égout', pentu({ hauteur: 7000 })],
+  ] as const;
+
+  for (const [nom, p] of cas) {
+    it(`${nom} : l’ouverture passe, bordée et tenue en tête`, () => {
+      expect(ouverturesRefusees(p)).toEqual([]);
+      const [o] = ouverturesValides(p) as [Ouverture];
+      expect(o.hauteur).toBeGreaterThan(p.grid.eaveHeight);
+      const m = buildProject(p);
+      const montants = ['P1', 'F1'].flatMap((id) => [`${id}-MG`, `${id}-MD`]).flatMap((id) => m.members.filter((x) => x.id === id));
+      expect(montants).toHaveLength(2);
+      const tete = m.members.filter((x) => x.role === 'lisse' && x.holes.some((h) => h.from.endsWith('-ALT')));
+      expect(tete).toHaveLength(1);
+      const lisse = tete[0] as Member;
+      expect(lisse.start.z).toBeGreaterThan(o.hauteur);
+      // Sous le toit de ses deux appuis, dans lequel elle ne peut pas entrer.
+      for (const bout of [lisse.start, lisse.end]) expect(bout.z + 80).toBeLessThan(roofZ(p.grid, bout.y));
+      for (const x of montants) {
+        expect(x.end.z).toBeGreaterThan(o.hauteur);
+        expect(x.end.z).toBeLessThan(lisse.start.z);
+      }
+    });
+
+    it(`${nom} : la tôle est percée à la cote demandée`, () => {
+      const [o] = ouverturesValides(p) as [Ouverture];
+      const nu = { ...p, enveloppe: { ...p.enveloppe, bardage: { ...p.enveloppe.bardage, longPanDroit: true, pignonOuest: true } } };
+      const pan = buildEnveloppe({ ...nu, secondary: { ...nu.secondary, rails: { ...nu.secondary.rails, onGables: true } } }).find((x) => x.id === o.face)!;
+      expect(pan.surfaceBrute - pan.surfaceNette).toBeCloseTo((o.largeur * (o.hauteur - piedDuBardage(p))) / 1e6, 6);
+      expect(Math.max(...pan.contour.map((q) => q.z))).toBeGreaterThan(o.hauteur);
+    });
+  }
+
+  it('au-delà du toit, elle est refusée, avec l’altitude du toit à cet endroit', () => {
+    expect(ouverturesRefusees(auvent({ hauteur: 5000 }))[0]?.raison).toBe('dépasse le toit : tête à 5,00 m pour un toit à 4,96 m à cet endroit');
+    // Un pignon se lit au plus bas des deux bords : ici celui de gauche.
+    expect(ouverturesRefusees(pentu({ hauteur: 8500 }))[0]?.raison).toBe('dépasse le toit : tête à 8,50 m pour un toit à 8,40 m à cet endroit');
+    // Le long pan bas de l'auvent, lui, s'arrête bien à l'égout.
+    expect(ouverturesRefusees(auvent({ face: 'long-pan-gauche', hauteur: 4600 }))[0]?.raison).toMatch(/dépasse l’égout/);
   });
 });

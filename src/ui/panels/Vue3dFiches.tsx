@@ -269,6 +269,8 @@ export function FichePan({ pan, reglages }: { pan: PanneauEnveloppe; reglages: E
   const s = systemeEnveloppe(systeme);
   const haut = Math.max(...pan.haut.map(([x]) => hauteurDuPan(pan, x)));
   const percee = pan.surfaceBrute - pan.surfaceNette;
+  // Une lisse coupée par une ouverture, ou qui ne court que sous le faîtage, compte pour un rang.
+  const rangs = new Set(pan.appuis.map((a) => Math.round(a.v))).size;
   return (
     <div className="fiche">
       <h3>{pan.libelle}</h3>
@@ -291,8 +293,8 @@ export function FichePan({ pan, reglages }: { pan: PanneauEnveloppe; reglages: E
         )}
         <dt>Masse</dt>
         <dd className="derive">{kg(pan.surfaceNette * s.masse)} kg</dd>
-        <dt>{pan.nature === 'couverture' ? 'Pannes' : 'Lisses'}</dt>
-        <dd className="derive">{pan.appuis.length}</dd>
+        <dt>{pan.nature === 'couverture' ? 'Rangs de pannes' : 'Rangs de lisses'}</dt>
+        <dd className="derive">{rangs}</dd>
       </dl>
       <p className="note" style={{ margin: '4px 0 0' }}>
         Les éléments à commander et leur calepinage sont dans Fabriquer → Nomenclatures et sur les plans.

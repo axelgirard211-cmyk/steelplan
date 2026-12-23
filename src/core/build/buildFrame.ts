@@ -3,7 +3,7 @@ import { miterCut, squareCut, type CutPlane, type Member } from '../geometry/mem
 import { frameStations, leftSlopeRad, rafterLength, ridgeHeight, ridgeY } from '../model/grid';
 import type { ProjectParams } from '../model/project';
 import { add, cross, dot, normalize, scale, sub, v3, EX, EY, type Vec3 } from '../math/vec3';
-import { consoleDeDebord, genou, pointDeRive, sousTraverse } from './genou';
+import { consoleDeDebord, genou, pointDeRive, sousTraverse, type Genou } from './genou';
 import { tieLevel, tieZ } from './buildTruss';
 import { sousLEntrait } from './connections/platines';
 import { riveDeToiture } from './secondaire/pannes';
@@ -93,26 +93,42 @@ export function buildColumns(p: ProjectParams): Member[] {
   const surTreillis = appuiTreillis(p);
 
   for (const [i, x] of frameStations(g).entries()) {
-    const profils = profilsFile(p, i);
+    const profil = profilsFile(p, i).poteau;
     const file = `file ${i + 1}`;
-
-    const piedG = v3(x, 0, 0);
-    const releve = releveDuPortique(p, i);
-    const teteG = v3(x, 0, teteGauche(p) + releve);
-    const piedD = v3(x, g.span, 0);
-    const teteD = v3(x, g.span, teteDroite(p) + releve);
-    const dirs = directionsDeTraverse(p, x);
-    const coupe = (tete: Vec3, versTravee: Vec3): CutPlane | null =>
-      p.frame.enabled && !surTreillis
-        ? genou(p, tete, versTravee, profils.poteau, profils.traverse, sousTraverse(p, profils.traverse)).coupePoteau
-        : null;
-
+    const [teteG, teteD] = [teteDuPoteau(p, i, x, 'gauche'), teteDuPoteau(p, i, x, 'droite')];
     out.push(
-      poteau(`${i}-PG`, profils.poteau, p, piedG, teteG, surTreillis, `${file} — long pan gauche`, coupe(teteG, dirs.gauche)),
-      poteau(`${i}-PD`, profils.poteau, p, piedD, teteD, surTreillis, `${file} — long pan droit`, coupe(teteD, dirs.droite)),
+      poteau(`${i}-PG`, profil, p, v3(x, 0, 0), teteG, surTreillis, `${file} — long pan gauche`, genouDuPoteau(p, i, x, 'gauche')),
+      poteau(`${i}-PD`, profil, p, v3(x, g.span, 0), teteD, surTreillis, `${file} — long pan droit`, genouDuPoteau(p, i, x, 'droite')),
     );
   }
   return out;
+}
+
+type Cote = 'gauche' | 'droite';
+
+/** Tête d'un poteau : le point de travail de la traverse, ou l'appui de la ferme. */
+function teteDuPoteau(p: ProjectParams, i: number, x: number, cote: Cote): Vec3 {
+  const releve = releveDuPortique(p, i);
+  return cote === 'gauche' ? v3(x, 0, teteGauche(p) + releve) : v3(x, p.grid.span, teteDroite(p) + releve);
+}
+
+/** Genou d'un poteau, ou `null` quand aucune traverse à âme pleine ne s'y boulonne. */
+function genouDuPoteau(p: ProjectParams, i: number, x: number, cote: Cote): Genou | null {
+  if (!p.frame.enabled || appuiTreillis(p)) return null;
+  const profils = profilsFile(p, i);
+  return genou(p, teteDuPoteau(p, i, x, cote), directionsDeTraverse(p, x)[cote], profils.poteau, profils.traverse, sousTraverse(p, profils.traverse));
+}
+
+/**
+ * Altitude du bas de la platine de genou d'un poteau de la file `i`, ou `null` sans genou : au-dessus,
+ * rien d'autre ne se pose sur sa semelle intérieure.
+ *
+ * ⚠ Selon les RÉGLAGES, avant que la main ne passe : les pièces posées ensuite lisent `basDuGenou`.
+ */
+export function basDePlatineDeGenou(p: ProjectParams, i: number, cote: Cote): number | null {
+  const x = frameStations(p.grid)[i];
+  const platine = x === undefined ? undefined : genouDuPoteau(p, i, x, cote)?.platine;
+  return platine ? platine.centre.z - platine.hauteur / 2 : null;
 }
 
 /**
@@ -144,7 +160,7 @@ function poteau(
   tete: Vec3,
   surTreillis: boolean,
   position: string,
-  coupeTete: CutPlane | null,
+  k: Genou | null,
 ): Member {
   const axe = normalize(sub(tete, pied));
   return {
@@ -167,7 +183,7 @@ function poteau(
     // une ferme, il s'arrête sous l'entrait et sa platine de tête.
     cutEnd: surTreillis
       ? squareCut(sub(tete, scale(axe, sousLEntrait(p))), axe, 1)
-      : (coupeTete ?? squareCut(tete, axe, 1)),
+      : (k?.coupePoteau ?? squareCut(tete, axe, 1)),
     mark: '',
     assemblage: '',
     position,

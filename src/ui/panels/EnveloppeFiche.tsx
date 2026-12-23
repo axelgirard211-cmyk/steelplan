@@ -12,7 +12,7 @@ import {
 import { useProjetEffectif } from '../../state/derived';
 import { useProjectStore } from '../../state/store';
 import { Bascule, ChampChoix, ChampNombre } from '../champs';
-import { num } from '../format';
+import { mm, num } from '../format';
 import { ReglagesFins } from '../ReglagesFins';
 
 /**
@@ -124,8 +124,8 @@ export function EnveloppeFiche(): JSX.Element {
         )}
       </dl>
       <p className="note">
-        Surfaces, éléments et façonnés se lisent dans Fabriquer → Nomenclatures. La portée admissible d’un élément
-        entre deux appuis dépend du fabricant : elle n’est pas vérifiée ici.
+        Surfaces, éléments et façonnés se lisent dans Fabriquer → Nomenclatures. La portée qu’admet un élément dépend du
+        fabricant : comparer celle de sa fiche à la plus grande portée donnée ci-dessus.
       </p>
     </div>
   );
@@ -143,7 +143,7 @@ function FacadeBardee({ cle, libelle, bardage }: { cle: Facade; libelle: string;
   );
 }
 
-/** Ce que la géométrie donne : surface posée, surface commandée, masse. */
+/** Ce que la géométrie donne : surface posée, surface commandée, masse, portée entre deux rangs de vis. */
 function Quantites({ lot }: { lot: LotEnveloppe | undefined }): JSX.Element {
   if (!lot) {
     return (
@@ -161,6 +161,8 @@ function Quantites({ lot }: { lot: LotEnveloppe | undefined }): JSX.Element {
       <dd className="derive">
         {num(lot.surfaceCommandee, 0)} m², {num(lot.masse, 0)} kg
       </dd>
+      <dt>— plus grande portée</dt>
+      <dd className="derive">{mm(lot.portee)} mm</dd>
     </>
   );
 }

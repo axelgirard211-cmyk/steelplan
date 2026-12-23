@@ -3,7 +3,6 @@ import { internalForces, type Frame2dInput, type Frame2dResult, type Node2 } fro
 import type { FrameAnalysisModel, Segment } from '../analysis/frameModel';
 import type { Combination } from '../analysis/loadCases';
 import type { SensibiliteSecondOrdre } from '../analysis/secondOrdre';
-import type { StructuralModel } from '../build/types';
 import type { SteelGradeId } from '../catalog/types';
 import type { MemberRole } from '../geometry/member';
 import type { ProjectParams } from '../model/project';
@@ -22,14 +21,14 @@ import { pire, type CheckLine } from './types';
 /** Une ligne de vérification par barre du portique, pour une combinaison. */
 export function lignesDuPortique(
   p: ProjectParams,
-  model: StructuralModel,
   fm: FrameAnalysisModel,
   input: Frame2dInput,
   res: Frame2dResult,
   comb: Combination,
   reperes: ReadonlyMap<string, string>,
   sens: SensibiliteSecondOrdre,
-  maintiens: ((memberId: string) => number | null) | null = null,
+  /** Plus grande longueur que lisses ou pannes laissent libre sur une barre, donnée par ses tronçons (mm). */
+  libre: (troncons: readonly string[]) => number,
 ): CheckLine[] {
   const out: CheckLine[] = [];
   for (const [memberId, continue_] of barresContinues(fm)) {
@@ -66,9 +65,8 @@ export function lignesDuPortique(
      */
     const a = sens.amplification;
     const lcrY = longueurMaille(role, longueur, maille, k);
-    // Pannes et lisses maintiennent la barre à leur entraxe ; là où la main en a retiré, plus loin.
-    const nue = maintiens?.(memberId) ?? null;
-    const lLT = longueurMaintien(role, longueur, nue ?? model.spacings.purlins, nue ?? model.spacings.rails, maille);
+    const sansMaintien = libre(continue_.barres);
+    const lLT = longueurMaintien(role, longueur, sansMaintien, sansMaintien, maille);
 
     // Flèches : sous combinaisons de service uniquement.
     const fl =

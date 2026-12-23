@@ -1,17 +1,19 @@
 import { telsQueGeneres } from '../build/retouches/origines';
 import type { StructuralModel } from '../build/types';
 import type { Member } from '../geometry/member';
-import { buildingLength, ridgeY, roofSide, roofSlopeAt, roofZ } from '../model/grid';
+import { buildingLength, ridgeY, roofSide, roofSlopeAt } from '../model/grid';
 import type { ProjectParams } from '../model/project';
+import { plusGrandIntervalle } from './lisses';
 import { partsDesDiagonales } from './palees';
 
 /**
- * CE QUE REPREND CHAQUE PIÈCE SECONDAIRE, une fois passée la main.
+ * CE QUE REPREND CHAQUE PANNE, POTELET OU DIAGONALE, une fois passée la main.
  *
  * Le générateur pose les pannes au même entraxe, et le calcul le lui demande.
  * Effacer une panne en charge deux autres ; en ajouter une les soulage. Lire
  * l'entraxe du générateur après cela, c'est vérifier un bâtiment qui n'existe
  * plus — trop sûr dans un cas, sourd à ce que l'on vient d'ajouter dans l'autre.
+ * Les lisses, elles, se lisent toujours sur le modèle : voir `lisses.ts`.
  *
  * Une pièce dont ni elle ni ses voisines n'ont bougé garde l'entraxe du
  * générateur : retoucher un poteau ne change pas le taux d'une panne.
@@ -43,8 +45,7 @@ export function reprises(p: ProjectParams, model: StructuralModel): Reprises {
   for (const m of model.members) {
     if (m.role !== 'panne') continue;
     const l = longueur(m);
-    const s = [0, ...m.holes.filter((h) => liernes.has(h.from)).map((h) => h.s), l].sort((a, b) => a - b);
-    const plusGrande = Math.max(...s.slice(1).map((x, i) => x - (s[i] as number)));
+    const plusGrande = plusGrandIntervalle([0, ...m.holes.filter((h) => liernes.has(h.from)).map((h) => h.s), l]);
     if (Math.abs(plusGrande - l / (rangs + 1)) > 0.05 * l) noter(m.id, { entreLiernes: plusGrande });
   }
 
@@ -52,7 +53,8 @@ export function reprises(p: ProjectParams, model: StructuralModel): Reprises {
   return out;
 }
 
-const touches = (avant: readonly Member[], apres: readonly Member[]): boolean =>
+/** La main a-t-elle ôté, ajouté ou déplacé une de ces pièces ? */
+export const touches = (avant: readonly Member[], apres: readonly Member[]): boolean =>
   avant.length !== apres.length || apres.some((m) => !avant.some((x) => x.id === m.id && proches(x.start, m.start) && proches(x.end, m.end)));
 
 const proches = (a: Member['start'], b: Member['start']): boolean => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 1;
@@ -63,7 +65,7 @@ const milieu = (m: Member, k: 'x' | 'y' | 'z'): number => (m.start[k] + m.end[k]
 /* Bandes                                                              */
 /* ------------------------------------------------------------------ */
 
-/** Une surface portée par des pièces parallèles : un versant, une façade. */
+/** Une surface portée par des pièces parallèles : un versant, un pignon. */
 interface Nappe {
   readonly role: Member['role'];
   /** Surface où se trouve la pièce, `null` si elle n'est dans aucune. */
@@ -75,7 +77,6 @@ interface Nappe {
 }
 
 const suivant = (m: Member, k: 'x' | 'y' | 'z'): readonly [number, number] => [Math.min(m.start[k], m.end[k]), Math.max(m.start[k], m.end[k])];
-const longPan = (m: Member): boolean => Math.abs(m.end.x - m.start.x) > Math.abs(m.end.y - m.start.y);
 
 const NAPPES: readonly Nappe[] = [
   {
@@ -89,12 +90,6 @@ const NAPPES: readonly Nappe[] = [
       return { u: y / cos, bornes: [bas / cos, haut / cos] };
     },
     etendue: (m) => suivant(m, 'x'),
-  },
-  {
-    role: 'lisse',
-    surface: (p, m) => (longPan(m) ? `y${Number(milieu(m, 'y') > p.grid.span / 2)}` : `x${Number(milieu(m, 'x') > buildingLength(p.grid) / 2)}`),
-    cote: (p, m) => ({ u: milieu(m, 'z'), bornes: [0, longPan(m) ? p.grid.eaveHeight : roofZ(p.grid, milieu(m, 'y'))] }),
-    etendue: (m) => suivant(m, longPan(m) ? 'x' : 'y'),
   },
   {
     role: 'potelet',
@@ -118,48 +113,4 @@ function bandes(p: ProjectParams, nappe: Nappe, pieces: readonly Member[]): Map<
       return [a.id, Math.max(0, bas) + Math.max(0, haut)] as const;
     }),
   );
-}
-
-/* ------------------------------------------------------------------ */
-/* Maintiens des portiques                                             */
-/* ------------------------------------------------------------------ */
-
-/**
- * Plus grande longueur de chaque barre de portique sans panne, ou sans lisse,
- * pour la tenir (mm) ; `null` là où la main n'a rien changé.
- */
-export function maintiensDesBarres(model: StructuralModel): (id: string) => number | null {
-  const portees = (role: 'panne' | 'lisse'): { avant: readonly Member[]; apres: readonly Member[] } | null => {
-    const [avant, apres] = [telsQueGeneres(model, role), model.members.filter((x) => x.role === role)];
-    return avant.length > 0 && touches(avant, apres) ? { avant, apres } : null;
-  };
-  const [pannes, lisses] = [portees('panne'), portees('lisse')];
-  const connus = new Map<string, number | null>();
-  return (id) => {
-    if (!connus.has(id)) {
-      const m = model.members.find((x) => x.id === id);
-      const l = m?.role === 'poteau' ? lisses : pannes;
-      const [avant, apres] = m && l ? [sansMaintien(m, l.avant), sansMaintien(m, l.apres)] : [0, 0];
-      connus.set(id, Math.abs(apres - avant) > 1 ? apres : null);
-    }
-    return connus.get(id) ?? null;
-  };
-}
-
-function sansMaintien(m: Member, portees: readonly Member[]): number {
-  const poteau = m.role === 'poteau';
-  const k = poteau ? 'z' : 'y';
-  const x = milieu(m, 'x');
-  const [bas, haut] = suivant(m, k);
-  const l = longueur(m);
-  const s = portees
-    .filter((q) => {
-      const [x0, x1] = suivant(q, 'x');
-      return x0 - 50 <= x && x <= x1 + 50 && (!poteau || Math.abs(milieu(q, 'y') - milieu(m, 'y')) < 1000);
-    })
-    .map((q) => milieu(q, k))
-    .filter((u) => u > bas && u < haut)
-    .map((u) => ((u - bas) / Math.max(1, haut - bas)) * l);
-  const bornes = [0, ...s, l].sort((a, b) => a - b);
-  return Math.max(...bornes.slice(1).map((b, i) => b - (bornes[i] as number)));
 }

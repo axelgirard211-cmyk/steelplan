@@ -1,3 +1,4 @@
+import { soubassementTropHaut } from '../../core/build/secondaire/niveaux';
 import { riveDeToiture } from '../../core/build/secondaire/pannes';
 import { getProfile } from '../../core/catalog/index';
 import { maintienDeLaPeau } from '../../core/checks/semelleLibre';
@@ -245,7 +246,7 @@ export function SecondaireFiche(): JSX.Element {
               </>
             ) : (
               <>
-                <dt>— nombre par façade</dt>
+                <dt>— nombre en long pan</dt>
                 <dd>
                   <ChampNombre
                     valeur={s.rails.count}
@@ -260,6 +261,7 @@ export function SecondaireFiche(): JSX.Element {
             )}
             <dt>— entraxe réel obtenu</dt>
             <dd className="derive">{mm(model.spacings.rails)} mm</dd>
+            <SoubassementTropHaut />
             <MaintienParLaPeau
               profil={s.rails.profile}
               peau={project.enveloppe.bardage}
@@ -387,6 +389,18 @@ function MaintienParLaPeau(props: {
       <dd className="derive">
         {cd > 0 ? `${mm(cd)} N·m/m/rad` : 'aucun'} ({origine})
       </dd>
+    </>
+  );
+}
+
+/** La première lisse se pose sur l'arase du soubassement : trop haute, elle tombe dans la tête des poteaux. */
+function SoubassementTropHaut(): JSX.Element | null {
+  const limite = soubassementTropHaut(useProjetEffectif());
+  if (limite === null) return null;
+  return (
+    <>
+      <dt>— soubassement trop haut</dt>
+      <dd className="alerte">{mm(limite)}&nbsp;mm au plus : la première lisse rencontre la tête des poteaux</dd>
     </>
   );
 }
