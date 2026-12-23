@@ -138,6 +138,13 @@ describe('grandeurs déduites', () => {
     expect(cles).toContain('Dépression retenue — pannes');
   });
 
+  it('le site dit combien de cas de vent reçoivent les portiques', () => {
+    const texte = (roofType: 'bipente' | 'monopente'): string =>
+      rendre(SiteFiche, { ...DEFAULT_PROJECT, grid: { ...DEFAULT_PROJECT.grid, roofType }, site: { ...DEFAULT_PROJECT.site, mode: 'eurocode' } });
+    expect(texte('bipente')).toContain('en 10 cas');
+    expect(texte('monopente')).toContain('en 7 cas');
+  });
+
   it('donnent chaque versant quand ils diffèrent, et un seul quand ils sont pareils', () => {
     expect([...deduites(DEFAULT_PROJECT).keys()].filter((l) => /Pente|Rampant/.test(l))).toEqual(['Pente', 'Rampant']);
     const deux = deduites({ ...DEFAULT_PROJECT, grid: { ...DEFAULT_PROJECT.grid, asymmetric: true, slope: 5, slopeRight: 25 } });

@@ -1,5 +1,6 @@
 import { chargesClimatiques, succionDAngle } from '../../core/climat/index';
 import { ZONES_NEIGE, type ZoneNeige } from '../../core/climat/neige';
+import { casDeVent } from '../../core/climat/zonesVent';
 import {
   LIBELLE_TERRAIN,
   TERRAINS,
@@ -140,9 +141,9 @@ export function SiteFiche(): JSX.Element {
 
       {eurocode && (
         <p style={{ marginTop: 8, opacity: 0.75, fontSize: '0.9em' }}>
-          Les portiques reçoivent le vent zone par zone, en huit cas (travers dans les deux
-          sens, pignon ; pression intérieure +0,2 et −0,3). Les trois valeurs ci-dessus servent
-          à l’ossature secondaire.
+          Les portiques reçoivent le vent zone par zone, en {casDeVent(project.grid.roofType).length} cas
+          (travers dans les deux sens, pignon ; toiture aspirée ou poussée ; pression intérieure +0,2
+          et −0,3). Les trois valeurs ci-dessus servent à l’ossature secondaire.
           {project.grid.roofType === 'bipente' && ' La neige est aussi examinée réduite de moitié sur un versant.'}
         </p>
       )}

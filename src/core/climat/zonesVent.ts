@@ -1,4 +1,4 @@
-import { buildingLength, ridgeHeight, ridgeY, leftSlopeRad, rightSlopeRad, type GridParams } from '../model/grid';
+import { buildingLength, ridgeHeight, ridgeY, leftSlopeRad, rightSlopeRad, type GridParams, type RoofType } from '../model/grid';
 import { rad2deg } from '../math/tolerance';
 import { coefficientsParoi, coefficientsToiture, CPI_NEGATIF, CPI_POSITIF } from './vent';
 
@@ -40,6 +40,8 @@ export interface CasVent {
    * négative ET une positive, à examiner séparément.
    */
   readonly versant: 'aspiration' | 'pression';
+  /** Versant sous le vent : de même pour I et J. */
+  readonly abrite: 'aspiration' | 'pression';
   readonly cpi: number;
   /** Repère court pour les libellés de combinaison. */
   readonly court: string;
@@ -52,18 +54,32 @@ const signe = (v: number): string => (v > 0 ? `+${v}` : `−${Math.abs(v)}`).rep
  * pressions intérieures et poussé avec la plus défavorable (−0,3) ; pignon avec
  * les deux pressions intérieures. Le vent sur l'autre pignon est le même pour
  * les portiques analysés : chacun représente ses homologues des deux bouts.
+ *
+ * ⚠ Tableau 7.4a, note 1 : les valeurs positives de F, G et H se combinent avec les
+ * négatives de I et J, qui déportent le plus le portique, ET avec leurs positives, qui
+ * chargent le plus la toiture : sous la neige, c'est ce cas-là qui fléchit les
+ * traverses, et il manquait. Le quatrième, versant frappé aspiré et l'autre poussé,
+ * reste entre les précédents. Un toit à une pente n'a pas de versant abrité, et le
+ * tableau 7.3a n'a aucune valeur positive quand le vent frappe son égout haut.
  */
-export function casDeVent(): CasVent[] {
+export function casDeVent(toit: RoofType = 'bipente'): CasVent[] {
   const out: CasVent[] = [];
   for (const sens of [1, -1] as const) {
-    const fleche = sens > 0 ? '→' : '←';
+    const travers = { incidence: 'travers', sens } as const;
+    const [id, fleche] = sens > 0 ? ['T+', '→'] : ['T-', '←'];
+    const rentrant = `cpi ${signe(CPI_NEGATIF)}`;
     for (const cpi of [CPI_POSITIF, CPI_NEGATIF]) {
-      out.push({ id: `T${sens > 0 ? '+' : '-'}A${cpi}`, incidence: 'travers', sens, versant: 'aspiration', cpi, court: `${fleche} cpi ${signe(cpi)}` });
+      out.push({ ...travers, id: `${id}A${cpi}`, versant: 'aspiration', abrite: 'aspiration', cpi, court: `${fleche} cpi ${signe(cpi)}` });
     }
-    out.push({ id: `T${sens > 0 ? '+' : '-'}P`, incidence: 'travers', sens, versant: 'pression', cpi: CPI_NEGATIF, court: `${fleche} poussé, cpi ${signe(CPI_NEGATIF)}` });
+    if (toit === 'bipente' || sens > 0) {
+      out.push({ ...travers, id: `${id}P`, versant: 'pression', abrite: 'aspiration', cpi: CPI_NEGATIF, court: `${fleche} poussé, ${rentrant}` });
+    }
+    if (toit === 'bipente') {
+      out.push({ ...travers, id: `${id}PP`, versant: 'pression', abrite: 'pression', cpi: CPI_NEGATIF, court: `${fleche} 2 versants poussés, ${rentrant}` });
+    }
   }
   for (const cpi of [CPI_POSITIF, CPI_NEGATIF]) {
-    out.push({ id: `P${cpi}`, incidence: 'pignon', sens: 1, versant: 'aspiration', cpi, court: `pignon, cpi ${signe(cpi)}` });
+    out.push({ id: `P${cpi}`, incidence: 'pignon', sens: 1, versant: 'aspiration', abrite: 'aspiration', cpi, court: `pignon, cpi ${signe(cpi)}` });
   }
   return out;
 }
@@ -185,15 +201,16 @@ export function ventSurPortique(g: GridParams, cas: CasVent, x0: number, x1: num
     const frappe = coefficientsToiture(cas.sens > 0 ? pente : penteDroite);
     const abrite = coefficientsToiture(cas.sens > 0 ? penteDroite : pente);
     const v = (z: readonly [number, number]): number => (cas.versant === 'aspiration' ? z[0] : z[1]);
+    const w = (z: readonly [number, number]): number => (cas.abrite === 'aspiration' ? z[0] : z[1]);
     let cpe: (x: number, y: number) => number;
     if (!monopente) {
       // Faîtage dans le repère du vent.
       const ur = cas.sens > 0 ? yr : B - yr;
       cpe = (x, y) => {
-        const w = u(y);
-        if (w <= ur) return w < e / 10 ? v(angle(x) ? frappe.F : frappe.G) : v(frappe.H);
-        // Versant sous le vent : J sur e/10 au faîtage, I au-delà — valeurs négatives.
-        return w - ur < e / 10 ? abrite.J[0] : abrite.I[0];
+        const s = u(y);
+        if (s <= ur) return s < e / 10 ? v(angle(x) ? frappe.F : frappe.G) : v(frappe.H);
+        // Versant sous le vent : J sur e/10 au faîtage, I au-delà.
+        return w(s - ur < e / 10 ? abrite.J : abrite.I);
       };
     } else if (cas.sens > 0) {
       // Vent sur l'égout BAS : mêmes F, G, H que le versant au vent d'un deux-versants.

@@ -3,7 +3,7 @@ import { DEFAULT_PROJECT } from '../defaults';
 import { rafterLength, ridgeY, type GridParams } from '../grid';
 import type { ProjectParams } from '../project';
 import type { PurlinParams } from '../secondary';
-import { versantsDePannes } from '../versants';
+import { panneFaitiere, versantsDePannes } from '../versants';
 
 /**
  * CE QUE CHAQUE PANNE PORTE DE COUVERTURE.
@@ -60,8 +60,7 @@ describe('versants et pannes', () => {
         for (const ridgePurlin of [true, false]) {
           const p = projet({ roofType, asymmetric: true, slope: 8, slopeRight: 20 }, { eavePurlin, ridgePurlin });
           for (const v of versantsDePannes(p)) {
-            const porte = v.pannes.reduce((t, x) => t + Math.abs(x.a - x.de), 0) / Math.cos(v.alpha);
-            expect(porte, `${roofType} ${v.cote}`).toBeCloseTo(rafterLength(p.grid, v.cote), 6);
+            expect(v.pannes.reduce((t, x) => t + x.largeur, 0), `${roofType} ${v.cote}`).toBeCloseTo(rafterLength(p.grid, v.cote), 6);
           }
         }
       }
@@ -74,8 +73,25 @@ describe('versants et pannes', () => {
     expect(g?.bande).toBeCloseTo(1.5 * (g?.entraxe as number), 6);
   });
 
-  it('la faîtière porte autant de l’autre côté du faîtage', () => {
-    const [g] = versantsDePannes(projet({}));
-    expect(g?.pannes.at(-1)?.largeur).toBeCloseTo(g?.entraxe as number, 6);
+  it('la faîtière est à cheval : un demi-entraxe de chaque versant, droite sous un toit symétrique', () => {
+    const p = projet({});
+    const [g] = versantsDePannes(p);
+    const f = panneFaitiere(p);
+    expect(f?.alpha).toBeCloseTo(0, 12);
+    expect(f?.versants.map((v) => v.largeur)).toEqual([expect.closeTo((g?.entraxe as number) / 2, 6), expect.closeTo((g?.entraxe as number) / 2, 6)]);
+  });
+
+  it('sous un toit dissymétrique, elle penche de la demi-différence des pentes', () => {
+    const p = projet({ asymmetric: true, slope: 10, slopeRight: 30 }, { mode: 'nombre', count: 6 });
+    const f = panneFaitiere(p);
+    expect(f?.alpha).toBeCloseTo((Math.atan(0.3) - Math.atan(0.1)) / 2, 12);
+    // Faîtage à 15 m : du milieu du dernier intervalle de gauche, 2,50 m, au milieu du premier de droite, 0,83 m.
+    expect(f?.versants.map((v) => [Math.round(v.de), Math.round(v.a)])).toEqual([[13_750, 15_000], [15_000, 15_833 - 416]]);
+    expect(f?.versants.map((v) => v.alpha)).toEqual([expect.closeTo(Math.atan(0.1), 12), expect.closeTo(Math.atan(0.3), 12)]);
+  });
+
+  it('un toit à une pente, ou sans panne au faîtage, n’en a pas', () => {
+    expect(panneFaitiere(projet({ roofType: 'monopente' }))).toBeNull();
+    expect(panneFaitiere(projet({}, { ridgePurlin: false }))).toBeNull();
   });
 });

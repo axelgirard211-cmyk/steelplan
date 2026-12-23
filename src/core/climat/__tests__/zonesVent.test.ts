@@ -9,7 +9,7 @@ import { ridgeHeight, ridgeY, type GridParams } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { chargesClimatiques, modeleDeCharges } from '../index';
 import { coefficientsParoi } from '../vent';
-import { ventDesPannes } from '../ventPannes';
+import { ventDeLaFaitiere, ventDesPannes } from '../ventPannes';
 import { casDeVent, ventSurPortique, type CasVent } from '../zonesVent';
 
 /**
@@ -43,14 +43,22 @@ const h5 = ridgeHeight(g5) / 1000;
 const e5 = Math.min(48, 2 * h5); // vent de travers : b = longueur
 
 describe('cas de vent à examiner', () => {
-  it('compte huit cas : travers dans les deux sens, pignon, chaque pression intérieure', () => {
+  it('compte dix cas : travers dans les deux sens, pignon, chaque pression intérieure', () => {
     const tous = casDeVent();
-    expect(tous).toHaveLength(8);
-    expect(new Set(tous.map((c) => c.id)).size).toBe(8);
-    expect(tous.filter((c) => c.incidence === 'travers' && c.sens > 0)).toHaveLength(3);
-    expect(tous.filter((c) => c.incidence === 'travers' && c.sens < 0)).toHaveLength(3);
+    expect(tous).toHaveLength(10);
+    expect(new Set(tous.map((c) => c.id)).size).toBe(10);
+    expect(tous.filter((c) => c.incidence === 'travers' && c.sens > 0)).toHaveLength(4);
+    expect(tous.filter((c) => c.incidence === 'travers' && c.sens < 0)).toHaveLength(4);
     expect(tous.filter((c) => c.incidence === 'pignon')).toHaveLength(2);
     expect(new Set(tous.map((c) => c.cpi))).toEqual(new Set([0.2, -0.3]));
+  });
+
+  it('un toit à une pente n’en a que sept : pas de versant abrité, et rien ne le pousse par le haut', () => {
+    // Tableau 7.3a : aucune valeur positive quand le vent frappe l'égout haut.
+    const tous = casDeVent('monopente');
+    expect(tous).toHaveLength(7);
+    expect(tous.filter((c) => c.versant === 'pression').map((c) => c.sens)).toEqual([1]);
+    expect(tous.every((c) => c.abrite === 'aspiration')).toBe(true);
   });
 });
 
@@ -84,6 +92,22 @@ describe('vent de travers — tableaux 7.1 et 7.4a', () => {
     // À 5°, F, G et H valent +0,0 : seule la dépression intérieure presse.
     expect(v.toit(0, 10_000)).toBeCloseTo(0.3, 6);
     expect(v.toit(10_000, 20_000)).toBeCloseTo(-0.6 + 0.3, 6);
+  });
+
+  it('examine les deux versants POUSSÉS ensemble : c’est ce qui charge le plus une toiture enneigée', () => {
+    // ⚠ Tableau 7.4a, note 1 : les valeurs positives de F, G et H se combinent aussi avec les
+    // positives de I et J. À 15° : +0,2 partout au vent, +0,0 sous le vent.
+    const g15: GridParams = { ...g5, slope: 15, slopeRight: 15 };
+    for (const id of ['T+PP', 'T-PP']) {
+      const v = ventSurPortique(g15, cas(id), 18_000, 24_000);
+      const [auVent, abrite] = id === 'T+PP' ? [v.toit(0, 10_000), v.toit(10_000, 20_000)] : [v.toit(10_000, 20_000), v.toit(0, 10_000)];
+      expect(auVent).toBeCloseTo(0.2 + 0.3, 6);
+      expect(abrite).toBeCloseTo(0 + 0.3, 6);
+    }
+    // À 5°, le tableau n'a de valeur positive que pour J : I reste aspirée.
+    const plat = ventSurPortique(g5, cas('T+PP'), 18_000, 24_000);
+    expect(plat.toit(10_000, 10_000 + 100 * e5)).toBeCloseTo(0.2 + 0.3, 6);
+    expect(plat.toit(10_000 + 100 * e5, 20_000)).toBeCloseTo(-0.6 + 0.3, 6);
   });
 
   it('est symétrique : le vent inverse donne l’image miroir', () => {
@@ -235,10 +259,43 @@ describe('vent sur les pannes : la plus aspirée de chaque versant', () => {
   });
 
   it('le versant raide est aussi celui que le vent presse le plus', () => {
-    // Tableau 7.4a, valeurs positives : +0,0 à 5°, +0,7 à 30° ; dépression intérieure −0,3.
+    // Tableau 7.4a, valeurs positives : G +0,7 à 30° ; dépression intérieure −0,3.
     const [g, d] = pannes(pentes(5, 30));
-    expect(g?.pression).toBeCloseTo(0.3, 6);
     expect(d?.pression).toBeCloseTo(0.7 + 0.3, 6);
+    // À 5°, G et H ne poussent pas. J pousse (+0,2), mais I aspire (−0,6) à côté : la panne qui suit
+    // la faîtière est sur les deux et n'y gagne rien. Seule la faîtière reçoit J.
+    expect(g?.pression).toBeCloseTo(0.3, 6);
+  });
+});
+
+describe('vent sur la panne faîtière, cas par cas', () => {
+  const faitiere = (slope: number, slopeRight = slope) =>
+    ventDeLaFaitiere({ ...DEFAULT_PROJECT, grid: { ...g5, slope, slopeRight, asymmetric: slope !== slopeRight } });
+  const net = (l: ReturnType<typeof faitiere>, id: string) => l.find((x) => x.cas.id === id);
+
+  it('elle reçoit la bande J d’un côté et la bande H de l’autre', () => {
+    // Tableau 7.4a à 5° : H −0,6 / +0,0 au vent, J −0,6 / +0,2 sous le vent.
+    const l = faitiere(5);
+    expect(l).toHaveLength(10);
+    expect(net(l, 'T+PP')?.gauche).toBeCloseTo(0 + 0.3, 6);
+    expect(net(l, 'T+PP')?.droite).toBeCloseTo(0.2 + 0.3, 6);
+    expect(net(l, 'T+A0.2')?.gauche).toBeCloseTo(-0.6 - 0.2, 6);
+    expect(net(l, 'T+A0.2')?.droite).toBeCloseTo(-0.6 - 0.2, 6);
+    // Le vent d'en face échange les deux côtés.
+    expect(net(l, 'T-PP')?.gauche).toBeCloseTo(net(l, 'T+PP')?.droite as number, 9);
+  });
+
+  it('sous un toit dissymétrique, chaque côté a les coefficients de sa pente', () => {
+    // Vent de gauche : H à 5° (+0,0), J à 30° (+0,0). Vent de droite : H à 30° (+0,4), J à 5° (+0,2).
+    const l = faitiere(5, 30);
+    expect(net(l, 'T+PP')?.gauche).toBeCloseTo(0.3, 6);
+    expect(net(l, 'T+PP')?.droite).toBeCloseTo(0.3, 6);
+    expect(net(l, 'T-PP')?.gauche).toBeCloseTo(0.2 + 0.3, 6);
+    expect(net(l, 'T-PP')?.droite).toBeCloseTo(0.4 + 0.3, 6);
+  });
+
+  it('un toit à une pente n’en a pas', () => {
+    expect(ventDeLaFaitiere({ ...DEFAULT_PROJECT, grid: { ...g5, roofType: 'monopente' } })).toEqual([]);
   });
 });
 

@@ -1,8 +1,9 @@
 import { rad2deg } from '../math/tolerance';
+import type { GridParams } from '../model/grid';
 import type { ProjectParams } from '../model/project';
-import { versantsDePannes, type CoteDeVersant } from '../model/versants';
+import { panneFaitiere, versantsDePannes, type CoteDeVersant } from '../model/versants';
 import { coefficientsToiture, CPI_NEGATIF, CPI_POSITIF } from './vent';
-import { casDeVent, egoutHautAuVent, ventSurPortique } from './zonesVent';
+import { casDeVent, egoutHautAuVent, ventSurPortique, type CasVent, type VentSurPortique } from './zonesVent';
 
 /**
  * VENT SUR LES PANNES : la plus aspirée et la plus pressée de chaque versant.
@@ -19,6 +20,8 @@ import { casDeVent, egoutHautAuVent, ventSurPortique } from './zonesVent';
  *    arrache la première travée ;
  *  - dans un bâtiment haut, l'angle F atteint la deuxième panne, qui porte son entraxe entier.
  * Ces deux derniers cas se lisent bande par bande, sur ce que porte réellement chaque panne.
+ *
+ * La faîtière n'est d'aucun versant : `ventDeLaFaitiere` la donne à part.
  */
 export interface VentDesPannes {
   readonly cote: CoteDeVersant;
@@ -30,24 +33,43 @@ export interface VentDesPannes {
   readonly pression: number;
 }
 
+/** Première travée depuis un pignon : la plus exposée des deux vents. */
+const premiereTravee = (g: GridParams): { readonly cas: CasVent; readonly vent: VentSurPortique }[] =>
+  casDeVent(g.roofType).map((cas) => ({ cas, vent: ventSurPortique(g, cas, 0, g.baySpacing) }));
+
 export function ventDesPannes(p: ProjectParams): VentDesPannes[] {
   const g = p.grid;
-  // Première travée depuis un pignon : la plus exposée des deux vents.
-  const premiere = casDeVent()
-    .filter((c) => c.versant === 'aspiration')
-    .map((c) => ({ zone: c.incidence === 'pignon' ? 'moyenne de la première travée sous vent de pignon' : 'moyenne de la première travée, angle F compris', vent: ventSurPortique(g, c, 0, g.baySpacing) }));
+  const premiere = premiereTravee(g).map(({ cas, vent }) => ({
+    zone: cas.incidence === 'pignon' ? 'moyenne de la première travée sous vent de pignon' : 'moyenne de la première travée, angle F compris',
+    vent,
+  }));
 
   return versantsDePannes(p).map((v) => {
     const pente = Math.abs(rad2deg(v.alpha));
     const t = coefficientsToiture(pente);
+    const parBande = premiere.flatMap(({ zone, vent }) => v.pannes.map((l) => ({ zone, net: (vent.toit(l.de, l.a) * l.largeur) / v.bande })));
     const candidats = [
       { zone: 'de la bande de rive G', net: t.G[0] - CPI_POSITIF },
       g.roofType === 'monopente'
         ? { zone: 'de la bande de rive G, vent sur l’égout haut', net: egoutHautAuVent(pente).G - CPI_POSITIF }
         : { zone: 'de la bande J, le long du faîtage', net: t.J[0] - CPI_POSITIF },
-      ...premiere.flatMap(({ zone, vent }) => v.pannes.map((l) => ({ zone, net: (vent.toit(l.de, l.a) * l.largeur) / v.bande }))),
+      ...parBande,
     ];
     const pire = candidats.reduce((a, b) => (b.net < a.net - 1e-9 ? b : a));
-    return { cote: v.cote, succion: pire.net, zone: pire.zone, pression: Math.max(t.G[1], t.H[1], 0) - CPI_NEGATIF };
+    const pression = Math.max(t.G[1] - CPI_NEGATIF, t.H[1] - CPI_NEGATIF, ...parBande.map((b) => b.net));
+    return { cote: v.cote, succion: pire.net, zone: pire.zone, pression };
   });
+}
+
+/**
+ * Coefficients nets que la FAÎTIÈRE reçoit de chaque côté, cas par cas, dans la première travée.
+ *
+ * ⚠ Elle est dans la bande H du versant frappé et dans la bande J de l'autre, dont les valeurs
+ * diffèrent jusqu'au signe : les moyenner perdrait la poussée qui la couche.
+ */
+export function ventDeLaFaitiere(p: ProjectParams): { readonly cas: CasVent; readonly gauche: number; readonly droite: number }[] {
+  const f = panneFaitiere(p);
+  if (!f) return [];
+  const [g, d] = f.versants;
+  return premiereTravee(p.grid).map(({ cas, vent }) => ({ cas, gauche: vent.toit(g.de, g.a), droite: vent.toit(d.de, d.a) }));
 }

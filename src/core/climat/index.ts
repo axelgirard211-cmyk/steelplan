@@ -18,7 +18,7 @@ import {
   type ZonageToiture,
 } from './vent';
 import { ventDesPannes, type VentDesPannes } from './ventPannes';
-import { egoutHautAuVent } from './zonesVent';
+import { casDeVent, egoutHautAuVent } from './zonesVent';
 
 export * from './neige';
 export * from './vent';
@@ -186,10 +186,10 @@ export function facteursEffectifs(p: ProjectParams): ProjectParams['loads']['fac
 export function hypothesesClimat(p: ProjectParams): string[] {
   // La dissymétrie ne dépend que de la forme de la toiture : elle vaut aussi
   // pour une neige saisie.
-  const repartition =
-    p.grid.roofType === 'bipente'
-      ? ['Neige répartie uniformément, puis réduite de moitié sur un versant et sur l’autre (EN 1991-1-3 § 5.3.3, figure 5.3).']
-      : [];
+  const bipente = p.grid.roofType === 'bipente';
+  const repartition = bipente
+    ? ['Neige répartie uniformément, puis réduite de moitié sur un versant et sur l’autre (EN 1991-1-3 § 5.3.3, figure 5.3).']
+    : [];
   if (p.site.mode === 'manuel') {
     return [
       'Neige et vent SAISIS À LA MAIN : le logiciel ne les a ni calculés ni vérifiés. ' +
@@ -208,6 +208,9 @@ export function hypothesesClimat(p: ProjectParams): string[] {
   // Une seule succion quand les pannes des deux versants la partagent.
   const pannes = c.pannes.filter((x, i) => i === 0 || Math.abs(x.succion - (c.pannes[0]?.succion ?? 0)) > 0.005);
   const nom = (cote: 'gauche' | 'droite'): string => (cote === 'gauche' ? 'gauche' : 'droit');
+  // Pressions intérieures essayées : les deux quand le vent aspire, la seule qui aggrave quand il pousse.
+  const rentrant = `cpi ${decimal(CPI_NEGATIF, 1)}`;
+  const lesDeux = `cpi +${decimal(CPI_POSITIF, 1)} puis ${decimal(CPI_NEGATIF, 1)}`;
 
   const out = [
     `Neige EN 1991-1-3 : région ${n.sol.zone} à ${n.sol.altitude} m ⇒ sk = ${decimal(n.sol.sk, 2)} kN/m², ` +
@@ -222,10 +225,12 @@ export function hypothesesClimat(p: ProjectParams): string[] {
         `Coefficients de toiture, vent de travers (négatif / positif)${deuxPentes ? `, versant ${nom(i === 0 ? 'gauche' : 'droite')}` : ''} : ` +
         `F ${z(t.F)} · G ${z(t.G)} · H ${z(t.H)} · I ${z(t.I)} · J ${z(t.J)}.`,
     ),
-    'Portiques : vent PAR ZONES, en huit cas — de travers dans les deux sens, versant au vent aspiré ' +
-      `(cpi +${decimal(CPI_POSITIF, 1)} puis ${decimal(CPI_NEGATIF, 1)}) ou poussé (cpi ${decimal(CPI_NEGATIF, 1)}), ` +
-      `puis sur pignon (cpi +${decimal(CPI_POSITIF, 1)} puis ${decimal(CPI_NEGATIF, 1)}). Chaque paroi reçoit qp × (cpe − cpi) ` +
-      'de sa zone : D et E sur les long-pans, F à J en toiture, A à C et F à I sous vent de pignon. Le portique ' +
+    `Portiques : vent PAR ZONES, en ${casDeVent(p.grid.roofType).length} cas — de travers dans les deux sens, ` +
+      (bipente
+        ? `versant au vent aspiré (${lesDeux}), poussé seul ou les deux versants poussés ensemble (${rentrant})`
+        : `toiture aspirée (${lesDeux}) ou poussée par le vent qui frappe l’égout bas (${rentrant})`) +
+      `, puis sur pignon (${lesDeux}). Chaque paroi reçoit qp × (cpe − cpi) ` +
+      `de sa zone : D et E sur les long-pans, F à ${bipente ? 'J' : 'H'} en toiture, A à C et F à I sous vent de pignon. Le portique ` +
       'courant reçoit la bande de la première file intérieure, la plus exposée.',
     `Pannes : succion ${pannes
       .map((x) => `${x.zone}, cpe = ${decimal(x.succion + CPI_POSITIF, 2)}${pannes.length > 1 ? ` (versant ${nom(x.cote)})` : ''}`)

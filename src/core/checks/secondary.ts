@@ -1,4 +1,3 @@
-import { decimal } from '../math/nombre';
 import { getProfile } from '../catalog/index';
 import { tetesDePalee } from '../build/buildBracing';
 import { traveesDePalee } from '../build/palees';
@@ -9,11 +8,12 @@ import { ponderer, surDeuxAppuis, uniforme } from '../analysis/poutre';
 import { cutLengths, type Member, type MemberRole } from '../geometry/member';
 import { ridgeHeight } from '../model/grid';
 import type { ProjectParams } from '../model/project';
+import type { VersantDePannes } from '../model/versants';
 import type { ActionId, ActionIntensities, Combination } from '../analysis/loadCases';
 import { chargesDesChevetres, type ChargeDeChevetre } from './chevetres';
 import { verifierElement } from './element';
 import { bandesDesLisses } from './lisses';
-import { enTete, neigeEtExploitation, versantsDesPannes, type VersantCharge } from './pannes';
+import { avecSonVent, chargesDesPannes, enTete, neigeEtExploitation, type ChargeDePanne, type VentDePanne } from './pannes';
 import { semelleLibreComprimee } from './semelleLibre';
 import type { TractionDiagonale } from './assemblages/contreventement';
 import { fusionner, pire, type CheckLine, type NonVerifie, type PiedDeFacade, type ReactionPalee } from './types';
@@ -43,7 +43,7 @@ export function checkSecondary(
   const bandes = bandesDesLisses(p, model);
   const bande = (m: Member): number => bandes.get(m.id) ?? 0;
   const chevetres = chargesDesChevetres(p, model, q, bandes);
-  const versants = versantsDesPannes(p, model, q);
+  const pannes = chargesDesPannes(p, model, q);
   // Un représentant par repère : deux pièces interchangeables ont, par construction, la même
   // vérification. Sauf une lisse, posée à plusieurs niveaux : la plus chargée répond pour toutes.
   // Et sauf autour d'une ouverture : le même montant borde un portail de 5 m et une porte de
@@ -72,9 +72,9 @@ export function checkSecondary(
     let meilleure: CheckLine | null = null;
     let pied: PiedDeFacade | null = null;
     let traction: TractionDiagonale | null = null;
-    // Une panne et une lierne se vérifient sur chaque versant où leur repère est posé.
-    const surVersants = versants.get(m.mark) ?? [undefined];
-    for (const [piece, versant, comb] of pieces.flatMap((x) => surVersants.flatMap((v) => combs.map((c) => [x, v, c] as const)))) {
+    // Une panne et une lierne se vérifient partout où leur repère est posé : chaque versant, faîtage.
+    const partout = pannes.get(m.mark) ?? [undefined];
+    for (const [piece, panne, comb] of pieces.flatMap((x) => partout.flatMap((v) => combs.map((c) => [x, v, c] as const)))) {
       /*
        * ⚠ Une panne reçoit le vent dans les DEUX sens : aspirée (dépression) ou
        * poussée (pression descendante, EN 1991-1-4 tableau 7.4a, valeurs
@@ -83,11 +83,11 @@ export function checkSecondary(
        * retenue : sans cela, la neige dominante était même SOULAGÉE par le vent
        * d'accompagnement, compté en soulèvement.
        */
-      const sens: readonly SensVent[] = m.role === 'panne' && (comb.factors.W ?? 0) !== 0 ? ['souleve', 'pousse'] : ['souleve'];
+      const vents: readonly (VentDePanne | undefined)[] = (m.role === 'panne' && comb.factors.W && panne?.vents) || [undefined];
       let ligne: CheckLine | null = null;
       const charge = chevetres.get(piece.id);
-      for (const sv of sens) {
-        const l = verifier(p, q, comb, piece, bande(piece), charge, sv, versant);
+      for (const vent of vents) {
+        const l = verifier(p, q, comb, piece, bande(piece), charge, panne, vent);
         if (l) ligne = ligne ? fusionner(ligne, l) : l;
       }
       if (ligne) meilleure = meilleure ? fusionner(meilleure, ligne) : ligne;
@@ -115,7 +115,8 @@ export function checkSecondary(
     }
     if (pied) piedsDeFacade.push(pied);
     if (traction) tractions.push(traction);
-    if (meilleure) lines.push(m.role === 'lierne' ? enTete(p, meilleure) : meilleure);
+    if (meilleure && m.role === 'lierne') lines.push(enTete(p, meilleure));
+    else if (meilleure) lines.push(m.role === 'panne' && combs.some((c) => c.factors.W) ? avecSonVent(meilleure, pannes.get(m.mark) ?? []) : meilleure);
     else {
       exclus.push({
         mark: m.mark,
@@ -156,9 +157,6 @@ const PORTIQUE: readonly MemberRole[] = [
 
 /* ------------------------------------------------------------------ */
 
-/** Sens du vent sur la toiture, pour une panne. */
-type SensVent = 'souleve' | 'pousse';
-
 function verifier(
   p: ProjectParams,
   q: ActionIntensities,
@@ -167,9 +165,10 @@ function verifier(
   /** Hauteur de bardage que porte une lisse (mm). */
   bande: number,
   charge: ChargeDeChevetre | undefined,
-  sensVent: SensVent,
-  /** Versant d'une panne ou d'une lierne. */
-  versant: VersantCharge | undefined,
+  /** Ce que porte une panne, ou le versant dont une lierne suspend les pannes. */
+  panne: ChargeDePanne | undefined,
+  /** Celui de ses vents qu'on examine ici. */
+  vent: VentDePanne | undefined,
 ): CheckLine | null {
   const g = (a: ActionId): number => comb.factors[a] ?? 0;
   const profil = getProfile(m.profileId);
@@ -197,19 +196,16 @@ function verifier(
     }
 
     case 'panne': {
-      if (!versant) return null;
-      const { alpha, bande: e } = versant;
+      if (!panne) return null;
       // Charges par m² de RAMPANT : la bande reprise vaut l'entraxe. ⚠ La couverture seule :
       // `gToit` compte déjà les pannes, dont le poids était pris deux fois — et retenait trop
       // une panne soulevée.
-      const gv = (g('G') * q.gCouverture * e) / 1000 + g('G') * poidsPropre;
-      const vertical = gv + neigeEtExploitation(q, comb, versant);
+      const gv = (g('G') * q.gCouverture * panne.bande) / 1000 + g('G') * poidsPropre;
+      const vertical = gv + neigeEtExploitation(q, comb, panne.projection);
       // Vent : perpendiculaire au rampant ; la dépression s'oppose à la gravité,
       // la pression descendante s'y ajoute.
-      const vent = (g('W') * (sensVent === 'pousse' ? versant.pression : -versant.succion) * e) / 1000;
-
-      qFort = vertical * Math.cos(alpha) + vent;
-      qFaible = vertical * Math.sin(alpha);
+      qFort = vertical * Math.cos(panne.alpha) + g('W') * (vent?.fort ?? 0);
+      qFaible = Math.abs(vertical * Math.sin(panne.alpha) + g('W') * (vent?.faible ?? 0));
       // Les liernes réduisent la portée de flexion d'axe faible : c'est toute
       // leur raison d'être, et l'ignorer condamnerait des pannes correctes.
       const rangs = p.secondary.purlins.sagBars.enabled ? p.secondary.purlins.sagBars.rows : 0;
@@ -241,7 +237,7 @@ function verifier(
     case 'lierne': {
       // Barres tendues : pas de flexion, pas de flèche à vérifier.
       if (comb.kind === 'ELS') return null;
-      nEd = effortDeTraction(p, q, comb, m, L, versant);
+      nEd = effortDeTraction(p, q, comb, m, L, panne?.versant ?? undefined);
       break;
     }
 
@@ -288,13 +284,6 @@ function verifier(
   const avertissements = [
     ...check.avertissements,
     ...(libre ? [libre.message] : []),
-    // Le libellé de combinaison ne dit pas le sens du vent : on l'écrit ici.
-    ...(sensVent === 'pousse' && versant
-      ? [
-          `Vent examiné dans les deux sens${versant.nom} : dépression ${decimal(versant.succion, 2)} kN/m² et pression ` +
-            `descendante ${decimal(versant.pression, 2)} kN/m² (EN 1991-1-4 tab. 7.4a, cpi = −0,3).`,
-        ]
-      : []),
   ];
 
   const { ratio, gouverne } = pire(ratios);
@@ -356,7 +345,7 @@ function effortDeTraction(
   comb: Combination,
   m: Member,
   L: number,
-  versant: VersantCharge | undefined,
+  versant: VersantDePannes | undefined,
 ): number {
   const g = comb.factors.W ?? 0;
   if (m.role === 'lierne') {
@@ -365,7 +354,7 @@ function effortDeTraction(
     if (!versant) return 0;
     const panne = p.loads.loads.includeSelfWeight ? (getProfile(p.secondary.purlins.profile).G * 9.81) / 1000 : 0;
     const gv = (comb.factors.G ?? 0) * ((q.gCouverture * versant.entraxe) / 1000 + panne);
-    const parallele = (gv + neigeEtExploitation(q, comb, versant, versant.entraxe)) * Math.sin(versant.alpha);
+    const parallele = (gv + neigeEtExploitation(q, comb, versant.entraxe * Math.cos(versant.alpha))) * Math.sin(versant.alpha);
     return parallele * p.grid.baySpacing * reactionLierne(p.secondary.purlins.sagBars.rows) * versant.intervalles;
   }
 

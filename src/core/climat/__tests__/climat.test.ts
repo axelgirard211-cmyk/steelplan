@@ -324,7 +324,7 @@ describe('branchement au calcul', () => {
   it('ne dit le vent simplifié qu’en saisie manuelle : en Eurocode, il est zoné', () => {
     /*
      * ⚠ La note imprimait « vent appliqué de façon simplifiée » dans les deux
-     * modes. En Eurocode le portique reçoit ses huit cas zonés de l'EN 1991-1-4 :
+     * modes. En Eurocode le portique reçoit ses cas zonés de l'EN 1991-1-4 :
      * la phrase y contredisait le paragraphe du vent par zones juste au-dessus.
      */
     const simplifie = /Vent appliqué de façon simplifiée/;
@@ -333,5 +333,16 @@ describe('branchement au calcul', () => {
     const eurocode = runChecks(site(DEFAULT_PROJECT), buildProject(site(DEFAULT_PROJECT))).hypotheses.join('\n');
     expect(eurocode).not.toMatch(simplifie);
     expect(eurocode).toMatch(/vent PAR ZONES/);
+  });
+
+  it('dit combien de cas de vent sont examinés, sous une ou deux pentes', () => {
+    const cas = (roofType: 'bipente' | 'monopente'): string => {
+      const p = site({ ...DEFAULT_PROJECT, grid: { ...DEFAULT_PROJECT.grid, roofType } });
+      return runChecks(p, buildProject(p)).hypotheses.join('\n');
+    };
+    expect(cas('bipente')).toMatch(/PAR ZONES, en 10 cas — .*les deux versants poussés ensemble/);
+    // Un toit à une pente n'a pas de versant abrité : la note n'en parle pas.
+    expect(cas('monopente')).toMatch(/PAR ZONES, en 7 cas — /);
+    expect(cas('monopente')).not.toMatch(/versants poussés/);
   });
 });

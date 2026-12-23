@@ -6,8 +6,10 @@ import { DEFAULT_PROJECT } from '../../model/defaults';
 import { rafterLength, type GridParams } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import type { PurlinParams } from '../../model/secondary';
+import { panneFaitiere } from '../../model/versants';
 import { runChecks } from '../index';
 import { bandesDesLisses } from '../lisses';
+import { chargeDeLaFaitiere } from '../pannes';
 import { reactionLierne } from '../secondary';
 import type { CheckLine } from '../types';
 
@@ -107,6 +109,66 @@ describe('pannes', () => {
     const l = pire(rapport(p).lines, 'panne');
     const e = rafterLength(p.grid, 'gauche') / 8;
     expect(l.myEd).toBeCloseTo((-1.5 * valeurs.ventDepression * e * L ** 2) / 8 / 1e9, 3);
+  });
+});
+
+describe('panne faîtière', () => {
+  const deg = (x: number): number => (x * Math.PI) / 180;
+
+  it('droite sous un toit symétrique : ni son poids ni la neige ne la couchent', () => {
+    // ⚠ Elle se vérifiait comme une panne de versant, penchée de la pente du toit.
+    const p = projet({});
+    const f = chargeDeLaFaitiere(p, { qp: 0, wMur: 0, wToit: 0 });
+    const e = rafterLength(p.grid, 'gauche') / 6;
+    expect(f?.alpha).toBeCloseTo(0, 12);
+    expect(f?.bande).toBeCloseTo(e, 6);
+    expect(f?.projection).toBeCloseTo(e * Math.cos(Math.atan(0.1)), 6);
+  });
+
+  it('chaque côté la pousse suivant sa normale : ce qui ne s’équilibre pas la couche', () => {
+    // 5 et 30° sous qp = 1 kN/m², vent de droite, deux versants poussés : 0,2 + 0,3 à gauche (bande J
+    // à 5°) et 0,4 + 0,3 à droite (H à 30°). Elle fait avec chaque versant (5 + 30)/2 = 17,5°.
+    const p = projet({ grid: { slope: 5, slopeRight: 30, asymmetric: true, slopeUnit: 'degres' } });
+    const [g, d] = panneFaitiere(p)?.versants.map((v) => v.largeur / 1000) as [number, number];
+    const f = chargeDeLaFaitiere(p, { qp: 1, wMur: 0, wToit: 0 });
+    expect(f?.alpha).toBeCloseTo(deg(12.5), 9);
+    expect(f?.vents).toContainEqual({
+      fort: expect.closeTo((0.5 * g + 0.7 * d) * Math.cos(deg(17.5)), 6),
+      faible: expect.closeTo((0.5 * g - 0.7 * d) * Math.sin(deg(17.5)), 6),
+    });
+  });
+
+  it('charges saisies : la dépression tapée des deux côtés, la pression d’après celle des façades', () => {
+    const p = projet({});
+    const e = rafterLength(p.grid, 'gauche') / 6 / 1000;
+    const f = chargeDeLaFaitiere(p, { qp: 0, wMur: 0.6, wToit: 0.8 });
+    const alpha = Math.atan(0.1);
+    expect(f?.succion).toBeCloseTo(0.8 * Math.cos(alpha), 6);
+    expect(f?.vents).toContainEqual({ fort: expect.closeTo(-0.8 * e * Math.cos(alpha), 6), faible: expect.closeTo(0, 9) });
+    expect(Math.max(...(f?.vents ?? []).map((v) => v.fort)) / e).toBeCloseTo(f?.pression as number, 6);
+  });
+
+  it('toit presque plat : c’est elle la plus chargée de toutes, sous la neige et les deux versants poussés', () => {
+    const p = projet({ grid: { slope: 2, slopeRight: 2 }, charges: { ...NEIGE, ventPression: 0.6, ventDepression: 0.01 } });
+    const e = rafterLength(p.grid, 'gauche') / 6 / 1000;
+    const alpha = Math.atan(0.02);
+    // Neige dominante, vent d'accompagnement : qp = 0,6 kN/m², J +0,2 d'un côté, H +0,0 de l'autre, cpi −0,3.
+    const q = (1.35 * 0.3 + 1.5 * 0.6 * Math.cos(alpha)) * e + 0.9 * 0.6 * ((0.5 + 0.3) / 2) * e * Math.cos(alpha);
+    const l = pire(rapport(p).lines, 'panne');
+    expect(l.myEd).toBeCloseTo((q * (L / 1000) ** 2) / 8, 3);
+  });
+
+  it('le rapport dit en une phrase le vent de chaque versant et le sien', () => {
+    const phrases = (p: ProjectParams): string[] =>
+      rapport(p).lines.flatMap((l) => (l.role === 'panne' ? l.avertissements.filter((a) => /^Vent examiné/.test(a)) : []));
+    expect(phrases(projet({}))).toEqual([expect.stringMatching(/^Vent examiné dans les deux sens : dépression 0,\d\d et pression descendante 0,\d\d kN\/m² ; faîtière, 0,\d\d et 0,\d\d kN\/m² \(EN/)]);
+    // Penchée, la faîtière d'un toit dissymétrique est une autre pièce : elle a sa ligne.
+    expect(phrases(projet({ grid: { asymmetric: true, slope: 10, slopeRight: 30 } }))).toEqual([
+      expect.stringMatching(/ : versant gauche \(5,7°\), dépression .* ; versant droit \(16,7°\), [^;]*$/),
+      expect.stringMatching(/ : faîtière, dépression [^;]*$/),
+    ]);
+    // Sans vent, rien à en dire.
+    expect(phrases(projet({ charges: NEIGE }))).toEqual([]);
   });
 });
 

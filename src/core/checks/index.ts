@@ -71,7 +71,7 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
    */
   const qp = p.site.mode === 'eurocode' ? chargesClimatiques(p).vent.qp : 0;
   const neiges: CasNeige[] = p.grid.roofType === 'bipente' ? ['uniforme', 'reduitGauche', 'reduitDroite'] : ['uniforme'];
-  const combs = combinations(charges, { neiges, ...(qp > 0 ? { vents: casDeVent() } : {}) });
+  const combs = combinations(charges, { neiges, ...(qp > 0 ? { vents: casDeVent(p.grid.roofType) } : {}) });
   const poids = poidsMort(p, model);
   const q = intensities(charges, poids, qp);
 

@@ -52,12 +52,12 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
   - ELU accidentel ;
   - ELS caractéristiques ;
   - neige dissymétrique sur toiture bipente ;
-  - huit cas de vent par zones.
+  - dix cas de vent par zones : de travers dans les deux sens, toiture aspirée, un versant poussé ou les deux, puis sur pignon (sept pour un toit à une pente).
 - **Analyse** : le portique courant et le portique de rive sont extraits de la maquette 3D et calculés par un solveur plan (méthode des rigidités). L'imperfection d'aplomb est ajoutée ; la sensibilité au second ordre est contrôlée par αcr, avec amplification si nécessaire.
 - **Barres, selon l'EN 1993-1-1** : classe de section, résistance, cisaillement, flambement, déversement, interaction N + M, flèches et déplacements en tête, élancement de bonne pratique.
 - **Ossature secondaire** :
   - pannes et lisses formées à froid selon l'EN 1993-1-3 : section efficace, distorsion, semelle libre comprimée (flambement et flexion latérale), avec le maintien apporté par le bac quand sa raideur est connue ;
-  - pannes, lisses, potelets, contreventements et liernes calculés analytiquement ; chaque panne et chaque lierne l'est sur la pente, l'entraxe et la longueur de son versant, sous le vent de la bande la plus aspirée (rive, faîtage, angle ou première travée sous vent de pignon) ; chaque lisse porte la hauteur de bardage mesurée entre ses voisines, et un poteau n'est tenu qu'au plus grand écart que lui laissent les siennes ;
+  - pannes, lisses, potelets, contreventements et liernes calculés analytiquement ; chaque panne et chaque lierne l'est sur la pente, l'entraxe et la longueur de son versant, sous le vent de la bande la plus aspirée (rive, faîtage, angle ou première travée sous vent de pignon) ; la faîtière, posée suivant la bissectrice des deux versants, l'est à part, avec le vent propre à chaque côté ; chaque lisse porte la hauteur de bardage mesurée entre ses voisines, et un poteau n'est tenu qu'au plus grand écart que lui laissent les siennes ;
   - ouvertures : le vent descend de la fermeture et des lisses coupées aux montants, puis à la lisse qui tient leur tête, niveau par niveau.
 - **Assemblages, selon l'EN 1993-1-8** :
   - genou et faîtage par la méthode des composants (§ 6.2), dans les deux sens de flexion : platine et semelle du poteau fléchies rangée par rangée et par groupes, âmes tendues, âme du poteau écrasée et cisaillée, raidisseurs, semelle comprimée, boulons et cordons. Trois exemples publiés (JRC, IDEA StatiCa, SCI P398) sont retrouvés à moins de 1 % dans les tests ;

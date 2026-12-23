@@ -10,8 +10,9 @@ import type { Ouverture } from '../../model/ouvertures';
 import type { ProjectParams } from '../../model/project';
 import { TEMPLATES } from '../../model/templates';
 import { buildSheets } from '../buildSheets';
-import { FORMATS } from '../layout';
+import { coinLibre, FORMATS } from '../layout';
 import { planchesDuPoste } from '../postes';
+import { sheetsDescenteDeCharges } from '../sheets/fondationsCharges';
 import { ECHELLES } from '../scale';
 import type { DrawEntity, Pt } from '../scene';
 import type { Sheet } from '../sheet';
@@ -69,8 +70,9 @@ describe('dossier de fondations', () => {
         if (e.layer === 'cartouche' || e.layer === 'cadre') continue;
         for (const q of points(e)) {
           expect(q.x, s.id).toBeGreaterThan(20);
-          expect(q.x, s.id).toBeLessThan(f.largeur - 10);
-          expect(q.y, s.id).toBeGreaterThan(50);
+          // À hauteur du cartouche, il ne reste de libre que le coin gauche, avant le tableau des indices.
+          expect(q.x, s.id).toBeLessThan(q.y > 50 ? f.largeur - 10 : (coinLibre(s.format)?.max.x ?? 0));
+          expect(q.y, s.id).toBeGreaterThan(10);
           expect(q.y, s.id).toBeLessThan(f.hauteur - 10);
         }
       }
@@ -258,6 +260,16 @@ describe('descente de charges', () => {
         const rangee = l.find((x) => x.includes(e.combinaison) && x.includes(e.cas) && x.includes(n1(e.n)) && x.includes(n1(e.v)));
         expect(rangee, `${g.reperes[0]} ${e.cas}`).toBeDefined();
       }
+    }
+  });
+
+  it('n’envoie pas les notes seules sur une seconde feuille', () => {
+    // ⚠ Deux cas de vent de plus, et la légende des signes partait seule au milieu d'un A3 vide.
+    const site = (p: ProjectParams): ProjectParams => ({ ...p, site: { ...p.site, mode: 'eurocode' } });
+    for (const p of [P, PERCE, ENCASTRE, ...TEMPLATES.map((t) => t.build())].flatMap((x) => [x, site(x)])) {
+      const model = buildProject(p);
+      const feuilles = sheetsDescenteDeCharges(model, runChecks(p, model), { meta: p.meta });
+      for (const s of feuilles) expect(textes(s), `${p.grid.roofType} ${p.grid.span} ${p.site.mode} ${s.id}`).toContain('N (kN)');
     }
   });
 
