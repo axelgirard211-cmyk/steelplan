@@ -8,11 +8,11 @@ import { add, dot, scale } from '../../math/vec3';
 import { ligneDeTrace } from '../../model/trusquinage';
 import { aTracer, nombreDeTrace } from '../barre/trace';
 import { dansLaBarre } from '../barre/vue';
-import { bulleRepere } from '../dimension';
 import { etaler } from '../encombrement';
+import { largeurTexte } from '../metriques';
 import { ECHELLES } from '../scale';
-import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
-import { symboleSoudure } from '../weldSymbol';
+import { bboxDe, pt, type Bbox, type DrawScene, type Pt } from '../scene';
+import { annoterPiece } from './annotationsDeCoupe';
 import type { ElementFabrication } from './element';
 import { annoterPlatine, cordonsDeLaPlatine, jarretsDerriere } from './platineAbout';
 
@@ -213,6 +213,7 @@ const MARGE_G = 14;
 const MARGE_D = 30;
 const MARGE_B = 14;
 const MARGE_H = 9;
+const TITRE = 2.2;
 
 /**
  * Trace une coupe dans sa case : titre, profil, pièce, perçages, cotes depuis
@@ -228,25 +229,44 @@ export interface OptionsCoupe {
   readonly titre?: string;
 }
 
+/** Le profil et les pièces d'une coupe, vus dans le sens de sa flèche, et ce qu'ils occupent (mm). */
+function silhouettes(e: ElementFabrication, c: Coupe): { profilPts: Pt[]; paire: { o: Coupe['objet']; pts: Pt[] }[] } & Bbox {
+  const vu = (y: number, z: number): Pt => pt(-c.sens * y, z);
+  const profilPts = sectionOutline(getProfile(e.membre.profileId), 8).outer.map((q) => vu(q.y, q.z));
+  // La pièce désignée est celle de DROITE : la bulle et les soudures y sont.
+  const paire = [c.objet, ...c.jumelles]
+    .map((o) => ({ o, pts: enveloppe(coins(e, o).map((q) => vu(q.y, q.z))) }))
+    .sort((a, b) => milieuX(b.pts) - milieuX(a.pts));
+  return { profilPts, paire, ...bboxDe([profilPts, ...paire.map((x) => x.pts)].flat()) };
+}
+
+/** Ce qui s'écrit au-dessus d'une coupe : son nom, les repères qu'elle montre, son échelle. */
+function titreDeCase(c: Coupe, echelle: number, titre = titreDeCoupe(c)): string {
+  const autres = c.idem.length > 0 ? ` (idem ${c.idem.join(', ')})` : c.abscisses.length > 1 ? ` (×${c.abscisses.length})` : '';
+  return `${titre} — ${c.repere}${autres} — 1:${echelle}`;
+}
+
+/** Case que demande une coupe à une échelle donnée, cotes, titre et symboles compris (mm papier). */
+export function caseDeCoupe(e: ElementFabrication, c: Coupe, echelle: number, titre?: string): { largeur: number; hauteur: number } {
+  const { min, max } = silhouettes(e, c);
+  // Un centième de plus : réglée au plus juste, un arrondi la ferait passer à l'échelle suivante.
+  return {
+    largeur: Math.max((max.x - min.x) / echelle + MARGE_G + MARGE_D + 0.01, largeurTexte(titreDeCase(c, echelle, titre), TITRE, true) + 2),
+    hauteur: (max.y - min.y) / echelle + MARGE_B + MARGE_H + 0.01,
+  };
+}
+
 export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zone: Bbox, opts: OptionsCoupe = {}): number {
   const m = e.membre;
   const profil = getProfile(m.profileId);
   const section = sectionOutline(profil, 8);
   const X = (y: number): number => -c.sens * y;
-  const pts2 = (l: readonly Pt2[]): { x: number; y: number }[] => l.map((q) => ({ x: X(q.y), y: q.z }));
-  const profilPts = pts2(section.outer);
-  const silhouette = (o: Coupe['objet']): { x: number; y: number }[] => enveloppe(coins(e, o).map((q) => ({ x: X(q.y), y: q.z })));
-  // La pièce désignée est celle de DROITE : la bulle et les soudures y sont.
-  const paire = [c.objet, ...c.jumelles].map((o) => ({ o, pts: silhouette(o) })).sort((a, b) => milieuX(b.pts) - milieuX(a.pts));
+  const pts2 = (l: readonly Pt2[]): Pt[] => l.map((q) => pt(X(q.y), q.z));
+  const { profilPts, paire, min: { x: xMin, y: yMin }, max: { x: xMax, y: yMax } } = silhouettes(e, c);
   const { o: designe, pts: objetPts } = paire[0] as (typeof paire)[number];
   const autresPts = paire.slice(1).map((x) => x.pts);
 
   // Échelle : la plus grande qui loge profil et pièce dans la case, cotes comprises.
-  const tous = [...profilPts, ...objetPts, ...autresPts.flat()];
-  const xMin = Math.min(...tous.map((q) => q.x));
-  const xMax = Math.max(...tous.map((q) => q.x));
-  const yMin = Math.min(...tous.map((q) => q.y));
-  const yMax = Math.max(...tous.map((q) => q.y));
   const largeur = zone.max.x - zone.min.x - MARGE_G - MARGE_D;
   const hauteur = zone.max.y - zone.min.y - MARGE_B - MARGE_H;
   const axeY = opts.axeY;
@@ -322,11 +342,7 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
   ordonnees(s, [...cotesX].sort((a, b) => a - b), (v) => P({ x: xTrace + v, y: yMin }), o, yLigne, 'h');
   ordonnees(s, [...cotesY].sort((a, b) => a - b), (v) => P({ x: xMin, y: yTrace + v }), o, xLigne, 'v');
 
-  s.texte(pt((zone.min.x + zone.max.x) / 2, zone.max.y - 4), `${opts.titre ?? titreDeCoupe(c)} — ${c.repere}${c.idem.length > 0 ? ` (idem ${c.idem.join(', ')})` : c.abscisses.length > 1 ? ` (×${c.abscisses.length})` : ''} — 1:${d}`, {
-    hauteur: 2.2,
-    gras: true,
-    ancrage: 'centre',
-  });
+  s.texte(pt((zone.min.x + zone.max.x) / 2, zone.max.y - 4), titreDeCase(c, d, opts.titre), { hauteur: TITRE, gras: true, ancrage: 'centre' });
 
   /* --- Soudure au joint, repère de la pièce --- */
   if (derriere && designe.kind === 'tole' && cordonsDeLaPlatine(e, designe.pl).length > 0) {
@@ -341,33 +357,22 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
   const id = designe.kind === 'tole' ? designe.pl.id : designe.m.id;
   // Un raidisseur porte DEUX cordons — semelles et âme, à des gorges différentes :
   // un symbole chacun, empilés. Un seul aurait laissé l'âme au jugement du soudeur.
-  const cordons = [...new Map(e.soudures.filter((x) => x.between[1] === id).map((x) => [`${x.type}|${x.throat}`, x])).values()];
-  const w = cordons[0];
-  /*
-   * Bulle À DROITE de la pièce, à mi-hauteur, et symbole de soudure AU-DESSUS :
-   * les cotes occupent le dessous et la gauche. Posés au point le plus éloigné
-   * de l'axe, bulle et symbole tombaient l'un sur l'autre, ou sur les cotes.
-   */
-  const xDroit = Math.max(...contour.map((q) => q.x));
-  const yMinC = Math.min(...contour.map((q) => q.y));
-  const yMaxC = Math.max(...contour.map((q) => q.y));
-  const flanc = contour
-    .filter((q) => q.x > xDroit - 0.5)
-    .reduce((a, q) => (Math.abs(q.y - (yMinC + yMaxC) / 2) < Math.abs(a.y - (yMinC + yMaxC) / 2) ? q : a));
-  const xLibre = Math.max(xDroit, ...ext.map((q) => q.x)) + 8;
-  const bulle = pt(Math.min(zone.max.x - 5, xLibre), Math.max(zone.min.y + MARGE_B, Math.min(zone.max.y - MARGE_H - 4, (yMinC + yMaxC) / 2)));
-  bulleRepere(s, bulle, flanc, c.repere);
-  if (w) {
-    const joint = w.pourtour
-      ? P({ x: Math.max(...profilPts.map((q) => q.x)), y: Math.max(...profilPts.map((q) => q.y)) })
-      : contour.reduce((a, q) => (Math.hypot(q.x - o.x, q.y - o.y) < Math.hypot(a.x - o.x, a.y - o.y) ? q : a), contour[0] as Pt);
-    // Un raidisseur a ses cordons sur trois bords : chaque symbole vise le sien.
-    const auCordon = designe.kind === 'tole' && designe.pl.kind === 'raidisseur';
-    const vise = (x: (typeof cordons)[number]): Pt => (auCordon ? versPapier(dansLaBarre(memberFrame(m), m.start, x.at)) : joint);
-    const haut = Math.max(yMaxC, ...ext.map((q) => q.y)) + 4;
-    const coude = pt(Math.min(zone.max.x - 28, Math.max(joint.x, o.x) + 8), Math.min(zone.max.y - MARGE_H - 1, Math.max(haut, bulle.y + 7)));
-    for (const [k, x] of cordons.entries()) symboleSoudure(s, vise(x), pt(coude.x, coude.y - 7 * k), x);
-  }
+  // Des deux semelles, celle du haut : la flèche de l'autre barrait toute la pièce.
+  const cordons = [...new Map(e.soudures.filter((x) => x.between[1] === id).map((x) => [`${x.type}|${x.throat}`, x])).values()]
+    .map((w) => {
+      const q = dansLaBarre(memberFrame(m), m.start, w.at);
+      return { w, at: versPapier(w.lieu === 'semelles' ? { ...q, z: Math.abs(q.z) } : q) };
+    })
+    .sort((a, b) => b.at.y - a.at.y);
+  annoterPiece(s, {
+    repere: c.repere,
+    contour,
+    profil: ext,
+    axe: o,
+    cordons,
+    auCordon: designe.kind === 'tole' && designe.pl.kind === 'raidisseur',
+    zone: { min: pt(zone.min.x, zone.min.y + MARGE_B), max: pt(zone.max.x, zone.max.y - MARGE_H - 1) },
+  });
   return d;
 }
 

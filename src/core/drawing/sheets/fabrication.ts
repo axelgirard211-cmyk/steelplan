@@ -1,11 +1,13 @@
 import { getProfile } from '../../catalog/index';
 import type { FinitionParams } from '../../model/finition';
 import { ligneDeTrace } from '../../model/trusquinage';
+import { emprise } from '../geometrie2d';
 import { dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '../layout';
+import { ECHELLES } from '../scale';
 import { DrawScene, pt } from '../scene';
 import type { Sheet } from '../sheet';
 import { dessinerCordons } from './cordons';
-import { dessinerCoupe, planDeVues } from './coupes';
+import { caseDeCoupe, dessinerCoupe, planDeVues, titreDeCoupe, type Coupe } from './coupes';
 import { dessinerVue3D } from './vue3d';
 import type { ElementFabrication } from './element';
 import { dessinerNomenclature, dessinerNotes } from './fabricationBlocs';
@@ -36,8 +38,15 @@ import { dessinerVuesAssemblage } from './fabricationVues';
 
 /** Largeur de la colonne écrite, à droite des vues. */
 const LARGEUR_TEXTE = 122;
-/** Hauteur gardée aux vues de l'élément (mm papier). */
+/** Hauteur gardée aux vues de l'élément, et celle que le bas de planche leur laisse d'abord (mm papier). */
 const HAUTEUR_VUES = 104;
+const BAS_DE_PLANCHE = 72;
+/** Titre et marge au-dessus et au-dessous des cases, marge entre elles ; et le blanc sous les vues de l'élément. */
+const HORS_DES_CASES = 7;
+const ENTRE_CASES = 2;
+const SOUS_LES_VUES = 5;
+/** Au-delà du 1:10, les boulons d'une platine se confondent avec l'âme qu'elle cache. */
+const DES_COUPES = ECHELLES.filter((d) => d >= 10);
 
 export interface FabricationOptions {
   readonly format?: SheetFormat;
@@ -46,6 +55,42 @@ export interface FabricationOptions {
   readonly meta: CartoucheData['meta'];
   /** Traitement de surface du projet : il figure aux notes. */
   readonly finition: FinitionParams;
+}
+
+/** Une case du bas de planche : la coupe qu'elle montre, et son nom. */
+interface Case {
+  readonly c: Coupe;
+  readonly titre: string;
+}
+
+/**
+ * Largeur des cases, et hauteur qu'elles demandent : chaque coupe au 1:10 si la place
+ * libre le permet, la plus large réduite la première quand elles ne tiennent pas de front.
+ *
+ * ⚠ Des cases égales laissaient dix-sept millimètres à la platine de pied d'un HEA 500 :
+ * elle sortait au 1:50, à côté d'un raidisseur qui n'emplissait pas la sienne.
+ */
+function partager(e: ElementFabrication, coupes: readonly Case[], largeur: number, hauteur: number): { largeurs: number[]; hauteur: number } {
+  const place = ({ c, titre }: Case, d: number): { largeur: number; hauteur: number } => {
+    const k = caseDeCoupe(e, c, d, titre);
+    return { largeur: k.largeur + ENTRE_CASES, hauteur: k.hauteur };
+  };
+  const derniere = DES_COUPES.length - 1;
+  const rangs = coupes.map((c) => DES_COUPES.findIndex((d, i) => i === derniere || place(c, d).hauteur <= hauteur));
+  const egale = largeur / Math.max(coupes.length, 3);
+  for (;;) {
+    const places = coupes.map((c, i) => place(c, DES_COUPES[rangs[i] as number] as number));
+    const reste = largeur - places.reduce((t, k) => t + k.largeur, 0);
+    const plusLarge = places.reduce((a, k, i) => (k.largeur > (places[a] as typeof k).largeur ? i : a), 0);
+    if (reste < 0 && (rangs[plusLarge] as number) < derniere) {
+      rangs[plusLarge] = (rangs[plusLarge] as number) + 1;
+      continue;
+    }
+    return {
+      largeurs: places.map((k) => (reste < 0 || places.every((x) => x.largeur <= egale) ? egale : k.largeur + reste / Math.max(coupes.length, 3))),
+      hauteur: Math.min(hauteur, Math.max(...places.map((k) => k.hauteur))),
+    };
+  }
 }
 
 export function sheetFabrication(e: ElementFabrication, opts: FabricationOptions): Sheet {
@@ -63,37 +108,44 @@ export function sheetFabrication(e: ElementFabrication, opts: FabricationOptions
    * On regarde sous une extrémité pour voir sa vue de bout.
    */
   const plan = planDeVues(e);
-  const cases = [
+  const cases: Case[] = [
     ...(plan.gauche
       ? [{ c: plan.gauche, titre: `VUE ${plan.gauche.lettre} — ${plan.deuxBouts ? 'aux deux abouts' : 'about d’origine'}` }]
       : []),
-    ...plan.coupes.map((c) => ({ c, titre: undefined as string | undefined })),
+    ...plan.coupes.map((c) => ({ c, titre: titreDeCoupe(c) })),
     ...(plan.droite ? [{ c: plan.droite, titre: `VUE ${plan.droite.lettre} — about d’extrémité` }] : []),
   ];
-  const hBas = cases.length > 0 ? Math.min(72, fenetre.max.y - fenetre.min.y - HAUTEUR_VUES - 4) : 0;
+  /*
+   * ⚠ Les vues de l'élément d'abord : ce qu'elles laissent libre agrandit celles du
+   * bas. Le bas de planche avait une hauteur fixe, et une platine d'un mètre sortait au
+   * 1:50, quatorze boulons sur deux centimètres, sous cinq centimètres de blanc.
+   */
+  const auMoins = cases.length > 0 ? Math.min(BAS_DE_PLANCHE, fenetre.max.y - fenetre.min.y - HAUTEUR_VUES - 4) : 0;
+  const { echelle, raccourci } = dessinerVuesAssemblage(
+    s,
+    e,
+    { min: pt(fenetre.min.x, fenetre.min.y + auMoins + 4), max: pt(droite, fenetre.max.y) },
+    plan,
+  );
   if (cases.length > 0) {
-    const largeur = (droite - fenetre.min.x) / Math.max(cases.length, 3);
-    // Une vue de bout seule se place sous SON extrémité, pas au milieu.
-    const x0De = (i: number): number =>
-      cases[i]?.c === plan.droite ? droite - largeur : fenetre.min.x + i * largeur;
+    const libre = emprise(s.entities).min.y - fenetre.min.y - SOUS_LES_VUES - HORS_DES_CASES;
+    const { largeurs, hauteur } = partager(e, cases, droite - fenetre.min.x, libre);
+    const hBas = Math.max(auMoins, hauteur + HORS_DES_CASES);
     s.texte(pt(fenetre.min.x, fenetre.min.y + hBas - 2.4), `VUES DE BOUT ET COUPES — cotes depuis ${ligneDeTrace(profil).nom}`, {
       hauteur: 2.4,
       gras: true,
     });
     s.ligne(pt(fenetre.min.x, fenetre.min.y + hBas + 1.5), pt(droite, fenetre.min.y + hBas + 1.5), 'cotation');
+    let x = fenetre.min.x;
     for (const [i, { c, titre }] of cases.entries()) {
-      const x0 = x0De(i);
-      dessinerCoupe(s, e, c, { min: pt(x0 + 1, fenetre.min.y + 1), max: pt(x0 + largeur - 1, fenetre.min.y + hBas - 6) }, titre ? { titre } : {});
+      const largeur = largeurs[i] as number;
+      // Une vue de bout seule se place sous SON extrémité, pas au milieu.
+      const x0 = c === plan.droite ? droite - largeur : x;
+      dessinerCoupe(s, e, c, { min: pt(x0 + ENTRE_CASES / 2, fenetre.min.y + 1), max: pt(x0 + largeur - ENTRE_CASES / 2, fenetre.min.y + hBas - 6) }, { titre });
       if (i > 0) s.ligne(pt(x0, fenetre.min.y + 4), pt(x0, fenetre.min.y + hBas - 8), 'contour-fin');
+      x += largeur;
     }
   }
-
-  const { echelle, raccourci } = dessinerVuesAssemblage(
-    s,
-    e,
-    { min: pt(fenetre.min.x, fenetre.min.y + hBas + 4), max: pt(droite, fenetre.max.y) },
-    plan,
-  );
 
   const bas = dessinerNomenclature(s, e, { min: pt(xTexte, fenetre.min.y), max: fenetre.max });
   const sousCordons = dessinerCordons(s, e, { min: pt(xTexte, fenetre.min.y), max: pt(fenetre.max.x, bas - 3) });

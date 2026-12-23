@@ -181,7 +181,7 @@ function segmentsDe(l: readonly Pt[], fermee: boolean): [Pt, Pt][] {
   return out;
 }
 
-function dansLePolygone(p: Pt, poly: readonly Pt[]): boolean {
+export function dansLePolygone(p: Pt, poly: readonly Pt[]): boolean {
   let dedans = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const a = poly[i] as Pt;
