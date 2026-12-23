@@ -62,6 +62,8 @@ const COUT = {
   rappelLongeUnTrait: 25,
   /** S'accrocher ailleurs qu'au milieu de la barre, ou à un exemplaire plus loin, par essai. */
   accrocheDecalee: 0.8,
+  /** Partir du point d'où part déjà une autre étiquette : la lierne et la panne qu'elle croise ne se distinguent plus. */
+  accrocheCommune: 60,
   /** Écrire vers l'intérieur du dessin quand l'extérieur est libre. */
   versLInterieur: 1,
 } as const;
@@ -69,6 +71,8 @@ const COUT = {
 const SORTIE = 1.5;
 /** Plus près que cela d'un trait et parallèle à lui, elle se confond avec (mm papier). */
 const LONGE = 0.9;
+/** Deux points de départ plus proches que cela n'en font qu'un à l'œil : leurs cercles se touchent (mm papier). */
+const MEME_POINT = 1.2;
 
 /** Étiquette les pièces d'une vue ; rend les repères nommés. */
 export function etiqueterPieces(s: DrawScene, t: Transform2D, v: ViewDir, membres: readonly Member[], opts: OptionsReperage = {}): readonly string[] {
@@ -190,7 +194,7 @@ interface Place {
   readonly boites: Boite[];
   readonly axes: Voisinage;
   readonly traits: Voisinage;
-  /** Lignes de rappel déjà tracées. */
+  /** Lignes de rappel déjà tracées, depuis leur pièce. */
   readonly rappels: Segment[];
   readonly centre: number;
   readonly fenetre: Bbox;
@@ -233,8 +237,9 @@ function meilleurePose(accroches: readonly Accroche[], texte: { readonly l: numb
   let meilleure: Pose | undefined;
   let cout = Infinity;
   for (const [i, { p: accroche, perpendiculaire }] of accroches.entries()) {
+    const prise = place.rappels.some(([p]) => Math.hypot(p.x - accroche.x, p.y - accroche.y) < MEME_POINT);
     for (const r of RAPPELS) {
-      const depart = r + i * COUT.accrocheDecalee;
+      const depart = r + i * COUT.accrocheDecalee + (prise ? COUT.accrocheCommune : 0);
       if (depart >= cout) break;
       const [dx, dy] = [r + texte.l + 1 + MARGE, r + texte.h / 2 + MARGE];
       const zone: Boite = { x0: accroche.x - dx, y0: accroche.y - dy, x1: accroche.x + dx, y1: accroche.y + dy };

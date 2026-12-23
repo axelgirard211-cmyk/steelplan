@@ -39,6 +39,7 @@ export function cotesCumulees(
   points: readonly CoteCumulee[],
   yLigne: number,
   sens: 1 | -1,
+  hauteur = TEXTE,
 ): number {
   const uniques = [...new Map(points.map((p) => [Math.round(p.s), p])).values()].sort((a, b) => a.s - b.s);
   if (uniques.length === 0) return yLigne;
@@ -46,7 +47,7 @@ export function cotesCumulees(
   // Origine : le petit cercle et le zéro, comme on le dessine à la main.
   const yO = yLigne;
   s.cercle(pt(origine.x, yO), 0.9, 'cotation');
-  s.texte(pt(origine.x - 1.5, yO - sens * 1.2), '0', { hauteur: TEXTE, ancrage: 'droite', ligneDeBase: 'milieu' });
+  s.texte(pt(origine.x - 1.5, yO - sens * 1.2), '0', { hauteur, ancrage: 'droite', ligneDeBase: 'milieu' });
   const xMax = Math.max(origine.x, ...uniques.map((p) => p.vise.x));
   s.ligne(pt(origine.x, yO), pt(xMax, yO), 'cotation');
 
@@ -61,7 +62,7 @@ export function cotesCumulees(
       s.ligne(pt(x, yO + sens * 0.8), pt(xt, yO + sens * 2.4), 'cotation');
     }
     s.texte(pt(xt + 0.7, yO + sens * 2.4), decimal(p.s - origine.s, 0), {
-      hauteur: TEXTE,
+      hauteur,
       rotation: 90,
       ancrage: sens > 0 ? 'gauche' : 'droite',
       ligneDeBase: 'milieu',
@@ -69,7 +70,7 @@ export function cotesCumulees(
   }
   // Encombrement de la cotation : la ligne, plus la hauteur du plus long texte.
   const long = Math.max(...uniques.map((p) => decimal(p.s - origine.s, 0).length));
-  return yO + sens * (2.4 + long * TEXTE * 0.62 + 1);
+  return yO + sens * (2.4 + long * hauteur * 0.62 + 1);
 }
 
 /**

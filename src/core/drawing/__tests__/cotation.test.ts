@@ -12,7 +12,8 @@ import type { Sheet } from '../sheet';
 import { sheetDebit } from '../sheets/debit';
 import { sheetFacade, type Face } from '../sheets/facades';
 import { elementsAFabriquer } from '../sheets/element';
-import { sheetFabrication, sheetsTolesAPlat } from '../sheets/fabrication';
+import { sheetFabrication } from '../sheets/fabrication';
+import { sheetsTolesAPlat } from '../sheets/tolesAPlat';
 import { coinsDe } from './textesSuperposes';
 
 /**

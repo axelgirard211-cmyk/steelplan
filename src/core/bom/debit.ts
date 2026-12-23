@@ -161,7 +161,7 @@ export function toleList(model: StructuralModel, masse: (pl: Plate) => number): 
 }
 
 /** Libellé lisible du rôle d'une pièce, pour la colonne « désignation ». */
-function libelleRole(m: Member): string {
+export function libelleRole(m: Pick<Member, 'role'>): string {
   const libelles: Record<Member['role'], string> = {
     poteau: 'Poteau',
     traverse: 'Traverse',

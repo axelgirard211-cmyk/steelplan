@@ -70,7 +70,7 @@ export function sheetElevations(
   for (const [i, vue] of vues.entries()) {
     const cellule = cases[i] as Bbox;
     const t = cadrer(empriseAvecMarge(vue), cellule, echelle);
-    tracerVue(s, t, vue, cellule, echelle, p);
+    tracerVue(s, t, vue, cellule, echelle, p, fenetreDe(format));
   }
 
   return {
@@ -191,6 +191,7 @@ function tracerVue(
   cellule: Bbox,
   echelle: number,
   p: ProjectParams,
+  fenetre: Bbox,
 ): void {
   for (const m of vue.membres) {
     const fort = m.role === 'poteau' || m.role === 'potelet';
@@ -229,6 +230,7 @@ function tracerVue(
 
   etiqueterPieces(s, t, vue.v, vue.membres, {
     hauteur: 1.8,
+    fenetre,
     occupe: [
       { x0: cellule.min.x - 20, y0: yBulle - 14, x1: cellule.max.x + 20, y1: yBulle + 5 },
     ],

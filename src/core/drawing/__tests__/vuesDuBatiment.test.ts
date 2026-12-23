@@ -10,7 +10,7 @@ import type { ProjectParams } from '../../model/project';
 import { TEMPLATES } from '../../model/templates';
 import { buildSheets } from '../buildSheets';
 import { fenetreDe } from '../layout';
-import { segmentCoupeBoite } from '../encombrement';
+import { segmentCoupeBoite, traitsDeLaScene } from '../encombrement';
 import { distanceAuSegment } from '../geometrie2d';
 import type { DrawEntity, Pt } from '../scene';
 import type { Sheet } from '../sheet';
@@ -126,6 +126,19 @@ describe('coupe', () => {
     expect(pente({ asymmetric: true, slope: 5, slopeRight: 25 })).toEqual(['pente 5 % (2,9°)', 'pente 25 % (14,0°)']);
   });
 
+  it('écrit la pente dans un blanc, au-dessus des pannes', () => {
+    // Sur un versant qui monte vers la droite, la fin du texte tombait sur une panne.
+    for (const t of TEMPLATES) {
+      for (const file of [0, 1]) {
+        const s = coupe(t.build(), file);
+        const traits = traitsDeLaScene(s.scene);
+        for (const e of textes(s).filter((x) => x.texte.startsWith('pente'))) {
+          expect(traits.filter(([a, b]) => segmentCoupeBoite(a, b, boite(e))), `${t.id}, file ${file + 1}`).toEqual([]);
+        }
+      }
+    }
+  });
+
   it('montre la ferme d’un bâtiment à treillis, cornières jumelées comprises', () => {
     // ⚠ Posées de part et d'autre du gousset, elles étaient « hors du plan » : la
     // coupe d'une halle à treillis montrait deux poteaux et des pannes en l'air.
@@ -173,7 +186,7 @@ describe('coupes et façades', () => {
         const s = vue(t.build());
         const o = ouvrage(s);
         const niveaux = textes(s).filter((e) => /^[+−±]\d+,\d{3}$/.test(e.texte));
-        expect(niveaux.length, t.id).toBeGreaterThanOrEqual(3);
+        expect(niveaux.length, t.id).toBeGreaterThanOrEqual(2);
         for (const n of niveaux) {
           const b = boite(n);
           expect(b.x1 < o.x0 - 1 || b.x0 > o.x1 + 1, `${t.id} : ${n.texte} sur le dessin`).toBe(true);
@@ -183,6 +196,14 @@ describe('coupes et façades', () => {
       }
     });
   }
+
+  it('ne donne au long pan haut d’un bâtiment à une pente que son propre égout', () => {
+    // Le niveau de l'égout d'en face y tombait au milieu des poteaux, où rien ne se trouve.
+    const niveaux = (f: Face): string[] => ecrits(facade(gabarit('auvent-monopente'), f)).filter((x) => /^[+−±]\d+,\d{3}$/.test(x));
+    expect(niveaux('arriere')).toEqual(['±0,000', '+4,960']);
+    expect(niveaux('avant')).toEqual(['±0,000', '+4,000', '+4,960']);
+    expect(niveaux('ouest')).toEqual(['±0,000', '+4,000', '+4,960']);
+  });
 
   it('trace le sol sous les quatre façades', () => {
     for (const f of FACES) {

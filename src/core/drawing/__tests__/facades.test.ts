@@ -4,7 +4,9 @@ import { DEFAULT_PROJECT } from '../../model/defaults';
 import { TEMPLATES } from '../../model/templates';
 import { buildingLength, ridgeHeight, ridgeY } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
-import type { DrawEntity } from '../scene';
+import { segmentCoupeBoite } from '../encombrement';
+import { emprise } from '../geometrie2d';
+import type { DrawEntity, Pt } from '../scene';
 import type { Sheet } from '../sheet';
 import { FORMATS } from '../layout';
 import { sheetFacade, type Face } from '../sheets/facades';
@@ -25,6 +27,15 @@ const planche = (p: ProjectParams, face: Face): Sheet =>
 
 const textes = (s: Sheet): string[] =>
   s.scene.entities.flatMap((e: DrawEntity) => (e.kind === 'texte' ? [e.texte] : []));
+
+/** Tous les segments tracés, cadre et cartouche exclus. */
+const traitsDe = (s: Sheet): [Pt, Pt][] =>
+  s.scene.entities.flatMap((e: DrawEntity): [Pt, Pt][] => {
+    if (e.layer === 'cadre' || e.layer === 'cartouche') return [];
+    if (e.kind === 'ligne') return [[e.a, e.b]];
+    if (e.kind !== 'polyligne') return [];
+    return e.points.flatMap((q, i): [Pt, Pt][] => (i + 1 < e.points.length ? [[q, e.points[i + 1]!]] : e.fermee ? [[q, e.points[0]!]] : []));
+  });
 
 /**
  * Points appartenant à l'OUVRAGE, cadre et cartouche exclus.
@@ -218,6 +229,35 @@ describe('ouvertures sur la façade', () => {
     const t = textes(planche(AVEC, 'avant'));
     expect(t).toContain('P1');
     expect(t).toContain('Portail 4000 × 4500');
+  });
+
+  it('désigne une ouverture étroite sans écrire sur ses montants ni sur les lisses', () => {
+    /*
+     * ⚠ Au 1:100, une porte d'un mètre fait 10 mm et sa désignation 20 : le texte
+     * passait par-dessus les deux montants et les lisses.
+     */
+    const etroites: ProjectParams = {
+      ...P,
+      ouvertures: {
+        ...AVEC.ouvertures,
+        items: [
+          { id: 'P2', face: 'pignon-est', type: 'porte', position: 6500, largeur: 1000, hauteur: 2200, allege: 0 },
+          { id: 'F1', face: 'pignon-est', type: 'chassis', position: 11500, largeur: 1000, hauteur: 800, allege: 1400 },
+        ],
+      },
+    };
+    const s = planche(etroites, 'est');
+    const segments = traitsDe(s);
+    for (const [id, designation] of [['P2', 'Porte 1000 × 2200'], ['F1', 'Châssis 1000 × 800']] as const) {
+      const [repere, texte] = [id, designation].map((x) => s.scene.entities.find((e): e is Extract<DrawEntity, { kind: 'texte' }> => e.kind === 'texte' && e.texte === x)!);
+      for (const e of [repere!, texte!]) {
+        const b = emprise([e]);
+        const boite = { x0: b.min.x, y0: b.min.y, x1: b.max.x, y1: b.max.y };
+        expect(segments.filter(([a, c]) => segmentCoupeBoite(a, c, boite)).length, `${id} : ${e.texte}`).toBe(0);
+      }
+      // Et assez près de son ouverture pour qu'on ne la cherche pas.
+      expect(Math.hypot(texte!.at.x - repere!.at.x, texte!.at.y - repere!.at.y), id).toBeLessThan(22);
+    }
   });
 
   it('ne montre une ouverture QUE sur sa propre façade', () => {

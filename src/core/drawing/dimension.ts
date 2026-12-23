@@ -176,30 +176,6 @@ export function coteRepetee(
   coteLineaire(s, a, b, decalage, total, nombre > 1 ? { ...opts, texte } : opts);
 }
 
-/** Cote angulaire : arc entre deux directions partant d'un sommet. */
-export function coteAngulaire(
-  s: DrawScene,
-  sommet: Pt,
-  angleDebut: number,
-  angleFin: number,
-  rayon: number,
-  valeurDeg: number,
-  opts: { readonly hauteurTexte?: number } = {},
-): void {
-  s.arc(sommet, rayon, angleDebut, angleFin, 'cotation');
-  const milieu = (angleDebut + angleFin) / 2;
-  const r = rayon + 1.8;
-  s.texte(
-    pt(sommet.x + Math.cos(milieu) * r, sommet.y + Math.sin(milieu) * r),
-    `${decimal(valeurDeg, 1)}°`,
-    {
-      hauteur: opts.hauteurTexte ?? 2.2,
-      ancrage: 'centre',
-      ligneDeBase: 'milieu',
-    },
-  );
-}
-
 /**
  * Cote de niveau : le triangle normalisé posé sur la ligne, avec l'altitude en
  * mètres. C'est la notation utilisée pour les hauteurs d'un bâtiment. `sens` dit
