@@ -22,6 +22,7 @@ import {
   type ViewDir,
 } from '../view';
 import type { EnsembleOptions } from './ensemble';
+import { tracerJarrets } from './reperageVues';
 
 /**
  * PLANCHE D'ÉLÉVATIONS — toutes les faces du bâtiment sur UNE feuille.
@@ -50,6 +51,8 @@ interface Vue {
   /** Façade correspondante : c'est par elle qu'on retrouve ses ouvertures. */
   readonly face: FaceOuverture;
   readonly membres: readonly Member[];
+  /** Le portique qu'on voit de face, sur un pignon : ses jarrets se dessinent. */
+  readonly portique?: number;
   /** Positions des bulles de file, en coordonnées du modèle projetées. */
   readonly files: readonly { readonly x: number; readonly libelle: string }[];
 }
@@ -70,6 +73,7 @@ export function sheetElevations(
   for (const [i, vue] of vues.entries()) {
     const cellule = cases[i] as Bbox;
     const t = cadrer(empriseAvecMarge(vue), cellule, echelle);
+    if (vue.portique !== undefined) tracerJarrets(s, t, model, vue.portique, vue.v, false);
     tracerVue(s, t, vue, cellule, echelle, p, fenetreDe(format));
   }
 
@@ -271,6 +275,7 @@ function vuesDe(model: StructuralModel, p: ProjectParams): Vue[] {
       v: VUE_PIGNON_OUEST,
       face: 'pignon-ouest',
       membres: model.members.filter((m) => m.start.x < L / 2 && m.end.x < L / 2),
+      portique: 0,
       files: filesTransversales,
     },
     {
@@ -278,6 +283,7 @@ function vuesDe(model: StructuralModel, p: ProjectParams): Vue[] {
       v: VUE_TRANSVERSALE,
       face: 'pignon-est',
       membres: model.members.filter((m) => m.start.x > L / 2 && m.end.x > L / 2),
+      portique: L,
       files: filesTransversales,
     },
     {

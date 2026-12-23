@@ -17,7 +17,7 @@ import {
   etiquetteDeBarre,
   poserEtiquettes,
   tracerBarre,
-  tracerJarret,
+  tracerJarrets,
   tracerSection,
   vueEnBout,
   type Etiquette,
@@ -205,7 +205,7 @@ function pignons(
     const zone = zones[i] as Bbox;
     const { t } = cadrerVue(membres, v, zone, MARGES.basDePignon, echelle);
     tracerTout(s, t, v, membres);
-    for (const j of model.haunches.filter((h) => Math.abs(h.root.x - x) < 1)) tracerJarret(s, t, j, v);
+    tracerJarrets(s, t, model, x, v, true);
     sol(s, t, v, membres);
     const occupe: Bbox[] = [];
     axesDuBatiment(s, t, p, v, occupe, false);
