@@ -1,8 +1,8 @@
 import { getProfile } from '../catalog/index';
 import { groupByMark } from '../build/marks';
-import { LIBELLE_TOLE, type Haunch, type Plate, type StructuralModel } from '../build/types';
+import { LIBELLE_TOLE, type Plate, type StructuralModel } from '../build/types';
 import { haunchMassKg, haunchPaintM2, platePaintM2 } from '../build/buildProject';
-import { jarretCouche } from '../build/jarret';
+import { anglesDuJarret, jarretCouche } from '../geometry/jarret';
 import {
   cutAngleDeg,
   cutLengths,
@@ -13,6 +13,7 @@ import {
 import { aLEndroit } from '../geometry/retournements';
 import { roundTenth } from '../math/tolerance';
 import type { SteelGradeId } from '../catalog/types';
+import { jarretsParRepere } from './jarrets';
 
 /**
  * LISTE DE DÉBIT.
@@ -81,27 +82,25 @@ export function debitList(model: StructuralModel): DebitLine[] {
 
   // Jarrets : ce ne sont pas des barres prismatiques, leur longueur est celle
   // qu'ils prennent dans le profil d'où on les découpe.
-  const parRepere = new Map<string, Haunch[]>();
-  for (const h of model.haunches) {
-    parRepere.set(h.mark, [...(parRepere.get(h.mark) ?? []), h]);
-  }
-  for (const [mark, jarrets] of parRepere) {
-    const h = jarrets[0] as Haunch;
+  for (const { jarret: h, nombre } of jarretsParRepere(model)) {
     const massUnit = haunchMassKg(h);
+    const couche = jarretCouche(h);
+    const { racine, pointe } = anglesDuJarret(couche);
     out.push({
-      mark,
+      mark: h.mark,
       designation: 'Jarret',
       profileId: getProfile(h.profileId).id,
       grade: h.grade,
-      length: jarretCouche(h).longueur,
-      angleStart: 0,
-      angleEnd: 0,
+      length: couche.longueur,
+      // Avec sa semelle, comme sur son plan ; l'angle aigu, comme pour une barre.
+      angleStart: roundTenth(Math.min(racine, 180 - racine)),
+      angleEnd: roundTenth(pointe),
       holes: 0,
       notches: 0,
-      quantity: jarrets.length,
+      quantity: nombre,
       massUnit,
-      massTotal: massUnit * jarrets.length,
-      paintM2: haunchPaintM2(h) * jarrets.length,
+      massTotal: massUnit * nombre,
+      paintM2: haunchPaintM2(h) * nombre,
     });
   }
 

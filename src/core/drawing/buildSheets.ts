@@ -3,6 +3,7 @@ import { frameStations } from '../model/grid';
 import { lettreDeCoupe } from './coupeRepere';
 import type { ProjectParams } from '../model/project';
 import { sheetDebit } from './sheets/debit';
+import { sheetsJarrets } from './sheets/jarret';
 import { sheetsCalepinage } from './sheets/calepinage';
 import { calepiner } from '../bom/calepinage';
 import { imbriquer } from '../bom/imbrication';
@@ -175,6 +176,7 @@ export function buildSheets(
   for (const { membre, quantite } of pieces) {
     sheets.push(sheetDebit(membre, { ...sansNumero, quantite }));
   }
+  sheets.push(...sheetsJarrets(model, p.atelier.traitDeScie, sansNumero));
   // La tôlerie découpe les platines avant que l'assemblage ne les soude.
   if (model.plates.length > 0) {
     sheets.push(...sheetsTolerie(imbrication, model.plates, p.meta));
