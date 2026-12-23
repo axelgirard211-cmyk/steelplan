@@ -35,6 +35,8 @@ describe('aide des paramètres', () => {
     expect(aideDuChamp('Poteaux de pignon distincts', 'Poteaux de pignon distincts', 'Portique')).toMatch(/rive/);
     expect(aideDuChamp('Potelets de pignon — nombre par pignon', 'nombre par pignon', 'Ossature secondaire')).toMatch(/pair/);
     expect(aideDuChamp('Pied de poteau — béton de la fondation', 'béton de la fondation', 'Assemblages')).toMatch(/pression/);
+    expect(aideDuChamp('Traverse en deux tronçons', 'Traverse en deux tronçons', 'Assemblages')).toMatch(/platines/);
+    expect(aideDuChamp('Traverse en deux tronçons — place du joint', 'place du joint', 'Assemblages')).toMatch(/égout/);
   });
 
   it('ne dit rien d’un champ qu’elle ne connaît pas', () => {

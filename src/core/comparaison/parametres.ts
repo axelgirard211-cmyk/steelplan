@@ -209,8 +209,10 @@ export const LIBELLES: Readonly<Record<string, { readonly libelle: string; reado
         ] as const;
       }),
       ['bracing.grade', 'nuance des contreventements', ''],
-      ...(['rafterToColumn', 'ridge'] as const).flatMap((k) => {
-        const ou = k === 'ridge' ? 'au faîtage' : 'au genou';
+      ['connections.splice.enabled', 'traverse en deux tronçons', ''],
+      ['connections.splice.position', 'place du joint de traverse', '%'],
+      ...(['rafterToColumn', 'ridge', 'splice'] as const).flatMap((k) => {
+        const ou = { rafterToColumn: 'au genou', ridge: 'au faîtage', splice: 'au joint de traverse' }[k];
         return [
           [`connections.${k}.thickness`, `platine ${ou}, épaisseur`, 'mm'],
           [`connections.${k}.bolt.d`, `diamètre des boulons ${ou}`, 'mm'],
@@ -240,11 +242,6 @@ export const LIBELLES: Readonly<Record<string, { readonly libelle: string; reado
       ['connections.gusset.bolt.d', 'boulons de gousset', 'mm'],
       ['connections.gusset.bolt.cls', 'classe des boulons de gousset', ''],
       ['connections.gusset.edgeMargin', 'marge des goussets', 'mm'],
-      ['connections.splice.enabled', 'éclisses de traverse', ''],
-      ['connections.splice.thickness', 'épaisseur des éclisses', 'mm'],
-      ['connections.splice.bolt.d', 'boulons d’éclisse', 'mm'],
-      ['connections.splice.bolt.cls', 'classe des boulons d’éclisse', ''],
-      ['connections.splice.rows', 'rangées de boulons d’éclisse', ''],
       ['connections.secondaryBolt.d', 'boulons de pannes et lisses', 'mm'],
       ['connections.secondaryBolt.cls', 'classe des boulons de pannes et lisses', ''],
       ['connections.purlinCleat.enabled', 'échantignolles', ''],

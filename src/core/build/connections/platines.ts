@@ -10,7 +10,7 @@ import { consoleDeDebord, genou } from '../genou';
 import { releveDuPortique } from '../buildFrame';
 import { leftSlopeRad, ridgeHeight, rightSlopeRad } from '../../model/grid';
 import { rectangle, surLAxe } from './geom';
-import { trusquinage } from './eclisses';
+import { trusquinage } from './goussets';
 
 /**
  * Platines : pieds de poteaux, genoux traverse-poteau, faîtages.
@@ -450,10 +450,10 @@ export function faitages(p: ProjectParams, members: readonly Member[], plates: P
     const auBout = tr.end.z > tr.start.z;
     const sommet = auBout ? tr.end : tr.start;
     /*
-     * … à condition d'être AU FAÎTAGE. ⚠ Sur une traverse éclissée, l'about le
-     * plus haut du tronçon bas est le joint d'éclisse : il recevait une platine
-     * de faîtage boulonnée sur rien — que la boulonnerie comptait, faute de
-     * mieux, en tiges d'ancrage.
+     * … à condition d'être AU FAÎTAGE. ⚠ Sur une traverse en deux tronçons, l'about
+     * le plus haut du tronçon bas est leur joint : il recevait une platine de faîtage
+     * boulonnée sur rien — que la boulonnerie comptait, faute de mieux, en tiges
+     * d'ancrage.
      */
     if (Math.abs(sommet.z - zFaitage - releveDuPortique(p, Number(tr.id.split('-')[0]))) > 1) continue;
 

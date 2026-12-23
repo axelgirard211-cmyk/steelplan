@@ -57,7 +57,7 @@ export function profileColor(profileId: string): number {
 }
 
 export const COULEUR_UNIFORME = 0x8d949c;
-/** Tôles d'assemblage : platines, goussets, éclisses. */
+/** Tôles d'assemblage : platines, goussets, raidisseurs. */
 export const COULEUR_TOLE = 0xc9cdd3;
 export const COULEUR_SELECTION = 0xffb300;
 

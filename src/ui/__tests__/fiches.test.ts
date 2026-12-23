@@ -157,8 +157,48 @@ describe('grandeurs déduites', () => {
   });
 });
 
+describe('la traverse en deux tronçons', () => {
+  const joint = (position: number, p: ProjectParams = DEFAULT_PROJECT): Map<string, string> =>
+    lignes(AssemblagesFiche, { ...p, connections: { ...p.connections, splice: { ...p.connections.splice, enabled: true, position } } });
+
+  it('ne montre que son interrupteur tant que la traverse est d’une pièce', () => {
+    const cles = [...lignes(AssemblagesFiche, DEFAULT_PROJECT).keys()];
+    expect(cles.filter((l) => /tronçon|joint/i.test(l))).toEqual(['Traverse en deux tronçons']);
+  });
+
+  it('règle ses platines comme celle du faîtage', () => {
+    const l = joint(50);
+    const sousLignes = (titre: string): string[] => [...l.keys()].filter((x) => x.startsWith(`${titre} — `)).map((x) => x.slice(titre.length));
+    expect(sousLignes('Platines du joint')).toEqual(sousLignes('Platine de faîtage'));
+    expect(sousLignes('Platines du joint')).toHaveLength(9);
+  });
+
+  it('dit où il se pose vraiment, et la longueur des tronçons à transporter', () => {
+    const l = joint(50);
+    expect(l.get('Traverse en deux tronçons — place du joint')).toContain('value="50"');
+    // Mi-rampant tombe sous une panne : 4 780 mm est la première place où passe la clé.
+    expect(l.get('Traverse en deux tronçons — posé à')).toMatch(/^4\s780 mm de l’égout, suivant la pente$/);
+    // Entre nus de platines à l'axe, 4 539 et 5 230 mm ; l'about en biais ajoute 18 mm d'une pointe à l'autre.
+    expect(l.get('Traverse en deux tronçons — longueurs hors tout')).toMatch(/^4\s557 \+ 5\s248 mm$/);
+  });
+
+  it('versant par versant quand ils diffèrent, et une seule fois sous une seule pente', () => {
+    const inegaux = { ...DEFAULT_PROJECT, grid: { ...DEFAULT_PROJECT.grid, asymmetric: true, slope: 10, slopeRight: 20 } };
+    expect(joint(50, inegaux).get('Traverse en deux tronçons — posé à')).toMatch(/^[\d\s]+ mm à gauche, [\d\s]+ mm à droite, de l’égout suivant la pente$/);
+    expect(joint(50, inegaux).get('Traverse en deux tronçons — longueurs hors tout')).toMatch(/^[\d\s]+ \+ [\d\s]+ mm à gauche, [\d\s]+ \+ [\d\s]+ mm à droite$/);
+    const une = joint(50, auvent);
+    expect(une.get('Traverse en deux tronçons — posé à')).toMatch(/^4\s030 mm de l’égout, suivant la pente$/);
+    expect(une.get('Traverse en deux tronçons — longueurs hors tout')).toMatch(/^3\s\d{3} \+ 3\s\d{3} mm$/);
+  });
+
+  it('prévient quand la clé ne passe nulle part', () => {
+    const serrees = { ...DEFAULT_PROJECT, secondary: { ...DEFAULT_PROJECT.secondary, purlins: { ...DEFAULT_PROJECT.secondary.purlins, spacing: 300 } } };
+    expect(joint(50, serrees).get('Traverse en deux tronçons — posé à')).toMatch(/aucune place pour la clé/);
+  });
+});
+
 describe('ce qui ne se règle pas sur ce bâtiment ne se montre pas', () => {
-  it('sous une ferme : ni traverse, ni jarrets, ni platines d’about, ni éclisse', () => {
+  it('sous une ferme : ni traverse, ni jarrets, ni platines d’about, ni joint', () => {
     const portique = [...lignes(PortiqueFiche, treillis).keys()];
     expect(portique).toContain('Poteaux');
     expect(portique).toContain('Pieds de poteaux');
@@ -167,7 +207,7 @@ describe('ce qui ne se règle pas sur ce bâtiment ne se montre pas', () => {
     const assemblages = [...lignes(AssemblagesFiche, treillis).keys()];
     expect(assemblages).toContain('Pied de poteau');
     expect(assemblages).toContain('Goussets — marge de tôle');
-    expect(assemblages.filter((l) => /traverse|faîtage|raidisseur|jarret|clisse/i.test(l))).toEqual([]);
+    expect(assemblages.filter((l) => /traverse|faîtage|raidisseur|jarret|joint/i.test(l))).toEqual([]);
 
     const potelets = (p: ProjectParams): string[] => [...lignes(SecondaireFiche, p).keys()];
     expect(potelets(treillis)).not.toContain('Potelets de pignon — course des oblongs de tête');

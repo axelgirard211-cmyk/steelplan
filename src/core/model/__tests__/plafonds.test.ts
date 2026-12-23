@@ -106,18 +106,6 @@ describe('garde sur le nombre de barres générées', () => {
 describe('listes et répartitions forgées', () => {
   const chemins = (p: ProjectParams) => erreurs(p).map((i) => i.path);
 
-  it('borne les rangées d’une éclisse posée, et elle seule', () => {
-    expect(chemins(avec((p) => Object.assign(p.connections.splice, { enabled: true, rows: 1_000_000 })))).toContain(
-      'connections.splice.rows',
-    );
-    expect(chemins(avec((p) => Object.assign(p.connections.splice, { enabled: true, rows: 1 })))).toContain(
-      'connections.splice.rows',
-    );
-    expect(chemins(avec((p) => Object.assign(p.connections.splice, { enabled: false, rows: 1_000_000 })))).not.toContain(
-      'connections.splice.rows',
-    );
-  });
-
   it('refuse les travées de contreventement fractionnaires ou répétées, en un message', () => {
     const roof = (bays: number[]) => avec((p) => Object.assign(p.bracing.roof, { enabled: true, bays }));
     expect(chemins(roof([0.5]))).toContain('bracing.roof.bays');

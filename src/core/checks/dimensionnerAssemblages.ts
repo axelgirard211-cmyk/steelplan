@@ -73,7 +73,7 @@ function entraxeMiniAuGenou(p: ProjectParams, bolt: BoltSpec): number {
 }
 
 /** Leviers d'une platine d'about : files, rangées, diamètre, classe, épaisseur. */
-function leviersPlatine(cle: 'rafterToColumn' | 'ridge', ou: string): Record<'files' | 'rangees' | 'diametre' | 'classe' | 'epaisseur' | 'soudure', Levier> {
+function leviersPlatine(cle: 'rafterToColumn' | 'ridge' | 'splice', ou: string): Record<'files' | 'rangees' | 'diametre' | 'classe' | 'epaisseur' | 'soudure', Levier> {
   const ep = (p: ProjectParams): EndPlateParams => p.connections[cle];
   const poser = (p: ProjectParams, e: EndPlateParams): ProjectParams => ({ ...p, connections: { ...p.connections, [cle]: e } });
   return {
@@ -242,11 +242,19 @@ function leviersTube(p: ProjectParams, model: StructuralModel, repere: string): 
   ];
 }
 
+/** Les platines d'about, par assemblage : le réglage qui les tient, et leur nom. */
+const PLATINES: Readonly<Record<string, readonly ['rafterToColumn' | 'ridge' | 'splice', string]>> = {
+  genou: ['rafterToColumn', 'genou'],
+  faitage: ['ridge', 'faîtage'],
+  raccord: ['splice', 'joint de traverse'],
+};
+
 /** Les réglages qui corrigent le mode de ruine gouvernant, du plus économique au plus lourd. */
 function leviersPour(a: AssemblageCheck, p: ProjectParams, model: StructuralModel): Levier[] {
   const g = a.gouverne;
-  if (a.id === 'genou' || a.id === 'faitage') {
-    const l = leviersPlatine(a.id === 'genou' ? 'rafterToColumn' : 'ridge', a.id === 'genou' ? 'genou' : 'faîtage');
+  const platine = PLATINES[a.id];
+  if (platine) {
+    const l = leviersPlatine(...platine);
     if (g.includes('raidisseur')) return [RAIDISSEUR.epaisseur];
     // Ce que le poteau ne reprend pas : ses raidisseurs, au niveau qui en manque.
     // Celui des deux qui n'y peut rien ne fait pas baisser le taux, et n'est pas gardé.
@@ -289,7 +297,9 @@ function conseil(a: AssemblageCheck): string {
     return 'jarret plus haut, ou poteau à l’âme plus épaisse (HEA, HEB) ; une doublure d’âme se calcule à part';
   }
   if (g.startsWith('écrasement de l’âme du poteau')) return 'poteau plus fort, ou jarret plus haut';
-  if (g.startsWith('compression de la semelle')) return 'jarret plus haut, ou traverse plus forte : sa semelle comprimée est à bout';
+  if (g.startsWith('compression de la semelle')) {
+    return `${a.id === 'raccord' ? 'déplacer le joint là où la traverse fléchit moins' : 'jarret plus haut'}, ou traverse plus forte : sa semelle comprimée est à bout`;
+  }
   if (a.id === 'genou' && g.includes('du poteau')) return 'poteau à semelle plus épaisse, ou jarret plus haut';
   if (a.id.startsWith('tete-')) return 'raidir la traverse de pignon ou revoir l’attache de tête';
   if (a.id === 'pied') return 'massif et ancrage à concevoir avec le bureau d’études béton';

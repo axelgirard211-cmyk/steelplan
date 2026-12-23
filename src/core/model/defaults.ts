@@ -166,9 +166,15 @@ export const DEFAULT_PROJECT: ProjectParams = {
     },
     splice: {
       enabled: false,
-      thickness: 15,
+      position: 50,
+      thickness: 20,
       bolt: { d: 20, cls: '10.9' },
       rows: 4,
+      cols: 2,
+      edgeDistance: 45,
+      gauge: 100,
+      overhang: 40,
+      soudureSemelles: 'angle',
     },
     secondaryBolt: { d: 12, cls: '8.8' },
     // L 100 et non L 80 : deux boulons M12 côte à côte sous l'âme de la panne

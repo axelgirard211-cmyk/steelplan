@@ -28,13 +28,6 @@ export function proche(a: Vec3, b: Vec3, tol = 1): boolean {
   return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <= tol;
 }
 
-/** Deux barres poursuivent-elles la même direction (à 0,5° près) ? */
-export function colineaires(a: Member, b: Member): boolean {
-  const u = normalize(sub(a.end, a.start));
-  const v = normalize(sub(b.end, b.start));
-  return u.x * v.x + u.y * v.y + u.z * v.z > 0.99996;
-}
-
 /** Le point `q` est-il sur l'axe de la barre `m`, abouts compris, à `tol` près ? */
 export function surLAxe(q: Vec3, m: Member, tol: number): boolean {
   const d = sub(m.end, m.start);

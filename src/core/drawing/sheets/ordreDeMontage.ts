@@ -2,6 +2,7 @@ import { PHASES, roleDeLaTole } from '../../bom/colisage';
 import { libelleRole } from '../../bom/debit';
 import { plateMassKg } from '../../build/buildProject';
 import { parFamille } from '../../build/marks';
+import { tronconSuivant } from '../../build/raccord';
 import type { StructuralModel } from '../../build/types';
 import { listeDeReperes } from '../../checks/fondations';
 import { cutLengths, type MemberRole } from '../../geometry/member';
@@ -57,7 +58,7 @@ export function sheetsOrdreDeMontage(model: StructuralModel, p: ProjectParams, m
   const pieces = aLever(model);
   const fenetre = fenetreDe('A3');
   const k = new Curseur(fenetre);
-  for (const [texte, gras] of consignes(pieces, p.grid)) {
+  for (const [texte, gras] of consignes(pieces, p.grid, traverseEntiere(model, pieces))) {
     k.s.texte(pt(fenetre.min.x, k.y), texte, { hauteur: 2.4, gras });
     k.y -= 4.6;
   }
@@ -88,7 +89,7 @@ export function sheetsOrdreDeMontage(model: StructuralModel, p: ProjectParams, m
   return planchesDe(k, 'montage-ordre', 'Ordre de montage', meta, 'montage');
 }
 
-const estUneTole = (x: ALever): boolean => x.piece === 'Éclisse' || x.piece === 'Gousset';
+const estUneTole = (x: ALever): boolean => x.piece === 'Gousset';
 
 const masse = (l: readonly ALever[]): number => l.reduce((s, x) => s + x.unitaire * x.lieux.length, 0);
 
@@ -111,7 +112,7 @@ function aLever(model: StructuralModel): ALever[] {
     toles.set(pl.mark, {
       repere: pl.mark,
       role: roleDeLaTole(pl),
-      piece: pl.kind === 'eclisse' ? 'Éclisse' : 'Gousset',
+      piece: 'Gousset',
       profil: `Tôle ép. ${pl.thickness}`,
       longueur: Math.max(Math.max(...ys) - Math.min(...ys), Math.max(...zs) - Math.min(...zs)),
       unitaire: plateMassKg(pl),
@@ -121,8 +122,23 @@ function aLever(model: StructuralModel): ALever[] {
   return [...barres, ...toles.values()];
 }
 
+/**
+ * La plus lourde des traverses livrées en deux tronçons, une fois boulonnée (kg) ; 0 sans aucune.
+ *
+ * ⚠ La liste pèse des tronçons, et c'est sur elle que la grue se choisit : elle lève le double.
+ */
+function traverseEntiere(model: StructuralModel, pieces: readonly ALever[]): number {
+  const unitaire = new Map(pieces.map((x) => [x.repere, x.unitaire]));
+  const pese = new Map(model.members.map((m) => [m.id, unitaire.get(m.assemblage) ?? 0]));
+  const entieres = model.members.flatMap((m) => {
+    const suite = pese.get(tronconSuivant(m.id) ?? '');
+    return suite === undefined ? [] : [(pese.get(m.id) ?? 0) + suite];
+  });
+  return Math.max(0, ...entieres);
+}
+
 /** Ce que le loueur de grue demande, puis la règle qui tient l'ouvrage debout. */
-function consignes(pieces: readonly ALever[], g: GridParams): [string, boolean][] {
+function consignes(pieces: readonly ALever[], g: GridParams, traverse: number): [string, boolean][] {
   const n = pieces.reduce((s, x) => s + x.lieux.length, 0);
   const lourde = pieces.reduce((a, b) => (b.unitaire > a.unitaire ? b : a));
   const longue = pieces.reduce((a, b) => (b.longueur > a.longueur ? b : a));
@@ -133,6 +149,7 @@ function consignes(pieces: readonly ALever[], g: GridParams): [string, boolean][
   return [
     [`À lever : ${n} pièces, ${milliers(masse(pieces))} kg. La plus lourde : ${lourde.repere}, ${milliers(lourde.unitaire)} kg. La plus longue : ${longue.repere}, ${milliers(longue.longueur)} mm.`, false],
     ...(ferme > 0 ? [[`Une ferme assemblée au sol : ${milliers(ferme)} kg, à lever d’un bloc.`, false] as [string, boolean]] : []),
+    ...(traverse > 0 ? [[`Une traverse, ses deux tronçons boulonnés au sol : ${milliers(traverse)} kg, à lever d’un bloc.`, false] as [string, boolean]] : []),
     ['Le contreventement d’une travée se pose AVANT de libérer la grue.', true],
   ];
 }

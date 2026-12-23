@@ -129,7 +129,7 @@ export function piecesDeDebit(model: StructuralModel): PieceDeDebit[] {
 }
 
 /**
- * Tôles LIBRES : éclisses et goussets, boulonnées au montage et soudées à rien.
+ * Tôles LIBRES : les goussets, boulonnés au montage et soudés à rien.
  * Elles ne font partie d'aucun élément, mais elles se débitent, se percent, se
  * peignent et se livrent.
  */

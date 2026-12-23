@@ -18,6 +18,7 @@ import { appliquer, project, viewNormal, VUE_LONG_PAN, VUE_TRANSVERSALE, type Tr
 import { dessinerElevationDuNoeud, reperesEnMarge, rupture } from './detailVues';
 import { poserSoudures } from './souduresDuNoeud';
 import { contourJarret } from '../../build/jarret';
+import { tronconSuivant } from '../../build/raccord';
 import type { Haunch } from '../../build/types';
 import { dessinerNomenclatureDuNoeud, hauteurDeLaNomenclature, lignesDuNoeud } from './detailNomenclature';
 import { dessinerToleAPlat } from './toleAPlat';
@@ -25,7 +26,8 @@ import { dessinerToleAPlat } from './toleAPlat';
 /**
  * DÉTAILS D'ASSEMBLAGE.
  *
- * Une planche par nœud remarquable : le genou, le faîtage, le pied de poteau.
+ * Une planche par nœud remarquable : le genou, le joint d'une traverse en deux
+ * tronçons, le faîtage, le pied de poteau, l'attache de palée.
  * On y voit les barres en vraie forme, les tôles avec leurs perçages, les cotes
  * d'implantation des trous et les symboles de soudure — soit tout ce qu'il faut
  * pour préfabriquer le nœud sans avoir à interpréter.
@@ -47,10 +49,11 @@ export interface DetailOptions {
 }
 
 /** Nœuds détaillés, dans l'ordre de lecture d'un dossier. */
-export type DetailKind = 'genou' | 'faitage' | 'pied' | 'palee';
+export type DetailKind = 'genou' | 'raccord' | 'faitage' | 'pied' | 'palee';
 
 const TITRES: Record<DetailKind, string> = {
   genou: 'Détail — assemblage traverse / poteau',
+  raccord: 'Détail — joint de la traverse',
   faitage: 'Détail — assemblage de faîtage',
   pied: 'Détail — pied de poteau',
   palee: 'Détail — attache de palée de stabilité',
@@ -63,6 +66,7 @@ const TITRES: Record<DetailKind, string> = {
  */
 const VUES: Record<DetailKind, ViewDir> = {
   genou: VUE_TRANSVERSALE,
+  raccord: VUE_TRANSVERSALE,
   faitage: VUE_TRANSVERSALE,
   pied: VUE_TRANSVERSALE,
   palee: VUE_LONG_PAN,
@@ -181,7 +185,7 @@ export function sheetDetail(
     barres: barres.filter((m) => vue.ancres.has(m.id)),
     jarrets,
     toles: toles.filter((pl) => dansLeCadre(coeurDe(pl))),
-    boulons: boulons.filter((b) => dansLeCadre(b.at)),
+    boulons: vue.boulons,
     cordons: cordons.filter((w) => dansLeCadre(w.at)),
   });
 
@@ -215,9 +219,10 @@ const LARGEUR_COLONNE = 140;
 /** La tôle qui fait l'objet du détail : platine d'about, de faîtage, de pied, gousset. */
 function platinePrincipale(kind: DetailKind, toles: readonly Plate[], noeud: Vec3, toit: RoofType): Plate | undefined {
   const sorte: Plate['kind'] = kind === 'pied' ? 'platine-pied' : kind === 'palee' ? 'gousset-cv' : 'platine-about';
-  const auPoteau = kind === 'genou' || (kind === 'faitage' && toit === 'monopente');
+  // Au sommet d'un toit à une pente, la traverse s'attache au poteau haut comme au genou.
+  const about = kind === 'raccord' ? '-PLR' : kind === 'faitage' && toit !== 'monopente' ? '-PLF' : '-PLA';
   return toles
-    .filter((pl) => pl.kind === sorte && (sorte !== 'platine-about' || pl.id.endsWith(auPoteau ? '-PLA' : '-PLF')))
+    .filter((pl) => pl.kind === sorte && (sorte !== 'platine-about' || pl.id.endsWith(about)))
     .sort((a, b) => distance(a.origin, noeud) - distance(b.origin, noeud))[0];
 }
 
@@ -407,6 +412,8 @@ function pointDuNoeud(model: StructuralModel, p: ProjectParams, kind: DetailKind
   const traverses = model.members.filter(
     (m) => m.role === 'traverse' && Math.abs(m.start.x - x) < 1,
   );
+  // Le joint : là où le tronçon « a » rend la main au « b ». D'une traverse d'une pièce, il n'y en a pas.
+  if (kind === 'raccord') return traverses.find((m) => tronconSuivant(m.id) !== null)?.end ?? null;
   if (traverses.length === 0) return null;
   const sommets = traverses.flatMap((m) => [m.start, m.end]);
   return sommets.reduce((a, b) => (b.z > a.z ? b : a));

@@ -4,6 +4,7 @@ import { bordsSoudes } from '../../geometry/raidisseur';
 import type { Pt2 } from '../../geometry/section';
 import { cordonsDePlatine, gorgeUsuelle, weld, type Weld } from '../../geometry/weld';
 import { add, cross, dot, length, scale, sub, type Vec3 } from '../../math/vec3';
+import type { EndPlateParams } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import { epaisseurParoi } from '../bolts';
 import { contourJarret } from '../jarret';
@@ -77,10 +78,9 @@ export function souduresDesToles(p: ProjectParams, plates: readonly Plate[], par
     }
     // Platine d'about d'une traverse ou d'une console en I : semelles et âme,
     // chacune à sa gorge — la règle même du calcul (voir `cordonsDePlatine`).
-    const about = pl.kind === 'platine-about' && /-PL[AFC]$/.test(pl.id) && (profil.shape === 'I' || profil.shape === 'U');
+    const about = pl.kind === 'platine-about' && /-PL[AFCR]$/.test(pl.id) && (profil.shape === 'I' || profil.shape === 'U');
     if (about) {
-      const ep = pl.id.endsWith('-PLF') ? p.connections.ridge : p.connections.rafterToColumn;
-      const c = cordonsDePlatine(pl.thickness, profil.tf, profil.tw, pl.id.endsWith('-PLC') ? 'angle' : ep.soudureSemelles);
+      const c = cordonsDePlatine(pl.thickness, profil.tf, profil.tw, pl.id.endsWith('-PLC') ? 'angle' : reglageDeLaPlatine(p, pl).soudureSemelles);
       const nature = c.semelle.type === 'bout-a-bout' ? 'à pleine pénétration' : 'cordons d’angle';
       const [basse, haute] = [-1, 1].map((k) => surLAbout(piece, pl, (k * (profil.h - profil.tf)) / 2)).sort((a, b) => a.z - b.z) as [Vec3, Vec3];
       for (const [suffixe, quoi, at] of [
@@ -107,6 +107,12 @@ export function souduresDesToles(p: ProjectParams, plates: readonly Plate[], par
     );
   }
   return out;
+}
+
+/** Le réglage d'une platine d'about : faîtage, joint de traverse, ou genou. */
+function reglageDeLaPlatine(p: ProjectParams, pl: Plate): EndPlateParams {
+  if (pl.id.endsWith('-PLF')) return p.connections.ridge;
+  return pl.id.endsWith('-PLR') ? p.connections.splice : p.connections.rafterToColumn;
 }
 
 const milieu = (a: Vec3, b: Vec3): Vec3 => scale(add(a, b), 0.5);
@@ -271,8 +277,7 @@ export function souduresDesJarrets(
       .map((pl) => ({ pl, d: length(sub(pl.origin, h.root)) }))
       .sort((a, b) => a.d - b.d)[0];
     if (profilJ.shape === 'I' && platine && platine.d < length(sub(c.bas, h.root)) + 2 * platine.pl.thickness + 50) {
-      const ep = platine.pl.id.endsWith('-PLF') ? p.connections.ridge : p.connections.rafterToColumn;
-      const cordons = cordonsDePlatine(platine.pl.thickness, profilJ.tf, profilJ.tw, ep.soudureSemelles);
+      const cordons = cordonsDePlatine(platine.pl.thickness, profilJ.tf, profilJ.tw, reglageDeLaPlatine(p, platine.pl).soudureSemelles);
       const nature = cordons.semelle.type === 'bout-a-bout' ? 'à pleine pénétration' : 'cordons d’angle';
       const pieces = [h.id, platine.pl.id] as const;
       const ame = Math.max(0, length(sub(c.bas, c.haut)) - profilJ.tf);

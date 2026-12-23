@@ -4,7 +4,7 @@ import { cross, dot, normalize, scale, sub, type Vec3 } from '../../math/vec3';
 import { entraxeDesBoulons, holeDiameter, minEdgeDistance } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import { longueurDeFente, type Disposition } from './contreventement';
-import { trusquinage } from './eclisses';
+import { trusquinage } from './goussets';
 
 /**
  * POUTRE AU VENT SUR FERMES EN CORNIÈRES DOUBLES.

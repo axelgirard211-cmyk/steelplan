@@ -90,7 +90,7 @@ export function buildSheets(
    * dossier de 55 planches.
    */
   const candidats: DetailKind[] = [
-    ...(p.frame.enabled ? (['genou', 'faitage'] as const) : []),
+    ...(p.frame.enabled ? (['genou', 'raccord', 'faitage'] as const) : []),
     'pied',
     ...(p.bracing.wall.enabled ? (['palee'] as const) : []),
   ];

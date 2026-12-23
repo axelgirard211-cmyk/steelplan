@@ -10,6 +10,7 @@ import type { EnveloppeAppui } from '../reactions';
 import type { EffortsDeGenou, EffortsDuPortique } from './efforts';
 import { verifierPiedPoteau } from './piedPoteau';
 import { platineAbout, type ContextePlatine, type PoteauDuGenou, type VerificateurDePlatine } from './platineAbout';
+import { contexteDuRaccord, verifierRaccord } from './raccord';
 import type { AssemblageCheck } from './types';
 
 /**
@@ -63,6 +64,10 @@ export function verifierAssemblages(
       }
       const f = e.faitage;
       if (f) retenir(platine(`faitage|${f.profilTraverse}`, () => contexteDuFaitage(p, f.profilTraverse)).verifier(f));
+      for (const r of e.raccords) {
+        const joint = platine(`raccord|${r.profilTraverse}`, () => contexteDuRaccord(p, r.profilTraverse));
+        verifierRaccord(p, joint, r).forEach(retenir);
+      }
     }
   }
 

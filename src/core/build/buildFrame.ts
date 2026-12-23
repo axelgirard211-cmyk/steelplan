@@ -2,10 +2,12 @@ import { getProfile } from '../catalog/index';
 import { miterCut, squareCut, type CutPlane, type Member } from '../geometry/member';
 import { frameStations, leftSlopeRad, rafterLength, ridgeHeight, ridgeY } from '../model/grid';
 import type { ProjectParams } from '../model/project';
+import type { CoteDeVersant } from '../model/versants';
 import { add, cross, dot, normalize, scale, sub, v3, EX, EY, type Vec3 } from '../math/vec3';
 import { consoleDeDebord, genou, pointDeRive } from './genou';
 import { tieLevel, tieZ } from './buildTruss';
 import { sousLEntrait } from './connections/platines';
+import { positionDuRaccord } from './raccord';
 import { riveDeToiture } from './secondaire/pannes';
 import type { Haunch } from './types';
 
@@ -238,9 +240,6 @@ function bipente(
   const kneeG = genou(p, genouG, rampantG, profilPoteau, profilTraverse, f.haunch.enabled);
   const kneeD = genou(p, genouD, rampantD, profilPoteau, profilTraverse, f.haunch.enabled);
 
-  // ÉCLISSAGE : au-delà d'une certaine portée, une traverse ne se transporte
-  // pas d'un seul tenant. On la débite en deux tronçons raccordés par éclisses,
-  // coupés d'équerre face à face — c'est le boulonnage qui reprend la continuité.
   /*
    * ⚠ Au faîtage, chaque traverse s'arrête à UNE ÉPAISSEUR DE PLATINE du point
    * de travail, comme au genou : les deux platines se plaquent l'une sur l'autre
@@ -249,8 +248,8 @@ function bipente(
    */
   const coupeFaitageG = recul(miterCut(faitage, faitageVersG, faitageVersD), p.connections.ridge.thickness);
   const coupeFaitageD = recul(miterCut(faitage, faitageVersD, faitageVersG), p.connections.ridge.thickness);
-  pousserTraverse(members, p, `${i}-TG`, profilTraverse, genouG, faitage, upRampant(rampantG), kneeG.coupeTraverse, coupeFaitageG, `${file} — versant gauche`);
-  pousserTraverse(members, p, `${i}-TD`, profilTraverse, faitage, genouD, upRampant(normalize(sub(genouD, faitage))), coupeFaitageD, kneeD.coupeTraverse, `${file} — versant droit`);
+  pousserTraverse(members, p, `${i}-TG`, profilTraverse, genouG, faitage, upRampant(rampantG), kneeG.coupeTraverse, coupeFaitageG, `${file} — versant gauche`, pointDuRaccord(p, 'gauche', genouG, rampantG));
+  pousserTraverse(members, p, `${i}-TD`, profilTraverse, faitage, genouD, upRampant(normalize(sub(genouD, faitage))), coupeFaitageD, kneeD.coupeTraverse, `${file} — versant droit`, pointDuRaccord(p, 'droite', genouD, rampantD));
 
   /*
    * DÉBORD DE TOITURE À L'ÉGOUT : une CONSOLE, pièce distincte boulonnée sur la
@@ -299,7 +298,7 @@ function monopente(
   // Le débord n'existe qu'à l'égout, côté bas : c'est là que la panne de rive est posée.
   poserConsole(members, p, i, file, 'G', genouG, rampant, profilPoteau, profilTraverse);
 
-  pousserTraverse(members, p, `${i}-TR`, profilTraverse, genouG, genouD, upRampant(rampant), kneeG.coupeTraverse, kneeD.coupeTraverse, `${file} — versant`);
+  pousserTraverse(members, p, `${i}-TR`, profilTraverse, genouG, genouD, upRampant(rampant), kneeG.coupeTraverse, kneeD.coupeTraverse, `${file} — versant`, pointDuRaccord(p, 'gauche', genouG, rampant));
 
   if (f.haunch.enabled) {
     const h = getProfile(profilTraverse).h;
@@ -354,10 +353,18 @@ function poserConsole(
   });
 }
 
+/** Le point de travail du joint d'une traverse, ou rien si elle se livre d'une pièce. */
+function pointDuRaccord(p: ProjectParams, cote: CoteDeVersant, egout: Vec3, versLeHaut: Vec3): Vec3 | null {
+  return p.connections.splice.enabled ? add(egout, scale(versLeHaut, positionDuRaccord(p, cote))) : null;
+}
+
 /**
- * Pose une traverse — en une pièce, ou en deux tronçons éclissés à mi-rampant si
- * l'éclissage est demandé. Le point d'éclissage est un point de travail comme un
- * autre : les deux tronçons y sont sciés d'équerre.
+ * Pose une traverse — en une pièce, ou en deux tronçons, quand elle est trop longue pour le
+ * camion ou pour le bain de galvanisation.
+ *
+ * Le joint est un point de travail comme un autre : les deux tronçons y sont sciés d'équerre,
+ * chacun à une épaisseur de platine, comme au faîtage. ⚠ Le modèle de calcul lit les points de
+ * travail : il voit donc une traverse continue, et le joint reçoit ses efforts.
  */
 function pousserTraverse(
   members: Member[],
@@ -370,6 +377,7 @@ function pousserTraverse(
   cutA: ReturnType<typeof squareCut>,
   cutB: ReturnType<typeof squareCut>,
   position: string,
+  joint: Vec3 | null,
 ): void {
   const commun = {
     role: 'traverse' as const,
@@ -384,33 +392,34 @@ function pousserTraverse(
     assemblage: '',
   };
 
-  if (!p.connections.splice.enabled) {
+  if (!joint) {
     members.push({ ...commun, id, start: a, end: b, cutStart: cutA, cutEnd: cutB, position });
     return;
   }
 
   const axe = normalize(sub(b, a));
-  const milieu = v3((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+  const ep = p.connections.splice.thickness;
+  // ⚠ La traverse de droite se dessine du faîtage à l'égout : son premier tronçon est celui du haut.
+  const lieux = b.z >= a.z ? ['bas', 'haut'] : ['haut', 'bas'];
   members.push({
     ...commun,
     id: `${id}a`,
     start: a,
-    end: milieu,
+    end: joint,
     cutStart: cutA,
-    cutEnd: squareCut(milieu, axe, 1),
-    position: `${position} (tronçon bas)`,
+    cutEnd: recul(squareCut(joint, axe, 1), ep),
+    position: `${position} (tronçon ${lieux[0]})`,
   });
   members.push({
     ...commun,
     id: `${id}b`,
-    start: milieu,
+    start: joint,
     end: b,
-    cutStart: squareCut(milieu, axe, -1),
+    cutStart: recul(squareCut(joint, axe, -1), ep),
     cutEnd: cutB,
-    position: `${position} (tronçon haut)`,
+    position: `${position} (tronçon ${lieux[1]})`,
   });
 }
-
 
 /**
  * Direction « haut de section » d'une traverse : perpendiculaire au rampant,

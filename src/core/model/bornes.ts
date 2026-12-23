@@ -31,7 +31,7 @@ const charge = (cle: string, nom: string): Borne => ({
   conseil: (v) => (v / 100 <= CHARGE_MAXI ? ` : pour ${ecrit(v)} daN/m², écrire ${ecrit(v / 100)}` : ''),
 });
 
-const platine = (cle: 'rafterToColumn' | 'ridge', ou: string): Borne[] => [
+const platine = (cle: 'rafterToColumn' | 'ridge' | 'splice', ou: string): Borne[] => [
   mm(`connections.${cle}.thickness`, `L’épaisseur de la platine ${ou}`, 5, 150),
   mm(`connections.${cle}.edgeDistance`, `La pince de la platine ${ou}`, 10, 500),
   mm(`connections.${cle}.gauge`, `L’entraxe des files de boulons ${ou}`, 20, 1000),
@@ -65,6 +65,8 @@ const BORNES: readonly Borne[] = [
   mm('secondary.gablePosts.courseTete', 'La course des oblongs de tête', 1, 500),
   ...platine('rafterToColumn', 'de genou'),
   ...platine('ridge', 'de faîtage'),
+  ...platine('splice', 'du joint de traverse'),
+  { ...nombre('connections.splice.position', 'La place du joint de traverse', 10, 90), unite: '%' },
   mm('connections.columnBase.thickness', 'L’épaisseur de la platine de pied', 5, 250),
   mm('connections.columnBase.width', 'La largeur de la platine de pied', 50, 3000),
   mm('connections.columnBase.length', 'La longueur de la platine de pied', 50, 3000),
@@ -73,7 +75,6 @@ const BORNES: readonly Borne[] = [
   mm('connections.columnBase.groutThickness', 'L’épaisseur du calage', 0, 300),
   mm('connections.gusset.thickness', 'L’épaisseur des goussets', 3, 100),
   mm('connections.gusset.edgeMargin', 'La marge de tôle des goussets', 0, 500),
-  mm('connections.splice.thickness', 'L’épaisseur des éclisses', 3, 100),
   mm('connections.purlinCleat.length', 'La longueur des échantignolles', 40, 1000),
   {
     ...nombre('site.altitude', 'L’altitude', 0, 2000),

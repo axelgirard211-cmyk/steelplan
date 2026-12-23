@@ -48,7 +48,7 @@ export function dessinerElevationDuNoeud(
   s: DrawScene,
   c: ContexteNoeud,
   zone: Bbox,
-): { t: Transform2D; echelle: number; dessin: Bbox; ancres: Map<string, Pt>; cadre: Bbox } {
+): { t: Transform2D; echelle: number; dessin: Bbox; ancres: Map<string, Pt>; cadre: Bbox; boulons: readonly BoltPlacement[] } {
   const n0 = project(c.noeud, c.v);
   /*
    * ⚠ Le cadre du détail serre l'ASSEMBLAGE — ses tôles, son jarret, ses
@@ -58,7 +58,7 @@ export function dessinerElevationDuNoeud(
    */
   const large: Bbox = { min: pt(n0.x - c.rayon, n0.y - c.rayon), max: pt(n0.x + c.rayon, n0.y + c.rayon) };
   // Les tôles du NŒUD — pas les plats d'une lisse qui passe plus bas sur le poteau.
-  const DU_NOEUD: readonly Plate['kind'][] = ['platine-about', 'platine-pied', 'gousset-cv', 'plat-tube', 'gousset-tete', 'eclisse', 'gousset'];
+  const DU_NOEUD: readonly Plate['kind'][] = ['platine-about', 'platine-pied', 'gousset-cv', 'plat-tube', 'gousset-tete', 'gousset'];
   const toles = c.toles.filter((pl) => DU_NOEUD.includes(pl.kind));
   const ids = new Set(toles.map((pl) => pl.id));
   const assemblage = [
@@ -131,17 +131,22 @@ export function dessinerElevationDuNoeud(
   /* --- Tôles --- */
   for (const pl of c.toles) dessinerTole(s, t, pl, c.v);
 
-  /* --- Boulons --- */
+  /*
+   * --- Boulons, avec une au moins des pièces qu'ils serrent ---
+   * ⚠ Le cadre coupait une échantignolle entre ses deux boulons : elle ne s'y dessinait pas, et
+   * l'un d'eux flottait seul sur la feuille.
+   */
+  const dessinees = new Set([...ancres.keys(), ...c.toles.map((pl) => pl.id)]);
+  const boulons = c.boulons.filter((b) => dans(project(b.at, c.v), rect) && b.pieces.some((id) => dessinees.has(id)));
   const bouts: Pt[] = [];
-  for (const b of c.boulons) {
-    if (!dans(project(b.at, c.v), rect)) continue;
+  for (const b of boulons) {
     dessinerBoulon(s, t, b, c.v);
     // Tête et écrou dépassent des pièces serrées, d'un diamètre environ.
     bouts.push(...[-b.d, b.grip + b.d].map((k) => project(add(b.at, scale(b.axis, k)), c.v)));
   }
 
   const dessin = boite([...vues.flatMap((x) => x.sil), ...points, ...sections, ...bouts].map(P));
-  return { t, echelle, dessin, ancres, cadre: rect };
+  return { t, echelle, dessin, ancres, cadre: rect, boulons };
 }
 
 /** Les quatre coins de la section d'une barre vue en bout. */

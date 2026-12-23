@@ -202,12 +202,17 @@ export interface GussetParams {
   readonly edgeMargin: number;
 }
 
-/** Éclisse de continuité (traverse en deux tronçons). */
-export interface SpliceParams {
+/**
+ * Joint de continuité d'une traverse livrée en deux tronçons : deux platines d'about
+ * boulonnées l'une sur l'autre, comme au faîtage mais d'équerre.
+ */
+export interface RaccordParams extends EndPlateParams {
   readonly enabled: boolean;
-  readonly thickness: number;
-  readonly bolt: BoltSpec;
-  readonly rows: number;
+  /**
+   * Place demandée, en pour cent du rampant depuis l'égout. Le joint s'y fait, ou au plus
+   * près : il ne se boulonne pas sous une échantignolle ni dans un jarret (`positionDuRaccord`).
+   */
+  readonly position: number;
 }
 
 /**
@@ -231,7 +236,8 @@ export interface ConnectionParams {
   readonly ridge: EndPlateParams;
   readonly columnBase: BasePlateParams;
   readonly gusset: GussetParams;
-  readonly splice: SpliceParams;
+  /** Traverse en deux tronçons, et leur joint. */
+  readonly splice: RaccordParams;
   /** Boulonnerie par défaut des attaches secondaires (pannes, lisses). */
   readonly secondaryBolt: BoltSpec;
   /** Cornières d'attache des pannes. */

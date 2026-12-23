@@ -38,7 +38,7 @@ const CONFIGURATIONS: [string, ProjectParams][] = [
     },
   ],
   [
-    'traverse éclissée',
+    'traverse en deux tronçons',
     {
       ...DEFAULT_PROJECT,
       connections: {
@@ -164,12 +164,12 @@ describe('invariant — chaque tôle soudée l’est sur la bonne pièce', () =>
     }
   });
 
-  it('soude toute platine d’about ou de pied, et laisse libres éclisses et goussets', () => {
+  it('soude toute platine d’about ou de pied, et laisse libres les goussets', () => {
     for (const [nom, M] of modeles) {
       for (const pl of M.plates) {
         // Le gousset de poutre au vent posé sous l'aile d'un arbalétrier y est boulonné.
         const boulonne = pl.kind === 'gousset-cv' && pl.position.includes('boulonné');
-        const libre = pl.kind === 'eclisse' || pl.kind === 'gousset' || boulonne;
+        const libre = pl.kind === 'gousset' || boulonne;
         expect(pl.porteur === null, `${nom} / ${pl.position}`).toBe(libre);
       }
     }
@@ -186,7 +186,7 @@ describe('invariant — chaque tôle soudée l’est sur la bonne pièce', () =>
           // deux cordons, chacun entre le tube et le plat.
           // La platine d'about d'une barre en I : ses deux semelles et son âme.
           // Un raidisseur : les deux semelles du poteau, puis son âme, chacune à sa gorge.
-          const about = pl.kind === 'platine-about' && /-PL[AFC]$/.test(pl.id);
+          const about = pl.kind === 'platine-about' && /-PL[AFCR]$/.test(pl.id);
           const deux = pl.kind === 'plat-tube' || pl.kind === 'raidisseur';
           const attendus = deux ? 2 : about ? 3 : 1;
           // Le cordon est déposé sur le porteur, ou sur une tôle déjà soudée sur

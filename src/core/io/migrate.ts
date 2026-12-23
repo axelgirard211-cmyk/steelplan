@@ -93,5 +93,22 @@ export function migrate(raw: unknown): Record<string, unknown> {
     cur += 1;
     obj['version'] = cur;
   }
-  return obj;
+  return sansEclisses(obj);
+}
+
+/**
+ * Une traverse en deux tronçons se raboutait par deux éclisses d'âme. Des platines les
+ * remplacent, sous les mêmes noms : l'épaisseur et les boulons d'une éclisse n'y ont pas de
+ * sens, et le joint reprend les réglages d'un projet neuf. Reste ce qui en a un : elle est, ou
+ * n'est pas, en deux tronçons.
+ *
+ * ⚠ Reconnues à leur contenu, une éclisse n'ayant pas de files de boulons, et non au numéro du
+ * format : des fichiers du format 6 ont été écrits avec les unes et avec les autres.
+ */
+function sansEclisses(raw: Record<string, unknown>): Record<string, unknown> {
+  const connections = raw['connections'];
+  if (!estObjet(connections)) return raw;
+  const joint = connections['splice'];
+  if (!estObjet(joint) || 'cols' in joint) return raw;
+  return { ...raw, connections: { ...connections, splice: 'enabled' in joint ? { enabled: joint['enabled'] } : {} } };
 }

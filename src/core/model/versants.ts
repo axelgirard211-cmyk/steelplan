@@ -52,9 +52,9 @@ export interface PanneFaitiere {
 }
 
 /** Les versants du toit : deux, ou un seul quand il n'a qu'une pente. */
-export function versantsDePannes(p: ProjectParams): VersantDePannes[] {
-  return p.grid.roofType === 'monopente' ? [versantDePannes(p, 'gauche')] : [versantDePannes(p, 'gauche'), versantDePannes(p, 'droite')];
-}
+export const cotesDeVersant = (p: ProjectParams): readonly CoteDeVersant[] => (p.grid.roofType === 'monopente' ? ['gauche'] : ['gauche', 'droite']);
+
+export const versantsDePannes = (p: ProjectParams): VersantDePannes[] => cotesDeVersant(p).map((cote) => versantDePannes(p, cote));
 
 /** La faîtière, s'il y en a une : un toit à une pente n'a pas de faîtage. */
 export function panneFaitiere(p: ProjectParams): PanneFaitiere | null {

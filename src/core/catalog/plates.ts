@@ -4,7 +4,7 @@
  * Un plat est entièrement défini par sa largeur et son épaisseur : la liste
  * ci-dessous n'est qu'un choix courant proposé à la saisie, `createPlate`
  * permet de fabriquer n'importe quelle dimension (platines d'about, goussets,
- * éclisses… dont les dimensions sortent d'un calcul, pas d'un catalogue).
+ * raidisseurs… dont les dimensions sortent d'un calcul, pas d'un catalogue).
  */
 
 /** Largeurs de plats laminés courantes (mm). */

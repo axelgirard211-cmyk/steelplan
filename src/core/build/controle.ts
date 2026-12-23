@@ -1,6 +1,8 @@
 import type { ProjectParams } from '../model/project';
 import { isValid, validateProject, type Issue } from '../model/validate';
+import { cotesDeVersant } from '../model/versants';
 import { avecPaleesPosees, passagesBarres } from './palees';
+import { placeDuRaccord } from './raccord';
 import { ouverturesRefusees } from './secondaire/ouvertures';
 
 /**
@@ -21,5 +23,16 @@ export function controler(p: ProjectParams): Issue[] {
     ...(pose === p ? issues : validateProject(pose)),
     ...ouverturesRefusees(p).map(({ ouverture: { id }, raison }) => surOuverture(id, `Ouverture ${id} ni percée ni dessinée — ${raison}.`)),
     ...passagesBarres(p).map(({ ouverture: { id }, raison }) => surOuverture(id, `Ouverture ${id} : ${raison}`)),
+    ...(raccordSerre(p)
+      ? [{ level: 'avertissement', path: 'connections.splice.position', message: JOINT_SERRE } satisfies Issue]
+      : []),
   ];
+}
+
+const JOINT_SERRE =
+  'Aucune place entre les pannes, les potelets et les attaches pour serrer les boulons du joint de traverse : ' +
+  'écarter les pannes, ou livrer la traverse d’une pièce.';
+
+function raccordSerre(p: ProjectParams): boolean {
+  return p.frame.enabled && p.connections.splice.enabled && cotesDeVersant(p).some((cote) => !placeDuRaccord(p, cote).libre);
 }

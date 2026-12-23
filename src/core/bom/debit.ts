@@ -108,7 +108,7 @@ export function debitList(model: StructuralModel): DebitLine[] {
 }
 
 /**
- * LISTE DES TÔLES. Les platines, goussets et éclisses se débitent à part : ce
+ * LISTE DES TÔLES. Les platines, goussets et raidisseurs se débitent à part : ce
  * n'est pas de la barre mais de la tôle, souvent découpée sur une autre machine.
  */
 export interface ToleLine {

@@ -8,7 +8,7 @@ import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
 import { TEMPLATES } from '../../model/templates';
 import { buildBom } from '../index';
-import { camionsAuMoins, colisage, enCamions, masseALivrer, PLATEAU_STANDARD, type Colisage } from '../colisage';
+import { camionsAuMoins, colisage, enCamions, masseALivrer, PLATEAU_STANDARD, remedesHorsGabarit, type Colisage } from '../colisage';
 import { GRILLE_PAR_DEFAUT, valoriser } from '../valorisation';
 
 const P = DEFAULT_PROJECT;
@@ -62,7 +62,7 @@ describe.each(CAS)('conservation de la masse — $nom', ({ p: P }) => {
    * élément et 498 kg de renforts disparaissaient de tous les documents.
    */
   it('les éléments à fabriquer et les tôles libres pèsent exactement le modèle', () => {
-    // Éclisses et goussets ne sont soudés à aucun élément : ils comptent à part.
+    // Les goussets ne sont soudés à aucun élément : ils comptent à part.
     const total =
       elementsAFabriquer(M).reduce((s, e) => s + e.masseUnitaire * e.quantite, 0) +
       tolesLibres(M).reduce((s, pl) => s + plateMassKg(pl), 0);
@@ -167,6 +167,34 @@ describe('colisage', () => {
       trop.map((e) => e.membre.mark).sort(),
     );
     for (const h of C.horsGabarit) expect(h.masse).toBeGreaterThan(0);
+  });
+
+  it('dit quel réglage fait tenir une pièce trop longue sur le plateau, quand il y en a un', () => {
+    /*
+     * ⚠ L'écran renvoyait tout « au bureau d'études », même le joint de traverse que le logiciel
+     * sait poser et vérifier. Trente mètres de portée font des traverses de quinze mètres.
+     */
+    const halle = (span: number, enDeux: boolean, shape: 'croix' | 'k'): Colisage =>
+      colisage(
+        buildProject({
+          ...P,
+          grid: { ...P.grid, span },
+          bracing: { ...P.bracing, roof: { ...P.bracing.roof, shape } },
+          connections: { ...P.connections, splice: { ...P.connections.splice, enabled: enDeux } },
+        }),
+      );
+    const TRAVERSE = 'Une traverse peut se livrer en deux tronçons (Concevoir → Paramètres, fiche « Assemblages »).';
+    const DIAGONALE = 'Une diagonale est bien plus courte posée en K (Concevoir → Paramètres, fiche « Contreventements »).';
+    expect(remedesHorsGabarit(halle(30_000, false, 'croix'))).toEqual([TRAVERSE, DIAGONALE]);
+    // Chacun de ces réglages suffit à la pièce qu'il vise.
+    expect(remedesHorsGabarit(halle(30_000, true, 'croix'))).toEqual([DIAGONALE]);
+    expect(remedesHorsGabarit(halle(30_000, false, 'k'))).toEqual([TRAVERSE]);
+    expect(halle(30_000, true, 'k').horsGabarit).toEqual([]);
+    expect(remedesHorsGabarit(halle(30_000, true, 'k'))).toEqual([]);
+    // Un tronçon encore trop long, ou l'entrait d'une ferme : plus aucun réglage n'y peut rien.
+    expect(remedesHorsGabarit(halle(60_000, true, 'k')).at(-1)).toMatch(/^TR\d\w*(, \w+)* : convoi exceptionnel, ou joint à prévoir au bureau d’études\.$/);
+    const ferme = remedesHorsGabarit(colisage(buildProject(TEMPLATES.find((t) => t.id === 'ferme-treillis')!.build())));
+    expect(ferme).toEqual(['MI1 : convoi exceptionnel, ou joint à prévoir au bureau d’études.']);
   });
 
   it('charge chaque repère en entier, quitte à le scinder', () => {

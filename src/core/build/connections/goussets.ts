@@ -1,5 +1,5 @@
 import { getProfile } from '../../catalog/index';
-import { boltGrid, hole, pitchFor, type Hole } from '../../geometry/holes';
+import { hole, type Hole } from '../../geometry/holes';
 import { fibreAbscissa, memberFrame, type Member } from '../../geometry/member';
 import { add, dot, normalize, scale, sub, v3, type Vec3 } from '../../math/vec3';
 import { sectionOutline, type Pt2 } from '../../geometry/section';
@@ -7,117 +7,16 @@ import { entraxeDesBoulons, holeDiameter, minEdgeDistance, type BoltSpec } from 
 import type { ProjectParams } from '../../model/project';
 import { frameStations } from '../../model/grid';
 import type { Plate, PlateHole } from '../types';
-import { colineaires, contourAutourDesTrous, couperDemiPlan, longueurAxe, proche, rectangle } from './geom';
+import { contourAutourDesTrous, couperDemiPlan, longueurAxe } from './geom';
 
 /**
- * ÉCLISSES DE CONTINUITÉ ET GOUSSETS DE TREILLIS.
- *
- * Les deux transmettent un effort par CONTACT BOULONNÉ sur des tôles
- * rapportées, et non par une platine soudée d'about : c'est ce qui les sépare
- * des platines, et ce qui justifie qu'ils vivent ensemble. Dans les deux cas les
- * barres assemblées sont PERCÉES — elles partent donc percées de l'atelier, ce
- * que leur plan de débit doit dire.
- */
-
-/**
- * Éclissage d'une traverse débitée en deux tronçons.
- *
- * Deux éclisses d'âme, une de chaque côté, boulonnées à travers les âmes des
- * deux tronçons. Les DEUX tronçons reçoivent la même grille de perçage,
- * symétrique par rapport au joint : c'est ce qui permet de les assembler dans un
- * sens ou dans l'autre, et c'est la même grille que celle des éclisses.
- */
-export function eclisses(
-  p: ProjectParams,
-  members: readonly Member[],
-  plates: Plate[],
-  ajouter: (memberId: string, h: Hole[]) => void,
-): void {
-  const sp = p.connections.splice;
-  const bolt = sp.bolt;
-  const dTrou = holeDiameter(bolt);
-  const pince = Math.max(2 * dTrou, minEdgeDistance(bolt));
-  const pas = entraxeDesBoulons(bolt);
-
-  // On repère les joints : deux tronçons de traverse qui se touchent bout à bout.
-  const traverses = members.filter((m) => m.role === 'traverse');
-  const vus = new Set<string>();
-
-  for (const a of traverses) {
-    for (const b of traverses) {
-      if (a === b) continue;
-      if (!proche(a.end, b.start, 1)) continue;
-      // ⚠ Deux tronçons se touchent aussi au FAÎTAGE, mais en changeant de
-      // direction : ce n'est pas un joint d'éclissage, c'est un nœud. Un joint
-      // d'éclisse suppose deux tronçons colinéaires.
-      if (!colineaires(a, b)) continue;
-      const cle = [a.id, b.id].sort().join('|');
-      if (vus.has(cle)) continue;
-      vus.add(cle);
-
-      const profil = getProfile(a.profileId);
-      if (profil.shape !== 'I') continue;
-      const f = memberFrame(a);
-      const joint = a.end;
-      const la = Math.hypot(joint.x - a.start.x, joint.y - a.start.y, joint.z - a.start.z);
-
-      // Rangées réparties sur la hauteur d'âme utile, et DEUX files de boulons
-      // de chaque côté du joint : une seule file ne transmettrait pas le moment.
-      const hAme = profil.h - 2 * profil.tf;
-      // Pair, pour que les rangées restent à des millimètres entiers de l'axe.
-      const pitch = 2 * Math.floor(pitchFor(hAme, sp.rows, pince) / 2);
-      const rangees = boltGrid(sp.rows, 1, pitch, 0).map((g) => g.z);
-      const distances = [pince, pince + pas]; // depuis le joint
-
-      // Perçages des deux tronçons, symétriques par rapport au joint : les deux
-      // tronçons se percent donc à l'identique depuis leur about de joint.
-      const trous = (depuisLAbout: (d: number) => number): Hole[] =>
-        rangees.flatMap((z) =>
-          distances.map((d) =>
-            hole(depuisLAbout(d), { y: 0, z }, bolt, 'y', 'ame', `${a.id}-ECa`),
-          ),
-        );
-      ajouter(a.id, trous((d) => la - d));
-      ajouter(b.id, trous((d) => d));
-
-      // Deux éclisses, une par face d'âme, à cheval sur le joint.
-      const largeur = 2 * (pince + pas) + 2 * pince;
-      const hauteur = Math.floor(hAme - 4);
-      const trousTole = rangees.flatMap((z) =>
-        distances.flatMap((d) => [
-          { at: { y: -d, z }, d: dTrou },
-          { at: { y: d, z }, d: dTrou },
-        ]),
-      );
-      for (const cote of [1, -1] as const) {
-        plates.push({
-          id: `${a.id}-EC${cote > 0 ? 'a' : 'b'}`,
-          kind: 'eclisse',
-          grade: a.grade,
-          thickness: sp.thickness,
-          outline: rectangle(largeur, hauteur),
-          holes: trousTole,
-          pairedWith: null,
-          // Boulonnée des deux côtés du joint, soudée à rien : elle part en vrac.
-          porteur: null,
-          origin: add(joint, scale(f.ay, (cote * (profil.tw + sp.thickness)) / 2)),
-          u: f.ax,
-          v: f.az,
-          mark: '',
-          position: `éclisse d’âme — ${a.position}`,
-        });
-      }
-    }
-  }
-}
-
-/**
- * Goussets : une tôle par nœud de treillis, dans le plan de la ferme, et les
+ * GOUSSETS DE TREILLIS : une tôle par nœud, dans le plan de la ferme, et les
  * perçages correspondants dans les barres de treillis qui y aboutissent.
  *
  * Chaque barre reçoit ses trous à une pince de son about, alignés sur son axe et
  * traversant l'aile plaquée contre le gousset.
  */
+
 /**
  * Position, dans la section, du boulon qui plaque une barre de treillis sur son
  * gousset.

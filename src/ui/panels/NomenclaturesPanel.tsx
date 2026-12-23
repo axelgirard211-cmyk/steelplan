@@ -10,7 +10,7 @@ import {
   tolesToCsv,
   totauxToCsv,
 } from '../../core/bom/index';
-import { camionsAuMoins, colisage, enCamions, masseALivrer } from '../../core/bom/colisage';
+import { camionsAuMoins, colisage, enCamions, masseALivrer, remedesHorsGabarit } from '../../core/bom/colisage';
 import { valoriser } from '../../core/bom/valorisation';
 import { archiveDstv, archiveDxfToles, lotDstvDuModele, reperesParRaison } from '../fichiersMachine';
 import { SAISIE_INVALIDE, useEtatModele, useProjetEffectif, useStructuralModel } from '../../state/derived';
@@ -272,8 +272,7 @@ export function NomenclaturesPanel(): JSX.Element {
                 {col.horsGabarit
                   .map((h) => `${h.mark} (${mm(h.longueur)}, ${kg(h.masse)} kg)`)
                   .join(' · ')}
-                . Le {col.transport.libelle.toLowerCase()} ne les reçoit pas : convoi
-                exceptionnel, ou éclissage à prévoir au bureau d’études.
+                . Le {col.transport.libelle.toLowerCase()} ne les reçoit pas. {remedesHorsGabarit(col).join(' ')}
               </p>
             )}
             <p className="note">

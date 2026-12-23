@@ -30,12 +30,16 @@ interface Cas {
 
 const CAS: Cas[] = [];
 
+const enDeux = (p: ProjectParams): ProjectParams => ({ ...p, connections: { ...p.connections, splice: { ...p.connections.splice, enabled: true } } });
+
 beforeAll(() => {
   for (const t of TEMPLATES) {
-    const p = t.build();
-    const M = buildProject(p);
-    const dossier = buildSheets(M, p, buildBom(p, M), runChecks(p, M));
-    CAS.push({ id: t.id, p, M, dossier, details: dossier.filter((s) => s.kind === 'detail') });
+    const entiere = t.build();
+    for (const [id, p] of [[t.id, entiere], ...(entiere.frame.enabled ? [[`${t.id} en deux`, enDeux(entiere)] as const] : [])] as const) {
+      const M = buildProject(p);
+      const dossier = buildSheets(M, p, buildBom(p, M), runChecks(p, M));
+      CAS.push({ id, p, M, dossier, details: dossier.filter((s) => s.kind === 'detail') });
+    }
   }
 });
 
@@ -164,6 +168,45 @@ describe('détails d’assemblage', () => {
     const reperes = (id: string): string[] => [...new Set(cas(id).M.haunches.map((h) => h.mark))];
     expect(reperes('auvent-monopente')).toEqual(['JA1', 'JA2']);
     expect(reperes('vierge')).toEqual(['JA1']);
+  });
+});
+
+describe('joint d’une traverse en deux tronçons', () => {
+  const portiques = (): Cas[] => CAS.filter((c) => c.id.endsWith(' en deux'));
+
+  it('a sa planche entre le genou et le faîtage, et seulement quand la traverse est en deux', () => {
+    expect(portiques()).toHaveLength(4);
+    for (const c of CAS) {
+      const ids = c.details.map((s) => s.id);
+      expect(ids.includes('detail-raccord'), c.id).toBe(c.id.endsWith(' en deux'));
+      if (!c.id.endsWith(' en deux')) continue;
+      expect(ids.slice(0, 3), c.id).toEqual(['detail-genou', 'detail-raccord', 'detail-faitage']);
+      expect(planche(c, 'detail-raccord').titre).toMatch(/^Détail [A-Z] — joint de la traverse$/);
+    }
+  });
+
+  it('montre la platine du joint, ses deux exemplaires, ses boulons et ses deux tronçons', () => {
+    for (const c of portiques()) {
+      // La file détaillée, et son premier versant : le seul, sous une seule pente.
+      const file = c.M.members.filter((m) => new RegExp(`^${Math.max(1, Math.floor(c.p.grid.nBays / 2))}-T[GR][ab]$`).test(m.id));
+      expect(file, c.id).toHaveLength(2);
+      const platine = c.M.plates.find((pl) => pl.id === `${file[0]?.id}-PLR`);
+      const t = textes(planche(c, 'detail-raccord'));
+      expect(t.some((x) => new RegExp(`^PLATINE D’ABOUT ${platine?.mark} — 1:\\d+$`).test(x)), c.id).toBe(true);
+      for (const m of file) expect(t, c.id).toContain(m.mark);
+      // ⚠ Ses boulons et eux seuls : ceux de la panne voisine, hors du cadre, flottaient sur la feuille.
+      expect(t.filter((x) => x.startsWith('Boulon ')), c.id).toEqual(['Boulon M20 × 70 — cl. 10.9']);
+      expect(t, c.id).toContain(`${c.p.connections.splice.rows * c.p.connections.splice.cols}`);
+    }
+  });
+
+  it('sa lettre est sur la coupe, au joint', () => {
+    for (const c of portiques()) {
+      const lettre = /^Détail ([A-Z])/.exec(planche(c, 'detail-raccord').titre)?.[1] as string;
+      const coupes = c.dossier.filter((s) => s.kind === 'coupe');
+      const bulles = coupes.flatMap((s) => s.scene.entities.filter((e) => e.kind === 'texte' && e.texte === lettre && e.layer === 'reperage'));
+      expect(bulles.length, `${c.id} ${lettre}`).toBe(1);
+    }
   });
 });
 

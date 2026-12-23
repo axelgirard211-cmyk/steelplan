@@ -1,6 +1,7 @@
 import type { EndForces, Frame2dResult } from '../../analysis/frame2d';
 import type { FrameAnalysisModel, Segment } from '../../analysis/frameModel';
 import type { Combination } from '../../analysis/loadCases';
+import { tronconSuivant } from '../../build/raccord';
 import { getProfile } from '../../catalog/index';
 
 /**
@@ -12,9 +13,10 @@ import { getProfile } from '../../catalog/index';
  * Vérifier un assemblage sur le moment maximal de la pièce qu'il tient reviendrait
  * à le surdimensionner sans savoir de combien.
  *
- * Ils sont rendus dans le repère de la PLATINE, qui est d'aplomb : effort normal
- * horizontal, tranchant vertical. Sur une toiture à 35 % les confondre avec ceux
- * de la barre inclinée échange un tiers du tranchant contre de l'effort normal.
+ * Ils sont rendus dans le repère de la PLATINE. Au genou et au faîtage elle est
+ * d'aplomb : effort normal horizontal, tranchant vertical. Sur une toiture à 35 %
+ * les confondre avec ceux de la barre inclinée échange un tiers du tranchant contre
+ * de l'effort normal. Au joint de deux tronçons, elle est d'équerre sur la barre.
  */
 
 export interface EffortsAssemblage {
@@ -39,10 +41,19 @@ export interface EffortsDeGenou extends EffortsAssemblage {
   readonly lieu: string;
 }
 
+/** Efforts au joint des deux tronçons d'une traverse. */
+export interface EffortsDeRaccord extends EffortsAssemblage {
+  readonly profilTraverse: string;
+  /** « portique courant, versant gauche » */
+  readonly lieu: string;
+}
+
 export interface EffortsDuPortique {
   /** Un par poteau : un bâtiment monopente ou dissymétrique a deux genoux différents. */
   readonly genoux: readonly EffortsDeGenou[];
   readonly faitage: (EffortsAssemblage & { readonly profilTraverse: string }) | null;
+  /** Un par traverse livrée en deux tronçons. */
+  readonly raccords: readonly EffortsDeRaccord[];
 }
 
 /**
@@ -89,13 +100,32 @@ export function effortsAuxNoeuds(
     });
   }
 
-  const sommet = noeudDeFaitage(fm, roles);
+  const { sommet, joints } = noeudsDeTraverses(fm, roles);
+  const raccords = joints.flatMap((noeud): EffortsDeRaccord[] => {
+    const t = plusFlechi(fm, res, noeud, 'traverse');
+    if (!t) return [];
+    const { seg, f, cote, m } = t;
+    const versant = seg.c * seg.s >= 0 ? 'gauche' : 'droit';
+    return [
+      {
+        // Le repère local d'une barre dessinée de droite à gauche a son z vers le bas.
+        m: -a * m * Math.sign(seg.c || 1),
+        v: a * Math.abs(cote === 'a' ? f.V1 : f.V2),
+        n: a * (cote === 'a' ? f.N1 : f.N2),
+        combinaison,
+        profilTraverse: seg.profileId,
+        lieu: joints.length > 1 ? `${options.portique}, versant ${versant}` : options.portique,
+      },
+    ];
+  });
+
   const traverse = sommet === null ? null : plusFlechi(fm, res, sommet, 'traverse');
-  if (!traverse) return { genoux, faitage: null };
+  if (!traverse) return { genoux, faitage: null, raccords };
   const e = enRepereDePlatine(traverse, 0);
   return {
     genoux,
     faitage: { m: a * e.m, v: a * e.v, n: a * e.n, combinaison, profilTraverse: traverse.seg.profileId },
+    raccords,
   };
 }
 
@@ -113,23 +143,32 @@ function rolesParNoeud(fm: FrameAnalysisModel): Map<number, Set<string>> {
 }
 
 /**
- * Le FAÎTAGE est le nœud le plus haut partagé par DEUX traverses. Un bâtiment
- * monopente n'en a pas, et c'est correct : il n'y a rien à y assembler.
+ * Les nœuds que partagent DEUX traverses, et elles seules : le faîtage, où elles
+ * changent de direction, et les joints de continuité, où l'une prolonge l'autre.
+ * Un bâtiment monopente n'a pas de faîtage : il n'y a rien à y assembler.
+ *
+ * ⚠ Le faîtage était « le plus haut de ces nœuds » : la traverse d'un monopente
+ * livrée en deux tronçons s'en découvrait un, en plein milieu de sa pente.
  */
-function noeudDeFaitage(fm: FrameAnalysisModel, roles: ReadonlyMap<number, ReadonlySet<string>>): number | null {
-  let meilleur: number | null = null;
+function noeudsDeTraverses(fm: FrameAnalysisModel, roles: ReadonlyMap<number, ReadonlySet<string>>): { sommet: number | null; joints: number[] } {
+  let sommet: number | null = null;
   let zMax = -Infinity;
+  const joints: number[] = [];
   for (const [n, s] of roles) {
     if (!s.has('traverse') || s.size !== 1) continue;
-    const barres = new Set(fm.segments.filter((x) => x.a === n || x.b === n).map((x) => x.memberId));
-    if (barres.size < 2) continue;
+    const barres = [...new Set(fm.segments.filter((x) => x.a === n || x.b === n).map((x) => x.memberId))];
+    if (barres.length < 2) continue;
+    if (barres.some((id) => barres.includes(tronconSuivant(id) ?? ''))) {
+      joints.push(n);
+      continue;
+    }
     const z = fm.nodes[n]?.z ?? -Infinity;
     if (z > zMax) {
       zMax = z;
-      meilleur = n;
+      sommet = n;
     }
   }
-  return meilleur;
+  return { sommet, joints: joints.sort((i, j) => (fm.nodes[i]?.y ?? 0) - (fm.nodes[j]?.y ?? 0)) };
 }
 
 /** Un about de tronçon : le tronçon, son extrémité au nœud, ses efforts. */

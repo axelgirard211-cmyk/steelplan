@@ -308,7 +308,10 @@ function poser(
   ctx.out.push(diagonale(ctx.p, set, id, debut, fin, position, n));
 }
 
-/** Dépassement permis d'un nœud au-delà du bout de la pièce qui le reçoit (mm). */
+/**
+ * Dépassement permis d'un nœud au-delà du bout de la pièce qui le reçoit (mm) : la tête de maille
+ * d'un pignon est sous la traverse, un peu au-dessus du potelet qui s'arrête avant elle.
+ */
 const MARGE_DE_NOEUD = 300;
 
 /** Pièces qui reçoivent un gousset de contreventement. */
@@ -333,14 +336,15 @@ function attacher(
     const r = sub(w, m.start);
     /*
      * ⚠ Le nœud doit être SUR la pièce, pas sur le prolongement de son axe : le
-     * tronçon bas d'une traverse éclissée « passait » par le faîtage, et le tube
-     * s'arrêtait à mi-travée sur un gousset soudé dans le vide. Une marge reste
-     * permise au bout : la tête de maille d'un pignon est sous la traverse, un
-     * peu au-dessus du potelet qui s'arrête avant elle.
+     * tronçon bas d'une traverse en deux tronçons « passait » par le faîtage, et le
+     * tube s'arrêtait à mi-travée sur un gousset soudé dans le vide. Sans marge pour
+     * une traverse : ses nœuds sont ses points de travail, et passé le joint c'est
+     * l'autre tronçon qui les porte.
      */
     const s = dot(r, f.ax);
     const longueur = Math.hypot(m.end.x - m.start.x, m.end.y - m.start.y, m.end.z - m.start.z);
-    if (s < -MARGE_DE_NOEUD || s > longueur + MARGE_DE_NOEUD) continue;
+    const marge = m.role === 'traverse' ? 1 : MARGE_DE_NOEUD;
+    if (s < -marge || s > longueur + marge) continue;
     const horsAxe = sub(r, scale(f.ax, s));
     const ecart = Math.hypot(horsAxe.x, horsAxe.y, horsAxe.z);
     let travail = w;
