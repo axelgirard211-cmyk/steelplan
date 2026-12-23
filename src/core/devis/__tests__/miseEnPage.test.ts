@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildBom } from '../../bom/index';
 import { valoriser } from '../../bom/valorisation';
 import { buildProject } from '../../build/buildProject';
+import { gabaritLibre } from '../../build/gabarit';
 import { largeurTexte } from '../../drawing/metriques';
 import type { DrawEntity } from '../../drawing/scene';
 import { dessinerVolume } from '../../drawing/volume';
@@ -16,8 +17,9 @@ const textes = (p: PageDevis): Texte[] => p.scene.entities.filter((e): e is Text
 const tout = (pages: readonly PageDevis[]): string[] => pages.flatMap((p) => textes(p).map((t) => t.texte));
 
 function devis(p: ProjectParams = DEFAULT_PROJECT): Devis {
-  const bom = buildBom(p, buildProject(p));
-  return etablirDevis({ projet: p, bom, valorisation: valoriser(bom, p.finition, p.prix), entreprise: ENTREPRISE_VIDE, aujourdhui: '2026-12-21' });
+  const model = buildProject(p);
+  const bom = buildBom(p, model);
+  return etablirDevis({ projet: p, bom, gabarit: gabaritLibre(model), valorisation: valoriser(bom, p.finition, p.prix), entreprise: ENTREPRISE_VIDE, aujourdhui: '2026-12-21' });
 }
 
 /** ⚠ Un texte qui sort des marges ne se voit pas dans les données : il se coupe à l'impression. */
@@ -42,6 +44,21 @@ describe('mise en page du devis', () => {
     const pages = pagesDevis(devis());
     verifierMarges(pages);
     pages.forEach((p, i) => expect(textes(p).some((t) => t.texte.endsWith(`page ${i + 1} sur ${pages.length}`))).toBe(true));
+  });
+
+  it('laisse un blanc entre deux textes d’une même ligne', () => {
+    // ⚠ « Passage libre » touchait « 19,60 m » : la colonne des intitulés avait une largeur écrite d'avance.
+    for (const [i, p] of pagesDevis(devis()).entries()) {
+      const lignes = textes(p).map((t) => {
+        const l = largeurTexte(t.texte, t.hauteur, t.gras);
+        const x = t.at.x - (t.ancrage === 'droite' ? l : t.ancrage === 'centre' ? l / 2 : 0);
+        return { texte: t.texte, y: t.at.y, x0: x, x1: x + l };
+      });
+      for (const a of lignes) {
+        const voisin = lignes.filter((b) => b.x0 > a.x0 && Math.abs(b.y - a.y) < 0.5).sort((b, c) => b.x0 - c.x0)[0];
+        if (voisin) expect(voisin.x0 - a.x1, `page ${i + 1}, « ${a.texte} » et « ${voisin.texte} »`).toBeGreaterThan(0.9);
+      }
+    }
   });
 
   it('garde les totaux lisibles et la mention du régime de TVA', () => {

@@ -1,8 +1,8 @@
 import type { ActionIntensities } from '../analysis/loadCases';
 import { tetesDePalee } from '../build/buildBracing';
+import { traveesDePalee } from '../build/palees';
 import type { StructuralModel } from '../build/types';
 import type { Member } from '../geometry/member';
-import { bracedBays } from '../model/bracing';
 import { buildingLength, ridgeHeight, ridgeY, roofZ } from '../model/grid';
 import type { ProjectParams } from '../model/project';
 import { estAjoutee } from '../model/retouches3d';
@@ -97,7 +97,7 @@ export function ventParPalee(p: ProjectParams, q: ActionIntensities): number {
       (p.grid.span * (ridgeHeight(p.grid) - p.grid.eaveHeight)) / 2) /
     1e6; // m²
   const force = q.wMur * airePignon * 1000; // N
-  const nPalees = Math.max(1, bracedBays(p.bracing.wall, p.grid.nBays).length);
+  const nPalees = Math.max(1, traveesDePalee(p).length);
   return force / 2 / (2 * nPalees);
 }
 
@@ -114,7 +114,7 @@ export function reactionsDePalees(p: ProjectParams, q: ActionIntensities, retouc
   const h = ventParPalee(p, q) / 1000;
   if (h <= 0) return [];
   const tetes = tetesDePalee(p);
-  const generees = bracedBays(p.bracing.wall, p.grid.nBays);
+  const generees = traveesDePalee(p);
   const posees = (['A', 'B'] as const).map((file, k) => {
     const travees = retouche ? traveesPalees(p, retouche, k) : generees;
     // Moins de palées pour le même vent : chacune en prend davantage.

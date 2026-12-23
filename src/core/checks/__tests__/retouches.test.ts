@@ -230,6 +230,24 @@ describe('barre en plusieurs tronçons', () => {
     expect(x.r.hypotheses.some((t) => t.includes('sans être assemblées'))).toBe(true);
   });
 
+  it.each([
+    ['à deux pans', D, '2-TG'],
+    ['à un pan', { ...D, grid: { ...D.grid, roofType: 'monopente' } } as ProjectParams, '2-TR'],
+  ] as const)('éclissée d’usine, la traverse %s se vérifie comme d’un seul tenant', (_, p, id) => {
+    const muette = { barres: { 'LI-inconnue': { efface: true } } } as const;
+    const eclissee: ProjectParams = { ...p, connections: { ...p.connections, splice: { ...p.connections.splice, enabled: true } } };
+    const entiere = lire(avecRetouches(p, muette)).de(id);
+    const x = lire(avecRetouches(eclissee, muette));
+    for (const t of [`${id}a`, `${id}b`]) {
+      const l = x.de(t);
+      expect(l?.lcrY, t).toBeCloseTo(entiere?.lcrY ?? 0, 0);
+      expect(l?.lcrZ, t).toBeCloseTo(entiere?.lcrZ ?? 0, 0);
+      expect(l?.fleche?.limite, t).toBeCloseTo(entiere?.fleche?.limite ?? 0, 2);
+      // Le poids des éclisses, réparti sur le bâtiment, y ajoute quelques dixièmes de millimètre.
+      expect((l?.fleche?.valeur ?? 0) / (entiere?.fleche?.valeur ?? 1), t).toBeCloseTo(1, 1);
+    }
+  });
+
   it('éclissée, elle ne reçoit pas cet avertissement', () => {
     const p: ProjectParams = { ...D, connections: { ...D.connections, splice: { ...D.connections.splice, enabled: true } } };
     const x = lire(avec(p, changer(p, buildProject(p), ['2-PG'], { nuance: 'S355' })));

@@ -1,3 +1,4 @@
+import { passagesBarres } from '../../core/build/palees';
 import { ouverturesRefusees } from '../../core/build/secondaire/ouvertures';
 import {
   FACES_OUVERTURE,
@@ -43,6 +44,8 @@ export function OuverturesFiche(): JSX.Element {
   const refus = new Map(
     ouverturesRefusees(project).map((r) => [r.ouverture.id, r.raison] as const),
   );
+  const fausse = useProjectStore((s) => s.issues.some((i) => i.level === 'erreur'));
+  const barres = fausse ? [] : passagesBarres(project);
 
   const ajouter = (): void => {
     edit('Ajouter une ouverture', (d) => {
@@ -176,12 +179,18 @@ export function OuverturesFiche(): JSX.Element {
         )}
       </p>
 
-      {refus.size > 0 && (
+      {(refus.size > 0 || barres.length > 0) && (
         <ul className="anomalies">
           {[...refus].map(([id, raison]) => (
             <li key={id} className="erreur">
               <span className="chemin">{id}</span>
               {raison} — cette ouverture n’est ni percée ni dessinée.
+            </li>
+          ))}
+          {barres.map(({ ouverture: { id }, raison }) => (
+            <li key={id} className="avertissement">
+              <span className="chemin">{id}</span>
+              {raison}
             </li>
           ))}
         </ul>

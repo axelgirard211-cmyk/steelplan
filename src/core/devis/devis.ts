@@ -1,5 +1,6 @@
 import type { Bom } from '../bom/index';
 import { POSTES, type Valorisation } from '../bom/valorisation';
+import type { GabaritLibre } from '../build/gabarit';
 import { LOTS, type DevisParams, type Lot } from '../model/devis';
 import { siretLisible, type Entreprise } from '../model/entreprise';
 import { designationFinition, teinteFinition } from '../model/finition';
@@ -86,6 +87,8 @@ export interface Devis {
 export interface SourcesDevis {
   readonly projet: ProjectParams;
   readonly bom: Bom;
+  /** Le passage que laisse la charpente chiffrée. */
+  readonly gabarit: GabaritLibre;
   readonly valorisation: Valorisation;
   readonly entreprise: Entreprise;
   /** Jour d'émission si le devis n'en porte pas (AAAA-MM-JJ). */
@@ -115,7 +118,7 @@ export function etablirDevis(sources: SourcesDevis): Devis {
     client: [p.meta.client.trim(), ...lignesDe(d.adresseClient)].filter((x) => x !== ''),
     chantier: chantierDe(p),
     objet: d.objet.trim() || objetDuBatiment(p),
-    descriptif: descriptif(p),
+    descriptif: descriptif(p, sources.gabarit),
     prixUnitaires: d.prixUnitaires,
     lots,
     options,

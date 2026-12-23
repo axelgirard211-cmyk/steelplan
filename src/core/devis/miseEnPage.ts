@@ -153,9 +153,10 @@ function presentation(c: Composition, d: Devis, volume: ((s: DrawScene, zone: Bb
 
   const l = volume ? 104 : LARGEUR;
   const haut = c.y;
+  const intitules = Math.max(...d.descriptif.map(([cle]) => largeurTexte(cle, CORPS, true))) + 3;
   for (const [cle, texte] of d.descriptif) {
     c.s.texte(pt(GAUCHE, c.y - CORPS), cle, { hauteur: CORPS, gras: true });
-    c.y -= c.paragraphe(GAUCHE + 21, c.y, l - 21, texte) + 0.9;
+    c.y -= c.paragraphe(GAUCHE + intitules, c.y, l - intitules, texte) + 0.9;
   }
   if (volume) {
     const bas = Math.min(c.y, haut - 40);

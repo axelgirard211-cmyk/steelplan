@@ -6,6 +6,7 @@ import { designationSoudure, gorgeUsuelle, volumeDepose } from '../../geometry/w
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { leftSlopeRad } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
+import { getTemplate } from '../../model/templates';
 import { buildProject } from '../buildProject';
 import { nuDeFacade } from '../enveloppe';
 import { riveDeToiture } from '../secondaire/pannes';
@@ -292,6 +293,19 @@ describe('éclisses de traverse', () => {
     const bas = E.members.find((m) => m.id === '0-TGa') as Member;
     const haut = E.members.find((m) => m.id === '0-TGb') as Member;
     expect(bas.mark).not.toBe(haut.mark);
+  });
+
+  it('coupe aussi en deux la traverse d’un toit à une seule pente', () => {
+    // ⚠ L'interrupteur y était sans effet : la traverse, la plus longue de toutes puisqu'elle
+    // franchit la portée d'un seul jet, restait d'une pièce sans que rien ne le dise.
+    const auvent = getTemplate('auvent-monopente')!.build();
+    const m = buildProject({ ...auvent, connections: { ...auvent.connections, splice: eclisse.connections.splice } });
+    const troncons = m.members.filter((x) => x.role === 'traverse');
+    const entieres = buildProject(auvent).members.filter((x) => x.role === 'traverse');
+    expect(troncons).toHaveLength(2 * entieres.length);
+    expect(m.plates.filter((pl) => pl.kind === 'eclisse')).toHaveLength(2 * entieres.length);
+    const longueur = (l: readonly Member[]): number => l.reduce((t, x) => t + cutLengths(x).axis, 0);
+    expect(longueur(troncons)).toBeCloseTo(longueur(entieres), 6);
   });
 });
 

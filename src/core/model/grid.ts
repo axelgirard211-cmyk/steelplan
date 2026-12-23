@@ -1,4 +1,4 @@
-import { deg2rad } from '../math/tolerance';
+import { deg2rad, rad2deg } from '../math/tolerance';
 
 /** Type de toiture. */
 export type RoofType = 'bipente' | 'monopente';
@@ -17,9 +17,9 @@ export interface GridParams {
   readonly nBays: number;
   /** Entraxe des portiques (mm). */
   readonly baySpacing: number;
-  /** Portée, de nu extérieur à nu extérieur de poteau (mm). */
+  /** Portée, d'axe en axe des poteaux (mm). */
   readonly span: number;
-  /** Hauteur à l'égout, du pied de poteau au dessus de la traverse (mm). */
+  /** Hauteur à l'égout, du pied de poteau au croisement des axes du poteau et de la toiture (mm). */
   readonly eaveHeight: number;
   readonly roofType: RoofType;
   readonly slopeUnit: SlopeUnit;
@@ -27,7 +27,7 @@ export interface GridParams {
   readonly slope: number;
   /** Pente du versant droit ; ignorée en monopente. */
   readonly slopeRight: number;
-  /** Versants dissymétriques : si faux, `slopeRight` suit `slope`. */
+  /** Versants dissymétriques : si faux, `slopeRight` suit `slope`. Sans objet en monopente. */
   readonly asymmetric: boolean;
 }
 
@@ -36,14 +36,31 @@ export function slopeAngle(unit: SlopeUnit, value: number): number {
   return unit === 'degres' ? deg2rad(value) : Math.atan(value / 100);
 }
 
+/**
+ * La même toiture, ses pentes écrites dans l'autre unité.
+ *
+ * ⚠ Seule l'unité changeait : 10 % devenaient 10 degrés, et le bâtiment avec eux. Chaque pente
+ * s'écrit avec le moins de décimales qui la redonnent au dixième de millimètre près sur dix mètres.
+ */
+export function dansLUnite(g: GridParams, unite: SlopeUnit): GridParams {
+  if (g.slopeUnit === unite) return g;
+  const convertir = (v: number): number => {
+    const angle = slopeAngle(g.slopeUnit, v);
+    const exacte = unite === 'degres' ? rad2deg(angle) : 100 * Math.tan(angle);
+    const essais = [0, 1, 2, 3].map((n) => Number(exacte.toFixed(n)));
+    return essais.find((x) => Math.abs(slopeAngle(unite, x) - angle) < 1e-5) ?? exacte;
+  };
+  return { ...g, slopeUnit: unite, slope: convertir(g.slope), slopeRight: convertir(g.slopeRight) };
+}
+
 /** Pente du versant gauche (rad). */
 export function leftSlopeRad(g: GridParams): number {
   return slopeAngle(g.slopeUnit, g.slope);
 }
 
-/** Pente du versant droit (rad). */
+/** Pente du versant droit (rad). Un toit à une seule pente n'en a pas : celle de gauche en tient lieu. */
 export function rightSlopeRad(g: GridParams): number {
-  return slopeAngle(g.slopeUnit, g.asymmetric ? g.slopeRight : g.slope);
+  return slopeAngle(g.slopeUnit, g.roofType === 'bipente' && g.asymmetric ? g.slopeRight : g.slope);
 }
 
 /**

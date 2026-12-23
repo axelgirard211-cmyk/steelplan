@@ -3,6 +3,7 @@ import {
   BOLT_DIAMETERS,
   CLASSES_TIGE,
   entraxeSurSemelle,
+  FCK,
   holeDiameter,
   minEdgeDistance,
   minGauge,
@@ -10,14 +11,17 @@ import {
   type BoltClass,
   type BoltDiameter,
   type BoltSpec,
+  type ClasseBeton,
   type ClasseTige,
 } from '../../core/model/connections';
 import { useProjectStore } from '../../state/store';
 import { Bascule, ChampChoix, ChampNombre, ChampProfil, libellerAvec } from '../champs';
+import { useMontre } from '../useMontre';
 import type { SoudureSemelles } from '../../core/geometry/weld';
 
 const DIAMETRE = libellerAvec('diamètre');
 const CLASSE = libellerAvec('classe');
+const BETONS = Object.keys(FCK) as ClasseBeton[];
 import { dim } from '../format';
 
 /**
@@ -37,6 +41,7 @@ import { dim } from '../format';
 export function AssemblagesFiche(): JSX.Element {
   const project = useProjectStore((s) => s.project);
   const edit = useProjectStore((s) => s.edit);
+  const montre = useMontre();
   const c = project.connections;
   const cb = c.columnBase;
   const traverse = getProfile(project.frame.rafterProfile);
@@ -49,25 +54,29 @@ export function AssemblagesFiche(): JSX.Element {
         <Platine titre="Platine traverse–poteau" cle="rafterToColumn" />
 
         {/* ---------------- Raidisseurs du poteau ---------------- */}
-        <dt>
-          <strong>Raidisseurs du poteau</strong>
-        </dt>
-        <dd />
-        <dt>— en tête</dt>
-        <dd>
-          <Bascule
-            valeur={c.raidisseurs.haut}
-            onChange={(v) => edit('Raidisseurs en tête', (d) => void (d.connections.raidisseurs.haut = v))}
-          />
-        </dd>
-        <dt>— au pied du jarret</dt>
-        <dd>
-          <Bascule
-            valeur={c.raidisseurs.bas}
-            onChange={(v) => edit('Raidisseurs au pied du jarret', (d) => void (d.connections.raidisseurs.bas = v))}
-          />
-        </dd>
-        {(c.raidisseurs.haut || c.raidisseurs.bas) && (
+        {montre('connections.raidisseurs.haut') && (
+          <>
+            <dt>
+              <strong>Raidisseurs du poteau</strong>
+            </dt>
+            <dd />
+            <dt>— en tête</dt>
+            <dd>
+              <Bascule
+                valeur={c.raidisseurs.haut}
+                onChange={(v) => edit('Raidisseurs en tête', (d) => void (d.connections.raidisseurs.haut = v))}
+              />
+            </dd>
+            <dt>— au pied du jarret</dt>
+            <dd>
+              <Bascule
+                valeur={c.raidisseurs.bas}
+                onChange={(v) => edit('Raidisseurs au pied du jarret', (d) => void (d.connections.raidisseurs.bas = v))}
+              />
+            </dd>
+          </>
+        )}
+        {montre('connections.raidisseurs.epaisseur') && (
           <>
             <dt>— épaisseur</dt>
             <dd>
@@ -163,6 +172,14 @@ export function AssemblagesFiche(): JSX.Element {
             }
           />
         </dd>
+        <dt>— béton de la fondation</dt>
+        <dd>
+          <ChampChoix<ClasseBeton>
+            valeur={cb.concrete}
+            options={BETONS.map((b) => [b, b] as const)}
+            onChange={(v) => edit('Béton de la fondation', (d) => void (d.connections.columnBase.concrete = v))}
+          />
+        </dd>
         <dt>— mortier de calage</dt>
         <dd>
           <ChampNombre
@@ -183,9 +200,9 @@ export function AssemblagesFiche(): JSX.Element {
           />
         </dd>
 
-        {/* ---------------- Gousset ---------------- */}
+        {/* ---------------- Goussets : contreventements, et ferme ---------------- */}
         <dt>
-          <strong>Gousset de treillis</strong>
+          <strong>Goussets</strong>
         </dt>
         <dd />
         <dt>— épaisseur</dt>
@@ -203,28 +220,36 @@ export function AssemblagesFiche(): JSX.Element {
           valeur={c.gusset.bolt}
           onChange={(b) => edit('Boulon de gousset', (d) => void (d.connections.gusset.bolt = b))}
         />
-        <dt>— marge de tôle</dt>
-        <dd>
-          <ChampNombre
-            valeur={c.gusset.edgeMargin}
-            pas={5}
-            min={10}
-            unite="mm"
-            onChange={(v) => edit('Marge de gousset', (d) => void (d.connections.gusset.edgeMargin = v))}
-          />
-        </dd>
+        {montre('connections.gusset.edgeMargin') && (
+          <>
+            <dt>— marge de tôle</dt>
+            <dd>
+              <ChampNombre
+                valeur={c.gusset.edgeMargin}
+                pas={5}
+                min={10}
+                unite="mm"
+                onChange={(v) => edit('Marge de gousset', (d) => void (d.connections.gusset.edgeMargin = v))}
+              />
+            </dd>
+          </>
+        )}
 
         {/* ---------------- Éclisse ---------------- */}
-        <dt>
-          <strong>Éclisse de continuité</strong>
-        </dt>
-        <dd>
-          <Bascule
-            valeur={c.splice.enabled}
-            onChange={(v) => edit('Éclisse', (d) => void (d.connections.splice.enabled = v))}
-          />
-        </dd>
-        {c.splice.enabled && (
+        {montre('connections.splice.enabled') && (
+          <>
+            <dt>
+              <strong>Éclisse de continuité</strong>
+            </dt>
+            <dd>
+              <Bascule
+                valeur={c.splice.enabled}
+                onChange={(v) => edit('Éclisse', (d) => void (d.connections.splice.enabled = v))}
+              />
+            </dd>
+          </>
+        )}
+        {montre('connections.splice.thickness') && (
           <>
             <dt>— épaisseur</dt>
             <dd>
@@ -267,14 +292,18 @@ export function AssemblagesFiche(): JSX.Element {
           valeur={c.secondaryBolt}
           onChange={(b) => edit('Boulon secondaire', (d) => void (d.connections.secondaryBolt = b))}
         />
-        <dt>— échantignolles</dt>
-        <dd>
-          <Bascule
-            valeur={c.purlinCleat.enabled}
-            onChange={(v) => edit('Échantignolles', (d) => void (d.connections.purlinCleat.enabled = v))}
-          />
-        </dd>
-        {c.purlinCleat.enabled && (
+        {montre('connections.purlinCleat.enabled') && (
+          <>
+            <dt>— échantignolles</dt>
+            <dd>
+              <Bascule
+                valeur={c.purlinCleat.enabled}
+                onChange={(v) => edit('Échantignolles', (d) => void (d.connections.purlinCleat.enabled = v))}
+              />
+            </dd>
+          </>
+        )}
+        {montre('connections.purlinCleat.profile') && (
           <>
             <dt>— cornière</dt>
             <dd>
@@ -308,15 +337,17 @@ export function AssemblagesFiche(): JSX.Element {
 /* ------------------------------------------------------------------ */
 
 /** Une platine d'about. Les deux se règlent pareil : une seule définition. */
-function Platine({ titre, cle }: { titre: string; cle: 'rafterToColumn' | 'ridge' }): JSX.Element {
+function Platine({ titre, cle }: { titre: string; cle: 'rafterToColumn' | 'ridge' }): JSX.Element | null {
   const project = useProjectStore((s) => s.project);
   const edit = useProjectStore((s) => s.edit);
+  const montre = useMontre();
   const e = project.connections[cle];
   // Au genou, les boulons serrent aussi la semelle du poteau : leur rondelle doit
   // y trouver le plat, hors du congé de l'âme.
   const poteau = getProfile(project.frame.columnProfile);
   const surSemelle = cle === 'rafterToColumn' && poteau.shape === 'I' ? entraxeSurSemelle(poteau, e.bolt) : 0;
   const entraxeMini = Math.max(Math.ceil(minGauge(e.bolt)), surSemelle);
+  if (!montre(`connections.${cle}.thickness`)) return null;
 
   return (
     <>

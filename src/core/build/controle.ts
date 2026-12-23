@@ -1,5 +1,6 @@
 import type { ProjectParams } from '../model/project';
 import { isValid, validateProject, type Issue } from '../model/validate';
+import { avecPaleesPosees, passagesBarres } from './palees';
 import { ouverturesRefusees } from './secondaire/ouvertures';
 
 /**
@@ -14,14 +15,11 @@ export function controler(p: ProjectParams): Issue[] {
   const issues = validateProject(p);
   // Sur une trame fausse, toutes les ouvertures seraient mal placées : une seule faute à la fois.
   if (!isValid(issues)) return issues;
+  const surOuverture = (id: string, message: string): Issue => ({ level: 'avertissement', path: `ouvertures.${id}`, message });
+  const pose = avecPaleesPosees(p);
   return [
-    ...issues,
-    ...ouverturesRefusees(p).map(
-      ({ ouverture, raison }): Issue => ({
-        level: 'avertissement',
-        path: `ouvertures.${ouverture.id}`,
-        message: `Ouverture ${ouverture.id} ni percée ni dessinée — ${raison}.`,
-      }),
-    ),
+    ...(pose === p ? issues : validateProject(pose)),
+    ...ouverturesRefusees(p).map(({ ouverture: { id }, raison }) => surOuverture(id, `Ouverture ${id} ni percée ni dessinée — ${raison}.`)),
+    ...passagesBarres(p).map(({ ouverture: { id }, raison }) => surOuverture(id, `Ouverture ${id} : ${raison}`)),
   ];
 }

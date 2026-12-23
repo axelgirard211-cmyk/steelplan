@@ -299,24 +299,7 @@ function monopente(
   // Le débord n'existe qu'à l'égout, côté bas : c'est là que la panne de rive est posée.
   poserConsole(members, p, i, file, 'G', genouG, rampant, profilPoteau, profilTraverse);
 
-  members.push({
-    id: `${i}-TR`,
-    role: 'traverse',
-    profileId: profilTraverse,
-    grade: f.grade,
-    start: genouG,
-    end: genouD,
-    up: upRampant(rampant),
-    mirrored: false,
-    holes: [],
-    notches: [],
-    porteur: null,
-    cutStart: kneeG.coupeTraverse,
-    cutEnd: kneeD.coupeTraverse,
-    mark: '',
-    assemblage: '',
-    position: `${file} — versant`,
-  });
+  pousserTraverse(members, p, `${i}-TR`, profilTraverse, genouG, genouD, upRampant(rampant), kneeG.coupeTraverse, kneeD.coupeTraverse, `${file} — versant`);
 
   if (f.haunch.enabled) {
     const h = getProfile(profilTraverse).h;

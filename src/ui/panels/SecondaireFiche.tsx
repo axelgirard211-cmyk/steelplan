@@ -1,6 +1,7 @@
+import { entraxePotelets } from '../../core/build/secondaire/facades';
 import { soubassementTropHaut } from '../../core/build/secondaire/niveaux';
 import { riveDeToiture } from '../../core/build/secondaire/pannes';
-import { getProfile } from '../../core/catalog/index';
+import { getProfile, ROND_DIAMETERS } from '../../core/catalog/index';
 import { maintienDeLaPeau } from '../../core/checks/semelleLibre';
 import { systemeEnveloppe, type EnveloppeParams } from '../../core/model/enveloppe';
 import type { SpacingMode } from '../../core/model/secondary';
@@ -18,6 +19,7 @@ import {
 } from '../champs';
 import { m2parM, mm } from '../format';
 import { ReglagesFins } from '../ReglagesFins';
+import { useMontre } from '../useMontre';
 
 /**
  * OSSATURE SECONDAIRE, ENTIÈREMENT MODIFIABLE.
@@ -35,7 +37,9 @@ const MODES: readonly (readonly [SpacingMode, string])[] = [
 export function SecondaireFiche(): JSX.Element {
   const project = useProjectStore((s) => s.project);
   const edit = useProjectStore((s) => s.edit);
+  const montre = useMontre();
   const model = useStructuralModel();
+  const effectif = useProjetEffectif();
   const s = project.secondary;
 
   return (
@@ -181,14 +185,12 @@ export function SecondaireFiche(): JSX.Element {
                   </dd>
                   <dt>— diamètre du rond</dt>
                   <dd>
-                    <ChampNombre
-                      valeur={s.purlins.sagBars.diameter}
-                      pas={2}
-                      min={8}
-                      unite="mm"
+                    <ChampChoix
+                      valeur={String(s.purlins.sagBars.diameter)}
+                      options={ROND_DIAMETERS.map((d) => [String(d), `${d} mm`] as const)}
                       onChange={(v) =>
                         edit('Diamètre de lierne', (d) => {
-                          d.secondary.purlins.sagBars.diameter = v;
+                          d.secondary.purlins.sagBars.diameter = Number(v);
                         })
                       }
                     />
@@ -319,19 +321,49 @@ export function SecondaireFiche(): JSX.Element {
                 }
               />
             </dd>
-            <dt>— entraxe demandé</dt>
+            <dt>— répartition</dt>
             <dd>
-              <ChampNombre
-                valeur={s.gablePosts.spacing}
-                pas={250}
-                min={500}
-                unite="mm"
+              <ChampChoix<SpacingMode>
+                valeur={s.gablePosts.mode}
+                options={MODES}
                 onChange={(v) =>
-                  edit('Entraxe des potelets', (d) => void (d.secondary.gablePosts.spacing = v))
+                  edit('Répartition des potelets', (d) => void (d.secondary.gablePosts.mode = v))
                 }
               />
             </dd>
-            <ReglagesFins quoi="nuance, course des oblongs">
+            {s.gablePosts.mode === 'entraxe' ? (
+              <>
+                <dt>— entraxe demandé</dt>
+                <dd>
+                  <ChampNombre
+                    valeur={s.gablePosts.spacing}
+                    pas={250}
+                    min={500}
+                    unite="mm"
+                    onChange={(v) =>
+                      edit('Entraxe des potelets', (d) => void (d.secondary.gablePosts.spacing = v))
+                    }
+                  />
+                </dd>
+              </>
+            ) : (
+              <>
+                <dt>— nombre par pignon</dt>
+                <dd>
+                  <ChampNombre
+                    valeur={s.gablePosts.count}
+                    pas={1}
+                    min={1}
+                    onChange={(v) =>
+                      edit('Nombre de potelets', (d) => void (d.secondary.gablePosts.count = Math.round(v)))
+                    }
+                  />
+                </dd>
+              </>
+            )}
+            <dt>— entraxe réel obtenu</dt>
+            <dd className="derive">{mm(entraxePotelets(effectif))} mm</dd>
+            <ReglagesFins quoi={montre('secondary.gablePosts.courseTete') ? 'nuance, course des oblongs' : 'nuance'}>
               <dt>— nuance</dt>
               <dd>
                 <ChampNuance
@@ -341,18 +373,22 @@ export function SecondaireFiche(): JSX.Element {
                   }
                 />
               </dd>
-              <dt>— course des oblongs de tête</dt>
-              <dd>
-                <ChampNombre
-                  valeur={s.gablePosts.courseTete}
-                  pas={5}
-                  min={5}
-                  unite="mm"
-                  onChange={(v) =>
-                    edit('Course de tête des potelets', (d) => void (d.secondary.gablePosts.courseTete = v))
-                  }
-                />
-              </dd>
+              {montre('secondary.gablePosts.courseTete') && (
+                <>
+                  <dt>— course des oblongs de tête</dt>
+                  <dd>
+                    <ChampNombre
+                      valeur={s.gablePosts.courseTete}
+                      pas={5}
+                      min={5}
+                      unite="mm"
+                      onChange={(v) =>
+                        edit('Course de tête des potelets', (d) => void (d.secondary.gablePosts.courseTete = v))
+                      }
+                    />
+                  </dd>
+                </>
+              )}
             </ReglagesFins>
           </>
         )}

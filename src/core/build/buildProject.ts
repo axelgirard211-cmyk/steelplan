@@ -25,6 +25,7 @@ import { buildTruss } from './buildTruss';
 import { compterBoulons as compter } from './bolts';
 import { haunchMassKg, haunchPaintM2 } from './jarret';
 import { assignAssemblyMarks, assignHaunchMarks, assignMarks, assignPlateMarks } from './marks';
+import { avecPaleesPosees } from './palees';
 import { sansObjet } from './retouches/assemblages';
 import { piecesLointaines } from './retouches/lointaines';
 import { retoucherOssature } from './retouches/ossature';
@@ -56,7 +57,7 @@ export function buildProject(p: ProjectParams): StructuralModel {
   const r = rienDeRetouche(p.retouches3d) && generee.libres.length === 0 ? null : retoucherOssature(p, generee);
   const { ossature, jarrets } = r ?? generee;
   const porteurs = r ? [...ossature, ...r.libres] : ossature;
-  const contreventements = buildBracing(p, porteurs, jarrets, r?.suivre);
+  const contreventements = buildBracing(avecPaleesPosees(p), porteurs, jarrets, r?.suivre);
   const ajoutees = accrocherLesDiagonales(p, r?.libres ?? [], porteurs, jarrets);
 
   const brutes = [...ossature, ...contreventements.members, ...ajoutees.members];

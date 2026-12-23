@@ -1,3 +1,4 @@
+import { findProfile } from '../catalog/index';
 import type { SteelGradeId } from '../catalog/types';
 
 /** Type de liaison en pied de poteau. */
@@ -33,4 +34,27 @@ export interface FrameParams {
   readonly distinctGableFrame: boolean;
   readonly gableColumnProfile: string;
   readonly gableRafterProfile: string;
+}
+
+/**
+ * Deux poteaux ont-ils la même hauteur de section ? Un profil inconnu ne dit rien.
+ *
+ * ⚠ Les lisses de long pan se plaquent sur la face extérieure des poteaux, sur un seul plan :
+ * un poteau de pignon plus haut y entre, un plus bas laisse les lisses d'angle en l'air.
+ */
+export function memeHauteurDePoteau(a: string, b: string): boolean {
+  const [pa, pb] = [findProfile(a), findProfile(b)];
+  return !pa || !pb || Math.abs(pa.h - pb.h) <= 0.5;
+}
+
+/**
+ * Le portique une fois ses pignons accordés : leurs poteaux reprennent le profil courant quand
+ * le leur n'a pas sa hauteur.
+ *
+ * ⚠ Cocher « Portique de pignon distinct » suspendait le dessin : le profil gardé pour les
+ * pignons n'allait pas avec les poteaux du bâtiment, et il fallait le deviner. Changer le
+ * profil des poteaux, case cochée, faisait de même.
+ */
+export function accorderPignon(f: FrameParams): FrameParams {
+  return f.distinctGableFrame && !memeHauteurDePoteau(f.columnProfile, f.gableColumnProfile) ? { ...f, gableColumnProfile: f.columnProfile } : f;
 }
