@@ -155,7 +155,7 @@ export function assignAssemblyMarks(
   const repere = (m: Member): string => {
     const l = variantes.get(m.mark) ?? [];
     if (l.length <= 1) return m.mark;
-    return `${m.mark}${String.fromCharCode(65 + l.indexOf(signatures.get(m.id) ?? ''))}`;
+    return `${m.mark}${lettre(l.indexOf(signatures.get(m.id) ?? ''))}`;
   };
 
   const principales = new Map(members.filter((m) => m.porteur === null).map((m) => [m.id, repere(m)]));
@@ -164,6 +164,11 @@ export function assignAssemblyMarks(
     // Une pièce soudée porte le repère de son porteur : elle part avec lui.
     assemblage: m.porteur === null ? (principales.get(m.id) ?? m.mark) : (principales.get(m.porteur) ?? m.mark),
   }));
+}
+
+/** A, B… Z, puis AA, AB… : comme les colonnes d'un tableur. */
+function lettre(rang: number): string {
+  return `${rang < 26 ? '' : lettre(Math.floor(rang / 26) - 1)}${String.fromCharCode(65 + (rang % 26))}`;
 }
 
 /** Regroupe les barres par repère, dans l'ordre d'apparition des repères. */
