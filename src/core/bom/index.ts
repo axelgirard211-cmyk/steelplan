@@ -33,7 +33,7 @@ export function buildBom(p: ProjectParams, model: StructuralModel): Bom {
     toles,
     bolts,
     welds,
-    enveloppe: enveloppeBom(p),
+    enveloppe: enveloppeBom(p, model),
     totals: projectTotals(p, model, debit, toles, bolts),
   };
 }

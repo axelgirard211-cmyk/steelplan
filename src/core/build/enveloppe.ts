@@ -4,10 +4,13 @@ import { systemeEnveloppe, type EmploiEnveloppe } from '../model/enveloppe';
 import { buildingLength, leftSlopeRad, rightSlopeRad, roofNormal, roofZ } from '../model/grid';
 import type { FaceOuverture, Ouverture } from '../model/ouvertures';
 import type { ProjectParams } from '../model/project';
+import { aLaMain } from '../model/retouches3d';
+import { appuisDesToles } from './retouches/appuisDesToles';
 import { dessusDuPorteur } from './secondaire/commun';
 import { appuiDesLisses, tronconsDeLisses } from './secondaire/facades';
 import { ouverturesValides } from './secondaire/ouvertures';
 import { purlinLines, riveDeToiture } from './secondaire/pannes';
+import type { StructuralModel } from './types';
 
 /**
  * GÉOMÉTRIE DE L'ENVELOPPE — les pans de couverture et de bardage.
@@ -151,9 +154,14 @@ export function hautDeFacade(p: ProjectParams, face: FaceOuverture): (s: number)
   return () => haut;
 }
 
-/** Tous les pans de l'enveloppe : versants, puis façades bardées. */
-export function buildEnveloppe(p: ProjectParams): PanneauEnveloppe[] {
-  return [...pansDeCouverture(p), ...facadesBardees(p).map((f) => pansDeFacade(p, f))];
+/**
+ * Tous les pans de l'enveloppe : versants, puis façades bardées.
+ *
+ * @param model le modèle du projet, pour qui lit les appuis : une fois la main passée, eux seuls savent où sont pannes et lisses
+ */
+export function buildEnveloppe(p: ProjectParams, model: Pick<StructuralModel, 'members'> | null = null): PanneauEnveloppe[] {
+  const pans = [...pansDeCouverture(p), ...facadesBardees(p).map((f) => pansDeFacade(p, f))];
+  return model && aLaMain(p) ? pans.map((x) => ({ ...x, appuis: appuisDesToles(p, x, model.members) })) : pans;
 }
 
 /* ------------------------------------------------------------------ */

@@ -86,7 +86,7 @@ export function Vue3dPanel(): JSX.Element {
   }, []);
 
   const files = useMemo(() => filesDe(projet.grid), [projet.grid]);
-  const pans = useMemo(() => new Map(buildEnveloppe(projet).map((x) => [idDePan(x.id), x])), [projet]);
+  const pans = useMemo(() => new Map(buildEnveloppe(projet, model).map((x) => [idDePan(x.id), x])), [projet, model]);
   const habille = enveloppe !== 'masquee';
   const habillage = useMemo(() => (habille ? piecesDHabillage(projet) : SANS_HABILLAGE), [projet, habille]);
 

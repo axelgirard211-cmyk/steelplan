@@ -1,5 +1,6 @@
 import { buildEnveloppe, hauteurDuPan, type AppuiDePan, type IdPan, type PanneauEnveloppe } from '../build/enveloppe';
 import { ouverturesValides } from '../build/secondaire/ouvertures';
+import type { StructuralModel } from '../build/types';
 import { systemeEnveloppe, type EmploiEnveloppe, type SystemeEnveloppe } from '../model/enveloppe';
 import { LIBELLE_TYPE, type TypeOuverture } from '../model/ouvertures';
 import type { ProjectParams } from '../model/project';
@@ -102,8 +103,8 @@ const ELEMENT_MINI = 150;
 /** Plus grande longueur de gouttière que dessert une descente (m). */
 const GOUTTIERE_PAR_DESCENTE = 20;
 
-export function enveloppeBom(p: ProjectParams): EnveloppeBom {
-  const pans = buildEnveloppe(p);
+export function enveloppeBom(p: ProjectParams, model: StructuralModel | null = null): EnveloppeBom {
+  const pans = buildEnveloppe(p, model);
   const systeme = (n: EmploiEnveloppe): SystemeEnveloppe =>
     systemeEnveloppe(n === 'couverture' ? p.enveloppe.couverture.systeme : p.enveloppe.bardage.systeme);
 
@@ -238,6 +239,8 @@ export function porteesDuPan(pan: PanneauEnveloppe, poses: readonly ElementEnvel
     const v = appuisDe(pan, e);
     v.forEach((x, i) => (entre = Math.max(entre, i > 0 ? x - (v[i - 1] as number) : 0)));
     if (pan.nature === 'bardage') enTete = Math.max(enTete, e.v1 - (v[v.length - 1] ?? e.v0));
+    // Un bac que plus rien ne porte : sa longueur entière, pas une portée nulle.
+    else if (v.length === 0) entre = Math.max(entre, e.v1 - e.v0);
   }
   return { entre, enTete };
 }
