@@ -9,6 +9,7 @@ import type { ProjectParams } from '../../model/project';
 import { TEMPLATES } from '../../model/templates';
 import { buildProject } from '../buildProject';
 import { contourJarret } from '../jarret';
+import { assignAssemblyMarks } from '../marks';
 import type { StructuralModel } from '../types';
 
 /**
@@ -166,4 +167,18 @@ describe('repère d’assemblage', () => {
       }
     });
   }
+});
+
+describe('lettres de variante', () => {
+  it('passe de Z à AA : la 27ᵉ variante d’une même barre n’est pas marquée « [ »', () => {
+    // Un long bâtiment percé ou retouché à la main y arrive : chaque potelet porte ses équerres ailleurs.
+    const model = buildProject(DEFAULT_PROJECT);
+    const po = model.members.find((m) => m.role === 'poteau')!;
+    const tole = model.plates.find((pl) => pl.porteur === po.id)!;
+    const copies = Array.from({ length: 60 }, (_, i) => ({ ...po, id: `P${i}` }));
+    const toles = copies.map((m, i) => ({ ...tole, id: `T${i}`, porteur: m.id, origin: add(tole.origin, { x: 0, y: 0, z: 10 * i }) }));
+    const lettres = assignAssemblyMarks(copies, toles, []).map((m) => m.assemblage.slice(po.mark.length));
+    expect(new Set(lettres).size).toBe(60);
+    expect([lettres[0], lettres[25], lettres[26], lettres[27], lettres[52]]).toEqual(['A', 'Z', 'AA', 'AB', 'BA']);
+  });
 });
