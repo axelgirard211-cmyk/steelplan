@@ -1,6 +1,6 @@
 import { getProfile } from '../../catalog/index';
 import { tauxDeChute, type CalepinageProfil, type Coupe, type Schema } from '../../bom/calepinage';
-import { decimal, enMetres } from '../../math/nombre';
+import { decimal, enMetres, milliers } from '../../math/nombre';
 import { roundMm } from '../../math/tolerance';
 import { fenetreDe, type CartoucheData } from '../layout';
 import { largeurTexte } from '../metriques';
@@ -77,7 +77,7 @@ function enteteProfil(k: Curseur, c: CalepinageProfil, suite: string): void {
   const taux = decimal(tauxDeChute(c) * 100, 1);
   const barres = c.barres > 0 ? `${c.barres} barre${c.barres > 1 ? 's' : ''}` : 'à longueur';
   k.s.texte(pt(f.min.x, k.y), `${getProfile(c.profil).id} — ${c.grade}${suite}`, { hauteur: 3, gras: true });
-  k.s.texte(pt(f.max.x, k.y), `${barres} — ${roundMm(c.masseCommandee)} kg commandés — chute ${taux} %`, {
+  k.s.texte(pt(f.max.x, k.y), `${barres} — ${milliers(c.masseCommandee)} kg commandés — chute ${taux} %`, {
     hauteur: 2.4,
     ancrage: 'droite',
   });

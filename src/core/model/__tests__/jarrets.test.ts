@@ -40,6 +40,23 @@ describe('jarrets — la forme demandée', () => {
     expect(sur(p(5000, 4000), 'frame.ridgeHaunch.length')).toEqual([]);
   });
 
+  it('refuse les deux jarrets d’une seule pente quand ils se rejoignent, et le versant court d’un toit dissymétrique', () => {
+    const auvent = (TEMPLATES.find((t) => t.id === 'auvent-monopente') as (typeof TEMPLATES)[number]).build();
+    const a = (longueur: number): ProjectParams => avec((p) => (p.frame.haunch.length = longueur), auvent);
+    // Une traverse de 7,5 m entre platines, un jarret à chaque bout.
+    expect(niveaux(a(4000), 'frame.haunch.length')).toEqual(['erreur']);
+    expect(sur(a(3500), 'frame.haunch.length')).toEqual([]);
+
+    const b = (longueur: number): ProjectParams =>
+      avec((p) => {
+        Object.assign(p.grid, { asymmetric: true, slope: 10, slopeRight: 40 });
+        p.frame.haunch.length = longueur;
+      });
+    // Faîtage à 16 m : le versant de droite n'en fait plus que quatre.
+    expect(niveaux(b(4500), 'frame.haunch.length')).toEqual(['erreur']);
+    expect(sur(b(3500), 'frame.haunch.length')).toEqual([]);
+  });
+
   it('regarde aussi la traverse du portique de pignon', () => {
     const p = avec((q) => {
       q.frame.distinctGableFrame = true;
@@ -60,6 +77,13 @@ describe('jarrets — le profil où ils se découpent', () => {
       expect(validateProject(p).filter((i) => /haunch/i.test(i.path)), t.id).toEqual([]);
       expect(tousSortent(p), t.id).toBe(true);
     }
+  });
+
+  it('ne promet pas de le découper dans un tube', () => {
+    const [alerte] = sur(avec((p) => (p.frame.rafterProfile = 'RHS 200x100x6')), 'frame.haunch.depth');
+    expect(alerte?.level).toBe('avertissement');
+    expect(alerte?.message).toMatch(/profil en I ou en H/);
+    expect(alerte?.message).not.toMatch(/Jusqu’à/);
   });
 
   it('avertit d’un jarret trop haut, et donne la hauteur à ne pas dépasser', () => {

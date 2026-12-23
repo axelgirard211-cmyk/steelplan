@@ -7,6 +7,7 @@ import { sheetsJarrets } from './sheets/jarret';
 import { sheetsCalepinage } from './sheets/calepinage';
 import { calepiner } from '../bom/calepinage';
 import { imbriquer } from '../bom/imbrication';
+import { jarretsHorsProfil } from '../bom/jarrets';
 import { sheetsTolerie } from './sheets/tolerie';
 import { sheetsCommande } from './sheets/commande';
 import { sheetsPeinture } from './sheets/peinture';
@@ -171,7 +172,7 @@ export function buildSheets(
    */
   const calepinage = calepiner(model, p.atelier);
   const imbrication = imbriquer(model, p.atelier);
-  if (bom) sheets.push(...sheetsCommande(calepinage, imbrication, bom.bolts, model.stats.massKg, p.meta));
+  if (bom) sheets.push(...sheetsCommande(calepinage, imbrication, bom.bolts, model.stats.massKg, p.meta, jarretsHorsProfil(model)));
   sheets.push(...sheetsCalepinage(calepinage, { meta: p.meta }));
   for (const { membre, quantite } of pieces) {
     sheets.push(sheetDebit(membre, { ...sansNumero, quantite }));
