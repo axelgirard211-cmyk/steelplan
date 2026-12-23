@@ -1,6 +1,7 @@
 import { PHASES, roleDeLaTole } from '../../bom/colisage';
 import { libelleRole } from '../../bom/debit';
 import { plateMassKg } from '../../build/buildProject';
+import { parFamille } from '../../build/marks';
 import type { StructuralModel } from '../../build/types';
 import { listeDeReperes } from '../../checks/fondations';
 import { cutLengths, type MemberRole } from '../../geometry/member';
@@ -63,7 +64,9 @@ export function sheetsOrdreDeMontage(model: StructuralModel, p: ProjectParams, m
   k.y -= 3;
 
   for (const phase of PHASES) {
-    const lignes = pieces.filter((x) => phase.roles.includes(x.role)).sort((a, b) => b.unitaire - a.unitaire);
+    // La famille de la pièce la plus lourde d'abord : c'est elle qui fait venir la grue.
+    const deLaPhase = pieces.filter((x) => phase.roles.includes(x.role)).sort((a, b) => b.unitaire - a.unitaire);
+    const lignes = parFamille(deLaPhase, (x) => x.repere).flat();
     const [n, kg] = [lignes.reduce((s, x) => s + x.lieux.length, 0), masse(lignes)];
     tableauAuFil(
       k,

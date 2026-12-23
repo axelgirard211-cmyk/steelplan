@@ -2,6 +2,7 @@ import { diametreNominal, type BoltPlacement } from '../../build/bolts';
 import { contourJarret } from '../../build/jarret';
 import { LIBELLE_TOLE, type Haunch, type Plate } from '../../build/types';
 import { boltLength, classeDuBoulon } from '../../bom/boulonnerie';
+import { libelleRole } from '../../bom/debit';
 import { getProfile } from '../../catalog/index';
 import { designationDeTrou } from '../../geometry/holes';
 import { cutLengths, type Member } from '../../geometry/member';
@@ -39,7 +40,7 @@ export function lignesDuNoeud(p: ProjectParams, n: PiecesDuNoeud): string[][] {
   };
   const lignes: string[][] = [];
   for (const { x: m, n: nb } of compte(n.barres, (b) => b.mark).values()) {
-    lignes.push([m.mark, `${LIBELLE_ROLE[m.role] ?? m.role} ${getProfile(m.profileId).id}`, `L = ${roundMm(cutLengths(m).horsTout)} — ${m.grade}`, `${nb}`]);
+    lignes.push([m.mark, `${libelleRole(m)} ${getProfile(m.profileId).id}`, `L = ${roundMm(cutLengths(m).horsTout)} — ${m.grade}`, `${nb}`]);
   }
   for (const { x: j, n: nb } of compte(n.jarrets, (h) => h.mark).values()) {
     const k = contourJarret(j);
@@ -90,17 +91,3 @@ export function dessinerNomenclatureDuNoeud(s: DrawScene, zone: Bbox, lignes: re
     zone,
   );
 }
-
-/** Désignation courte d'une barre selon son rôle, pour la nomenclature du nœud. */
-const LIBELLE_ROLE: Partial<Record<Member['role'], string>> = {
-  poteau: 'Poteau',
-  traverse: 'Traverse',
-  console: 'Console',
-  panne: 'Panne',
-  lisse: 'Lisse',
-  potelet: 'Potelet',
-  contreventement: 'Diagonale',
-  attache: 'Échantignolle',
-  equerre: 'Équerre',
-  lierne: 'Lierne',
-};

@@ -1,5 +1,6 @@
 import type { Plate, StructuralModel } from '../build/types';
 import { plateMassKg } from '../build/buildProject';
+import { compareReperes } from '../build/marks';
 import { elementsAFabriquer, tolesLibres } from '../drawing/sheets/element';
 import { cutLengths, type MemberRole } from '../geometry/member';
 
@@ -164,7 +165,7 @@ export function colisage(
      */
     const aCharger = chargeables
       .filter((e) => phase.roles.includes(e.role))
-      .sort((a, b) => Math.round(b.longueur) - Math.round(a.longueur) || a.mark.localeCompare(b.mark, 'fr', { numeric: true }));
+      .sort((a, b) => Math.round(b.longueur) - Math.round(a.longueur) || compareReperes(a.mark, b.mark));
 
     let courant: LigneColis[] = [];
     let masse = 0;

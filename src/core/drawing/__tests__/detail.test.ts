@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { libelleRole } from '../../bom/debit';
 import { buildBom } from '../../bom/index';
 import { buildProject } from '../../build/buildProject';
 import type { StructuralModel } from '../../build/types';
@@ -46,6 +47,25 @@ const textes = (s: Sheet): string[] => s.scene.entities.flatMap((e) => (e.kind =
 const deSoudure = (e: DrawEntity): boolean => e.kind === 'texte' && e.hauteur === 2.2 && /^(a\d+|2 × \d+|\d+)$/.test(e.texte);
 
 describe('détails d’assemblage', () => {
+  it('nomme chaque pièce du nœud comme la liste de débit', () => {
+    // « AT1 » s'appelait échantignolle ici et cornière d'attache là : l'atelier cherchait la seconde pièce.
+    for (const c of CAS) {
+      const parRepere = new Map(c.M.members.map((m) => [m.mark, m]));
+      const nommees = new Set<string>();
+      for (const s of c.details) {
+        const table = s.scene.entities.flatMap((e) => (e.kind === 'texte' && e.at.x > fenetreDe(s.format).max.x - 144 ? [e] : []));
+        for (const e of table) {
+          const m = parRepere.get(e.texte);
+          if (!m) continue;
+          const [designation] = table.filter((x) => Math.abs(x.at.y - e.at.y) < 0.01 && x.at.x > e.at.x).sort((a, b) => a.at.x - b.at.x);
+          expect(designation?.texte, `${c.id}, ${s.id}, ${e.texte}`).toBe(`${libelleRole(m)} ${m.profileId}`);
+          nommees.add(m.role);
+        }
+      }
+      expect(nommees.size, c.id).toBeGreaterThan(1);
+    }
+  });
+
   it('ne pose aucun symbole de soudure sur un trait fort ni sur un autre texte', () => {
     for (const c of CAS) {
       for (const s of c.details) {

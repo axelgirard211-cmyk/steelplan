@@ -1,5 +1,5 @@
 import { getProfile } from '../catalog/index';
-import { groupByMark } from '../build/marks';
+import { groupByMark, grouperParRepere } from '../build/marks';
 import { LIBELLE_TOLE, type Plate, type StructuralModel } from '../build/types';
 import { haunchMassKg, haunchPaintM2, platePaintM2 } from '../build/buildProject';
 import { anglesDuJarret, jarretCouche } from '../geometry/jarret';
@@ -129,13 +129,8 @@ export interface ToleLine {
 
 
 export function toleList(model: StructuralModel, masse: (pl: Plate) => number): ToleLine[] {
-  const parRepere = new Map<string, Plate[]>();
-  for (const pl of model.plates) {
-    parRepere.set(pl.mark, [...(parRepere.get(pl.mark) ?? []), pl]);
-  }
-
   const out: ToleLine[] = [];
-  for (const [mark, toles] of parRepere) {
+  for (const [mark, toles] of grouperParRepere(model.plates, (pl) => pl.mark)) {
     const pl = toles[0] as Plate;
     const ys = pl.outline.map((q) => q.y);
     const zs = pl.outline.map((q) => q.z);
@@ -158,7 +153,12 @@ export function toleList(model: StructuralModel, masse: (pl: Plate) => number): 
   return out;
 }
 
-/** Libellé lisible du rôle d'une pièce, pour la colonne « désignation ». */
+/**
+ * Le nom d'une pièce d'après son rôle.
+ *
+ * ⚠ Le même partout : liste de débit, détails, ordre de montage et maquette IFC. Trois
+ * tables donnaient à AT1 deux noms, et l'atelier cherchait la seconde pièce.
+ */
 export function libelleRole(m: Pick<Member, 'role'>): string {
   const libelles: Record<Member['role'], string> = {
     poteau: 'Poteau',
@@ -169,13 +169,13 @@ export function libelleRole(m: Pick<Member, 'role'>): string {
     lisse: 'Lisse de bardage',
     potelet: 'Potelet de pignon',
     chevetre: 'Chevêtre d’ouverture',
-    'membrure-sup': 'Arbalétrier',
-    'membrure-inf': 'Entrait',
-    montant: 'Montant',
-    diagonale: 'Diagonale',
+    'membrure-sup': 'Membrure supérieure',
+    'membrure-inf': 'Membrure inférieure',
+    montant: 'Montant de ferme',
+    diagonale: 'Diagonale de ferme',
     contreventement: 'Contreventement',
     lierne: 'Lierne',
-    attache: 'Cornière d’attache',
+    attache: 'Échantignolle',
     equerre: 'Équerre de lisse',
     libre: 'Barre libre',
   };
