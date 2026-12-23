@@ -81,6 +81,12 @@
   width: 62px !important;
 }
 
+.trous3d th,
+.trous3d th:first-child {
+  text-align: right;
+  vertical-align: bottom;
+}
+
 .trous3d tbody tr:hover,
 .cotes3d tbody tr:focus-within {
   background: var(--fond-alt);

@@ -3,6 +3,7 @@ import { buildBom } from '../../bom/index';
 import { buildProject } from '../../build/buildProject';
 import { groupByMark } from '../../build/marks';
 import { runChecks } from '../../checks/index';
+import { aTracer, traceEnTravers } from '../../drawing/barre/trace';
 import { buildSheets } from '../../drawing/buildSheets';
 import { cutLengths, memberFrame } from '../../geometry/member';
 import { decimal } from '../../math/nombre';
@@ -28,6 +29,10 @@ describe('les cotes d’un trou, sur la fiche de sa pièce', () => {
       // La seconde cornière d'une paire se débite depuis son autre about.
       const deLAutre = cotes.map((x) => cutLengths(b).horsTout - x);
       expect(absents(b.mirrored ? deLAutre : cotes), repere).toEqual([]);
+      // En travers, ce sont les positions que l'atelier trace.
+      const { haut, bas, ame } = traceEnTravers(b);
+      const tracees = new Set([...haut, ...bas, ...ame]);
+      expect(b.holes.map((_h, k) => aTracer(implantation(b, k).b)).filter((x) => !tracees.has(x)), repere).toEqual([]);
       relus += b.holes.length;
     }
     expect(relus).toBeGreaterThan(20);

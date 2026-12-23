@@ -1,9 +1,9 @@
 import { hauteurDuPan, type PanneauEnveloppe } from '../../core/build/enveloppe';
 import { getProfile } from '../../core/catalog/index';
-import { designationDeTrou } from '../../core/geometry/holes';
+import { designationDeTrou, type DrilledPart } from '../../core/geometry/holes';
 import { LIBELLE_TOLE, type Haunch, type Plate } from '../../core/build/types';
 import { haunchMassKg, plateMassKg } from '../../core/build/buildProject';
-import { auMetre } from '../../core/edition3d/implantation';
+import { auMetre, implantation, originesDe } from '../../core/edition3d/implantation';
 import { phraseDeCoupe, phraseDesRives } from '../../core/geometry/coupe';
 import {
   cutLengths,
@@ -26,6 +26,8 @@ import { VoirEn2d } from '../edition/VoirEn2d';
  * Elle ne recalcule rien : une valeur différente ici et sur le plan serait une
  * valeur fausse à l'un des deux endroits.
  */
+
+const PARTIE: Readonly<Record<DrilledPart, string>> = { 'semelle-sup': 'semelle sup.', 'semelle-inf': 'semelle inf.', ame: 'âme', aile: 'aile', plat: 'plat' };
 
 export function FicheBarre({ m }: { m: Member }): JSX.Element {
   const p = getProfile(m.profileId);
@@ -77,20 +79,23 @@ export function FicheBarre({ m }: { m: Member }): JSX.Element {
             <thead>
               <tr>
                 <td className="nom">Depuis l’about</td>
-                <td className="nombre">y</td>
-                <td className="nombre">z</td>
+                <td>Dans</td>
+                <td className="nombre">Depuis {originesDe(m)[1]}</td>
                 <td className="nombre">Ø</td>
               </tr>
             </thead>
             <tbody>
-              {m.holes.map((t, k) => (
-                <tr key={k}>
-                  <td className="nom derive">{mm(auMetre(m, t.s))} mm</td>
-                  <td className="nombre">{num(t.at.y, 1)}</td>
-                  <td className="nombre">{num(t.at.z, 1)}</td>
-                  <td className="nombre">{num(t.d, 1)}</td>
-                </tr>
-              ))}
+              {m.holes.map((t, k) => {
+                const { a, b } = implantation(m, k);
+                return (
+                  <tr key={k}>
+                    <td className="nom derive">{mm(a)} mm</td>
+                    <td>{PARTIE[t.part]}</td>
+                    <td className="nombre">{num(b, 1)}</td>
+                    <td className="nombre">{num(t.d, 1)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </>
@@ -202,15 +207,24 @@ export function FicheTole({ pl }: { pl: Plate }): JSX.Element {
         <>
           <h3 style={{ marginTop: 14 }}>Implantation des trous</h3>
           <table className="legende">
+            <thead>
+              <tr>
+                <td className="nombre">Depuis la gauche</td>
+                <td className="nombre">Depuis le bas</td>
+                <td className="nombre">Ø</td>
+              </tr>
+            </thead>
             <tbody>
-              {pl.holes.map((h, k) => (
-                <tr key={k}>
-                  <td className="nom">Trou {k + 1}</td>
-                  <td className="nombre derive">{num(h.at.y, 1)}</td>
-                  <td className="nombre derive">{num(h.at.z, 1)}</td>
-                  <td className="nombre">{designationDeTrou(h)}</td>
-                </tr>
-              ))}
+              {pl.holes.map((h, k) => {
+                const { a, b } = implantation(pl, k);
+                return (
+                  <tr key={k}>
+                    <td className="nombre derive">{num(a, 1)}</td>
+                    <td className="nombre derive">{num(b, 1)}</td>
+                    <td className="nombre">{designationDeTrou(h)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </>

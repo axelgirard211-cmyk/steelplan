@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Plate, StructuralModel } from '../../../core/build/types';
 import { trousEnFace } from '../../../core/edition3d/ensemble';
-import { implantation } from '../../../core/edition3d/implantation';
+import { implantation, originesDe } from '../../../core/edition3d/implantation';
 import { reprendreTrous, trousDe, type Reprise, type TrouSitue } from '../../../core/edition3d/percer';
 import type { Member } from '../../../core/geometry/member';
 import { scale, type Vec3 } from '../../../core/math/vec3';
@@ -22,7 +22,7 @@ export function Trous({ session, m, x }: { session: Session; m: StructuralModel;
   const trous = trousDe(session.projet(), m, x.id);
   if (trous.length === 0) return null;
 
-  const [titreA, titreB] = 'outline' in x ? ['à gauche', 'en bas'] : ['du départ', 'de l’axe'];
+  const [titreA, titreB] = originesDe(x).map((o) => `depuis ${o}`) as [string, string];
   const l = trous.map((h, k) => ({ h, ...implantation(x, k) })).sort((p, q) => p.a - q.a || p.b - q.b);
   const reprendre = (libelle: string, h: TrouSitue, quoi: Reprise): void =>
     void session.executer(libelle, (p, n) => reprendreTrous(p, n, enFace ? trousEnFace(p, n, h) : [h], quoi));
