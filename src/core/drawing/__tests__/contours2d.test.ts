@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { aireDe, contourDe, contoursAHachurer, perimetreDe } from '../contours2d';
+import { contourDe, contoursAHachurer, perimetreDe } from '../contours2d';
+import { aireDe } from '../geometrie2d';
 import { pt, type DrawEntity } from '../scene';
 
 const ligne = (x0: number, y0: number, x1: number, y1: number): DrawEntity => ({ kind: 'ligne', a: pt(x0, y0), b: pt(x1, y1), layer: 'contour' });

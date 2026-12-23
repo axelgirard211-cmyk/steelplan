@@ -7,6 +7,7 @@ import { fibreAbscissa, memberFrame, sectionPointAt, type Member } from '../../g
 import type { Pt2 } from '../../geometry/section';
 import type { Weld } from '../../geometry/weld';
 import { add, distance, dot, scale, type Vec3 } from '../../math/vec3';
+import { enveloppeConvexe } from '../bord';
 import { bulleRepere, chaineDeCotes, coteLineaire } from '../dimension';
 import { choisirEchelle } from '../scale';
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
@@ -228,7 +229,7 @@ function dessinerTole(s: DrawScene, t: Transform2D, pl: Plate, v: ViewDir): void
     const e = scale(nPl, pl.thickness / 2);
     const faces = [-1, 1].map((k) => pl.outline.map((q) => appliquer(t, project(add(sommet(pl, q), scale(e, k)), v))));
     const tous = [...(faces[0] as Pt[]), ...(faces[1] as Pt[])];
-    const enveloppe = envelopper(tous);
+    const enveloppe = enveloppeConvexe(tous);
     s.hachure(enveloppe, [], 0.9, 135);
     s.polyligne(enveloppe, true, 'contour');
     return;
@@ -419,21 +420,4 @@ function decouperSegment(a: Pt, b: Pt, r: Bbox): [Pt, Pt] | null {
     if (t0 > t1) return null;
   }
   return [pt(a.x + dx * t0, a.y + dy * t0), pt(a.x + dx * t1, a.y + dy * t1)];
-}
-
-/** Enveloppe convexe de points du papier. */
-function envelopper(points: readonly Pt[]): Pt[] {
-  const p = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
-  const x = (o: Pt, a: Pt, b: Pt): number => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-  const bas: Pt[] = [];
-  for (const q of p) {
-    while (bas.length >= 2 && x(bas[bas.length - 2] as Pt, bas[bas.length - 1] as Pt, q) <= 0) bas.pop();
-    bas.push(q);
-  }
-  const haut: Pt[] = [];
-  for (const q of [...p].reverse()) {
-    while (haut.length >= 2 && x(haut[haut.length - 2] as Pt, haut[haut.length - 1] as Pt, q) <= 0) haut.pop();
-    haut.push(q);
-  }
-  return [...bas.slice(0, -1), ...haut.slice(0, -1)];
 }

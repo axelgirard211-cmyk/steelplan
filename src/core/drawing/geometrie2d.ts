@@ -218,6 +218,16 @@ export function suivreLeTexte(fond: EntiteDessin, avant: Bbox, apres: Bbox): Ent
   return { ...fond, contour: fond.contour.map(P), trous: fond.trous.map((l) => l.map(P)) };
 }
 
+/** Aire signée : positive dans le sens trigonométrique. */
+export function aireDe(l: readonly Pt[]): number {
+  let s = 0;
+  l.forEach((p, i) => {
+    const q = l[(i + 1) % l.length] as Pt;
+    s += p.x * q.y - q.x * p.y;
+  });
+  return s / 2;
+}
+
 export function distanceAuSegment(p: Pt, a: Pt, b: Pt): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;

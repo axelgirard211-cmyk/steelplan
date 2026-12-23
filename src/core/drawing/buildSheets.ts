@@ -1,5 +1,6 @@
 import type { StructuralModel } from '../build/types';
 import { frameStations } from '../model/grid';
+import { piecesALaMain } from '../model/retouches3d';
 import { lettreDeCoupe } from './coupeRepere';
 import type { ProjectParams } from '../model/project';
 import { sheetDebit } from './sheets/debit';
@@ -184,8 +185,9 @@ export function buildSheets(
     // Puis chaque repère de tôle en vraie forme, coté : le plan de découpe.
     sheets.push(...sheetsTolesAPlat(model, { ...sansNumero, finition: p.finition }));
   }
+  const aLaMain = piecesALaMain(p.retouches3d);
   for (const e of assemblages) {
-    sheets.push(sheetFabrication(e, { ...sansNumero, finition: p.finition }));
+    sheets.push(sheetFabrication(e, { ...sansNumero, finition: p.finition, aLaMain }));
   }
   // La gamme de chaque élément, sur sa fiche : un plan dit où, la gamme dans quel ordre.
   if (assemblages.length > 0) sheets.push(...sheetsGammes(assemblages, p.finition, p.meta));

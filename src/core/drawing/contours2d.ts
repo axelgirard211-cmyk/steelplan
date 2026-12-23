@@ -1,4 +1,5 @@
 import { joindre } from './ensemble2d';
+import { aireDe } from './geometrie2d';
 import { flattenArc } from './hatch';
 import type { EntiteDessin } from './retouches';
 import { bboxDe, type Pt } from './scene';
@@ -16,16 +17,6 @@ const FLECHE_DE_MESURE = 1e-5;
 export interface Surface {
   readonly contour: readonly Pt[];
   readonly trous: readonly (readonly Pt[])[];
-}
-
-/** Aire signée : positive dans le sens trigonométrique. */
-export function aireDe(l: readonly Pt[]): number {
-  let s = 0;
-  l.forEach((p, i) => {
-    const q = l[(i + 1) % l.length] as Pt;
-    s += p.x * q.y - q.x * p.y;
-  });
-  return s / 2;
 }
 
 export function perimetreDe(l: readonly Pt[]): number {

@@ -4,6 +4,7 @@ import type { Hole } from '../../geometry/holes';
 import { cutLengths, fibreAbscissa, memberFrame, type Member, type MemberFrame } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { dot, sub, type Vec3 } from '../../math/vec3';
+import { bordDeTole, enveloppeConvexe } from '../bord';
 import { pt, type Bbox, type DrawScene, type Layer, type Pt } from '../scene';
 import { mesurageDe, type Axial, type Interet } from './axial';
 
@@ -58,8 +59,12 @@ export function transversale(face: Face, p: { y: number; z: number }): number {
 export interface Accessoire {
   readonly repere: string;
   /** Points du contour, dans le repère de la barre. */
-  readonly points: readonly { s: number; y: number; z: number }[];
+  readonly points: readonly PointDeBarre[];
+  /** Les deux faces d'une tôle, sommet par sommet : son bord n'est pas toujours convexe. */
+  readonly faces?: readonly [readonly PointDeBarre[], readonly PointDeBarre[]];
 }
+
+type PointDeBarre = { readonly s: number; readonly y: number; readonly z: number };
 
 export interface Vue {
   readonly face: Face;
@@ -251,8 +256,8 @@ export function dessinerVue(
 
   /* --- Tôles, jarrets et pièces soudées à leur place --- */
   for (const acc of accessoires) {
-    const pts = acc.points.map((q) => P(q.s, transversale(face, q)));
-    s.polyligne(enveloppe(pts), true, 'contour');
+    const vus = (l: readonly PointDeBarre[]): Pt[] => l.map((q) => P(q.s, transversale(face, q)));
+    s.polyligne(acc.faces ? bordDeTole([vus(acc.faces[0]), vus(acc.faces[1])]) : enveloppeConvexe(vus(acc.points)), true, 'contour');
   }
   s.vue(debut, mesurageDe(ax, origine.x));
 
@@ -315,22 +320,4 @@ function traitDInterruption(s: DrawScene, a: Pt, b: Pt): void {
     false,
     'contour-fin',
   );
-}
-
-/** Enveloppe convexe (Andrew), pour tracer la silhouette d'un accessoire. */
-function enveloppe(points: readonly Pt[]): Pt[] {
-  const p = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
-  if (p.length < 3) return p;
-  const croix = (o: Pt, a: Pt, b: Pt): number => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-  const bas: Pt[] = [];
-  for (const q of p) {
-    while (bas.length >= 2 && croix(bas[bas.length - 2] as Pt, bas[bas.length - 1] as Pt, q) <= 0) bas.pop();
-    bas.push(q);
-  }
-  const haut: Pt[] = [];
-  for (const q of [...p].reverse()) {
-    while (haut.length >= 2 && croix(haut[haut.length - 2] as Pt, haut[haut.length - 1] as Pt, q) <= 0) haut.pop();
-    haut.push(q);
-  }
-  return [...bas.slice(0, -1), ...haut.slice(0, -1)];
 }

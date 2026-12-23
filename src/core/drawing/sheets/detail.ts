@@ -2,6 +2,7 @@ import { getProfile } from '../../catalog/index';
 import { listerBoulons } from '../../build/bolts';
 import { LIBELLE_TOLE, type Plate, type StructuralModel } from '../../build/types';
 import type { Member } from '../../geometry/member';
+import { auCoeur } from '../../geometry/polygone';
 import type { Pt2 } from '../../geometry/section';
 import { designationSoudure } from '../../geometry/weld';
 import { roundMm } from '../../math/tolerance';
@@ -303,7 +304,7 @@ function coeurDe(pl: Plate): Vec3 {
   const zs = pl.outline.map((q) => q.z);
   const [y0, y1, z0, z1] = [Math.min(...ys), Math.max(...ys), Math.min(...zs), Math.max(...zs)];
   const ecart = pl.kind === 'platine-pied' ? 0.35 : 0;
-  return sommetDe(pl, { y: (y0 + y1) / 2 + ((y1 - y0) / 2) * ecart, z: (z0 + z1) / 2 + ((z1 - z0) / 2) * ecart });
+  return sommetDe(pl, auCoeur(pl.outline, { y: (y0 + y1) / 2 + ((y1 - y0) / 2) * ecart, z: (z0 + z1) / 2 + ((z1 - z0) / 2) * ecart }));
 }
 
 /** Le milieu de l'âme d'un jarret. */

@@ -47,6 +47,10 @@ const ENTRE_CASES = 2;
 const SOUS_LES_VUES = 5;
 /** Au-delà du 1:10, les boulons d'une platine se confondent avec l'âme qu'elle cache. */
 const DES_COUPES = ECHELLES.filter((d) => d >= 10);
+/** Ce qui se lit encore à l'atelier : l'élément entier, une coupe. En deçà, la planche passe au format suivant. */
+const VUE_LISIBLE = 100;
+const COUPE_LISIBLE = 20;
+const FORMATS_D_ATELIER: readonly SheetFormat[] = ['A3', 'A2', 'A1'];
 
 export interface FabricationOptions {
   readonly format?: SheetFormat;
@@ -55,6 +59,8 @@ export interface FabricationOptions {
   readonly meta: CartoucheData['meta'];
   /** Traitement de surface du projet : il figure aux notes. */
   readonly finition: FinitionParams;
+  /** Pièces posées ou redessinées à la main : chacune a sa coupe. */
+  readonly aLaMain?: ReadonlySet<string>;
 }
 
 /** Une case du bas de planche : la coupe qu'elle montre, et son nom. */
@@ -68,9 +74,16 @@ interface Case {
  * libre le permet, la plus large réduite la première quand elles ne tiennent pas de front.
  *
  * ⚠ Des cases égales laissaient dix-sept millimètres à la platine de pied d'un HEA 500 :
- * elle sortait au 1:50, à côté d'un raidisseur qui n'emplissait pas la sienne.
+ * elle sortait au 1:50, à côté d'un raidisseur qui n'emplissait pas la sienne. Et la plus
+ * large réduite deux fois y tombait aussi, à côté de trois autres restées au 1:10 :
+ * chacune cède un cran avant qu'aucune n'en cède un second.
  */
-function partager(e: ElementFabrication, coupes: readonly Case[], largeur: number, hauteur: number): { largeurs: number[]; hauteur: number } {
+function partager(
+  e: ElementFabrication,
+  coupes: readonly Case[],
+  largeur: number,
+  hauteur: number,
+): { largeurs: number[]; hauteur: number; echelle: number } {
   const place = ({ c, titre }: Case, d: number): { largeur: number; hauteur: number } => {
     const k = caseDeCoupe(e, c, d, titre);
     return { largeur: k.largeur + ENTRE_CASES, hauteur: k.hauteur };
@@ -81,20 +94,42 @@ function partager(e: ElementFabrication, coupes: readonly Case[], largeur: numbe
   for (;;) {
     const places = coupes.map((c, i) => place(c, DES_COUPES[rangs[i] as number] as number));
     const reste = largeur - places.reduce((t, k) => t + k.largeur, 0);
-    const plusLarge = places.reduce((a, k, i) => (k.largeur > (places[a] as typeof k).largeur ? i : a), 0);
-    if (reste < 0 && (rangs[plusLarge] as number) < derniere) {
-      rangs[plusLarge] = (rangs[plusLarge] as number) + 1;
+    const cran = Math.min(...rangs);
+    const plusLarge = places.reduce((a, k, i) => (rangs[i] === cran && (a < 0 || k.largeur > (places[a] as typeof k).largeur) ? i : a), -1);
+    if (reste < 0 && cran < derniere) {
+      rangs[plusLarge] = cran + 1;
       continue;
     }
     return {
       largeurs: places.map((k) => (reste < 0 || places.every((x) => x.largeur <= egale) ? egale : k.largeur + reste / Math.max(coupes.length, 3))),
       hauteur: Math.min(hauteur, Math.max(...places.map((k) => k.hauteur))),
+      echelle: Math.max(...rangs.map((r) => DES_COUPES[r] as number)),
     };
   }
 }
 
+/**
+ * ⚠ L'A3 du dossier, sauf quand rien ne s'y lit : une traverse de vingt-cinq mètres y sortait
+ * au 1:200, et cinq goussets ajoutés à la main serraient leurs coupes au 1:50.
+ */
 export function sheetFabrication(e: ElementFabrication, opts: FabricationOptions): Sheet {
-  const format = opts.format ?? 'A3';
+  if (opts.format) return tracer(e, opts, opts.format).planche;
+  let retenue: Trace | null = null;
+  for (const format of FORMATS_D_ATELIER) {
+    if (retenue && retenue.reduction <= 1) break;
+    const essai = tracer(e, opts, format);
+    if (!retenue || essai.reduction < retenue.reduction) retenue = essai;
+  }
+  return (retenue as Trace).planche;
+}
+
+interface Trace {
+  readonly planche: Sheet;
+  /** De combien la vue ou la coupe la moins lisible passe la limite : 1 ou moins, tout se lit. */
+  readonly reduction: number;
+}
+
+function tracer(e: ElementFabrication, opts: FabricationOptions, format: SheetFormat): Trace {
   const m = e.membre;
   const profil = getProfile(m.profileId);
   const fenetre = fenetreDe(format);
@@ -107,7 +142,7 @@ export function sheetFabrication(e: ElementFabrication, opts: FabricationOptions
    * nécessaires au milieu ; la vue de l'about d'extrémité à DROITE, sous lui.
    * On regarde sous une extrémité pour voir sa vue de bout.
    */
-  const plan = planDeVues(e);
+  const plan = planDeVues(e, opts.aLaMain);
   const cases: Case[] = [
     ...(plan.gauche
       ? [{ c: plan.gauche, titre: `VUE ${plan.gauche.lettre} — ${plan.deuxBouts ? 'aux deux abouts' : 'about d’origine'}` }]
@@ -121,15 +156,15 @@ export function sheetFabrication(e: ElementFabrication, opts: FabricationOptions
    * 1:50, quatorze boulons sur deux centimètres, sous cinq centimètres de blanc.
    */
   const auMoins = cases.length > 0 ? Math.min(BAS_DE_PLANCHE, fenetre.max.y - fenetre.min.y - HAUTEUR_VUES - 4) : 0;
-  const { echelle, raccourci } = dessinerVuesAssemblage(
-    s,
-    e,
-    { min: pt(fenetre.min.x, fenetre.min.y + auMoins + 4), max: pt(droite, fenetre.max.y) },
-    plan,
-  );
+  // Une feuille plus grande laisse voir plus de pièces, pas un poteau au 1:2 : les vues gardent la hauteur d'un A3.
+  const a3 = fenetreDe('A3');
+  const basDesVues = Math.max(fenetre.min.y + auMoins + 4, fenetre.max.y - (a3.max.y - a3.min.y));
+  const { echelle, raccourci } = dessinerVuesAssemblage(s, e, { min: pt(fenetre.min.x, basDesVues), max: pt(droite, fenetre.max.y) }, plan);
+  let desCoupes = 1;
   if (cases.length > 0) {
     const libre = emprise(s.entities).min.y - fenetre.min.y - SOUS_LES_VUES - HORS_DES_CASES;
-    const { largeurs, hauteur } = partager(e, cases, droite - fenetre.min.x, libre);
+    const { largeurs, hauteur, echelle: laPlusPetite } = partager(e, cases, droite - fenetre.min.x, libre);
+    desCoupes = laPlusPetite;
     const hBas = Math.max(auMoins, hauteur + HORS_DES_CASES);
     s.texte(pt(fenetre.min.x, fenetre.min.y + hBas - 2.4), `VUES DE BOUT ET COUPES — cotes depuis ${ligneDeTrace(profil).nom}`, {
       hauteur: 2.4,
@@ -164,11 +199,7 @@ export function sheetFabrication(e: ElementFabrication, opts: FabricationOptions
   dessinerCadre(s, format, { meta: opts.meta, titre, echelle, page: opts.page, total: opts.total });
 
   return {
-    id: `fabrication-${e.repere}`,
-    kind: 'fabrication',
-    titre: `Assemblage ${e.repere}`,
-    format,
-    echelle,
-    scene: s,
+    planche: { id: `fabrication-${e.repere}`, kind: 'fabrication', titre: `Assemblage ${e.repere}`, format, echelle, scene: s },
+    reduction: Math.max(echelle / VUE_LISIBLE, desCoupes / COUPE_LISIBLE),
   };
 }

@@ -2,6 +2,7 @@ import { getProfile } from '../../catalog/index';
 import { contourJarret } from '../../build/jarret';
 import { plateFrame } from '../../build/connections/geom';
 import { cutLengths, fibreAbscissa, memberFrame, sectionPointAt, type Member } from '../../geometry/member';
+import { auCoeur } from '../../geometry/polygone';
 import { add, dot, scale } from '../../math/vec3';
 import { contourDeTrou } from '../../geometry/holes';
 import { ligneDeTrace } from '../../model/trusquinage';
@@ -54,13 +55,15 @@ interface AccessoireRepere extends Accessoire {
   readonly sCote: number | null;
   /** Identifiant de la pièce, pour retrouver son cordon. */
   readonly id: string;
+  /** Où sa bulle de repère la désigne : un point de son métal. */
+  readonly coeur: { readonly s: number; readonly y: number; readonly z: number };
 }
 
 export function dessinerVuesAssemblage(
   s: DrawScene,
   e: ElementFabrication,
   zone: Bbox,
-  plan: PlanDeVues = { gauche: null, deuxBouts: false, droite: null, dessus: false, coupes: [] },
+  plan: PlanDeVues = { gauche: null, deuxBouts: false, droite: null, dessus: false, coupes: [], enTravers: new Set() },
 ): { echelle: number; raccourci: (s: number) => number } {
   const coupes = plan.coupes;
   const m = e.membre;
@@ -153,20 +156,20 @@ export function dessinerVuesAssemblage(
     // Lettres des coupes et des vues : écrites en dernier, là où rien ne passe.
     const lettres: Essais[] = [];
 
-    if (face === 'v') {
-      // Les tôles vues de face montrent leurs perçages, à leur place.
-      for (const pl of e.toles) {
-        const n = plateFrame(pl).n;
-        if (Math.abs(dot(n, f.ay)) < 0.9) continue;
-        for (const h of pl.holes) {
-          const vers = (q: { y: number; z: number }) => {
-            const p = dansLaBarre(f, m.start, add(pl.origin, add(scale(pl.u, q.y), scale(pl.v, q.z))));
-            return v.P(p.s, p.z);
-          };
-          if (h.oblong) s.polyligne(contourDeTrou(h, 16).map(vers), true, 'contour');
-          else s.trou(vers(h.at), (h.d / 2) * k, 0.4);
-        }
+    // Les tôles vues de face montrent leurs perçages, à leur place.
+    for (const pl of e.toles) {
+      if (Math.abs(dot(plateFrame(pl).n, face === 'v' ? f.ay : f.az)) < 0.9) continue;
+      for (const h of pl.holes) {
+        const vers = (q: { y: number; z: number }) => {
+          const p = dansLaBarre(f, m.start, add(pl.origin, add(scale(pl.u, q.y), scale(pl.v, q.z))));
+          return v.P(p.s, transversale(face, p));
+        };
+        if (h.oblong) s.polyligne(contourDeTrou(h, 16).map(vers), true, 'contour');
+        else s.trou(vers(h.at), (h.d / 2) * k, 0.4);
       }
+    }
+
+    if (face === 'v') {
       /*
        * Plat engagé dans un tube : ce que l'assembleur règle avant de pointer —
        * la saillie hors de l'about, les trous, la longueur engagée dans la fente.
@@ -208,19 +211,19 @@ export function dessinerVuesAssemblage(
     }
 
     // Cotes cumulées d'implantation, depuis l'about d'origine.
-    const points = aCoter(face).map((a): CoteCumulee => ({ s: a.sCote as number, vise: v.P(a.sCote as number, transversale(face, centre(a))) }));
+    const points = aCoter(face).map((a): CoteCumulee => ({ s: a.sCote as number, vise: pt(v.P(a.sCote as number, 0).x, yBas) }));
     const zero = pointe(v, 'start', -1);
     const bas = cotesCumulees(
       s,
       { s: sOrigine, x: zero.x, depuis: zero.y },
-      points.map((p) => ({ ...p, vise: pt(p.vise.x, yBas) })),
+      points,
       yBas - sousLaVue(face),
       -1,
     );
     if (face === 'o') {
       /*
        * Position EN TRAVERS, depuis la ligne de trace, de chaque repère qui se voit
-       * d'en haut : une fois par repère, à côté de sa première occurrence.
+       * d'en haut : une fois par repère et par place, à côté de sa première occurrence.
        */
       const t0 = transversale(face, ligneDeTrace(getProfile(m.profileId)));
       s.ligne(v.P(sOrigine, t0), v.P(sFin, t0), 'axe');
@@ -228,11 +231,13 @@ export function dessinerVuesAssemblage(
       // Les platines d'about ont leur vue de bout : on ne les recote pas ici.
       const deBout = new Set([plan.gauche?.repere, plan.droite?.repere].filter((x): x is string => !!x));
       for (const a of accessoires) {
-        if (vus.has(a.repere) || deBout.has(a.repere)) continue;
+        if (deBout.has(a.repere)) continue;
         const tt = a.points.map((q) => transversale(face, q));
-        if (!tt.some((t) => Math.abs(t) > enc.yMax + 1)) continue;
-        vus.add(a.repere);
+        if (!plan.enTravers.has(a.id) && !tt.some((t) => Math.abs(t) > enc.yMax + 1)) continue;
         const valeurs = [...new Set([Math.min(...tt), Math.max(...tt)].map((t) => aTracer(t - t0)))];
+        const place = [a.repere, ...valeurs.map(Math.abs).sort((p, q) => p - q)].join('|');
+        if (vus.has(place)) continue;
+        vus.add(place);
         const [sG, sD] = [Math.min(...a.points.map((q) => q.s)), Math.max(...a.points.map((q) => q.s))];
         const echelleA = (bord: number, cote: 1 | -1, ecart: number) => (b: DrawScene): void =>
           ordonnees(b, valeurs, (t) => v.P(bord, t0 + t), v.P(bord, t0), v.P(bord, 0).x + cote * ecart, 'v', cote);
@@ -314,7 +319,7 @@ function bullesDeRepere(
   xMax: number,
 ): void {
   const parRepere = new Map<string, Pt>();
-  for (const a of accessoires) if (!parRepere.has(a.repere)) parRepere.set(a.repere, versPapier(centre(a)));
+  for (const a of accessoires) if (!parRepere.has(a.repere)) parRepere.set(a.repere, versPapier(a.coeur));
   const tries = [...parRepere.entries()].sort((p, q) => p[1].x - q[1].x);
   const pas = 2 * Math.max(0, ...tries.map(([repere]) => rayonDeBulle(repere))) + 1;
   let xLibre = -Infinity;
@@ -335,13 +340,9 @@ function accessoiresT(acc: readonly Accessoire[], face: Face): number[] {
   return acc.flatMap((a) => a.points.map((q) => transversale(face, q)));
 }
 
-function centre(a: Accessoire): { s: number; y: number; z: number } {
-  const n = a.points.length || 1;
-  return {
-    s: a.points.reduce((t, q) => t + q.s, 0) / n,
-    y: a.points.reduce((t, q) => t + q.y, 0) / n,
-    z: a.points.reduce((t, q) => t + q.z, 0) / n,
-  };
+function centre(points: Accessoire['points']): AccessoireRepere['coeur'] {
+  const moyenne = (v: (q: Accessoire['points'][number]) => number): number => points.reduce((t, q) => t + v(q), 0) / Math.max(1, points.length);
+  return { s: moyenne((q) => q.s), y: moyenne((q) => q.y), z: moyenne((q) => q.z) };
 }
 
 /** Tôles, jarrets et pièces soudées, exprimés dans le repère de la barre. */
@@ -355,12 +356,22 @@ function accessoiresDe(e: ElementFabrication): AccessoireRepere[] {
     const { n } = plateFrame(pl);
     const c = contourDansBarre(pl, f, m.start);
     const d = dansLaBarre(f, { x: 0, y: 0, z: 0 }, scale(n, pl.thickness / 2));
-    const points = c.flatMap((q) => [
-      { s: q.s + d.s, y: q.y + d.y, z: q.z + d.z },
-      { s: q.s - d.s, y: q.y - d.y, z: q.z - d.z },
-    ]);
+    const face = (k: 1 | -1): Accessoire['points'] => c.map((q) => ({ s: q.s + k * d.s, y: q.y + k * d.y, z: q.z + k * d.z }));
+    const faces = [face(1), face(-1)] as const;
+    const sommets = pl.outline.length;
+    const milieu = auCoeur(pl.outline, {
+      y: pl.outline.reduce((t, q) => t + q.y, 0) / sommets,
+      z: pl.outline.reduce((t, q) => t + q.z, 0) / sommets,
+    });
     const im = implant.get(pl.id);
-    out.push({ id: pl.id, repere: pl.mark, points, sCote: im && im.about === null ? im.s : null });
+    out.push({
+      id: pl.id,
+      repere: pl.mark,
+      points: faces.flat(),
+      faces,
+      coeur: dansLaBarre(f, m.start, add(pl.origin, add(scale(pl.u, milieu.y), scale(pl.v, milieu.z)))),
+      sCote: im && im.about === null ? im.s : null,
+    });
   }
 
   for (const j of e.jarrets) {
@@ -371,7 +382,7 @@ function accessoiresDe(e: ElementFabrication): AccessoireRepere[] {
       dansLaBarre(f, m.start, add(q, scale(f.ay, -b))),
     ]);
     // On cote la POINTE du jarret : sa racine est contre la platine d'about.
-    out.push({ id: j.id, repere: j.mark, points, sCote: dansLaBarre(f, m.start, c.pointe).s });
+    out.push({ id: j.id, repere: j.mark, points, coeur: centre(points), sCote: dansLaBarre(f, m.start, c.pointe).s });
   }
 
   for (const x of e.pieces) out.push(pieceSoudee(m, x));
@@ -394,5 +405,5 @@ function pieceSoudee(m: Member, x: Member): AccessoireRepere {
   // Implantation à l'AXE de la pièce soudée : c'est l'axe de la panne qu'elle
   // reçoit, la cote que le monteur retrouvera sur le plan de repérage.
   const milieu = dansLaBarre(fm, m.start, scale(add(x.start, x.end), 0.5));
-  return { id: x.id, repere: x.mark, points, sCote: milieu.s };
+  return { id: x.id, repere: x.mark, points, coeur: centre(points), sCote: milieu.s };
 }

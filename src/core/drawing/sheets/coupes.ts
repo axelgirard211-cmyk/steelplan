@@ -8,7 +8,9 @@ import { add, dot, scale } from '../../math/vec3';
 import { ligneDeTrace } from '../../model/trusquinage';
 import { aTracer, nombreDeTrace } from '../barre/trace';
 import { dansLaBarre } from '../barre/vue';
+import { bordDeTole, enveloppeConvexe } from '../bord';
 import { etaler } from '../encombrement';
+import { aireDe } from '../geometrie2d';
 import { largeurTexte } from '../metriques';
 import { ECHELLES } from '../scale';
 import { bboxDe, pt, type Bbox, type DrawScene, type Pt } from '../scene';
@@ -44,6 +46,8 @@ export interface Coupe {
   readonly idem: readonly string[];
   /** Première occurrence : c'est elle qui est dessinée. */
   readonly objet: { readonly kind: 'tole'; readonly pl: Plate } | { readonly kind: 'piece'; readonly m: Member };
+  /** Identifiants de toutes ses occurrences. */
+  readonly ids: readonly string[];
   /**
    * Autres pièces du même repère, au MÊME endroit de la barre : la seconde tôle
    * d'une paire de raidisseurs, de l'autre côté de l'âme. ⚠ La coupe n'en
@@ -81,6 +85,20 @@ function coins(e: ElementFabrication, o: Coupe['objet']): PointBarre[] {
   );
 }
 
+const idDe = (o: Coupe['objet']): string => (o.kind === 'tole' ? o.pl.id : o.m.id);
+
+/**
+ * Où une pièce se pose en travers de la barre, à une symétrie près : la seconde d'une
+ * paire de raidisseurs se pose comme la première.
+ */
+function poseEnTravers(e: ElementFabrication, o: Coupe['objet']): number[] {
+  const c = coins(e, o);
+  return (['y', 'z'] as const).flatMap((axe) => {
+    const l = c.map((q) => q[axe]);
+    return [Math.max(...l.map(Math.abs)), Math.max(...l) - Math.min(...l)];
+  });
+}
+
 /** Abscisse moyenne d'un objet le long de la barre. */
 function abscisse(e: ElementFabrication, o: Coupe['objet']): number {
   const c = coins(e, o);
@@ -94,20 +112,22 @@ export function coupesDe(e: ElementFabrication): Coupe[] {
   const axe = { y: 0, z: 0 };
   const s0 = fibreAbscissa(f, m.start, m.cutStart, axe);
   const s1 = fibreAbscissa(f, m.start, m.cutEnd, axe);
-  const groupes = new Map<string, { objets: Coupe['objet'][] }>();
-  for (const pl of e.toles) {
-    const g = groupes.get(pl.mark) ?? { objets: [] };
-    g.objets.push({ kind: 'tole', pl });
-    groupes.set(pl.mark, g);
+  /*
+   * Une coupe vaut pour les pièces d'un même repère posées pareil. ⚠ Deux fois la même
+   * équerre, l'une contre la semelle, l'autre en travers de l'âme : la coupe ne montrait
+   * que la première.
+   */
+  const groupes: { repere: string; pose: readonly number[]; objets: Coupe['objet'][] }[] = [];
+  for (const o of [...e.toles.map((pl) => ({ kind: 'tole' as const, pl })), ...e.pieces.map((x) => ({ kind: 'piece' as const, m: x }))]) {
+    const repere = o.kind === 'tole' ? o.pl.mark : o.m.mark;
+    const pose = poseEnTravers(e, o);
+    const g = groupes.find((x) => x.repere === repere && x.pose.every((v, i) => Math.abs(v - (pose[i] as number)) < 1));
+    if (g) g.objets.push(o);
+    else groupes.push({ repere, pose, objets: [o] });
   }
-  for (const x of e.pieces) {
-    const g = groupes.get(x.mark) ?? { objets: [] };
-    g.objets.push({ kind: 'piece', m: x });
-    groupes.set(x.mark, g);
-  }
-  const brutes = [...groupes.entries()].map(([repere, g]) => {
-    const premier = g.objets[0] as Coupe['objet'];
-    const abscisses = g.objets.map((o) => abscisse(e, o)).sort((a, b) => a - b);
+  const brutes = groupes.map(({ repere, objets }) => {
+    const premier = objets[0] as Coupe['objet'];
+    const abscisses = objets.map((o) => abscisse(e, o)).sort((a, b) => a - b);
     const ici = abscisse(e, premier);
     const perpendiculaire = premier.kind === 'tole' && Math.abs(dot(plateFrame(premier.pl).n, f.ax)) > 0.9;
     const auBout = (abscisses[0] as number) > (s0 + s1) / 2;
@@ -115,7 +135,8 @@ export function coupesDe(e: ElementFabrication): Coupe[] {
       repere,
       idem: [] as string[],
       objet: premier,
-      jumelles: g.objets.slice(1).filter((o) => Math.abs(abscisse(e, o) - ici) < 1),
+      ids: objets.map(idDe),
+      jumelles: objets.slice(1).filter((o) => Math.abs(abscisse(e, o) - ici) < 1),
       abscisses,
       mode: perpendiculaire ? ('vue' as const) : ('coupe' as const),
       // Une platine se regarde depuis l'extérieur de son about.
@@ -139,7 +160,8 @@ export function coupesDe(e: ElementFabrication): Coupe[] {
  *  - ce qui dépasse du profil se voit et se cote sur la VUE DE DESSUS ;
  *  - il ne reste en COUPE que ce qu'aucune de ces vues ne montre — une équerre
  *    entre les semelles, un gousset sous la traverse —, et UNE coupe par type
- *    de pièce : les autres du même type se posent pareil.
+ *    de pièce : les autres du même type se posent pareil. Ce que la main a posé
+ *    ou redessiné, lui, a la sienne.
  */
 export interface PlanDeVues {
   readonly gauche: Coupe | null;
@@ -148,9 +170,11 @@ export interface PlanDeVues {
   readonly droite: Coupe | null;
   readonly dessus: boolean;
   readonly coupes: readonly Coupe[];
+  /** Pièces posées à la main que seule la vue de dessus montre : leur place en travers s'y cote. */
+  readonly enTravers: ReadonlySet<string>;
 }
 
-export function planDeVues(e: ElementFabrication): PlanDeVues {
+export function planDeVues(e: ElementFabrication, aLaMain: ReadonlySet<string> = new Set()): PlanDeVues {
   const toutes = coupesDe(e);
   const enc = sectionOutline(getProfile(e.membre.profileId), 4).outer;
   const yMax = Math.max(...enc.map((q) => Math.abs(q.y)));
@@ -182,13 +206,18 @@ export function planDeVues(e: ElementFabrication): PlanDeVues {
   // ⚠ Un plat de tube se voit d'en haut, mais pas COMMENT il traverse le tube
   // fendu : celui-là garde sa coupe.
   const visibleDuDessus = (c: Coupe): boolean =>
-    !(c.objet.kind === 'tole' && c.objet.pl.kind === 'plat-tube') &&
+    !(c.objet.kind === 'tole' && (c.objet.pl.kind === 'plat-tube' || (c.mode === 'vue' && !dEquerre(e, c.objet.pl, 'x')))) &&
     coins(e, c.objet).some((q) => Math.abs(q.y) > yMax + 1 || q.z > zMax - 1);
-  const dessus = restantes.some(visibleDuDessus);
+  // Une tôle à plat, découpée autrement qu'en rectangle, n'a sa forme que vue du dessus.
+  const aPlat = (c: Coupe): boolean =>
+    c.objet.kind === 'tole' && Math.abs(dot(plateFrame(c.objet.pl).n, f.az)) > 0.9 && !dEquerre(e, c.objet.pl, 'z');
+  const dessus = restantes.some((c) => visibleDuDessus(c) || aPlat(c));
+  const enTravers = new Set(restantes.filter(visibleDuDessus).flatMap((c) => c.ids.filter((id) => aLaMain.has(id))));
   // Une coupe par TYPE de pièce cachée ; la première rencontrée vaut pour les autres.
   const parType = new Map<string, Coupe>();
   for (const c of restantes.filter((x) => !visibleDuDessus(x))) {
-    const type = c.objet.kind === 'tole' ? `tole:${c.objet.pl.kind}:${c.mode}` : `piece:${c.objet.m.role}`;
+    const famille = c.objet.kind === 'tole' ? `tole:${c.objet.pl.kind}:${c.mode}` : `piece:${c.objet.m.role}`;
+    const type = c.ids.some((id) => aLaMain.has(id)) ? `${famille}:${idDe(c.objet)}` : famille;
     const deja = parType.get(type);
     if (!deja) parType.set(type, { ...c, abscisses: [c.abscisses[0] as number], idem: [] });
     else parType.set(type, { ...deja, idem: [...deja.idem, c.repere] });
@@ -199,7 +228,7 @@ export function planDeVues(e: ElementFabrication): PlanDeVues {
   const g = gauche ? { ...gauche, lettre: lettre() } : null;
   const coupes = [...parType.values()].map((c) => ({ ...c, lettre: lettre() }));
   const d = droite ? { ...droite, lettre: lettre() } : null;
-  return { gauche: g, droite: d, deuxBouts, dessus, coupes };
+  return { gauche: g, droite: d, deuxBouts, dessus, coupes, enTravers };
 }
 
 /** Titre d'une coupe, tel qu'il s'écrit sous elle et se cherche sur la vue de face. */
@@ -235,9 +264,24 @@ function silhouettes(e: ElementFabrication, c: Coupe): { profilPts: Pt[]; paire:
   const profilPts = sectionOutline(getProfile(e.membre.profileId), 8).outer.map((q) => vu(q.y, q.z));
   // La pièce désignée est celle de DROITE : la bulle et les soudures y sont.
   const paire = [c.objet, ...c.jumelles]
-    .map((o) => ({ o, pts: enveloppe(coins(e, o).map((q) => vu(q.y, q.z))) }))
+    .map((o) => ({ o, pts: bord(o, coins(e, o).map((q) => vu(q.y, q.z))) }))
     .sort((a, b) => milieuX(b.pts) - milieuX(a.pts));
   return { profilPts, paire, ...bboxDe([profilPts, ...paire.map((x) => x.pts)].flat()) };
+}
+
+/** Le bord d'une pièce projetée : `coins` donne les sommets d'une tôle face après face. */
+function bord(o: Coupe['objet'], coins: readonly Pt[]): Pt[] {
+  if (o.kind !== 'tole') return enveloppeConvexe(coins);
+  return bordDeTole([coins.filter((_, i) => i % 2 === 0), coins.filter((_, i) => i % 2 === 1)]);
+}
+
+/** Une tôle vue de face est-elle un rectangle d'équerre avec la barre ? Deux vues par la tranche en disent alors toute la forme. */
+function dEquerre(e: ElementFabrication, pl: Plate, vueSelon: 'x' | 'z'): boolean {
+  const pts = coins(e, { kind: 'tole', pl })
+    .filter((_, i) => i % 2 === 0)
+    .map((q) => (vueSelon === 'x' ? pt(q.y, q.z) : pt(q.s, q.y)));
+  const { min, max } = bboxDe(pts);
+  return Math.abs(aireDe(pts)) > 0.995 * (max.x - min.x) * (max.y - min.y);
 }
 
 /** Ce qui s'écrit au-dessus d'une coupe : son nom, les repères qu'elle montre, son échelle. */
@@ -459,22 +503,3 @@ export function ordonnees(
 }
 
 const milieuX = (pts: readonly { x: number }[]): number => pts.reduce((t, q) => t + q.x, 0) / Math.max(1, pts.length);
-
-/** Enveloppe convexe, sens trigonométrique. */
-function enveloppe(points: readonly { x: number; y: number }[]): { x: number; y: number }[] {
-  const p = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
-  if (p.length < 3) return p;
-  const croix = (o: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }): number =>
-    (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-  const bas: { x: number; y: number }[] = [];
-  for (const q of p) {
-    while (bas.length >= 2 && croix(bas[bas.length - 2]!, bas[bas.length - 1]!, q) <= 0) bas.pop();
-    bas.push(q);
-  }
-  const haut: { x: number; y: number }[] = [];
-  for (const q of [...p].reverse()) {
-    while (haut.length >= 2 && croix(haut[haut.length - 2]!, haut[haut.length - 1]!, q) <= 0) haut.pop();
-    haut.push(q);
-  }
-  return [...bas.slice(0, -1), ...haut.slice(0, -1)];
-}

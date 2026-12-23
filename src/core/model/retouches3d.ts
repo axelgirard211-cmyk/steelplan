@@ -224,6 +224,10 @@ export const PREFIXE = { barre: 'LIBRE-', tole: 'TOLE-', jarret: 'JARRET-', soud
 export const estAjoutee = (id: string): boolean => AJOUTEE.test(id);
 const AJOUTEE = new RegExp(`^(?:${Object.values(PREFIXE).join('|')})[^-]*$`);
 
+/** Barres et tôles que la main a posées, déplacées ou redessinées : rien ne dit qu'elles ressemblent aux autres de leur type. */
+export const piecesALaMain = (r: Retouches3d): ReadonlySet<string> =>
+  new Set([...Object.keys(r.barres), ...Object.keys(r.toles), ...Object.keys(r.trousDeTole), ...r.tolesLibres.map((t) => PREFIXE.tole + t.id)]);
+
 /** Ajoutée, ou posée par le générateur sur une pièce ajoutée. */
 export const tientAUneAjoutee = (id: string): boolean => Object.values(PREFIXE).some((p) => id.startsWith(p));
 
