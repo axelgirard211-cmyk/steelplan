@@ -1,4 +1,5 @@
 import type { BracingShape } from '../../core/model/bracing';
+import { traveesDePalee } from '../../core/build/palees';
 import { bracedBays } from '../../core/model/bracing';
 import { useProjectStore } from '../../state/store';
 import {
@@ -58,7 +59,9 @@ function Jeu({ titre, cle }: { titre: string; cle: 'roof' | 'wall' | 'gable' }):
   const edit = useProjectStore((s) => s.edit);
   const set = project.bracing[cle];
   const nBays = project.grid.nBays;
-  const retenues = bracedBays(set, nBays);
+  // Les palées automatiques s'écartent des portails ; sur une saisie fausse, on ne cherche pas où.
+  const fausse = useProjectStore((s) => s.issues.some((i) => i.level === 'erreur'));
+  const retenues = cle === 'wall' && !fausse ? traveesDePalee(project) : bracedBays(set, nBays);
 
   return (
     <>
@@ -100,7 +103,7 @@ function Jeu({ titre, cle }: { titre: string; cle: 'roof' | 'wall' | 'gable' }):
                       // Un jeu au placement automatique devient explicite dès la
                       // première case cochée : on part de ce qui est AFFICHÉ,
                       // sans quoi le premier clic effacerait tout le reste.
-                      const base = new Set(bracedBays(project.bracing[cle], nBays));
+                      const base = new Set(retenues);
                       if (base.has(i)) base.delete(i);
                       else base.add(i);
                       d.bracing[cle].bays = [...base].sort((x, y) => x - y);

@@ -61,7 +61,7 @@ const ENTREES: readonly Entree[] = [
   { cle: 'Palées de stabilité', texte: 'Contreventement vertical des long-pans : il descend aux fondations les efforts longitudinaux : vent sur les pignons et stabilité d’ensemble.' },
   { cle: 'Pignon', fiche: 'Contreventements', texte: 'Contreventement dans le plan du pignon, entre potelets ou poteaux d’angle.' },
   { cle: 'disposition', fiche: 'Contreventements', texte: 'Croix de Saint-André (deux diagonales tendues), diagonale seule, ou K quand une ouverture doit rester libre.' },
-  { cle: 'travées', fiche: 'Contreventements', texte: 'Travées contreventées. Sans choix, la première et la dernière ; sur un bâtiment long, une palée centrale laisse la dilatation se faire vers les pignons.' },
+  { cle: 'travées', fiche: 'Contreventements', texte: 'Travées contreventées. Sans choix, la première et la dernière ; une palée de long pan laisse sa travée à un portail et prend la plus proche. Sur un bâtiment long, une palée centrale laisse la dilatation se faire vers les pignons.' },
   // Assemblages
   { cle: 'épaisseur', fiche: 'Assemblages', texte: 'Épaisseur de la tôle. Une platine d’about trop mince plie avant que les boulons ne travaillent (effet de levier). Un raidisseur se prend au moins aussi épais que la semelle qui lui fait face.' },
   { cle: 'en tête', fiche: 'Assemblages', texte: 'Deux plats soudés entre les semelles du poteau, de part et d’autre de l’âme, face à la semelle haute de la traverse. Sans eux, c’est souvent l’âme ou la semelle du poteau qui limite le genou, surtout sous le vent qui soulève la toiture.' },

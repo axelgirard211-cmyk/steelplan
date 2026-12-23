@@ -21,6 +21,7 @@ import { buildTruss } from './buildTruss';
 import { compterBoulons as compter } from './bolts';
 import { haunchMassKg, haunchPaintM2 } from './jarret';
 import { assignAssemblyMarks, assignHaunchMarks, assignMarks, assignPlateMarks } from './marks';
+import { avecPaleesPosees } from './palees';
 import type { Haunch, ModelStats, Plate, RoleStat, StructuralModel } from './types';
 
 /**
@@ -39,7 +40,7 @@ export function buildProject(p: ProjectParams): StructuralModel {
   const { members: traverses, haunches: jarrets } = buildSolidRafters(p);
   const fermes = buildTruss(p);
   const secondaire = buildSecondary(p);
-  const contreventements = buildBracing(p, [...poteaux, ...traverses, ...fermes, ...secondaire.members]);
+  const contreventements = buildBracing(avecPaleesPosees(p), [...poteaux, ...traverses, ...fermes, ...secondaire.members]);
   const libres = buildFreeMembers(p);
 
   const brutes = [

@@ -1,12 +1,12 @@
 import { decimal } from '../math/nombre';
 import { getProfile } from '../catalog/index';
 import { tetesDePalee } from '../build/buildBracing';
+import { traveesDePalee } from '../build/palees';
 import { entraxePotelets } from '../build/secondaire/facades';
 import type { StructuralModel } from '../build/types';
 import type { SteelGradeId } from '../catalog/types';
 import { ponderer, surDeuxAppuis, uniforme } from '../analysis/poutre';
 import { cutLengths, type Member, type MemberRole } from '../geometry/member';
-import { bracedBays } from '../model/bracing';
 import { leftSlopeRad, ridgeHeight, rightSlopeRad } from '../model/grid';
 import { coefficientsToiture, CPI_NEGATIF } from '../climat/vent';
 import { rad2deg } from '../math/tolerance';
@@ -414,7 +414,7 @@ function ventParPalee(p: ProjectParams, q: ActionIntensities): number {
       (p.grid.span * (ridgeHeight(p.grid) - p.grid.eaveHeight)) / 2) /
     1e6; // m²
   const force = q.wMur * airePignon * 1000; // N
-  const nPalees = Math.max(1, bracedBays(p.bracing.wall, p.grid.nBays).length);
+  const nPalees = Math.max(1, traveesDePalee(p).length);
   return force / 2 / (2 * nPalees);
 }
 
@@ -429,7 +429,7 @@ export function reactionsDePalees(p: ProjectParams, q: ActionIntensities): React
   const h = ventParPalee(p, q) / 1000;
   if (h <= 0) return [];
   const tetes = tetesDePalee(p);
-  return bracedBays(p.bracing.wall, p.grid.nBays).flatMap((t) =>
+  return traveesDePalee(p).flatMap((t) =>
     (['A', 'B'] as const).map((file, k) => ({
       pieds: [`${file}${t + 1}`, `${file}${t + 2}`] as const,
       h,
