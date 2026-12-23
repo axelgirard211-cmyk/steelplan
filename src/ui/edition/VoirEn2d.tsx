@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { planchesDeLaPiece } from '../../core/drawing/planchesDeLaPiece';
 import { useNavigation } from '../../state/navigation';
-import { useDossier } from '../useDossier';
+import { suivre } from '../suivi';
 import '../theme/edition.css';
 
 /**
@@ -13,11 +13,14 @@ import '../theme/edition.css';
 
 const VISIBLES = 6;
 
+/** Après les taux de travail, qui passent par le même fil et que l'on attend davantage. */
+const usePlanches = suivre('planches', 600);
+
 export function VoirEn2d({ debit, assemblage }: { debit: string; assemblage: string }): JSX.Element | null {
-  const { dossier, index } = useDossier();
+  const { valeur, aJour } = usePlanches(true);
   const voirEn2d = useNavigation((s) => s.voirEn2d);
   const [tout, setTout] = useState(false);
-  const planches = useMemo(() => planchesDeLaPiece(dossier, index, { debit, assemblage }), [dossier, index, debit, assemblage]);
+  const planches = useMemo(() => (valeur ? planchesDeLaPiece(valeur, { debit, assemblage }) : []), [valeur, debit, assemblage]);
 
   if (debit === '' && assemblage === '') return null;
   const affichees = tout ? planches : planches.slice(0, VISIBLES);
@@ -26,7 +29,7 @@ export function VoirEn2d({ debit, assemblage }: { debit: string; assemblage: str
       <h3 style={{ marginTop: 14 }}>Voir en 2D</h3>
       {planches.length === 0 ? (
         <p className="note" style={{ margin: 0 }}>
-          Cette pièce ne figure encore sur aucune planche.
+          {aJour ? 'Cette pièce ne figure encore sur aucune planche.' : 'Recherche de ses planches…'}
         </p>
       ) : (
         <ul className="liste-planches">

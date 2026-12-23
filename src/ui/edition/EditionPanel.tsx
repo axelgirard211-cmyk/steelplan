@@ -22,9 +22,8 @@ export function EditionPanel(): JSX.Element {
   const mode = useNavigation((s) => s.modeEdition);
   const setMode = useNavigation((s) => s.choisirModeEdition);
   const [pleinEcran, setPleinEcran] = useState(false);
-  const { dossier, retouches } = useDossier();
-  const [plancheId, setPlancheId] = useState<string>(() => dossier[0]?.id ?? '');
-  const planche: Sheet | undefined = dossier.find((s) => s.id === plancheId) ?? dossier[0];
+  /** Vide tant qu'aucune n'est choisie : ce sera la première de la liasse. */
+  const [plancheId, setPlancheId] = useState('');
   const [fondClair, setFondClair] = useState(true);
   /*
    * Une pièce choisie en 3D demande sa planche : on passe en 2D, sur cette
@@ -38,12 +37,6 @@ export function EditionPanel(): JSX.Element {
     setPlancheId(demande.planche);
     setCible({ reperes: demande.reperes, n: demande.n });
   }, [demande]);
-
-  const groupes = useMemo(() => {
-    const m = new Map<SheetKind, Sheet[]>();
-    for (const s of dossier) m.set(s.kind, [...(m.get(s.kind) ?? []), s]);
-    return [...m.entries()];
-  }, [dossier]);
 
   useEffect(() => {
     const suivre = (): void => setPleinEcran(document.fullscreenElement === page.current);
@@ -72,29 +65,15 @@ export function EditionPanel(): JSX.Element {
             Plans 2D
           </button>
         </div>
-        {mode === '2d' && planche && (
+        {mode === '2d' && (
           <>
-            <label className="etiquette">
-              Planche
-              <select
-                value={planche.id}
-                onChange={(e) => {
-                  setPlancheId(e.target.value);
-                  setCible(null);
-                }}
-              >
-                {groupes.map(([kind, l]) => (
-                  <optgroup key={kind} label={LIBELLES[kind]}>
-                    {l.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.titre}
-                        {retouches.has(s.id) ? ' ✎' : ''}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            </label>
+            <ChoixDeLaPlanche
+              id={plancheId}
+              choisir={(id) => {
+                setPlancheId(id);
+                setCible(null);
+              }}
+            />
             <label className="etiquette">
               <input type="checkbox" checked={fondClair} onChange={(e) => setFondClair(e.target.checked)} /> Fond papier
             </label>
@@ -111,15 +90,52 @@ export function EditionPanel(): JSX.Element {
         <div className="edition-mode dao-poste" hidden={mode !== '3d'}>
           <Edition3d actif={mode === '3d'} />
         </div>
-        {mode === '2d' &&
-          (planche ? (
-            <div className="edition-mode dao-poste">
-              <Editeur sheet={planche} fondClair={fondClair} cible={cible} />
-            </div>
-          ) : (
-            <p className="note">Aucune planche dans le dossier.</p>
-          ))}
+        {mode === '2d' && <PlancheEnCours id={plancheId} fondClair={fondClair} cible={cible} />}
       </div>
     </section>
+  );
+}
+
+/*
+ * ⚠ La liasse n'est tirée que par ces deux-là, qui n'existent qu'en 2D : demandée par la
+ * page, elle l'était à chaque retouche du modèle, sans que personne la regarde.
+ */
+const laPlanche = (dossier: readonly Sheet[], id: string): Sheet | undefined => dossier.find((s) => s.id === id) ?? dossier[0];
+
+function ChoixDeLaPlanche({ id, choisir }: { id: string; choisir: (id: string) => void }): JSX.Element | null {
+  const { dossier, retouches } = useDossier();
+  const planche = laPlanche(dossier, id);
+  const groupes = useMemo(() => {
+    const m = new Map<SheetKind, Sheet[]>();
+    for (const s of dossier) m.set(s.kind, [...(m.get(s.kind) ?? []), s]);
+    return [...m.entries()];
+  }, [dossier]);
+  if (!planche) return null;
+  return (
+    <label className="etiquette">
+      Planche
+      <select value={planche.id} onChange={(e) => choisir(e.target.value)}>
+        {groupes.map(([kind, l]) => (
+          <optgroup key={kind} label={LIBELLES[kind]}>
+            {l.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.titre}
+                {retouches.has(s.id) ? ' ✎' : ''}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function PlancheEnCours({ id, fondClair, cible }: { id: string; fondClair: boolean; cible: Cible | null }): JSX.Element {
+  const planche = laPlanche(useDossier().dossier, id);
+  if (!planche) return <p className="note">Aucune planche dans le dossier.</p>;
+  return (
+    <div className="edition-mode dao-poste">
+      <Editeur sheet={planche} fondClair={fondClair} cible={cible} />
+    </div>
   );
 }
