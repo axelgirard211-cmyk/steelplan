@@ -1,5 +1,6 @@
 import { decimal } from '../../math/nombre';
 import { getProfile } from '../../catalog/index';
+import { gabaritLibre, type GabaritLibre } from '../../build/gabarit';
 import type { StructuralModel } from '../../build/types';
 import { memberFrame, sectionPointAt, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
@@ -100,6 +101,10 @@ export function sheetCoupe(
   const bas = Math.min(ySol, ...bulles.map((b) => b.y0 + 5), ...cercles.map(({ c, r }) => appliquer(t, pt(c.x, c.y - r)).y + 6));
   const potelets = pignon ? dansLePlan.filter((m) => m.role === 'potelet').map((m) => m.start.y) : [];
   coterCoupe(s, t, p, { dessin, bas, potelets });
+  // Un pignon que ses potelets ou sa palée remplissent n'est pas un passage.
+  if (!dansLePlan.some((m) => m.role === 'potelet' || m.role === 'contreventement')) {
+    coterPassage(s, t, g, gabaritLibre(model, x0), cercles.map(({ c, r }) => ({ c: appliquer(t, c), r: r * t.facteur })));
+  }
 
   // Rappel des profils employés.
   const profils = p.frame.enabled
@@ -208,6 +213,38 @@ function coterCoupe(
     };
     poserAuMieux(s, [9, 11, 13, 15, 18, 22].map(ecrire));
   }
+}
+
+/** Où se posent les cotes du passage libre (mm papier) : du poteau pour la hauteur, du sol pour la largeur. */
+const PASSAGE = { duPoteau: [12, 18, 24, 30, 36], duSol: [20, 16, 24, 28, 12] } as const;
+
+/**
+ * LE PASSAGE LIBRE, coté dans le vide du portique : la hauteur qui dit si le camion entre
+ * ne se lit ni à l'égout ni au faîtage. À côté des cercles de renvoi, et hors de l'axe.
+ */
+function coterPassage(s: DrawScene, t: Transform2D, g: GridParams, libre: GabaritLibre, cercles: readonly { readonly c: Pt; readonly r: number }[]): void {
+  const P = (y: number, z: number): Pt => appliquer(t, pt(y, z));
+  const [y0, y1] = [(g.span - libre.largeur) / 2, (g.span + libre.largeur) / 2];
+  const degage = (ecarts: readonly number[], touche: (d: number) => boolean): number => ecarts.find((d) => !touche(d)) ?? (ecarts[0] as number);
+
+  const sol = P(0, 0).y;
+  const h = degage(PASSAGE.duSol, (d) => cercles.some(({ c, r }) => Math.abs(sol + d - c.y) < r) || d > 0.4 * (P(0, libre.hauteur).y - sol));
+  poserAuMieux(
+    s,
+    [0.5, 0.25, 0.75].map((position) => (b: DrawScene) => {
+      coteLineaire(b, pt(P(y0, 0).x, sol), pt(P(y1, 0).x, sol), h, libre.largeur, { suffixe: ' entre poteaux', attaches: false, position });
+    }),
+  );
+
+  const [y, sens] = libre.cote === 'droite' ? [y1, 1] : [y0, -1];
+  const [pied, haut] = [P(y, 0), P(y, libre.hauteur)];
+  const e = degage(PASSAGE.duPoteau, (d) => cercles.some(({ c, r }) => Math.abs(pied.x - sens * d - c.x) < r));
+  poserAuMieux(
+    s,
+    [` sous ${libre.sous}`, ''].flatMap((suffixe) =>
+      [0.65, 0.5].map((position) => (b: DrawScene) => coteLineaire(b, pied, haut, sens * e, libre.hauteur, { suffixe, position })),
+    ),
+  );
 }
 
 /**

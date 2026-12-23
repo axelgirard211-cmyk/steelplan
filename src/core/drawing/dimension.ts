@@ -30,6 +30,8 @@ export interface CoteOptions {
   readonly attaches?: boolean;
   /** Longueur des pointes (mm) : une chaîne serrée en demande de plus courtes. */
   readonly pointe?: number;
+  /** Où s'écrit le nombre, de 0 à 1 le long de la cote : au milieu, sauf si un axe y passe. */
+  readonly position?: number;
 }
 
 const norme = (a: Pt, b: Pt): number => Math.hypot(b.x - a.x, b.y - a.y);
@@ -98,8 +100,9 @@ export function coteLineaire(
   // ⚠ Tracée à rebours, la cote garde son texte à l'endroit : il change alors de
   // côté du trait, et de bout. Sans cela le trait barrait le nombre.
   const rebours = ux < -1e-9 || (Math.abs(ux) <= 1e-9 && uy < 0);
+  const part = opts.position ?? 0.5;
   const milieu = placeInterieure
-    ? pt((a2.x + b2.x) / 2, (a2.y + b2.y) / 2)
+    ? pt(a2.x + part * (b2.x - a2.x), a2.y + part * (b2.y - a2.y))
     : pt(b2.x + ux * (pointe * 2 + 1), b2.y + uy * (pointe * 2 + 1));
 
   const dTexte = placeInterieure ? (rebours ? -1 : 1) : 0;

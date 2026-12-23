@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildBom } from '../../bom/index';
 import { buildProject } from '../../build/buildProject';
+import { gabaritLibre } from '../../build/gabarit';
 import type { StructuralModel } from '../../build/types';
 import { runChecks } from '../../checks/index';
 import { contourJarret } from '../../geometry/jarret';
@@ -139,6 +140,28 @@ describe('coupe', () => {
         for (const e of textes(s).filter((x) => x.texte.startsWith('pente'))) {
           expect(traits.filter(([a, b]) => segmentCoupeBoite(a, b, boite(e))), `${t.id}, file ${file + 1}`).toEqual([]);
         }
+      }
+    }
+  });
+
+  it('cote le passage libre d’un portique courant, pas d’un pignon que ses potelets remplissent', () => {
+    const DE_PASSAGE = /entre poteaux$|sous (jarret|traverse|ferme)$/;
+    const passage = (p: ProjectParams, file = 2): string[] => ecrits(coupe(p, file)).filter((x) => DE_PASSAGE.test(x));
+    expect(passage(P)).toEqual(['19600 entre poteaux', '5460 sous jarret']);
+    expect(passage(gabarit('ferme-treillis'))).toEqual(['17710 entre poteaux', '4571 sous ferme']);
+    // Le côté bas d'un bâtiment à une pente, où pend le jarret le plus gênant.
+    expect(passage(gabarit('auvent-monopente'))).toEqual(['7730 entre poteaux', '3696 sous jarret']);
+    expect(passage(P, 0)).toEqual([]);
+
+    for (const t of TEMPLATES) {
+      const p = t.build();
+      const s = coupe(p);
+      const { largeur, hauteur } = gabaritLibre(buildProject(p));
+      const traits = traitsDeLaScene(s.scene);
+      const longueurs = lignes(s).filter((e) => e.layer === 'cotation').map((e) => distance(e.a, e.b) * s.echelle);
+      for (const v of [largeur, hauteur]) expect(Math.min(...longueurs.map((l) => Math.abs(l - v))), `${t.id} : ${v}`).toBeLessThan(1);
+      for (const e of textes(s).filter((x) => DE_PASSAGE.test(x.texte))) {
+        expect(traits.filter(([a, b]) => segmentCoupeBoite(a, b, boite(e))), `${t.id} : ${e.texte}`).toEqual([]);
       }
     }
   });

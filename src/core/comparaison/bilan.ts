@@ -2,13 +2,10 @@ import { decimal } from '../math/nombre';
 import { buildBom } from '../bom/index';
 import { valoriser, type Lot } from '../bom/valorisation';
 import { buildProject } from '../build/buildProject';
-import { contourJarret } from '../build/jarret';
-import type { StructuralModel } from '../build/types';
+import { gabaritLibre } from '../build/gabarit';
 import { getProfile } from '../catalog/index';
 import { runChecks } from '../checks/index';
 import { resumerVerifications, type ChecksReport } from '../checks/types';
-import { memberFrame, sectionPointAt } from '../geometry/member';
-import { sectionOutline } from '../geometry/section';
 import type { ProjectParams } from '../model/project';
 import { validateProject } from '../model/validate';
 
@@ -70,7 +67,7 @@ export function bilan(p: ProjectParams): Bilan {
     ossature: ossature(p),
     trame: trame(p),
     profils: profils(p),
-    hauteurLibre: hauteurLibre(model),
+    hauteurLibre: gabaritLibre(model).hauteur,
     masseKg: t.massSteel,
     kgParM2: t.kgPerM2,
     pieces: t.pieceCount,
@@ -144,22 +141,6 @@ function profils(p: ProjectParams): Bilan['profils'] {
   if (s.purlins.enabled) out.push({ nom: 'Pannes', valeur: `${s.purlins.profile} ${s.purlins.grade}` });
   if (s.rails.enabled) out.push({ nom: 'Lisses', valeur: `${s.rails.profile} ${s.rails.grade}` });
   return out;
-}
-
-/**
- * Point le plus bas de ce qui porte la toiture, entre les poteaux : sous le
- * jarret, sous la traverse ou sous l'entrait. C'est la hauteur qui dit si le
- * camion passe — et une ferme en prend plus qu'un portique.
- */
-export function hauteurLibre(model: StructuralModel): number {
-  const cotes = model.haunches.map((h) => contourJarret(h).bas.z);
-  for (const m of model.members) {
-    if (m.role !== 'traverse' && m.role !== 'membrure-inf') continue;
-    const f = memberFrame(m);
-    const contour = sectionOutline(getProfile(m.profileId), 1).outer;
-    for (const bout of [m.start, m.end]) cotes.push(...contour.map((c) => sectionPointAt(f, bout, 0, c).z));
-  }
-  return cotes.length > 0 ? Math.min(...cotes) : 0;
 }
 
 function appuis(r: ChecksReport): Appuis {

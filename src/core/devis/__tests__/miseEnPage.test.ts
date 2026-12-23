@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildBom } from '../../bom/index';
 import { valoriser } from '../../bom/valorisation';
 import { buildProject } from '../../build/buildProject';
+import { gabaritLibre } from '../../build/gabarit';
 import { largeurTexte } from '../../drawing/metriques';
 import type { DrawEntity } from '../../drawing/scene';
 import { dessinerVolume } from '../../drawing/volume';
@@ -16,8 +17,9 @@ const textes = (p: PageDevis): Texte[] => p.scene.entities.filter((e): e is Text
 const tout = (pages: readonly PageDevis[]): string[] => pages.flatMap((p) => textes(p).map((t) => t.texte));
 
 function devis(p: ProjectParams = DEFAULT_PROJECT): Devis {
-  const bom = buildBom(p, buildProject(p));
-  return etablirDevis({ projet: p, bom, valorisation: valoriser(bom, p.finition, p.prix), entreprise: ENTREPRISE_VIDE, aujourdhui: '2026-12-21' });
+  const model = buildProject(p);
+  const bom = buildBom(p, model);
+  return etablirDevis({ projet: p, bom, gabarit: gabaritLibre(model), valorisation: valoriser(bom, p.finition, p.prix), entreprise: ENTREPRISE_VIDE, aujourdhui: '2026-12-21' });
 }
 
 /** ⚠ Un texte qui sort des marges ne se voit pas dans les données : il se coupe à l'impression. */

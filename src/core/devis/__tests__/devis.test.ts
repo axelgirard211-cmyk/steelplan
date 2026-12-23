@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildBom } from '../../bom/index';
 import { valoriser } from '../../bom/valorisation';
 import { buildProject } from '../../build/buildProject';
+import { gabaritLibre } from '../../build/gabarit';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { DevisParams, Lot, StatutLot } from '../../model/devis';
 import { ENTREPRISE_VIDE, type Entreprise } from '../../model/entreprise';
@@ -30,7 +31,7 @@ const lots = (l: Partial<Record<Lot, StatutLot>>): Partial<DevisParams> => ({ lo
 function sources(p: ProjectParams = DEFAULT_PROJECT, entreprise: Entreprise = MAISON, extra: Partial<SourcesDevis> = {}): SourcesDevis {
   const model = buildProject(p);
   const bom = buildBom(p, model);
-  return { projet: p, bom, valorisation: valoriser(bom, p.finition, p.prix), entreprise, aujourdhui: '2026-12-21', ...extra };
+  return { projet: p, bom, gabarit: gabaritLibre(model), valorisation: valoriser(bom, p.finition, p.prix), entreprise, aujourdhui: '2026-12-21', ...extra };
 }
 
 const COMPLET: ProjectParams = {
@@ -223,6 +224,18 @@ describe('contrôle avant envoi', () => {
     expect(etablirDevis(sources(perce)).controle.alertes.join()).toMatch(/Ouverture P7 écartée du bâtiment, donc du prix/);
     const cru = { ...COMPLET, prix: { ...COMPLET.prix, marge: 0, fraisGeneraux: 0 } };
     expect(etablirDevis(sources(cru)).controle.alertes).toHaveLength(2);
+  });
+});
+
+describe('descriptif', () => {
+  const passage = (p: ProjectParams): string | undefined => etablirDevis(sources(p)).descriptif.find(([nom]) => nom === 'Passage libre')?.[1];
+
+  it('dit ce qui passe sous la charpente, sans jamais en promettre plus', () => {
+    // ⚠ Six mètres à l'égout en laissent 5,46 sous le jarret : un camion de 5,80 m ne rentre pas.
+    expect(passage(DEFAULT_PROJECT)).toBe('19,60 m entre poteaux, 5,46 m sous jarret depuis le pied des poteaux');
+    // 4 571 mm et 17 710 mm : au centimètre inférieur.
+    expect(passage((TEMPLATES.find((t) => t.id === 'ferme-treillis') as (typeof TEMPLATES)[number]).build())).toBe('17,71 m entre poteaux, 4,57 m sous ferme depuis le pied des poteaux');
+    expect(passage({ ...DEFAULT_PROJECT, grid: { ...DEFAULT_PROJECT.grid, eaveHeight: 6009 } })).toContain(', 5,46 m sous jarret ');
   });
 });
 

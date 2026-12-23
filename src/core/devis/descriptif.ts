@@ -1,3 +1,4 @@
+import type { GabaritLibre } from '../build/gabarit';
 import { chargesEffectives } from '../climat/index';
 import { LIBELLE_TERRAIN } from '../climat/vent';
 import { buildingLength, footprintArea, frameStations, ridgeHeight } from '../model/grid';
@@ -11,7 +12,7 @@ import { entier, liste, metres, nombre } from './ecriture';
  * vent qui l'ont dimensionnée. Un client qui compare deux offres doit pouvoir
  * voir que l'une est plus légère parce qu'elle porte moins.
  */
-export function descriptif(p: ProjectParams): [string, string][] {
+export function descriptif(p: ProjectParams, libre: GabaritLibre): [string, string][] {
   const g = p.grid;
   const s = p.secondary;
   const pente = (v: number): string => `${nombre(v, Number.isInteger(v) ? 0 : 1)} ${g.slopeUnit === 'degres' ? 'degrés' : '%'}`;
@@ -34,6 +35,9 @@ export function descriptif(p: ProjectParams): [string, string][] {
     p.bracing.roof.enabled || p.bracing.wall.enabled ? 'contreventements' : '',
   ].filter((x) => x !== '');
 
+  // Au centimètre inférieur : on n'annonce pas un passage que le bâtiment n'a pas.
+  const passe = (mm: number): string => metres(Math.floor(mm / 10) * 10);
+
   const c = chargesEffectives(p);
   const site =
     p.site.mode === 'eurocode'
@@ -42,6 +46,7 @@ export function descriptif(p: ProjectParams): [string, string][] {
   return [
     ['Dimensions', `${metres(g.span)} × ${metres(buildingLength(g))} m entre axes, soit ${nombre(footprintArea(g), 0)} m² au sol`],
     ['Hauteurs', `${metres(g.eaveHeight)} m à l’égout, ${metres(ridgeHeight(g))} m au point haut`],
+    ['Passage libre', `${passe(libre.largeur)} m entre poteaux, ${passe(libre.hauteur)} m sous ${libre.sous} depuis le pied des poteaux`],
     ['Toiture', pentes],
     ['Ossature', `${porteurs}, tous les ${metres(g.baySpacing)} m, pieds ${pied}${secondaire.length > 0 ? ` ; ${liste(secondaire)}` : ''}`],
     [

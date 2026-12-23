@@ -8,7 +8,7 @@ import { buildingLength } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { TEMPLATES } from '../../model/templates';
 import { isValid, validateProject } from '../../model/validate';
-import { bilan, hauteurLibre } from '../bilan';
+import { bilan } from '../bilan';
 import { proposer, scenarios, type IdScenario } from '../scenarios';
 
 const D = DEFAULT_PROJECT;
@@ -27,21 +27,10 @@ describe('bilan d’un état', () => {
     expect(b.trame).toBe('5 travées de 6,00 m');
   });
 
-  it('mesure la hauteur libre sous le jarret, sous la traverse ou sous l’entrait', () => {
-    // Égout à 6 m, 700 mm au genou en suivant la pente : le jarret pend à 5,50 m.
-    const avec = hauteurLibre(buildProject(D));
-    expect(avec).toBeGreaterThan(5450);
-    expect(avec).toBeLessThan(5550);
-    // Sans jarret, c'est la semelle basse de l'IPE 360 au poteau : 180 mm sous l'axe.
-    const sans = hauteurLibre(buildProject({ ...D, frame: { ...D.frame, haunch: { ...D.frame.haunch, enabled: false } } }));
-    expect(sans).toBeGreaterThan(avec);
-    expect(sans).toBeLessThan(6000);
-    // Sous une ferme, l'entrait : égout moins hauteur à l'appui, moins l'aile de la cornière.
-    const f = gabarit('ferme-treillis');
-    const entrait = f.grid.eaveHeight - f.truss.heightAtSupport;
-    const libre = hauteurLibre(buildProject(f));
-    expect(libre).toBeLessThan(entrait);
-    expect(libre).toBeGreaterThan(entrait - 100);
+  it('donne la hauteur libre du bâtiment construit', () => {
+    // La platine du genou descend sous le jarret : c'est elle qui arrête le camion.
+    expect(bilan(D).hauteurLibre).toBe(5460);
+    expect(bilan(gabarit('ferme-treillis')).hauteurLibre).toBe(4571);
   });
 
   it('rend aux massifs un moment seulement si les pieds sont encastrés', () => {

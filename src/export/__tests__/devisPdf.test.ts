@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildBom } from '../../core/bom/index';
 import { valoriser } from '../../core/bom/valorisation';
 import { buildProject } from '../../core/build/buildProject';
+import { gabaritLibre } from '../../core/build/gabarit';
 import { etablirDevis } from '../../core/devis/devis';
 import { pagesDevis, type PageDevis } from '../../core/devis/miseEnPage';
 import { dessinerVolume } from '../../core/drawing/volume';
@@ -25,6 +26,7 @@ function pages(i = 0, logo: Logo | null = null): PageDevis[] {
   const d = etablirDevis({
     projet: p,
     bom,
+    gabarit: gabaritLibre(model),
     valorisation: valoriser(bom, p.finition, p.prix),
     entreprise: { ...ENTREPRISE_VIDE, raisonSociale: 'Atelier <Essai> & Fils', logo },
     aujourdhui: '2026-12-21',

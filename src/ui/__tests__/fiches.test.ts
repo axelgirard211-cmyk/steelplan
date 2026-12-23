@@ -12,6 +12,7 @@ import { AssemblagesFiche } from '../panels/AssemblagesFiche';
 import { PortiqueFiche } from '../panels/PortiqueFiche';
 import { SecondaireFiche } from '../panels/SecondaireFiche';
 import { StructureFiche } from '../panels/StructureFiche';
+import { TrameDeduite } from '../panels/TrameFiches';
 
 /*
  * UNE FICHE MONTRE CE QUI SE RÈGLE SUR LE BÂTIMENT DÉCRIT, ET RIEN D'AUTRE.
@@ -22,6 +23,9 @@ import { StructureFiche } from '../panels/StructureFiche';
 
 const treillis = getTemplate('ferme-treillis')!.build();
 const auvent = getTemplate('auvent-monopente')!.build();
+
+// Le modèle attend la première image de l'application : ici, elle est passée.
+vi.mock('../premiereImage', () => ({ usePremiereImagePassee: () => true }));
 
 /** La fiche, tous réglages dépliés. Le rendu serveur lit l'état INITIAL des magasins : on le prépare. */
 function rendre(fiche: () => JSX.Element, p: ProjectParams): string {
@@ -85,6 +89,43 @@ describe('ce qui se règle', () => {
     expect(parEntraxe.has('Potelets de pignon — nombre par pignon')).toBe(false);
     expect(parEntraxe.get('Potelets de pignon — entraxe demandé')).toContain('value="4500"');
     expect(parEntraxe.get('Potelets de pignon — entraxe réel obtenu')).toMatch(/^4\s000 mm$/);
+  });
+});
+
+describe('grandeurs déduites', () => {
+  const deduites = (p: ProjectParams): Map<string, string> => lignes(TrameDeduite, p);
+
+  it('donnent le passage libre, platine du genou comprise', () => {
+    const portique = deduites(DEFAULT_PROJECT);
+    expect(portique.get('Largeur libre entre poteaux')).toMatch(/^19\s600 mm$/);
+    expect(portique.get('Hauteur libre sous jarret')).toMatch(/^5\s460 mm$/);
+    expect(deduites(treillis).get('Hauteur libre sous ferme')).toMatch(/^4\s571 mm$/);
+  });
+
+  it('ne donnent pas celui du bâtiment d’avant quand la saisie est fausse', () => {
+    deduites(DEFAULT_PROJECT);
+    const faux = deduites({ ...DEFAULT_PROJECT, frame: { ...DEFAULT_PROJECT.frame, columnProfile: 'IPE 405' } });
+    expect(faux.get('Largeur libre entre poteaux')).toBe('—');
+    expect(faux.get('Hauteur libre')).toBe('—');
+    expect(faux.get('Hauteur au faîtage')).toMatch(/^7\s000 mm$/);
+  });
+
+  it('ne parlent ni de faîtage ni de droite et de gauche sous une seule pente', () => {
+    const une = deduites(auvent);
+    expect(une.get('Hauteur du côté haut')).toMatch(/^4\s960 mm$/);
+    expect([...une.keys()]).toContain('Rampant');
+    expect([...une.keys()].filter((l) => /faîtage|gauche|droit/.test(l))).toEqual([]);
+  });
+
+  it('donnent chaque versant quand ils diffèrent, et un seul quand ils sont pareils', () => {
+    expect([...deduites(DEFAULT_PROJECT).keys()].filter((l) => /Pente|Rampant/.test(l))).toEqual(['Pente', 'Rampant']);
+    const deux = deduites({ ...DEFAULT_PROJECT, grid: { ...DEFAULT_PROJECT.grid, asymmetric: true, slope: 5, slopeRight: 25 } });
+    expect(deux.get('Pente gauche')).toBe('2,86 °');
+    expect(deux.get('Pente droite')).toBe('14,04 °');
+    // Égouts au même niveau : 5 % sur 16,67 m montent autant que 25 % sur 3,33 m.
+    expect(deux.get('Position du faîtage')).toMatch(/^16\s667 mm$/);
+    expect(deux.get('Rampant gauche')).toMatch(/^16\s687 mm$/);
+    expect(deux.get('Rampant droit')).toMatch(/^3\s436 mm$/);
   });
 });
 
