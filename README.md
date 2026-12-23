@@ -136,7 +136,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 | PDF vectoriel | export | Dossier complet, dossier d'un poste ou planche seule, en mm à l'échelle 1 ; devis client en A4 |
 | DXF R12 | export | Une planche par fichier |
 | DXF de découpe (ZIP) | export | Un fichier par repère de tôle (calques DECOUPE / PERCAGE / MARQUAGE), pour l'oxycoupage ou le plasma |
-| DSTV NC1 (ZIP) | export | Un fichier `.nc1` par repère de débit, pour les perceuses-scies à commande numérique |
+| DSTV NC1 (ZIP) | export | Un fichier `.nc1` par repère de débit, pour les perceuses-scies à commande numérique : longueur d'une pointe à l'autre, trous face par face, angles de coupe signés, silhouette de chaque face grugée |
 | IFC4 | export | Maquette BIM (barres, tôles, boulons, assemblages), avec des identifiants stables d'un indice à l'autre |
 | CSV | export | Nomenclatures et chiffrage |
 
@@ -331,7 +331,7 @@ SteelPlan est un outil de **pré-dimensionnement indicatif**. Chaque planche por
 
 **Fichiers et chiffrage**
 
-- DSTV : aucun fichier n'a encore été lu par une machine réelle. Faites percer et mesurer une pièce avant toute série. Sont exportés les profils I, U, L, CHS, caissons et plats (ces derniers sous le code M, à valider) ; les ronds et les Z et C formés à froid sont écartés et nommés.
+- DSTV : aucun fichier n'a encore été lu par une machine réelle. Les tests relisent chaque fichier avec un lecteur écrit d'après la norme, rebâtissent la pièce et la superposent à celle du modèle, ce qui ne remplace pas un essai : faites percer et mesurer une pièce avant toute série. Sont exportés les profils I, U, L, les tubes et les plats ; les ronds et les Z et C formés à froid sont écartés et nommés. La fente d'about d'un tube n'est pas décrite par le format : elle est rappelée dans l'en-tête et reste à scier.
 - IFC : les barres sont exportées sans leurs perçages par défaut, car certains lecteurs soustraient mal les trous. La maquette n'a qu'un seul niveau.
 - DXF R12 : la cotation n'est pas associative ; les cotes et les hachures sont exportées en traits.
 - Variantes et indices : un projet en garde quarante au plus. L'écart de prix entre deux variantes vaut ce que vaut la grille de prix ; les massifs n'y sont pas chiffrés, alors que des pieds encastrés les alourdissent. « Ce qui change » compare les fichiers, pas ce que l'atelier a réellement débité.

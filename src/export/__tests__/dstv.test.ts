@@ -6,6 +6,7 @@ import { cutLengths, squareCut } from '../../core/geometry/member';
 import { normalize, scale, add, sub } from '../../core/math/vec3';
 import { DEFAULT_PROJECT } from '../../core/model/defaults';
 import { elementToDstv, exportable, lotDstv } from '../dstv';
+import { lireNc1 } from './lireNc1';
 
 const P = DEFAULT_PROJECT;
 const M = buildProject(P);
@@ -72,13 +73,19 @@ describe('structure NC1', () => {
     }
   });
 
-  it('annonce la longueur de débit, pas la longueur d’épure', () => {
+  it('annonce la longueur d’une pointe à l’autre, pas la longueur à l’axe', () => {
+    /*
+     * ⚠ La norme mesure l'encombrement : son HEB 400 fait 2000 quand son âme finit
+     * à 1952. À l'axe, la traverse du projet par défaut sortait 36 mm trop courte.
+     */
     for (const e of ELS) {
       const f = LOT.fichiers.find((x) => x.nom === `${e.membre.mark}.nc1`);
       if (!f) continue;
-      const h = bloc(f.contenu, 'ST');
-      expect(Number(h[8])).toBeCloseTo(cutLengths(e.membre).axis, 2);
+      expect(lireNc1(f.contenu).longueur).toBeCloseTo(cutLengths(e.membre).horsTout, 1);
     }
+    const traverse = ELS.find((e) => e.membre.role === 'traverse')!;
+    const l = cutLengths(traverse.membre);
+    expect(l.horsTout - l.axis).toBeGreaterThan(30);
   });
 
   it('exprime la surface à peindre en m² par mètre', () => {
@@ -123,11 +130,9 @@ describe('perçages', () => {
     for (const e of ELS) {
       const f = LOT.fichiers.find((x) => x.nom === `${e.membre.mark}.nc1`);
       if (!f) continue;
-      const l = cutLengths(e.membre);
-      for (const t of bloc(f.contenu, 'BO')) {
-        const [, x] = t.split(/\s+/);
-        expect(Number(x)).toBeGreaterThanOrEqual(0);
-        expect(Number(x)).toBeLessThanOrEqual(l.max);
+      for (const t of lireNc1(f.contenu).trous) {
+        expect(t.x).toBeGreaterThanOrEqual(0);
+        expect(t.x).toBeLessThanOrEqual(cutLengths(e.membre).horsTout);
       }
     }
   });
@@ -137,11 +142,9 @@ describe('perçages', () => {
       const f = LOT.fichiers.find((x) => x.nom === `${e.membre.mark}.nc1`);
       if (!f) continue;
       const p = getProfile(e.membre.profileId);
-      for (const t of bloc(f.contenu, 'BO')) {
-        const [face, , y] = t.split(/\s+/);
-        const limite = face === 'v' ? p.h : p.b;
-        expect(Number(y)).toBeGreaterThanOrEqual(0);
-        expect(Number(y)).toBeLessThanOrEqual(limite);
+      for (const t of lireNc1(f.contenu).trous) {
+        expect(t.y).toBeGreaterThanOrEqual(0);
+        expect(t.y).toBeLessThanOrEqual(t.face === 'v' ? p.h : p.b);
       }
     }
   });
@@ -160,11 +163,12 @@ describe('perçages', () => {
     const e = ELS.find((x) => x.membre.holes.length > 0);
     expect(e).toBeDefined();
     const m = e!.membre;
-    const avant = Number(bloc(elementToDstv(e!, OPTS) as string, 'BO')[0]?.split(/\s+/)[1]);
+    const premier = (piece: typeof e): number => lireNc1(elementToDstv(piece!, OPTS) as string).trous[0]!.x;
+    const avant = premier(e);
 
     const dir = normalize(sub(m.end, m.start));
     const recule = { ...e!, membre: { ...m, cutStart: squareCut(add(m.start, scale(dir, 100)), dir, -1) } };
-    const apres = Number(bloc(elementToDstv(recule, OPTS) as string, 'BO')[0]?.split(/\s+/)[1]);
+    const apres = premier(recule);
 
     expect(avant - apres).toBeCloseTo(100, 1);
   });
@@ -215,23 +219,25 @@ describe('pièces écartées', () => {
 });
 
 describe('cornières — ordonnées depuis le bord de la face', () => {
-  it('cote les trous d’échantignolle depuis le dos de l’aile, pas depuis le centre de gravité', () => {
+  it('cote les trous d’échantignolle depuis le bout de l’aile, pas depuis le centre de gravité', () => {
     /*
-     * ⚠ Recalcul indépendant : sur une cornière, l'ordonnée DSTV d'un trou de
-     * l'aile couchée est sa cote dans la section PLUS la distance du dos au
-     * centre de gravité (cy). L'export ajoutait la demi-largeur b/2, et le trou
-     * d'une échantignolle L 100 sortait à 102 mm du dos — hors de l'aile.
+     * ⚠ Recalcul indépendant : la face basse part du bord ARRIÈRE, et l'arrière
+     * d'une cornière est le bout de son aile couchée, son talon étant devant.
+     * L'export ajoutait d'abord la demi-largeur b/2, et le trou d'une échantignolle
+     * L 100 sortait à 102 mm, hors de l'aile ; puis il partait du talon, et le même
+     * trou sortait à 81 mm du mauvais bord au lieu de 19.
      */
     const at = ELS.find((e) => e.membre.role === 'attache');
     expect(at).toBeDefined();
     const profil = getProfile(at!.membre.profileId) as { cy: number; a2: number };
-    const contenu = elementToDstv(at!, OPTS) as string;
-    const ys = bloc(contenu, 'BO').map((l) => Number(l.split(/\s+/)[2]));
-    const attendus = at!.membre.holes.map((h) => h.at.y + profil.cy);
-    expect(ys.sort((a, b) => a - b)).toEqual(attendus.map((y) => Number(y.toFixed(2))).sort((a, b) => a - b));
-    for (const y of ys) {
-      expect(y).toBeGreaterThan(0);
-      expect(y).toBeLessThan(profil.a2);
+    const { trous } = lireNc1(elementToDstv(at!, OPTS) as string);
+    const attendus = at!.membre.holes.map((h) => profil.a2 - (h.at.y + profil.cy));
+    const tri = (l: readonly number[]): number[] => [...l].sort((a, b) => a - b);
+    expect(tri(trous.map((t) => t.y))).toEqual(tri(attendus.map((y) => Number(y.toFixed(2)))));
+    for (const t of trous) {
+      expect(t.face).toBe('u');
+      expect(t.y).toBeGreaterThan(0);
+      expect(t.y).toBeLessThan(profil.a2);
     }
   });
 });
