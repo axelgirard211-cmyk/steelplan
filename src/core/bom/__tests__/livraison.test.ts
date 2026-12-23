@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { buildProject, plateMassKg, platePaintM2 } from '../../build/buildProject';
 import { elementsAFabriquer, tolesLibres } from '../../drawing/sheets/element';
+import { sheetsExpedition } from '../../drawing/sheets/expedition';
 import { cutLengths } from '../../geometry/member';
+import { milliers } from '../../math/nombre';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
 import { TEMPLATES } from '../../model/templates';
 import { buildBom } from '../index';
-import { colisage, masseALivrer, PLATEAU_STANDARD } from '../colisage';
+import { camionsAuMoins, colisage, enCamions, masseALivrer, PLATEAU_STANDARD, type Colisage } from '../colisage';
 import { GRILLE_PAR_DEFAUT, valoriser } from '../valorisation';
 
 const P = DEFAULT_PROJECT;
@@ -184,6 +186,60 @@ describe('colisage', () => {
     const rang = (mot: string): number => C.colis.findIndex((c) => c.phase.includes(mot));
     expect(rang('Poteaux')).toBeLessThan(rang('Pannes'));
     expect(rang('Contreventements')).toBeLessThan(rang('Pannes'));
+  });
+
+  it('range les repères d’un colis des plus longs aux plus courts, et par ordre à longueur égale', () => {
+    for (const { nom, p } of CAS) {
+      for (const colis of colisage(buildProject(p)).colis) {
+        for (const [i, b] of colis.lignes.entries()) {
+          const a = colis.lignes[i - 1];
+          if (!a) continue;
+          const [la, lb] = [Math.round(a.longueur), Math.round(b.longueur)];
+          const range = la > lb || (la === lb && a.mark.localeCompare(b.mark, 'fr', { numeric: true }) <= 0);
+          expect(range, `${nom}, colis ${colis.numero} : ${a.mark} (${la}) avant ${b.mark} (${lb})`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('dit combien de camions réserver au moins, chargés dans l’ordre du montage', () => {
+    const avec = (...tonnes: number[]): Colisage => ({
+      colis: tonnes.map((t, i) => ({ numero: i + 1, phase: '', lignes: [], masse: t * 1000, longueurMax: 6000, masseUnitaireMax: 100 })),
+      masseTotale: tonnes.reduce((s, t) => s + t * 1000, 0),
+      horsGabarit: [],
+      transport: PLATEAU_STANDARD,
+    });
+    expect(camionsAuMoins(avec())).toBe(0);
+    expect(camionsAuMoins(avec(6.8, 8.2, 1.1))).toBe(1);
+    expect(camionsAuMoins(avec(6.8, 8.2, 1.1, 14.4))).toBe(2);
+    expect(camionsAuMoins(avec(13, 13, 13))).toBe(2);
+    // 14 et 12 tiendraient ensemble, mais les 12 se montent après les 20 : on ne livre pas dans le désordre.
+    expect(camionsAuMoins(avec(14, 20, 12))).toBe(3);
+    for (const { nom, p } of CAS) {
+      const c = colisage(buildProject(p));
+      expect(camionsAuMoins(c), nom).toBeGreaterThanOrEqual(Math.ceil(c.masseTotale / PLATEAU_STANDARD.chargeUtile));
+      expect(camionsAuMoins(c), nom).toBeLessThanOrEqual(c.colis.length);
+    }
+  });
+
+  it('le bordereau d’expédition annonce les camions, et des masses qui se lisent d’un coup d’œil', () => {
+    const c = colisage(M);
+    const textes = sheetsExpedition(c, P.meta).flatMap((s) => s.scene.entities.flatMap((e) => (e.kind === 'texte' ? [e.texte] : [])));
+    const titre = textes.find((t) => t.startsWith(`${c.colis.length} colis`)) ?? '';
+    expect(titre).toContain(enCamions(camionsAuMoins(c)));
+    expect(titre).toContain(`${milliers(c.masseTotale)} kg`);
+    // Aucun nombre de cinq chiffres d'un seul tenant : « 30548 kg » se lit chiffre à chiffre.
+    expect(textes.filter((t) => /\d{5}/.test(t))).toEqual([]);
+  });
+
+  it('le numéro du colis ne se confond pas avec celui de la phase de montage', () => {
+    // Un petit plateau : plusieurs colis par phase, donc deux numéros qui diffèrent.
+    const c = colisage(M, { longueurUtile: 12_000, chargeUtile: 6_000, libelle: 'Petit' });
+    const textes = sheetsExpedition(c, P.meta).flatMap((s) => s.scene.entities.flatMap((e) => (e.kind === 'texte' ? [e.texte] : [])));
+    const titres = textes.filter((t) => /^Colis \d/.test(t));
+    expect(titres).toEqual(c.colis.map((x) => `Colis ${x.numero}, phase ${x.phase}`));
+    // « Colis 5 — 2 — Traverses… » laissait deviner lequel des deux nombres se peint sur le paquet.
+    expect(titres.some((t) => /^Colis (\d+), phase (?!\1 )\d/.test(t))).toBe(true);
   });
 
   it('un plateau plus petit produit plus de colis, jamais moins de masse', () => {

@@ -1,4 +1,4 @@
-import { decimal } from '../../math/nombre';
+import { decimal, milliers } from '../../math/nombre';
 import type { Bom } from '../../bom/index';
 import { roundMm } from '../../math/tolerance';
 import { dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '../layout';
@@ -258,13 +258,13 @@ function syntheseSheet(bom: Bom, opts: NomenclatureOptions): Sheet {
     [
       'MASSES',
       [
-        ['Barres', `${decimal(t.massMembers, 0)} kg`],
-        ['Tôles d’assemblage', `${decimal(t.massPlates, 0)} kg`],
-        ['Acier de charpente', `${decimal(t.massSteel, 0)} kg`],
+        ['Barres', `${milliers(t.massMembers)} kg`],
+        ['Tôles d’assemblage', `${milliers(t.massPlates)} kg`],
+        ['Acier de charpente', `${milliers(t.massSteel)} kg`],
         ['Boulonnerie', `${decimal(t.massBolts, 1)} kg`],
-        ['TOTAL À LIVRER', `${decimal(t.massTotal, 0)} kg`],
+        ['TOTAL À LIVRER', `${milliers(t.massTotal)} kg`],
         ...Object.entries(t.massByGrade).map(
-          ([n, m]) => [`dont ${n}`, `${decimal(m ?? 0, 0)} kg`] as [string, string],
+          ([n, m]) => [`dont ${n}`, `${milliers(m ?? 0)} kg`] as [string, string],
         ),
       ],
     ],

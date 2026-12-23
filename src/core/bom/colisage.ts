@@ -159,11 +159,12 @@ export function colisage(
     /*
      * Les plus longues d'abord : elles fixent l'encombrement du colis, et les
      * courtes viennent ensuite remplir la charge restante. L'ordre inverse
-     * fabriquerait des colis courts à moitié vides.
+     * fabriquerait des colis courts à moitié vides. À longueur égale, l'ordre des
+     * repères : le bordereau se coche pièce en main, TR1A avant TR1B.
      */
     const aCharger = chargeables
       .filter((e) => phase.roles.includes(e.role))
-      .sort((a, b) => b.longueur - a.longueur);
+      .sort((a, b) => Math.round(b.longueur) - Math.round(a.longueur) || a.mark.localeCompare(b.mark, 'fr', { numeric: true }));
 
     let courant: LigneColis[] = [];
     let masse = 0;
@@ -225,6 +226,31 @@ export function colisage(
     horsGabarit,
     transport,
   };
+}
+
+/**
+ * Camions à réserver, AU MOINS : les colis s'y chargent dans l'ordre du montage,
+ * tant que la charge utile le permet.
+ *
+ * ⚠ À la masse seulement. Des fermes ou des traverses à jarret remplissent un
+ * plateau bien avant ses 26 tonnes : le nombre est un plancher, pas une promesse.
+ */
+export function camionsAuMoins(c: Colisage): number {
+  let camions = 0;
+  let masse = Infinity;
+  for (const colis of c.colis) {
+    if (masse + colis.masse > c.transport.chargeUtile) {
+      camions += 1;
+      masse = 0;
+    }
+    masse += colis.masse;
+  }
+  return camions;
+}
+
+/** « 2 camions au moins », tel qu'on l'écrit à l'écran et sur le bordereau. */
+export function enCamions(n: number): string {
+  return `${n} camion${n > 1 ? 's' : ''} au moins`;
 }
 
 /**
