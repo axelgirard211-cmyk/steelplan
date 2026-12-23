@@ -53,6 +53,19 @@ capture au glissé, ligne de commande avec les mêmes alias, `@dx,dy,dz` ou une 
 accrochage F3, ortho F8, poignées, Entrée pour relancer, Échap pour sortir. Molette pour zoomer, bouton du milieu pour
 déplacer la vue, clic droit glissé pour tourner. Une palette de propriétés modifie une ou plusieurs pièces à la fois.
 
+## Mesurer sur une planche
+
+Une feuille porte souvent des vues à des échelles différentes, et des barres dessinées interrompues. L'échelle du cartouche
+ne vaut que pour la vue principale : s'y fier donnait Ø44 à un trou de 22 dans une platine au 1:10.
+
+- Chaque vue générée enregistre son échelle, l'emprise de ce qu'elle dessine et ce qu'elle saute (`DrawScene.vue`).
+- `core/drawing/regle.ts` est seul à passer du papier au millimètre vrai : distances, cotes, rayons, valeurs tapées. Un
+  point appartient à la vue qui l'entoure, sinon à la plus proche.
+- Un objet sorti de sa vue garde son échelle ; collé dans une autre, il prend la sienne, à taille réelle égale.
+- Une perspective n'a pas d'échelle : la cote y est refusée en vrais millimètres, et le dit.
+- `chaqueCote.test.ts` relit avec cette règle toutes les cotes et tous les trous des plans types. Une vue nouvelle qui
+  oublierait de s'enregistrer y échoue.
+
 ## Hors du périmètre
 
 Contraintes paramétriques entre pièces retouchées, solides quelconques, ouverture de fichiers DWG.

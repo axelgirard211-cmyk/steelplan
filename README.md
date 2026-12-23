@@ -116,7 +116,7 @@ Dans le **modèle 3D**, 39 commandes :
 
 Les assemblages suivent tant que les pièces se rencontrent : la traverse d'un poteau changé de profil est recoupée, sa platine percée en face. Un nœud défait est signalé, jamais réparé en silence. Un portique retouché est calculé pour lui-même. L'onglet « Retouches » liste ce que la main a changé, et chaque pièce se rend au générateur d'un geste.
 
-Sur les **planches**, 45 commandes : lignes, contours, polygones, cercles, arcs, textes, repères fléchés, hachures, cotes (alignées, droites, continues, de rayon, de diamètre, d'angle), ajuster, prolonger, arrondir, chanfreiner, étirer, répéter, décomposer, joindre, mesurer une distance ou une aire. On copie d'une planche à l'autre, on masque un calque, on corrige un texte d'un double-clic. Depuis une pièce en 3D, « Voir en 2D » ouvre la planche où elle figure et l'y montre.
+Sur les **planches**, 45 commandes : lignes, contours, polygones, cercles, arcs, textes, repères fléchés, hachures, cotes (alignées, droites, continues, de rayon, de diamètre, d'angle), ajuster, prolonger, arrondir, chanfreiner, étirer, répéter, décomposer, joindre, mesurer une distance ou une aire. On copie d'une planche à l'autre, on masque un calque, on corrige un texte d'un double-clic. Chaque vue se mesure à sa propre échelle : sur une même feuille, une platine au 1:10 et une élévation au 1:20 se cotent toutes deux en vrais millimètres, et une barre dessinée interrompue garde sa vraie longueur. Depuis une pièce en 3D, « Voir en 2D » ouvre la planche où elle figure et l'y montre.
 
 ### Nomenclatures, chiffrage et devis
 
@@ -195,6 +195,10 @@ Sur les **planches**, 45 commandes : lignes, contours, polygones, cercles, arcs,
 <td width="50%"><img src="docs/captures/vue-3d-coupe.jpg" alt="Coupe 3D devant un portique"><br><sub><b>Coupe</b> : arrêt devant le portique 3, couverture et bardage posés</sub></td>
 </tr>
 <tr>
+<td width="50%"><img src="docs/captures/edition-3d.jpg" alt="Copie d'un portique dans le modèle 3D"><br><sub><b>Édition 3D</b> : un portique entier recopié 3 m plus loin, avec l'aperçu avant le clic</sub></td>
+<td width="50%"><img src="docs/captures/edition.jpg" alt="Cote de diamètre sur une planche"><br><sub><b>Édition 2D</b> : une cote de diamètre posée sur la platine, à l'échelle de sa vue</sub></td>
+</tr>
+<tr>
 <td width="50%"><img src="docs/captures/verifications.jpg" alt="Vérifications"><br><sub><b>Vérifications</b> : verdict et taux de travail</sub></td>
 <td width="50%"><img src="docs/captures/plans-postes.jpg" alt="Plans par poste"><br><sub><b>Plans</b> : choix du dossier par poste d'atelier</sub></td>
 </tr>
@@ -203,8 +207,8 @@ Sur les **planches**, 45 commandes : lignes, contours, polygones, cercles, arcs,
 <td width="50%"><img src="docs/captures/chiffrage.jpg" alt="Chiffrage"><br><sub><b>Chiffrage</b> : grille de prix modifiable, total HT</sub></td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/captures/edition.jpg" alt="Édition 2D"><br><sub><b>Édition 2D</b> : retouche des planches, ligne de commande de type DAO</sub></td>
 <td width="50%"><img src="docs/captures/sombre.jpg" alt="Thème sombre"><br><sub><b>Thème sombre</b> : vue 3D colorée par taux de travail</sub></td>
+<td width="50%"></td>
 </tr>
 </table>
 
