@@ -215,10 +215,19 @@ export function dimensionner(
     return retenu;
   };
 
+  /**
+   * ⚠ Les poteaux de pignon ont la hauteur des poteaux courants : des IPE 300 légers, à côté
+   * de HEB 300, suivaient ceux-ci en HEB 260, et le bâtiment « allégé » pesait plus qu'avant.
+   */
+  const alourditLePignon = (regle: ProjectParams, initial: Evaluation): boolean =>
+    initial.taux <= cible &&
+    regle.frame.gableColumnProfile !== projet.frame.gableColumnProfile &&
+    buildProject(regle).stats.massKg >= initial.model.stats.massKg;
+
   const reglerPoste = (poste: Poste, initial: Evaluation): void => {
     const regle = (poste.id === 'chevetre' ? reglerAvecLesLisses : regler)(projet, poste, initial);
-    if (regle) projet = regle;
-    else insuffisants.add(poste.libelle);
+    if (!regle) insuffisants.add(poste.libelle);
+    else if (poste.id !== 'poteau' || !alourditLePignon(regle, initial)) projet = regle;
   };
 
   const modeleDepart = buildProject(depart);

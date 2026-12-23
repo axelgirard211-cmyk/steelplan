@@ -168,7 +168,7 @@ describe('repérage automatique', () => {
   it('distingue les portiques de pignon quand ils changent de profil', () => {
     const p: ProjectParams = {
       ...P,
-      frame: { ...P.frame, distinctGableFrame: true },
+      frame: { ...P.frame, distinctGableFrame: true, gableColumnProfile: 'IPE 300', gableRafterProfile: 'IPE 270' },
     };
     const groupes = groupByMark(buildProject(p).members);
     // Les repères suivent l'ordre d'apparition : la file 1 est un pignon,

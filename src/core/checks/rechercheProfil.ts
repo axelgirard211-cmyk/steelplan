@@ -50,11 +50,12 @@ export function tauxDuPoste(poste: Poste, model: StructuralModel, rapport: Check
   if (concernes.size === 0) return 0;
   const lignes = lignesDuPoste(poste, model, rapport);
   if (lignes.length !== concernes.size) return Infinity;
-  const partage = poste.partage ? rapport.lines.map(poste.partage) : [];
+  const partagees = poste.partage ? reperesDuPoste(poste.partage, model) : new Set();
+  const partage = rapport.lines.filter((l) => partagees.has(l.mark)).map((l) => poste.partage?.taux(l) ?? 0);
   return Math.max(0, ...partage, ...lignes.map((l) => l.ratio));
 }
 
-const reperesDuPoste = (poste: Poste, model: StructuralModel): Set<string> =>
+const reperesDuPoste = (poste: Pick<Poste, 'concerne'>, model: StructuralModel): Set<string> =>
   new Set(model.members.filter(poste.concerne).map((m) => m.mark));
 
 export function lignesDuPoste(poste: Poste, model: StructuralModel, rapport: ChecksReport): CheckLine[] {

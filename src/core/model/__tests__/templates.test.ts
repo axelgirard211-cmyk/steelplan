@@ -33,6 +33,18 @@ describe('gabarits de départ', () => {
     }
   });
 
+  it('cocher « portique de pignon distinct » ne change rien tant qu’on n’a pas choisi ses profils', () => {
+    // ⚠ Tous gardaient en réserve l'IPE 270 du projet vierge : la case cochée, la traverse de
+    // pignon du bâtiment industriel, en IPE 500, travaillait à 2,26.
+    for (const t of TEMPLATES) {
+      const p = t.build();
+      const coche = { ...p, frame: { ...p.frame, distinctGableFrame: true } };
+      expect(validateProject(coche).filter((i) => i.level === 'erreur'), t.id).toEqual([]);
+      const profils = (q: typeof p): string[] => buildProject(q).members.map((m) => `${m.id} ${m.profileId}`);
+      expect(profils(coche), t.id).toEqual(profils(p));
+    }
+  });
+
   it('portent la date du jour, non celle du code', () => {
     const jour = new Date().toISOString().slice(0, 10);
     for (const t of TEMPLATES) expect(t.build().meta.date).toBe(jour);

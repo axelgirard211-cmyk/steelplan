@@ -66,7 +66,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
   - attaches des diagonales de contreventement (tube fendu sur gousset) ;
   - têtes de potelets à oblongs, dont la course est comparée à la flèche de la traverse.
 - **Descente de charges** par appui (A1, B3…) : compression, soulèvement, effort horizontal et moment, avec la combinaison qui produit chaque valeur.
-- **Dimensionnement automatique** (étape Vérifier ou assistant) : poste par poste (portique ou ferme, pannes, lisses et contreventements, laminés ou formés à froid), le logiciel cherche le profil le plus léger qui tient ; lisses et chevêtres d'ouverture, de même hauteur, se choisissent ensemble. En option, il change de famille et règle les assemblages. Il présente ensuite une proposition, appliquée d'un clic et annulable d'un seul Ctrl+Z. Le calcul tourne en tâche de fond, avec suivi de l'avancement, et peut être interrompu.
+- **Dimensionnement automatique** (étape Vérifier ou assistant) : poste par poste (portique ou ferme, pannes, lisses et contreventements, laminés ou formés à froid ; portiques de pignon à part quand ils ont leurs propres profils), le logiciel cherche le profil le plus léger qui tient ; lisses et chevêtres d'ouverture, de même hauteur, se choisissent ensemble. En option, il change de famille et règle les assemblages. Il présente ensuite une proposition, appliquée d'un clic et annulable d'un seul Ctrl+Z. Le calcul tourne en tâche de fond, avec suivi de l'avancement, et peut être interrompu.
 - **Rapport** : une ligne par pièce, qui garde le pire de chaque critère. Les hypothèses sont rédigées avec les valeurs réelles. Les pièces non vérifiées sont nommées avec leur raison.
 
 ### Plans d'atelier par poste
@@ -317,7 +317,7 @@ SteelPlan est un outil de **pré-dimensionnement indicatif**. Chaque planche por
 - Vent : le logiciel utilise les cpe,10 recommandés, sans les valeurs du tableau 7.4a modifiées par l'annexe nationale française, avec co = cdir = csaison = 1 et kI = 1 (coefficient de turbulence de l'annexe nationale non appliqué, du côté de la sécurité). En saisie manuelle, le vent n'est pas zoné.
 - Neige : ce = ct = 1, sans accumulation ni congère.
 - Contreventements : les efforts suivent un cheminement simplifié, sans raideur relative des palées. Quand une palée quitte la travée de la poutre au vent, pour laisser un portail par exemple, la panne de rive lui amène l'effort : cette compression n'est pas vérifiée.
-- Le dimensionnement automatique est glouton : ce n'est pas un optimum global, et les variantes proposées ne le sont donc pas non plus. Les profils de pignon distincts ne sont pas dimensionnés automatiquement.
+- Le dimensionnement automatique est glouton : ce n'est pas un optimum global, et les variantes proposées ne le sont donc pas non plus.
 - Les barres libres ne sont pas vérifiées, car leur rôle statique est inconnu.
 
 **Assemblages**

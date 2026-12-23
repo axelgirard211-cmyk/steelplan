@@ -42,9 +42,10 @@ export const DEFAULT_PROJECT: ProjectParams = {
     baseFixity: 'articule',
     haunch: { enabled: true, length: 1500, depth: 700 },
     ridgeHaunch: { enabled: false, length: 800, depth: 500 },
+    // Les profils du pignon partent de ceux des autres portiques : cocher la case ne change rien au bâtiment.
     distinctGableFrame: false,
-    gableColumnProfile: 'IPE 300',
-    gableRafterProfile: 'IPE 270',
+    gableColumnProfile: 'IPE 400',
+    gableRafterProfile: 'IPE 360',
   },
   /*
    * Ferme de 20 m dimensionnée pour la portée par défaut : basculer « toiture

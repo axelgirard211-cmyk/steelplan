@@ -11,11 +11,11 @@ describe('portique de pignon distinct', () => {
   // ⚠ Cocher la case suspendait le dessin : le profil gardé pour les pignons, un IPE 300,
   // n'a pas la hauteur des poteaux en IPE 400, et les lisses n'y tiendraient plus dans un plan.
   it('part du poteau courant quand le profil gardé n’a pas sa hauteur', () => {
-    const coche = { ...f, distinctGableFrame: true };
+    const coche = { ...f, distinctGableFrame: true, gableColumnProfile: 'IPE 300', gableRafterProfile: 'IPE 270' };
     expect(erreurs(coche)).toEqual(['frame.gableColumnProfile']);
     const accorde = accorderPignon(coche);
     expect(accorde.gableColumnProfile).toBe(f.columnProfile);
-    expect(accorde.gableRafterProfile).toBe(f.gableRafterProfile);
+    expect(accorde.gableRafterProfile).toBe('IPE 270');
     expect(erreurs(accorde)).toEqual([]);
   });
 
