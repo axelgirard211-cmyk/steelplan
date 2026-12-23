@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { TauxDesPieces } from '../../core/checks/tauxDesPieces';
+import type { TauxDesPieces, TauxDuProjet } from '../../core/checks/tauxDesPieces';
 import type { Demande } from '../../core/fil/calculs';
 import { sansEtats } from '../../core/model/etats';
 import type { ProjectParams } from '../../core/model/project';
@@ -11,7 +11,7 @@ import type { Fil } from '../enFond';
 const DELAI = 250;
 
 let fil: Fil<Demande> | null = null;
-let dernier: { readonly cle: ProjectParams; readonly valeur: TauxDesPieces } | null = null;
+let dernier: { readonly cle: ProjectParams; readonly valeur: TauxDuProjet } | null = null;
 
 /**
  * LE TAUX DE TRAVAIL DES BARRES, qui suit les modifications.
@@ -22,6 +22,7 @@ let dernier: { readonly cle: ProjectParams; readonly valeur: TauxDesPieces } | n
  */
 export interface SuiviDesTaux {
   readonly taux: TauxDesPieces;
+  readonly projet: TauxDuProjet;
   readonly aJour: boolean;
 }
 
@@ -49,8 +50,9 @@ export function useTaux(actif: boolean): SuiviDesTaux {
       window.clearTimeout(t);
     };
   }, [projet, actif]);
-  return { taux: rendu?.valeur ?? AUCUN, aJour: rendu?.cle === projet };
+  const valeur = rendu?.valeur ?? AUCUN;
+  return { taux: valeur.pieces, projet: valeur, aJour: rendu?.cle === projet };
 }
 
 /** ⚠ Toujours le même objet : la vue se recolore quand les taux changent d'identité. */
-const AUCUN: TauxDesPieces = {};
+const AUCUN: TauxDuProjet = { pieces: {}, assemblages: [] };

@@ -30,6 +30,7 @@ export const BarreDEtat = forwardRef<Etat, { session: Session; suivi: SuiviDesTa
   const { accrochage, ortho, planFixe } = useSyncExternalStore(session.ecouter, session.lire);
   const { couleurs } = useSyncExternalStore(vueDuProjet.ecouter, vueDuProjet.lire);
   const ou = useRef<HTMLSpanElement>(null);
+  const ecart = useRef<HTMLSpanElement>(null);
   const quoi = useRef<HTMLSpanElement>(null);
 
   useImperativeHandle(
@@ -37,7 +38,8 @@ export const BarreDEtat = forwardRef<Etat, { session: Session; suivi: SuiviDesTa
     () => ({
       pointer: (v, sous) => {
         const base = session.lire().demande?.base ?? null;
-        if (ou.current) ou.current.textContent = v ? [AXES_DU_BATIMENT.map(({ nom, axe }) => `${nom} ${enMm(axe ? v.p[axe] : 0)}`).join('   '), base ? ecartLisible(base, v.p) : ''].filter(Boolean).join('      ') : '';
+        if (ou.current) ou.current.textContent = v ? AXES_DU_BATIMENT.map(({ nom, axe }) => `${nom} ${enMm(axe ? v.p[axe] : 0)}`).join('   ') : '';
+        if (ecart.current) ecart.current.textContent = v && base ? ecartLisible(base, v.p) : '';
         if (quoi.current) quoi.current.textContent = sous ?? '';
       },
     }),
@@ -46,28 +48,33 @@ export const BarreDEtat = forwardRef<Etat, { session: Session; suivi: SuiviDesTa
 
   return (
     <div className="dao-etat">
-      <span ref={ou} className="ou" />
-      <span ref={quoi} className="quoi" />
-      <Resistance session={session} suivi={suivi} />
-      <button type="button" aria-pressed={accrochage} onClick={() => session.basculerAccrochage()} title="Le pointeur se prend aux bouts, aux milieux, aux angles et aux trous (F3)">
-        Accrochage
-      </button>
-      <button type="button" aria-pressed={ortho} onClick={() => session.basculerOrtho()} title="N’aller que dans les axes du bâtiment (F8). Maj tient la direction en cours">
-        Ortho
-      </button>
-      <button type="button" aria-pressed={planFixe !== null} onClick={() => session.lancer('plan')} title="Plan où tombe un point cliqué dans le vide">
-        Plan {planFixe ? LIBELLE_PLAN[planFixe.sorte] : 'vu de face'}
-      </button>
-      <label>
-        Couleurs{' '}
-        <select value={couleurs} onChange={(e) => vueDuProjet.colorer(e.target.value as ColorMode)}>
-          {COULEURS.map(([mode, nom]) => (
-            <option key={mode} value={mode}>
-              {nom}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="lecture">
+        <span ref={ou} className="ou" />
+        <span ref={ecart} className="ecart" />
+        <span ref={quoi} className="quoi" />
+      </div>
+      <div className="aides">
+        <Resistance session={session} suivi={suivi} />
+        <button type="button" aria-pressed={accrochage} onClick={() => session.basculerAccrochage()} title="Le pointeur se prend aux bouts, aux milieux, aux angles et aux trous (F3)">
+          Accrochage
+        </button>
+        <button type="button" aria-pressed={ortho} onClick={() => session.basculerOrtho()} title="N’aller que dans les axes du bâtiment (F8). Maj tient la direction en cours">
+          Ortho
+        </button>
+        <button type="button" aria-pressed={planFixe !== null} onClick={() => session.lancer('plan')} title="Plan où tombe un point cliqué dans le vide">
+          Plan {planFixe ? LIBELLE_PLAN[planFixe.sorte] : 'vu de face'}
+        </button>
+        <label>
+          Couleurs{' '}
+          <select value={couleurs} onChange={(e) => vueDuProjet.colorer(e.target.value as ColorMode)}>
+            {COULEURS.map(([mode, nom]) => (
+              <option key={mode} value={mode}>
+                {nom}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
     </div>
   );
 });

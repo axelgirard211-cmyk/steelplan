@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { buildProject } from '../../build/buildProject';
-import { effacerTout } from '../../edition3d/ensemble';
+import { changerTout, effacerTout } from '../../edition3d/ensemble';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { runChecks } from '../index';
-import { bilanDesTaux, tauxDesPieces } from '../tauxDesPieces';
+import { bilanDesTaux, tauxDuProjet } from '../tauxDesPieces';
 import { resultatDe } from '../types';
 
 const M = buildProject(DEFAULT_PROJECT);
-const TAUX = tauxDesPieces(DEFAULT_PROJECT);
+const LUS = tauxDuProjet(DEFAULT_PROJECT);
+const TAUX = LUS.pieces;
 
 describe('taux de travail pièce par pièce', () => {
   it('donne à chaque barre le chiffre du rapport, et ce qui la gouverne', () => {
@@ -26,21 +27,32 @@ describe('taux de travail pièce par pièce', () => {
   });
 
   it('passe d’un fil à l’autre : rien que des chiffres et des phrases', () => {
-    expect(structuredClone(TAUX)).toEqual(TAUX);
+    expect(structuredClone(LUS)).toEqual(LUS);
     expect(Object.keys(TAUX)).toHaveLength(M.members.length + M.haunches.length + M.plates.length);
   });
 
   it('désigne ce qui ne tient plus, sans le confondre avec ce qui ne se vérifie pas', () => {
-    expect(bilanDesTaux(TAUX).tombent).toEqual([]);
+    expect(bilanDesTaux(LUS).tombent).toEqual([]);
     const r = effacerTout(DEFAULT_PROJECT, M, ['2-PG']);
-    const b = bilanDesTaux(tauxDesPieces({ ...DEFAULT_PROJECT, freeMembers: r.freeMembers, retouches3d: r.retouches3d }));
+    const b = bilanDesTaux(tauxDuProjet({ ...DEFAULT_PROJECT, freeMembers: r.freeMembers, retouches3d: r.retouches3d }));
     expect(new Set(b.tombent)).toEqual(new Set(['2-PD', '2-TG', '2-TD', '2-CG', '2-CD']));
   });
 
   it('compte ce qui dépasse, et nomme la pièce la plus chargée', () => {
-    expect(bilanDesTaux({ a: { taux: 1.2, note: '' }, b: { taux: 0.4, note: '' }, c: { taux: 1.01, note: '' }, d: { taux: null, note: 'hors plan' } })).toEqual({ tombent: [], depassent: ['a', 'c'], pire: { taux: 1.2, ids: ['a'] } });
-    expect(bilanDesTaux({})).toEqual({ tombent: [], depassent: [], pire: null });
-    const { pire } = bilanDesTaux(TAUX);
+    const pieces = { a: { taux: 1.2, note: '' }, b: { taux: 0.4, note: '' }, c: { taux: 1.01, note: '' }, d: { taux: null, note: 'hors plan' } };
+    expect(bilanDesTaux({ pieces, assemblages: [] })).toEqual({ tombent: [], depassent: ['a', 'c'], assemblages: [], pire: { taux: 1.2, ids: ['a'] } });
+    expect(bilanDesTaux({ pieces: {}, assemblages: [] })).toEqual({ tombent: [], depassent: [], assemblages: [], pire: null });
+    const { pire } = bilanDesTaux(LUS);
     expect(pire?.taux).toBeCloseTo(runChecks(DEFAULT_PROJECT, M).maxRatio, 6);
+  });
+
+  it('compte aussi les assemblages : une barre changée peut en mettre un à refaire', () => {
+    const r = changerTout(DEFAULT_PROJECT, M, ['5-PG'], { profil: 'HEA 300' });
+    const lus = tauxDuProjet({ ...DEFAULT_PROJECT, freeMembers: r.freeMembers, retouches3d: r.retouches3d });
+    const b = bilanDesTaux(lus);
+    expect(b.depassent).toEqual([]);
+    expect(b.assemblages).toHaveLength(1);
+    expect(b.pire?.assemblage).toBe(b.assemblages[0]);
+    expect(b.pire?.taux).toBe(Math.max(...lus.assemblages.map((a) => a.taux)));
   });
 });

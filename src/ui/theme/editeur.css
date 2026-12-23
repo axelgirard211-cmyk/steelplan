@@ -54,6 +54,8 @@
 }
 
 .dao-etat .echelle {
+  /* « Sans échelle », « Échelle 1:100 » : les boutons d'à côté ne bougent pas d'une vue à l'autre. */
+  min-width: 92px;
   padding: 0 4px 0 8px;
   white-space: nowrap;
 }

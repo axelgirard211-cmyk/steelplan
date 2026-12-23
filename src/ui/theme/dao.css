@@ -290,9 +290,9 @@
 .dao-etat {
   grid-area: 4 / 1;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  min-height: 29px;
+  column-gap: 16px;
   padding: 0 8px 0 12px;
   border-top: 1px solid var(--bord);
   border-radius: 0 0 0 7px;
@@ -301,23 +301,43 @@
   color: var(--texte-doux);
 }
 
-.dao-etat .ou {
-  /* Les chiffres changent sans cesse : la place ne bouge pas. */
-  flex: 0 1 auto;
-  min-width: 34ch;
+/*
+ * ⚠ Sa place ne dépend pas de ce qu'elle dit : sinon la barre prendrait une ligne de plus
+ * dès que le pointeur touche une pièce, et la vue changerait de taille sous la main.
+ */
+.dao-etat .lecture {
+  container: lecture / inline-size;
+  flex: 1 1 220px;
+  display: flex;
+  gap: 18px;
+  height: 28px;
   overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 28px;
   white-space: pre;
   font-variant-numeric: tabular-nums;
 }
 
-.dao-etat .quoi {
+.lecture .quoi {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--texte);
+}
+
+/* À l'étroit, le chemin parcouru depuis le dernier point passe avant la place sur la feuille. */
+@container lecture (max-width: 440px) {
+  .ou:has(+ .ecart:not(:empty)) {
+    display: none;
+  }
+}
+
+.dao-etat .aides {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  min-height: 28px;
 }
 
 .dao-etat button {
@@ -574,14 +594,6 @@
     border-left: none;
   }
 
-  .dao-etat {
-    flex-wrap: wrap;
-  }
-
-  .dao-etat .ou {
-    min-width: 0;
-  }
-
   .dao-suggestions li {
     grid-template-columns: 20px 1fr 34px;
   }
@@ -615,5 +627,10 @@
     margin-inline: -7px;
     overflow-x: auto;
     scrollbar-width: none;
+  }
+
+  /* Un doigt ne survole rien : la ligne resterait vide. */
+  .dao-etat .lecture {
+    display: none;
   }
 }
