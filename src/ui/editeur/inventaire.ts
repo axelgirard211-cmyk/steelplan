@@ -83,9 +83,9 @@ export function inventaire(planche: Planche, generee: Planche): Inventaire {
   };
 }
 
-/** Sa forme seule, au dix-millième : ce qui y est écrit, sa hauteur et son calque se disent à part. */
+/** Sa forme seule, au dix-millième : ce qui y est écrit, sa hauteur et son calque se disent à part ; l'échelle d'où il vient ne le change pas. */
 const forme = (e: EntiteDessin): string =>
-  JSON.stringify(e, (nom, v: unknown) => (nom === 'texte' || nom === 'hauteur' || nom === 'layer' ? undefined : typeof v === 'number' ? Math.round(v * 1e4) / 1e4 + 0 : v));
+  JSON.stringify(e, (nom, v: unknown) => (nom === 'texte' || nom === 'hauteur' || nom === 'layer' || nom === 'echelle' ? undefined : typeof v === 'number' ? Math.round(v * 1e4) / 1e4 + 0 : v));
 
 function differences(avant: EntiteDessin, apres: EntiteDessin): Changement[] {
   const out: Changement[] = [];

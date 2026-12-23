@@ -3,7 +3,7 @@ import { inscription, type Annotation } from '../../../core/drawing/annotations'
 import { pt } from '../../../core/drawing/scene';
 import { cadre, essai, feuille, ligne, rond, type Essai } from './essai';
 
-const lu = (e: Essai): string => inscription(e.dernier() as Annotation, e.planche().sheet.echelle);
+const lu = (e: Essai): string => inscription(e.dernier() as Annotation);
 
 describe('cote', () => {
   it('entre deux points, sa ligne là où l’on clique', () => {
@@ -104,7 +104,7 @@ describe('cote continue', () => {
     expect(l[1]).toMatchObject({ a: { x: 30, y: 0 }, b: { x: 50, y: 0 }, direction: 0, decalage: 8 });
     // La ligne reste à y = 8, même depuis une origine plus haute.
     expect(l[2]).toMatchObject({ a: { x: 50, y: 0 }, b: { x: 90, y: 5 }, decalage: 8 });
-    expect(l.map((c) => inscription(c as Annotation, 20))).toEqual(['600', '400', '800']);
+    expect(l.map((c) => inscription(c as Annotation))).toEqual(['600', '400', '800']);
   });
 
   it('refuse un point au droit du précédent : il n’y a rien à mesurer', () => {

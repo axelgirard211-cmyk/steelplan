@@ -318,7 +318,8 @@ describe('retouches des planches dans le fichier', () => {
         masques: ['texte|cotation|10.00,20.00|2.50|0.00|20000'],
         ajouts: [
           { id: 'r1', origine: '', entite: { kind: 'ligne', a: { x: 1, y: 2 }, b: { x: 3, y: 4 }, layer: 'contour' } },
-          { id: 'r2', origine: 'x', entite: { kind: 'cote', a: { x: 0, y: 0 }, b: { x: 10, y: 0 }, decalage: 5, texte: '', layer: 'cotation' } },
+          { id: 'r2', origine: 'x', entite: { kind: 'cote', a: { x: 0, y: 0 }, b: { x: 10, y: 0 }, decalage: 5, texte: '', layer: 'cotation', echelle: 10, saut: { x: 600, y: 0 } } },
+          { id: 'r4', origine: '', entite: { kind: 'cercle', c: { x: 5, y: 5 }, r: 0.4, reel: 0.22, layer: 'contour', echelle: 50 } },
           { id: 'r3', origine: '', entite: { kind: 'texte', at: { x: 5, y: 5 }, texte: 'Nota', hauteur: 2.5, ancrage: 'gauche', ligneDeBase: 'bas', rotation: 0, gras: false, layer: 'texte' } },
         ],
       },

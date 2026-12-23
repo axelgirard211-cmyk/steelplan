@@ -1,4 +1,5 @@
 import { boitesSeTouchent, contenuDans, distanceA, emprise, suivreLeTexte, toucheLaFenetre } from '../../core/drawing/geometrie2d';
+import { regleDe, type Regle } from '../../core/drawing/regle';
 import { cleDeRef, elementsEditables, empreintes, traitsDe, type ElementEditable, type EntiteDessin, type RetouchesDePlanche } from '../../core/drawing/retouches';
 import { DrawScene, pt, type Bbox, type DrawEntity, type Layer, type Pt } from '../../core/drawing/scene';
 import type { Sheet } from '../../core/drawing/sheet';
@@ -28,7 +29,8 @@ function boiteDe(el: ElementEditable): Bbox {
   return b;
 }
 const cles = new WeakMap<Sheet, readonly string[]>();
-function clesDe(s: Sheet): readonly string[] {
+/** Les empreintes de ses entités. */
+export function clesDe(s: Sheet): readonly string[] {
   let l = cles.get(s);
   if (!l) cles.set(s, (l = empreintes(s.scene.entities)));
   return l;
@@ -48,13 +50,13 @@ function porte(fond: Objet, { boite: b }: Objet): boolean {
 }
 
 /** Un fond suit ce qu'il porte : sommet pour sommet s'il en a le contour, sinon en gardant ses marges. */
-function leFondSuit(fond: EntiteDessin, x: Objet, neuf: EntiteDessin, echelle: number): EntiteDessin {
+function leFondSuit(fond: EntiteDessin, x: Objet, neuf: EntiteDessin): EntiteDessin {
   const { source } = x;
   if (fond.kind === 'remplissage' && source.kind === 'polyligne' && neuf.kind === 'polyligne' && source.points.length === fond.contour.length) {
     const memes = source.points.every((p, i) => Math.hypot(p.x - (fond.contour[i] as Pt).x, p.y - (fond.contour[i] as Pt).y) <= JEU);
     if (memes) return { ...fond, contour: neuf.points };
   }
-  return suivreLeTexte(fond, x.boite, emprise(traitsDe(neuf, echelle)));
+  return suivreLeTexte(fond, x.boite, emprise(traitsDe(neuf)));
 }
 
 export class Planche {
@@ -67,6 +69,7 @@ export class Planche {
   private readonly parCle: ReadonlyMap<string, Objet>;
   /** Fond de chaque objet qui en a un. */
   private readonly fonds: ReadonlyMap<string, Objet>;
+  private mesure: Regle | null = null;
 
   constructor(
     readonly sheet: Sheet,
@@ -90,6 +93,11 @@ export class Planche {
     this.dessines = tous.filter(visible);
     this.objets = this.dessines.filter((x) => !portes.has(x.cle));
     this.parCle = new Map(this.objets.map((x) => [x.cle, x]));
+  }
+
+  /** Ce que vaut en vrai ce que l'on y mesure : chaque vue a son échelle. */
+  get regle(): Regle {
+    return (this.mesure ??= regleDe(this.sheet, this.retouches, clesDe(this.sheet)));
   }
 
   /** Un objet que l'on voit. */
@@ -118,7 +126,7 @@ export class Planche {
   change(cle: string, neuf: EntiteDessin): Changement[] {
     const [x, fond] = [this.parCle.get(cle), this.fonds.get(cle)];
     if (!x) return [];
-    return [...(fond ? [{ cle: fond.cle, par: [leFondSuit(fond.source, x, neuf, this.sheet.echelle)] }] : []), { cle, par: [neuf] }];
+    return [...(fond ? [{ cle: fond.cle, par: [leFondSuit(fond.source, x, neuf)] }] : []), { cle, par: [neuf] }];
   }
 
   /** La planche telle qu'on la voit : retouchée, sans les calques masqués. */

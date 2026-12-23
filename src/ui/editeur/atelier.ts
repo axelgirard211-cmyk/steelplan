@@ -100,7 +100,6 @@ export class Atelier implements SurSouris, MainSurLaVue {
   private redessiner(): void {
     const { demande } = this.session.lire();
     const { planche, visee, ici } = this;
-    const echelle = planche.sheet.echelle;
     const montre = demande?.attend === 'point' || demande?.attend === 'objet';
     let apercu: Apercu = {};
     if (demande?.apercu && (visee || demande.attend === 'valeur')) {
@@ -112,9 +111,10 @@ export class Atelier implements SurSouris, MainSurLaVue {
       }
     }
     const traitsDesObjets = (cles: readonly string[]): DrawEntity[] => cles.flatMap((cle) => planche.objet(cle)?.traits ?? []);
-    const enTraits = (l: readonly EntiteDessin[] | undefined): DrawEntity[] => (l ?? []).flatMap((e) => traitsDe(e, echelle));
+    const enTraits = (l: readonly EntiteDessin[] | undefined): DrawEntity[] => (l ?? []).flatMap(traitsDe);
     // Un doigt ne survole pas : il touche.
     const aDesigner = !demande || demande.attend === 'selection' || demande.attend === 'objet';
+    const base = demande?.attend === 'point' ? (demande.base ?? null) : null;
     const survole = aDesigner && !this.surPoignee && !this.fenetre && !ici?.t.doigt ? visee?.sous : null;
     this.dessin = {
       aRevoir: planche.objets.flatMap((x) => (x.aRevoir ? x.traits : [])),
@@ -130,8 +130,8 @@ export class Atelier implements SurSouris, MainSurLaVue {
       visee: montre && ici && visee && !ici.t.doigt ? { v: visee, souris: ici, marque: demande.attend === 'point' } : null,
       frappe: demande && !demande.libre ? this.frappe : '',
       texte: apercu.texte ?? null,
-      base: demande?.attend === 'point' ? (demande.base ?? null) : null,
-      echelle,
+      base,
+      parcouru: base && visee ? planche.regle.longueur(base, visee.p, demande?.lieu) : 0,
     };
     this.vue.redessiner();
   }
@@ -142,7 +142,7 @@ export class Atelier implements SurSouris, MainSurLaVue {
     const { planche } = this;
     const l = (objets ?? this.session.selection()).flatMap((cle) => planche.objet(cle) ?? []);
     if (l.reduce((n, x) => n + x.traits.length, 0) * mouvements.length > TRAITS_MENES) return { traces, boites: mouvements.flatMap((m) => [coinsDe(l.map((x) => x.boite)).map(m.point)]) };
-    return { traces: [...traces, ...mouvements.flatMap((m) => l.flatMap((x) => traitsDe(transformer(x.source, m), planche.sheet.echelle)))], boites: [] };
+    return { traces: [...traces, ...mouvements.flatMap((m) => l.flatMap((x) => traitsDe(transformer(x.source, m))))], boites: [] };
   }
 
   /* ---------------- Viser ---------------- */

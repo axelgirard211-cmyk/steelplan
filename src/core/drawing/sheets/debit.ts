@@ -261,11 +261,13 @@ export function dessinerSection(
   const cy = fenetre.max.y - (profil.h / denom) / 2 - 12;
   const tSection: Transform2D = { facteur: 1 / denom, dx: cx, dy: cy };
 
+  const debut = s.length;
   const ext = contour.outer.map((q) => appliquer(tSection, pt(q.y, q.z)));
   const trous = contour.holes.map((r) => r.map((q) => appliquer(tSection, pt(q.y, q.z))));
   s.hachure(ext, trous, 1.6, 45);
   s.polyligne(ext, true, 'contour');
   for (const r of trous) s.polyligne(r, true, 'contour');
+  s.vue(debut, { echelle: denom });
 
   s.texte(pt(cx, cy - (profil.h / denom) / 2 - 5), `Section ${profil.id} — 1:${denom}`, {
     hauteur: 2,
@@ -333,6 +335,7 @@ function dessinerSectionPercee(s: DrawScene, m: Member, zone: Bbox, d: number): 
   const P = (y: number, z: number): Pt => pt(cx + y / d, cy + z / d);
   const ext = contour.outer.map((q) => P(q.y, q.z));
   const creux = contour.holes.map((r) => r.map((q) => P(q.y, q.z)));
+  const debut = s.length;
   s.hachure(ext, creux, 1.4, 45);
   s.polyligne(ext, true, 'contour');
   for (const r of creux) s.polyligne(r, true, 'contour');
@@ -353,6 +356,7 @@ function dessinerSectionPercee(s: DrawScene, m: Member, zone: Bbox, d: number): 
       s.ligne(P(h.at.y + versLeBord * dehors, h.at.z), P(h.at.y - versLeBord * 24, h.at.z), 'axe');
     }
   }
+  s.vue(debut, { echelle: d });
   const o = P(ligne.y, ligne.z);
   // Trous de la semelle haute cotés au-dessus, de la semelle basse au-dessous :
   // une seule ligne mêlait les deux, et l'on ne savait plus quelle cote allait où.

@@ -110,7 +110,7 @@ function sheetImplantation(model: StructuralModel, p: ProjectParams, types: read
     s.polyligne((contours[i] as Pt[]).map((q) => P(q.x, q.y)), true, 'contour-fin');
     for (const { at, d } of platine.holes) {
       const q = surLeSol(platine, at.y, at.z);
-      s.cercle(P(q.x, q.y), Math.max(0.5, d / 2 / echelle), 'contour');
+      s.trou(P(q.x, q.y), d / 2 / echelle, 0.5);
     }
   }
 

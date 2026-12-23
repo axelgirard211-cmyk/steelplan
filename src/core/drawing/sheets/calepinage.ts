@@ -99,6 +99,7 @@ function dessinerSchema(s: DrawScene, sch: Schema, x0: number, y: number, largeu
   s.texte(pt(xLegende, y - 4.6), `× ${sch.nombre} — ${nature} ${enMetres(sch.barre)}`, { hauteur: TEXTE });
 
   const yb = y - HAUTEUR_BARRE;
+  const debut = s.length;
   s.rectangle(pt(x0, yb), pt(x0 + largeur, y), 'contour');
   let x = x0;
   let finDEtiquette = x0;
@@ -130,4 +131,6 @@ function dessinerSchema(s: DrawScene, sch: Schema, x0: number, y: number, largeu
     s.hachure([pt(x, yb), pt(xf, yb), pt(xf, y), pt(x, y)], [], 1.4, 45);
     s.texte(pt(xf + 1, yb - 3), `chute ${roundMm(sch.chute)}`, { hauteur: 1.7, ancrage: 'droite' });
   }
+  // En long seulement : sa hauteur n'est à aucune échelle.
+  s.vue(debut, { echelle: 1 / k });
 }

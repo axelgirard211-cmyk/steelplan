@@ -164,7 +164,7 @@ export function dessinerVuesAssemblage(
             return v.P(p.s, p.z);
           };
           if (h.oblong) s.polyligne(contourDeTrou(h, 16).map(vers), true, 'contour');
-          else s.cercle(vers(h.at), Math.max(0.4, (h.d / 2) * k), 'contour');
+          else s.trou(vers(h.at), (h.d / 2) * k, 0.4);
         }
       }
       /*

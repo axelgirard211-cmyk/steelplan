@@ -10,9 +10,15 @@ import { DrawScene, pt, type DrawEntity, type Pt } from './scene';
  * et son chiffre suit. Les traits ne naissent qu'au moment de dessiner, ici, les
  * mêmes pour l'écran, le PDF et le DXF.
  *
- * ⚠ Tout est en millimètres papier ; seul le chiffre inscrit est en millimètres
- * réels, par l'échelle de la planche.
+ * ⚠ Tout est en millimètres papier ; seul le chiffre inscrit est en millimètres réels. Une
+ * planche a plusieurs échelles : la cote retient celle de la vue qu'elle mesure (`regle.ts`).
  */
+
+/**
+ * Échelle de la vue que mesure une cote : 1 mm de papier en vaut autant. ⚠ 0 : à relire là où
+ * elle est. Les dossiers d'avant ne la disaient pas, et cotaient tout à celle du cartouche.
+ */
+export type EchelleDeCote = number;
 
 /** Longueur entre deux points. */
 export interface CoteDessin {
@@ -21,11 +27,14 @@ export interface CoteDessin {
   readonly b: Pt;
   /** Décalage de la ligne de cote, compté de `a`, à gauche de la direction mesurée (mm papier). */
   readonly decalage: number;
-  /** Texte imposé ; vide : la valeur réelle, à l'échelle de la planche. */
+  /** Texte imposé ; vide : la valeur réelle. */
   readonly texte: string;
   readonly layer: 'cotation';
   /** Direction mesurée (rad) : 0 pour l'horizontale. Absente, c'est celle de `a` vers `b`. */
   readonly direction?: number;
+  readonly echelle: EchelleDeCote;
+  /** Ce que la vue, interrompue, saute entre `a` et `b` (mm réels). */
+  readonly saut?: Pt;
 }
 
 /** Rayon ou diamètre d'un cercle ou d'un arc. */
@@ -33,11 +42,14 @@ export interface CoteDeRayon {
   readonly kind: 'cote-rayon';
   readonly c: Pt;
   readonly r: number;
+  /** Rayon à l'échelle, si le cercle est dessiné plus gros que nature. */
+  readonly reel?: number;
   /** Où se lit le chiffre. */
   readonly vers: Pt;
   readonly diametre: boolean;
   readonly texte: string;
   readonly layer: 'cotation';
+  readonly echelle: EchelleDeCote;
 }
 
 /** Angle entre deux directions, du côté balayé de `a` vers `b` dans le sens trigonométrique. */
@@ -73,15 +85,15 @@ const TIRET = 4;
 /** Direction que mesure une cote. */
 export const directionDe = (c: CoteDessin): number => c.direction ?? Math.atan2(c.b.y - c.a.y, c.b.x - c.a.x);
 
-/** Ce que mesure une annotation, à l'échelle de la planche : mm réels, ou degrés pour un angle. */
-export function valeurDe(e: Annotation, echelle: number): number {
+/** Ce que mesure une annotation : mm réels, ou degrés pour un angle. */
+export function valeurDe(e: Annotation): number {
   switch (e.kind) {
     case 'cote': {
-      const d = directionDe(e);
-      return Math.abs((e.b.x - e.a.x) * Math.cos(d) + (e.b.y - e.a.y) * Math.sin(d)) * echelle;
+      const [x, y] = [(e.b.x - e.a.x) * e.echelle + (e.saut?.x ?? 0), (e.b.y - e.a.y) * e.echelle + (e.saut?.y ?? 0)];
+      return e.direction === undefined ? Math.hypot(x, y) : Math.abs(x * Math.cos(e.direction) + y * Math.sin(e.direction));
     }
     case 'cote-rayon':
-      return e.r * (e.diametre ? 2 : 1) * echelle;
+      return (e.reel ?? e.r) * (e.diametre ? 2 : 1) * e.echelle;
     case 'cote-angle':
       return rad2deg(balayage(e));
     case 'repere':
@@ -93,9 +105,9 @@ export function valeurDe(e: Annotation, echelle: number): number {
 export const MESURE = '<>';
 
 /** Ce qui s'inscrit : la mesure, ou le texte imposé, qui peut la contenir. */
-export function inscription(e: Annotation, echelle: number): string {
+export function inscription(e: Annotation): string {
   if (e.kind === 'repere') return e.texte;
-  const v = valeurDe(e, echelle);
+  const v = valeurDe(e);
   // « 90° », et non « 90,0° » : un angle rond s'écrit rond.
   const mesure = e.kind === 'cote-angle' ? `${decimal(v, 1).replace(/,0$/, '')}°` : `${e.kind === 'cote' ? '' : e.diametre ? 'Ø' : 'R'}${roundMm(v)}`;
   return e.texte === '' ? mesure : e.texte.split(MESURE).join(mesure);
@@ -110,18 +122,18 @@ function balayage(e: CoteDAngle): number {
 }
 
 /** Les traits d'une annotation. */
-export function traitsDAnnotation(e: Annotation, echelle: number): DrawEntity[] {
+export function traitsDAnnotation(e: Annotation): DrawEntity[] {
   const s = new DrawScene();
   switch (e.kind) {
     case 'cote':
-      if (e.direction === undefined) coteLineaire(s, e.a, e.b, e.decalage, valeurDe(e, echelle), { texte: inscription(e, echelle) });
-      else coteProjetee(s, e.a, e.b, e.direction, e.decalage, valeurDe(e, echelle), { texte: inscription(e, echelle) });
+      if (e.direction === undefined) coteLineaire(s, e.a, e.b, e.decalage, valeurDe(e), { texte: inscription(e) });
+      else coteProjetee(s, e.a, e.b, e.direction, e.decalage, valeurDe(e), { texte: inscription(e) });
       break;
     case 'cote-rayon':
-      tracerUnRayon(s, e, inscription(e, echelle));
+      tracerUnRayon(s, e, inscription(e));
       break;
     case 'cote-angle':
-      tracerUnAngle(s, e, inscription(e, echelle));
+      tracerUnAngle(s, e, inscription(e));
       break;
     case 'repere':
       tracerUnRepere(s, e);

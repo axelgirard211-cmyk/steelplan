@@ -1,4 +1,5 @@
 import { pt, type DrawEntity, type Pt } from '../../../core/drawing/scene';
+import { poigneesDe } from '../../../core/drawing/operations2d';
 import { directionAu, type Suivi } from '../../../core/drawing/viseur2d';
 import type { EntiteDessin } from '../../../core/drawing/retouches';
 import { enMm } from '../../../core/math/nombre';
@@ -19,9 +20,12 @@ type SansAttente = Omit<Demande, 'attend'>;
 export type Point = dao.Point<Pt, Visee2d>;
 
 export const { point, base, pointOuNombre } = dao.demandesDePoint<Pt, Visee2d, SansAttente, Poste>({
-  saisi: (s, depuis, pointeur, poste) => pointSaisi(s, depuis, pointeur, echelleDe(poste)),
+  saisi: (s, depuis, pointeur, poste, d) => pointSaisi(s, depuis, pointeur, poste.planche().regle, d.lieu),
   milieu: (a, b) => pt((a.x + b.x) / 2, (a.y + b.y) / 2),
-  origine: pt(0, 0),
+  pas: (s, poste, { lieu = pt(0, 0) }) => {
+    const q = pointSaisi(s, lieu, null, poste.planche().regle);
+    return q && pt(q.x - lieu.x, q.y - lieu.y);
+  },
   nue: (_, invite) => ({ invite }),
   decalage: 'dx,dy',
 });
@@ -47,20 +51,32 @@ export function choisis(poste: Poste, nom: string, invite = 'choisissez les obje
 
 /* ---------------- Longueurs ---------------- */
 
-const echelleDe = (poste: Poste): number => poste.planche().sheet.echelle;
-/** Longueur réelle, ramenée au papier. */
-export const auPapier = (poste: Poste, mm: number): number => mm / echelleDe(poste);
-/** Longueur de papier, telle qu'elle est en vrai. */
-export const enVrai = (poste: Poste, mm: number): number => mm * echelleDe(poste);
+/** Longueur réelle, ramenée au papier à cet endroit. */
+export const auPapier = (poste: Poste, mm: number, p: Pt): number => mm / poste.planche().regle.echelle(p);
+/** Longueur de papier, telle qu'elle est en vrai à cet endroit. */
+export const enVrai = (poste: Poste, mm: number, p: Pt): number => mm * poste.planche().regle.echelle(p);
 
+/** De l'un à l'autre, sur le papier. */
 export const ecart = (a: Pt, b: Pt): number => Math.hypot(b.x - a.x, b.y - a.y);
+/** De l'un à l'autre, en vrai. */
+export const distance = (poste: Poste, a: Pt, b: Pt): number => poste.planche().regle.longueur(a, b);
+
+/** Là où sont ces objets : dans la vue de l'un d'eux. ⚠ Ses cotes et son titre, choisis avec elle, sont autour. */
+export function lieuDe(poste: Poste, cles: Iterable<string>): Pt {
+  const planche = poste.planche();
+  const points = [...cles].flatMap((cle) => {
+    const x = planche.objet(cle);
+    return (x && poigneesDe(x.source)[0]?.p) ?? [];
+  });
+  return points.find((p) => planche.regle.situe(p)) ?? points[0] ?? pt(0, 0);
+}
 
 export const mm = enMm;
 
 /** Ce qui se lit d'un trait que l'on tire : sa longueur réelle, et sa direction. */
-export function mesure(poste: Poste, a: Pt, b: Pt): string {
+export function mesure(poste: Poste, a: Pt, b: Pt, l = distance(poste, a, b)): string {
   const angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
-  return `${mm(enVrai(poste, ecart(a, b)))} mm, ${mm(angle)}°`;
+  return `${mm(l)} mm, ${mm(angle)}°`;
 }
 
 /* ---------------- Directions ---------------- */

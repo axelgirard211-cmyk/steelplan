@@ -76,13 +76,23 @@ describe('transformations', () => {
   });
 
   it('garde à une cote symétrisée sa ligne du même côté de l’objet', () => {
-    const c: EntiteDessin = { kind: 'cote', a: pt(0, 0), b: pt(10, 0), decalage: 5, texte: '', layer: 'cotation' };
+    const c: EntiteDessin = { kind: 'cote', a: pt(0, 0), b: pt(10, 0), decalage: 5, texte: '', layer: 'cotation', echelle: 20 };
     const m = transformer(c, symetrie(pt(0, -1), pt(0, 1))) as Extract<EntiteDessin, { kind: 'cote' }>;
     // Les extrémités s'échangent : a→b garde son sens de lecture, la cote son côté.
     proche(m.a.x, -10);
     proche(m.b.x, 0);
     proche(m.a.y, 0);
     expect(m.decalage).toBe(5);
+  });
+
+  it('agrandit aussi la vraie taille d’un trou, et ce qu’une vue saute entre les points d’une cote', () => {
+    const trou: EntiteDessin = { kind: 'cercle', c: pt(10, 0), r: 0.4, reel: 0.22, layer: 'contour' };
+    expect(transformer(trou, homothetie(pt(0, 0), 2))).toEqual({ ...trou, c: pt(20, 0), r: 0.8, reel: 0.44 });
+    const c: EntiteDessin = { kind: 'cote', a: pt(0, 0), b: pt(10, 0), decalage: 5, texte: '', layer: 'cotation', echelle: 20, saut: pt(600, 0) };
+    // Tournée d'un quart de tour, la vue saute vers le haut.
+    const m = transformer(c, rotationAutour(pt(0, 0), Math.PI / 2)) as Extract<EntiteDessin, { kind: 'cote' }>;
+    proche(m.saut?.x ?? NaN, 0);
+    proche(m.saut?.y ?? NaN, 600);
   });
 });
 

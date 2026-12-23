@@ -29,7 +29,7 @@ export function Proprietes({ session, planche }: { session: Session; planche: Pl
   const objets = cles.flatMap((cle) => planche.objet(cle) ?? []);
   const fiche: Fiche = {
     l: objets.map((x) => x.source),
-    echelle: planche.sheet.echelle,
+    regle: planche.regle,
     changer: (quoi, f) => changer(session, `${quoi} de ${combien(cles)}`, cles, f),
   };
   const seule = partie !== null || groupes.length === 1;

@@ -11,7 +11,7 @@ import type { Objet, Planche } from '../planche';
  * qu'elle peut demander, ce qu'on lui répond, et ce dont elle dispose.
  *
  * ⚠ Les points sont en millimètres papier, Y vers le haut ; ce qui se tape et ce qui
- * se lit est en millimètres réels, par l'échelle de la planche.
+ * se lit est en millimètres réels, par l'échelle de la vue où l'on est (`Planche.regle`).
  */
 
 /** Ce que vise la main. */
@@ -48,6 +48,11 @@ export interface Demande extends Question {
   readonly attend: 'point' | 'objet' | 'selection' | 'fenetre' | 'valeur';
   /** D'où partent les distances, et les directions que suit le pointeur. */
   readonly base?: Pt;
+  /**
+   * Là où se comptent les distances, si ce n'est pas au point de base. ⚠ Un trou se déplace
+   * dans sa vue, même pris par un point de la marge, qui n'est pas à la même échelle.
+   */
+  readonly lieu?: Pt;
   /** Directions à suivre, en plus de l'horizontale et de la verticale. */
   readonly axes?: readonly Suivi[];
   /**
@@ -106,7 +111,7 @@ export interface Papiers {
   readonly copies: readonly Copie[];
   /** Le point par lequel on les tient. */
   readonly base: Pt;
-  /** Échelle de la planche d'où ils viennent. */
+  /** Échelle de la vue d'où ils viennent. Chacun porte la sienne : on peut en prendre dans plusieurs. */
   readonly echelle: number;
 }
 

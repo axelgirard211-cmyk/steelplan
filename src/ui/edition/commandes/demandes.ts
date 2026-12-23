@@ -23,7 +23,7 @@ const planDe = (poste: Poste, d: SansAttente): PlanDeTravail => (d.plan && d.pla
 export const { point, base, pointOuNombre } = dao.demandesDePoint<Vec3, Visee, SansAttente, Poste>({
   saisi: (s, depuis, pointeur, poste, d) => pointSaisi(s, depuis, pointeur, planDe(poste, d)),
   milieu: (a, b) => scale(add(a, b), 0.5),
-  origine: ZERO,
+  pas: (s, poste, d) => pointSaisi(s, ZERO, null, planDe(poste, d)),
   nue: (d, invite) => ({ invite, ...(d.plan ? { plan: d.plan } : {}) }),
   decalage: 'dx,dy,dz',
 });

@@ -81,7 +81,7 @@ export function decaler(e: EntiteDessin, d: number, vers: Pt): EntiteDessin | nu
     case 'cercle': {
       const dedans = norme(sous(vers, e.c)) < e.r;
       const r = dedans ? e.r - d : e.r + d;
-      return r > EPS ? { ...e, r } : null;
+      return r > EPS ? deRayon(e, r) : null;
     }
     case 'arc': {
       const dedans = norme(sous(vers, e.c)) < e.r;
@@ -91,6 +91,11 @@ export function decaler(e: EntiteDessin, d: number, vers: Pt): EntiteDessin | nu
     default:
       return null;
   }
+}
+
+/** Le même cercle, de ce rayon : dessiné à sa taille, il ne l'est plus plus gros que nature. */
+export function deRayon({ reel: _, ...e }: Extract<EntiteDessin, { kind: 'cercle' }>, r: number): Extract<EntiteDessin, { kind: 'cercle' }> {
+  return { ...e, r };
 }
 
 /** Arc passant par trois points, de `a` à `c` en passant par `b`. */
@@ -166,7 +171,7 @@ export function poigneesDe(e: EntiteDessin): Poignee[] {
         { p: e.c, vers: (q) => ({ ...e, c: q }) },
         ...[0, 1, 2, 3].map((k) => ({
           p: pt(e.c.x + e.r * Math.cos((k * Math.PI) / 2), e.c.y + e.r * Math.sin((k * Math.PI) / 2)),
-          vers: (q: Pt): EntiteDessin => ({ ...e, r: Math.max(0.01, norme(sous(q, e.c))) }),
+          vers: (q: Pt): EntiteDessin => deRayon(e, Math.max(0.01, norme(sous(q, e.c)))),
         })),
       ];
     case 'arc': {
@@ -197,7 +202,7 @@ export function poigneesDe(e: EntiteDessin): Poignee[] {
     case 'cote-rayon':
       return [{ p: e.vers, vers: (q) => ({ ...e, vers: q }) }];
     case 'cote-angle': {
-      const [a0, v] = [Math.atan2(e.a.y - e.sommet.y, e.a.x - e.sommet.x), (valeurDe(e, 1) * Math.PI) / 180];
+      const [a0, v] = [Math.atan2(e.a.y - e.sommet.y, e.a.x - e.sommet.x), (valeurDe(e) * Math.PI) / 180];
       const m = pt(e.sommet.x + e.r * Math.cos(a0 + v / 2), e.sommet.y + e.r * Math.sin(a0 + v / 2));
       return [
         { p: e.sommet, vers: (q) => ({ ...e, sommet: q }) },

@@ -1,4 +1,5 @@
 import { estAnnotation, traitsDAnnotation, type Annotation } from './annotations';
+import { regleDe, type Regle } from './regle';
 import { DrawScene, type DrawEntity, type Pt } from './scene';
 import type { Sheet } from './sheet';
 
@@ -22,7 +23,11 @@ import type { Sheet } from './sheet';
 
 export type { CoteDAngle, CoteDeRayon, CoteDessin, Repere } from './annotations';
 
-export type EntiteDessin = DrawEntity | Annotation;
+/**
+ * Un trait, un texte, une cote. `echelle` : celle de la vue d'où ce trait a été sorti, quand
+ * ce n'est pas celle de l'endroit où il est. Un trou de 22 reste un trou de 22 (`regle.ts`).
+ */
+export type EntiteDessin = (DrawEntity & { readonly echelle?: number }) | Annotation;
 
 export interface Ajout {
   readonly id: string;
@@ -94,7 +99,10 @@ export function empreintes(entites: readonly DrawEntity[]): string[] {
 }
 
 /** Les traits qui dessinent une entité du dessinateur. */
-export const traitsDe = (e: EntiteDessin, echelle: number): DrawEntity[] => (estAnnotation(e) ? traitsDAnnotation(e, echelle) : [e]);
+export const traitsDe = (e: EntiteDessin): DrawEntity[] => (estAnnotation(e) ? traitsDAnnotation(e) : [e]);
+
+/** Une cote d'un ancien dossier, qui ne dit pas son échelle. */
+const aRelire = (e: EntiteDessin): boolean => (e.kind === 'cote' || e.kind === 'cote-rayon') && e.echelle === 0;
 
 /**
  * Les entités éditables d'une planche : les générées non effacées, puis les
@@ -108,9 +116,11 @@ export function elementsEditables(sheet: Sheet, r: RetouchesDePlanche | undefine
   const presentes = new Set(cles);
   const remplacants = new Map<string, ElementEditable[]>();
   const libres: ElementEditable[] = [];
+  let regle: Regle | null = null;
   for (const a of r?.ajouts ?? []) {
     const aRevoir = a.origine !== '' && !presentes.has(a.origine);
-    const el: ElementEditable = { ref: { type: 'ajout', id: a.id }, source: a.entite, traits: traitsDe(a.entite, sheet.echelle), aRevoir };
+    const source = aRelire(a.entite) ? (regle ??= regleDe(sheet, r, cles)).mesurer(a.entite) : a.entite;
+    const el: ElementEditable = { ref: { type: 'ajout', id: a.id }, source, traits: traitsDe(source), aRevoir };
     if (!masques.has(a.origine) || aRevoir) libres.push(el);
     else remplacants.set(a.origine, [...(remplacants.get(a.origine) ?? []), el]);
   }

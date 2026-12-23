@@ -57,10 +57,12 @@ describe('poignées', () => {
     const p = poigneesDe({ kind: 'cercle', c: pt(0, 0), r: 5, layer: 'contour' });
     expect(p).toHaveLength(5);
     expect(p[1]?.vers(pt(8, 0))).toMatchObject({ r: 8 });
+    // Dessiné plus gros que nature, il a désormais la taille que l'on voit.
+    expect(poigneesDe({ kind: 'cercle', c: pt(0, 0), r: 0.4, reel: 0.22, layer: 'contour' })[1]?.vers(pt(8, 0))).toEqual({ kind: 'cercle', c: pt(0, 0), r: 8, layer: 'contour' });
   });
 
   it('règle la ligne d’une cote par sa poignée centrale', () => {
-    const p = poigneesDe({ kind: 'cote', a: pt(0, 0), b: pt(10, 0), decalage: 5, texte: '', layer: 'cotation' });
+    const p = poigneesDe({ kind: 'cote', a: pt(0, 0), b: pt(10, 0), decalage: 5, texte: '', layer: 'cotation', echelle: 20 });
     expect(p[2]?.p).toEqual(pt(5, 5));
     expect(p[2]?.vers(pt(5, 9))).toMatchObject({ decalage: 9 });
   });
@@ -89,7 +91,7 @@ describe('poignées', () => {
   });
 
   it('déplace le chiffre d’un rayon, et la branche d’un angle', () => {
-    const rayon = poigneesDe({ kind: 'cote-rayon', c: pt(0, 0), r: 5, vers: pt(8, 8), diametre: false, texte: '', layer: 'cotation' });
+    const rayon = poigneesDe({ kind: 'cote-rayon', c: pt(0, 0), r: 5, vers: pt(8, 8), diametre: false, texte: '', layer: 'cotation', echelle: 20 });
     expect(rayon).toHaveLength(1);
     expect(rayon[0]?.vers(pt(-9, 1))).toMatchObject({ vers: pt(-9, 1), r: 5 });
     const angle = poigneesDe({ kind: 'cote-angle', sommet: pt(0, 0), a: pt(10, 0), b: pt(0, 10), r: 8, texte: '', layer: 'cotation' });

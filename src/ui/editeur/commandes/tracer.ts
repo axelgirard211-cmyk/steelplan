@@ -5,7 +5,7 @@ import { pt, type DrawEntity, type Pt } from '../../../core/drawing/scene';
 import type { Suivi } from '../../../core/drawing/viseur2d';
 import type { Option } from '../../dao/conversation';
 import type { Commande, Dialogue, Poste } from './conversation';
-import { auPapier, axesDuTrace, axesDuTrait, choisis, ebaucheDe, ecart, ecrire, enVrai, mesure, mm, nombre, point, pointOuNombre, texte, type Choisie, type Fin, type Nombre, type Point } from './demandes';
+import { auPapier, axesDuTrace, axesDuTrait, choisis, distance, ebaucheDe, ecart, ecrire, enVrai, mesure, mm, nombre, point, pointOuNombre, texte, type Choisie, type Fin, type Nombre, type Point } from './demandes';
 
 /**
  * TRACER : lignes, contours, cercles, arcs, textes, repères et hachures.
@@ -117,7 +117,7 @@ export function* rectangle(poste: Poste): Commande {
       base: o,
       apercu: (v) => {
         const c = coins(o, v.p, parLeCentre);
-        return { traces: [contour(poste, c, true)], texte: `${mm(enVrai(poste, ecart(c[0] as Pt, c[1] as Pt)))} × ${mm(enVrai(poste, ecart(c[1] as Pt, c[2] as Pt)))}` };
+        return { traces: [contour(poste, c, true)], texte: `${mm(distance(poste, c[0] as Pt, c[1] as Pt))} × ${mm(distance(poste, c[1] as Pt, c[2] as Pt))}` };
       },
     });
     if (x.type !== 'point') return;
@@ -149,7 +149,7 @@ export function* polygone(poste: Poste): Commande {
       invite: `Polygone — ${surUnCote ? 'milieu d’un côté, ou distance du centre aux côtés' : 'un sommet, ou rayon'}`,
       base: c.p,
       options: [surUnCote ? { mot: 'S', libelle: 'par un sommet' } : { mot: 'M', libelle: 'par le milieu d’un côté' }],
-      apercu: (v) => ({ traces: [contour(poste, polygoneRegulier(c.p, v.p, n, surUnCote), true)], texte: `${mm(enVrai(poste, ecart(c.p, v.p)))} mm` }),
+      apercu: (v) => ({ traces: [contour(poste, polygoneRegulier(c.p, v.p, n, surUnCote), true)], texte: `${mm(enVrai(poste, ecart(c.p, v.p), c.p))} mm` }),
     });
     if (x.type === 'fin') return;
     if (x.type === 'option') {
@@ -157,7 +157,7 @@ export function* polygone(poste: Poste): Commande {
       continue;
     }
     // Un rayon tapé pose le polygone sur un côté horizontal.
-    const r = x.type === 'nombre' ? auPapier(poste, x.v) : 0;
+    const r = x.type === 'nombre' ? auPapier(poste, x.v, c.p) : 0;
     const bas = surUnCote ? 0 : Math.PI / n;
     const vers = x.type === 'point' ? x.p : pt(c.p.x + r * Math.cos(-Math.PI / 2 + bas), c.p.y + r * Math.sin(-Math.PI / 2 + bas));
     if (ecart(c.p, vers) <= EGAUX || (x.type === 'nombre' && x.v <= 0)) {
@@ -190,7 +190,7 @@ export function* cercle(poste: Poste): Commande {
       options: [enDiametre ? { mot: 'R', libelle: 'rayon' } : { mot: 'D', libelle: 'diamètre' }],
       apercu: (v) => {
         const r = ecart(c.p, v.p);
-        return { traces: [rond(poste, c.p, r)], aides: [[c.p, v.p]], texte: enDiametre ? `Ø${mm(enVrai(poste, 2 * r))}` : `R${mm(enVrai(poste, r))}` };
+        return { traces: [rond(poste, c.p, r)], aides: [[c.p, v.p]], texte: enDiametre ? `Ø${mm(enVrai(poste, 2 * r, c.p))}` : `R${mm(enVrai(poste, r, c.p))}` };
       },
     });
     if (x.type === 'fin') return;
@@ -198,7 +198,7 @@ export function* cercle(poste: Poste): Commande {
       diametre = x.mot === 'D';
       continue;
     }
-    const r = x.type === 'point' ? ecart(c.p, x.p) : auPapier(poste, enDiametre ? x.v / 2 : x.v);
+    const r = x.type === 'point' ? ecart(c.p, x.p) : auPapier(poste, enDiametre ? x.v / 2 : x.v, c.p);
     if (r > EGAUX) {
       ajouter(poste, 'Cercle', rond(poste, c.p, r));
       return;
@@ -211,7 +211,7 @@ function* cercleParUnDiametre(poste: Poste): Commande {
   const a = yield* point(poste, { invite: 'Cercle — premier bout du diamètre' });
   if (a.type !== 'point') return;
   const sur = (b: Pt): EntiteDessin => rond(poste, pt((a.p.x + b.x) / 2, (a.p.y + b.y) / 2), ecart(a.p, b) / 2);
-  const b = yield* point(poste, { invite: 'Cercle — second bout du diamètre', base: a.p, apercu: (v) => ({ traces: [sur(v.p)], texte: `Ø${mm(enVrai(poste, ecart(a.p, v.p)))}` }) });
+  const b = yield* point(poste, { invite: 'Cercle — second bout du diamètre', base: a.p, apercu: (v) => ({ traces: [sur(v.p)], texte: `Ø${mm(distance(poste, a.p, v.p))}` }) });
   if (b.type === 'point' && ecart(a.p, b.p) > EGAUX) ajouter(poste, 'Cercle', sur(b.p));
 }
 
@@ -228,7 +228,7 @@ function* parTroisPoints(poste: Poste, nom: string, invites: readonly [string, s
       base: b.p,
       apercu: (v) => {
         const e = tracer(a.p, b.p, v.p) as Extract<DrawEntity, { kind: 'arc' | 'cercle' }> | null;
-        return e ? { traces: [e], texte: `R${mm(enVrai(poste, e.r))}` } : {};
+        return e ? { traces: [e], texte: `R${mm(enVrai(poste, e.r, a.p))}` } : {};
       },
     });
     if (c.type !== 'point') return;
@@ -254,7 +254,7 @@ export const arc = (poste: Poste): Commande => parTroisPoints(poste, 'Arc', ['po
 function* arcParSonCentre(poste: Poste): Commande {
   const c = yield* point(poste, { invite: 'Arc — centre' });
   if (c.type !== 'point') return;
-  const a = yield* point(poste, { invite: 'Arc — point de départ', base: c.p, apercu: (v) => ({ aides: [[c.p, v.p]], texte: `R${mm(enVrai(poste, ecart(c.p, v.p)))}` }) });
+  const a = yield* point(poste, { invite: 'Arc — point de départ', base: c.p, apercu: (v) => ({ aides: [[c.p, v.p]], texte: `R${mm(enVrai(poste, ecart(c.p, v.p), c.p))}` }) });
   if (a.type !== 'point' || ecart(c.p, a.p) <= EGAUX) return;
   const a0 = Math.atan2(a.p.y - c.p.y, a.p.x - c.p.x);
   const jusqua = (v: number): EntiteDessin => ({ kind: 'arc', c: c.p, r: ecart(c.p, a.p), a0, a1: a0 + v, layer: poste.reglages().calque });

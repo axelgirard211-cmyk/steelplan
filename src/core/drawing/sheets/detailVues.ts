@@ -246,9 +246,8 @@ function dessinerTole(s: DrawScene, t: Transform2D, pl: Plate, v: ViewDir): void
   s.polyligne(contour, true, 'contour');
   for (const h of pl.holes) {
     const c = P(h.at);
-    const r = (h.d / 2) * t.facteur;
     if (h.oblong) s.polyligne(contourDeTrou(h).map(P), true, 'contour-fin');
-    else s.cercle(c, Math.max(r, 0.4), 'contour-fin');
+    else s.trou(c, (h.d / 2) * t.facteur, 0.4, 'contour-fin');
   }
 }
 

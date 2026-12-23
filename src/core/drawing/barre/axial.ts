@@ -1,4 +1,5 @@
 import { ECHELLES } from '../scale';
+import type { Mesurage } from '../scene';
 
 /**
  * VUE INTERROMPUE — la correspondance entre l'abscisse d'une barre et le papier.
@@ -82,6 +83,13 @@ export interface OptionsAxial {
    * montre aussi les tôles débordant du profil, en accepte davantage.
    */
   readonly plafond?: number;
+}
+
+/** Comment se mesure cette barre, son début posé à cette abscisse du papier : les interruptions y valent ce qu'elles sautent. */
+export function mesurageDe({ echelle, zones, coupures }: Axial, xDebut: number): Mesurage {
+  if (coupures.length === 0) return { echelle };
+  const saute = (i: number): number => (zones[i + 1] as Interet).a - (zones[i] as Interet).b;
+  return { echelle, sauts: coupures.map(({ x0, x1 }, i) => ({ x0: xDebut + x0, x1: xDebut + x1, reel: saute(i) })) };
 }
 
 /**

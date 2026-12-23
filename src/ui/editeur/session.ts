@@ -1,6 +1,7 @@
 import { emprise } from '../../core/drawing/geometrie2d';
 import { poigneesDe } from '../../core/drawing/operations2d';
-import { reecrire, rendre as rendreALaPlanche, retouchesVides, valider, type EntiteDessin, type RetouchesDePlanche } from '../../core/drawing/retouches';
+import { poser } from '../../core/drawing/regle';
+import { cleDeRef, reecrire, rendre as rendreALaPlanche, retouchesVides, valider, type EntiteDessin, type RetouchesDePlanche } from '../../core/drawing/retouches';
 import { DrawScene, pt, type Bbox, type Layer, type Pt } from '../../core/drawing/scene';
 import { texteDe } from '../../core/drawing/proprietes2d';
 import type { Sheet } from '../../core/drawing/sheet';
@@ -8,8 +9,9 @@ import { seRelit } from '../../core/io/lireRetouches';
 import type { Cadrage } from '../../render2d/vue';
 import { AU_DEPART, SessionDeDessin, type EtatDeDessin, type Geste } from '../dao/session';
 import { REPERTOIRE, type Changement, type Commande2d, type Demande, type Ecrit, type Papiers, type Poste, type Reglages, type Reponse, type Visee2d } from './commandes/index';
+import { lieuDe } from './commandes/demandes';
 import { tirer, type PoigneeDObjet } from './commandes/poignees';
-import { Planche } from './planche';
+import { clesDe, Planche } from './planche';
 
 /**
  * SESSION SUR UNE PLANCHE — une session de dessin (`dao/session.ts`) sur la planche
@@ -135,7 +137,9 @@ export class Session extends SessionDeDessin<Demande, Reponse, EtatDeSession, Co
       return null;
     }
     const { retouches, suite, neuves } = reecrire(this.retouches(), vrais, nouvelles);
-    this.enregistrer(libelle, retouches);
+    const sources = vrais.flatMap(({ el }) => (suite.get(cleDeRef(el.ref)) ?? []).map((cle) => [cle, el.source] as const));
+    const ecrits = new Map([...sources, ...neuves.map((cle) => [cle, null] as const)].map(([cle, de]) => [cle.slice(2), de] as const));
+    this.enregistrer(libelle, poser(planche.regle, this.feuille, retouches, ecrits, clesDe(this.feuille)));
     this.renommer(suite);
     const cote = neuves.filter((_, i) => nouvelles[i]?.kind === 'cote').at(-1);
     this.cotee = cote ?? suite.get(this.cotee ?? '')?.[0] ?? this.cotee;
@@ -261,12 +265,13 @@ export class Session extends SessionDeDessin<Demande, Reponse, EtatDeSession, Co
 
   copierAuPressePapiers(): void {
     const planche = this.planche();
+    const { regle } = planche;
     const l = this.selection().flatMap((cle) => planche.objet(cle) ?? []);
     if (l.length === 0) return this.dire('Copier : choisissez d’abord des objets.');
     this.papiers = {
-      copies: l.map((x) => ({ entite: x.source, fond: planche.fondDe(x.cle)?.source ?? null })),
+      copies: l.map((x) => ({ entite: regle.copie(x.source, x.source), fond: planche.fondDe(x.cle)?.source ?? null })),
       base: coinBas(l.map((x) => x.source), emprise(l.flatMap((x) => x.traits))),
-      echelle: this.feuille.echelle,
+      echelle: regle.echelle(lieuDe(this, l.map((x) => x.cle))),
     };
     this.dire(`${l.length} objet${l.length > 1 ? 's' : ''} copié${l.length > 1 ? 's' : ''}. Ctrl+V pour les poser, sur cette planche ou sur une autre.`);
   }

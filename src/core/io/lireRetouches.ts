@@ -1,3 +1,4 @@
+import { estAnnotation } from '../drawing/annotations';
 import type { Ajout, EntiteDessin, RetouchesDePlanche } from '../drawing/retouches';
 import { LAYER_STYLES, type Layer, type Pt } from '../drawing/scene';
 import { borne, booleen, echec, facultatif, liste, nombre, objet, parmi, texte } from './lecture';
@@ -23,21 +24,30 @@ function calque(v: unknown, path: string): Layer {
   return v as Layer;
 }
 
+const dimension = (v: unknown, path: string): number => borne(v, path, 1e-6, 1e6);
+
 function entite(v: unknown, path: string): EntiteDessin {
   const o = objet(v, path);
+  const e = nature(o, path);
+  return estAnnotation(e) ? e : { ...e, ...facultatif(o, 'echelle', path, dimension) };
+}
+
+function nature(o: Readonly<Record<string, unknown>>, path: string): EntiteDessin {
   const layer = (): Layer => calque(o['layer'], `${path}.layer`);
   const n = (k: string): number => nombre(o[k], `${path}.${k}`);
   const p = (k: string): Pt => point(o[k], `${path}.${k}`);
   const ecrit = (): string => texte(o['texte'], `${path}.texte`);
+  // ⚠ Les dossiers d'avant ne disaient pas à quelle échelle une cote mesure : elle se relira là où elle est.
+  const echelleDeCote = (): number => (o['echelle'] === undefined || o['echelle'] === 0 ? 0 : dimension(o['echelle'], `${path}.echelle`));
   switch (o['kind']) {
     case 'ligne':
       return { kind: 'ligne', a: p('a'), b: p('b'), layer: layer() };
     case 'polyligne':
       return { kind: 'polyligne', points: points(o['points'], `${path}.points`), fermee: booleen(o['fermee'], `${path}.fermee`), layer: layer() };
     case 'cercle':
-      return { kind: 'cercle', c: p('c'), r: borne(o['r'], `${path}.r`, 1e-6, 1e6), layer: layer() };
+      return { kind: 'cercle', c: p('c'), r: dimension(o['r'], `${path}.r`), ...facultatif(o, 'reel', path, dimension), layer: layer() };
     case 'arc':
-      return { kind: 'arc', c: p('c'), r: borne(o['r'], `${path}.r`, 1e-6, 1e6), a0: n('a0'), a1: n('a1'), layer: layer() };
+      return { kind: 'arc', c: p('c'), r: dimension(o['r'], `${path}.r`), a0: n('a0'), a1: n('a1'), layer: layer() };
     case 'texte':
       return {
         kind: 'texte',
@@ -68,9 +78,19 @@ function entite(v: unknown, path: string): EntiteDessin {
         layer: layer(),
       };
     case 'cote':
-      return { kind: 'cote', a: p('a'), b: p('b'), decalage: n('decalage'), texte: ecrit(), layer: 'cotation', ...facultatif(o, 'direction', path, nombre) };
+      return { kind: 'cote', a: p('a'), b: p('b'), decalage: n('decalage'), texte: ecrit(), layer: 'cotation', ...facultatif(o, 'direction', path, nombre), echelle: echelleDeCote(), ...facultatif(o, 'saut', path, point) };
     case 'cote-rayon':
-      return { kind: 'cote-rayon', c: p('c'), r: borne(o['r'], `${path}.r`, 1e-6, 1e6), vers: p('vers'), diametre: booleen(o['diametre'], `${path}.diametre`), texte: ecrit(), layer: 'cotation' };
+      return {
+        kind: 'cote-rayon',
+        c: p('c'),
+        r: dimension(o['r'], `${path}.r`),
+        ...facultatif(o, 'reel', path, dimension),
+        vers: p('vers'),
+        diametre: booleen(o['diametre'], `${path}.diametre`),
+        texte: ecrit(),
+        layer: 'cotation',
+        echelle: echelleDeCote(),
+      };
     case 'cote-angle':
       return { kind: 'cote-angle', sommet: p('sommet'), a: p('a'), b: p('b'), r: borne(o['r'], `${path}.r`, 1e-3, 1e6), texte: ecrit(), layer: 'cotation' };
     case 'repere':

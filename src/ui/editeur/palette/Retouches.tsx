@@ -50,7 +50,7 @@ export function Retouches({ session, planche, inventaire: { articles, sansObjet 
       {l.map((a) => (
         <li key={`${a.etat}${a.exemple.kind}${a.changements.join()}`}>
           <p>
-            <strong>{a.nombre === 1 ? nommer(a.exemple, planche.sheet.echelle) : enNombre(NOM_DE_LA_NATURE[a.exemple.kind], a.nombre)}</strong>
+            <strong>{a.nombre === 1 ? nommer(a.exemple) : enNombre(NOM_DE_LA_NATURE[a.exemple.kind], a.nombre)}</strong>
             {a.changements.length > 0 && <span> {a.changements.map((c) => NOM[c]).join(', ')}</span>}
           </p>
           {a.cles.length > 0 && (

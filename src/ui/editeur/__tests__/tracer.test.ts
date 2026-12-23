@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Regle } from '../../../core/drawing/regle';
 import { pt } from '../../../core/drawing/scene';
 import { lireSaisie } from '../../dao/saisie';
 import { pointSaisi } from '../commandes/saisie';
@@ -6,7 +7,7 @@ import { cadre, essai, feuille, ligne, pres, rond } from './essai';
 
 /** Au 1:20, 1 000 mm réels font 50 mm de papier. */
 describe('saisie au clavier', () => {
-  const lu = (texte: string, base: [number, number] | null, pointeur: [number, number] | null = null): unknown => pointSaisi(lireSaisie(texte), base && pt(...base), pointeur && pt(...pointeur), 20);
+  const lu = (texte: string, base: [number, number] | null, pointeur: [number, number] | null = null): unknown => pointSaisi(lireSaisie(texte), base && pt(...base), pointeur && pt(...pointeur), new Regle({ echelle: 20 }));
 
   it('lit les déplacements, le polaire et la distance directe en mm réels', () => {
     expect(lu('@1000,0', [10, 10])).toEqual(pt(60, 10));

@@ -1,11 +1,12 @@
 import { estAnnotation, inscription } from '../../../core/drawing/annotations';
+import { longueurDe, rayonDe } from '../../../core/drawing/mesures2d';
 import { poigneesDe, type Poignee } from '../../../core/drawing/operations2d';
 import type { EntiteDessin } from '../../../core/drawing/retouches';
 import { pt, type Pt } from '../../../core/drawing/scene';
 import { direction, type Suivi } from '../../../core/drawing/viseur2d';
 import type { Planche } from '../planche';
 import type { Changement, Commande, Poste } from './conversation';
-import { ecart, enVrai, mesure, mm, point, type Choisie, type Fin, type Point } from './demandes';
+import { ecart, mesure, mm, point, type Choisie, type Fin, type Point } from './demandes';
 import { combien, pasEcrit } from './mouvoir';
 
 /**
@@ -47,9 +48,11 @@ function axesDe(e: EntiteDessin, p: Pt): readonly Suivi[] {
 
 /** Ce qui se lit pendant que l'on tire : ce que l'objet mesure désormais, ou de combien on l'a mené. */
 function lecture(poste: Poste, avant: EntiteDessin, apres: EntiteDessin, de: Pt, a: Pt): string {
-  if (apres.kind === 'ligne' && avant.kind === 'ligne' && Math.abs(ecart(apres.a, apres.b) - ecart(avant.a, avant.b)) > 1e-9) return mesure(poste, apres.a, apres.b);
-  if ((apres.kind === 'cercle' && avant.kind === 'cercle' && apres.r !== avant.r) || (apres.kind === 'arc' && avant.kind === 'arc' && apres.r !== avant.r)) return `R${mm(enVrai(poste, apres.r))}`;
-  if (estAnnotation(apres) && apres.kind !== 'repere') return inscription(apres, poste.planche().sheet.echelle);
+  const { regle } = poste.planche();
+  if (apres.kind === 'ligne' && avant.kind === 'ligne' && Math.abs(ecart(apres.a, apres.b) - ecart(avant.a, avant.b)) > 1e-9) return mesure(poste, apres.a, apres.b, longueurDe(regle.enVrai(apres)) as number);
+  if (apres.kind === 'cercle' && avant.kind === 'cercle' && apres.r !== avant.r) return `R${mm(rayonDe(apres) * regle.de(apres))}`;
+  if (apres.kind === 'arc' && avant.kind === 'arc' && apres.r !== avant.r) return `R${mm(apres.r * regle.de(apres))}`;
+  if (estAnnotation(apres) && apres.kind !== 'repere') return inscription(apres);
   return pasEcrit(poste, de, a);
 }
 
@@ -59,7 +62,7 @@ export function* tirer(poste: Poste, prises: readonly PoigneeDObjet[]): Commande
   const objet = poste.planche().objet(x?.cle);
   if (!x || !objet) return;
   const cles = prises.map((g) => g.cle);
-  const tires = (q: Pt): { readonly cle: string; readonly neuf: EntiteDessin }[] => prises.map((g) => ({ cle: g.cle, neuf: g.vers(pt(g.p.x + q.x - x.p.x, g.p.y + q.y - x.p.y)) }));
+  const tires = (q: Pt): { readonly cle: string; readonly neuf: EntiteDessin }[] => prises.map((g) => ({ cle: g.cle, neuf: poste.planche().regle.mesurer(g.vers(pt(g.p.x + q.x - x.p.x, g.p.y + q.y - x.p.y))) }));
   const avecLeurFond = (q: Pt): Changement[] => tires(q).flatMap((t) => poste.planche().change(t.cle, t.neuf));
   const nom = prises.length > 1 ? combien(cles) : x.cote ? 'le côté' : 'le point';
   let copie = false;
@@ -82,7 +85,8 @@ export function* tirer(poste: Poste, prises: readonly PoigneeDObjet[]): Commande
     }
     const l = avecLeurFond(b.p);
     if (enCopie) {
-      poste.ecrire(`Copier ${combien(cles)}`, [], l.flatMap((c) => c.par));
+      const { regle } = poste.planche();
+      poste.ecrire(`Copier ${combien(cles)}`, [], l.flatMap((c) => c.par.map((e) => regle.copie(poste.planche().element(c.cle)?.source ?? e, e))));
       continue;
     }
     poste.ecrire(`Tirer ${combien(cles)}`, l);

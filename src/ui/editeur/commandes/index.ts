@@ -53,7 +53,7 @@ export const COMMANDES: readonly Commande2d[] = [
   { nom: 'rendre', libelle: 'Remettre d’origine', alias: ['RG', 'RENDRE', 'REMETTRE'], aide: 'Défait les retouches des objets choisis.', faire: rendre },
   { nom: 'semblables', libelle: 'Semblables', alias: ['SEM', 'SELECTSIMILAR'], aide: 'Choisit tous les objets du même genre.', faire: semblables },
   { nom: 'chercher', libelle: 'Chercher', alias: ['RECH', 'FIND', 'QSELECT'], aide: 'Trouve un repère ou un mot sur la planche.', faire: chercher },
-  { nom: 'mesurer', libelle: 'Distance', alias: ['DI', 'DIST', 'DISTANCE', 'MESURER'], aide: 'Mesure entre deux points, à l’échelle de la planche.', faire: mesurer },
+  { nom: 'mesurer', libelle: 'Distance', alias: ['DI', 'DIST', 'DISTANCE', 'MESURER'], aide: 'Mesure entre deux points, à l’échelle de la vue où ils sont.', faire: mesurer },
   { nom: 'aire', libelle: 'Aire', alias: ['AA', 'AREA', 'SURFACE', 'PERIMETRE'], aide: 'Aire et périmètre d’un contour, trous déduits.', faire: aire },
   { nom: 'zoom', libelle: 'Zoom', alias: ['Z', 'ZOOM'], aide: 'Cadre une fenêtre, la sélection, ou toute la feuille.', faire: zoom },
 

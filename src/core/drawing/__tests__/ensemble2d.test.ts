@@ -9,23 +9,23 @@ type Arc = Extract<DrawEntity, { kind: 'arc' }>;
 const ligne = (x0: number, y0: number, x1: number, y1: number): Extract<DrawEntity, { kind: 'ligne' }> => ({ kind: 'ligne', a: pt(x0, y0), b: pt(x1, y1), layer: 'contour' });
 const net = <T,>(x: T): T => JSON.parse(JSON.stringify(x, (_, v: unknown) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 + 0 : v))) as T;
 const carre: DrawEntity = { kind: 'polyligne', points: [pt(0, 0), pt(10, 0), pt(10, 10), pt(0, 10)], fermee: true, layer: 'axe' };
-const cote = (x: Partial<Extract<EntiteDessin, { kind: 'cote' }>> = {}): EntiteDessin => ({ kind: 'cote', a: pt(0, 0), b: pt(10, 0), decalage: 5, texte: '', layer: 'cotation', ...x });
+const cote = (x: Partial<Extract<EntiteDessin, { kind: 'cote' }>> = {}): EntiteDessin => ({ kind: 'cote', a: pt(0, 0), b: pt(10, 0), decalage: 5, texte: '', layer: 'cotation', echelle: 20, ...x });
 
 describe('décomposer', () => {
   it('fait des lignes d’une polyligne, et les traits d’une cote', () => {
-    const l = decomposer(carre, 10);
+    const l = decomposer(carre);
     expect(l).toHaveLength(4);
     expect(l?.[3]).toEqual({ kind: 'ligne', a: pt(0, 10), b: pt(0, 0), layer: 'axe' });
-    const c = decomposer(cote(), 20);
+    const c = decomposer(cote());
     expect(c?.find((e) => e.kind === 'texte')).toMatchObject({ texte: '200' });
     expect(c?.every((e) => e.kind !== 'cote')).toBe(true);
   });
 
   it('fait des lignes d’une hachure, et rien d’une ligne', () => {
-    const h = decomposer({ kind: 'hachure', contour: [pt(0, 0), pt(10, 0), pt(10, 10), pt(0, 10)], trous: [], pas: 2, angle: 0, layer: 'hachure' }, 1);
+    const h = decomposer({ kind: 'hachure', contour: [pt(0, 0), pt(10, 0), pt(10, 10), pt(0, 10)], trous: [], pas: 2, angle: 0, layer: 'hachure' });
     expect(h?.length).toBeGreaterThan(3);
     expect(h?.every((e) => e.kind === 'ligne' && e.layer === 'hachure')).toBe(true);
-    expect(decomposer(ligne(0, 0, 1, 0), 1)).toBeNull();
+    expect(decomposer(ligne(0, 0, 1, 0))).toBeNull();
   });
 });
 
@@ -115,6 +115,6 @@ describe('propriétés', () => {
   });
 
   it('une cote décomposée a les traits de la cote', () => {
-    expect(decomposer(cote(), 5)).toEqual(traitsDAnnotation(cote() as never, 5));
+    expect(decomposer(cote())).toEqual(traitsDAnnotation(cote() as never));
   });
 });

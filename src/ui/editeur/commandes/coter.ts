@@ -8,14 +8,14 @@ import { auPapier, ecart, mm, objet, point, pointOuNombre, texte, type Choisie, 
 import { ajouter } from './tracer';
 
 /**
- * COTER — longueurs, rayons, angles. Le chiffre se lit à l'échelle de la planche, et
- * suit la cote quand on la tire ; on peut toujours en imposer un autre.
+ * COTER — longueurs, rayons, angles. Le chiffre se lit à l'échelle de la vue que l'on cote,
+ * et suit la cote quand on la tire ; on peut toujours en imposer un autre.
  */
 
 const TEXTE: Option = { mot: 'T', libelle: 'imposer le texte' };
 
-function* demanderLeTexte(e: Annotation, poste: Poste): Dialogue<string> {
-  const mesure = mm(valeurDe(e, poste.planche().sheet.echelle));
+function* demanderLeTexte(e: Annotation): Dialogue<string> {
+  const mesure = mm(valeurDe(e));
   return (yield* texte({ invite: `Cote — texte à inscrire [Entrée pour garder la mesure, ${mesure}]` })) ?? '';
 }
 
@@ -44,8 +44,9 @@ function sensMontre(a: Pt, b: Pt, p: Pt): 'H' | 'V' {
   return dx === dy ? (Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? 'H' : 'V') : dy > dx ? 'H' : 'V';
 }
 
+/** ⚠ Son échelle est à lire là où elle est : `Regle.mesurer`. */
 function coteEntre(a: Pt, b: Pt, sens: 'H' | 'V' | 'A', p: Pt, texteImpose: string): CoteDessin {
-  const commun = { kind: 'cote', a, b, texte: texteImpose, layer: 'cotation' } as const;
+  const commun = { kind: 'cote', a, b, texte: texteImpose, layer: 'cotation', echelle: 0 } as const;
   if (sens === 'A') return { ...commun, decalage: decalageVers(a, Math.atan2(b.y - a.y, b.x - a.x), p) };
   const direction = sens === 'H' ? 0 : Math.PI / 2;
   return { ...commun, direction, decalage: decalageVers(a, direction, p) };
@@ -73,7 +74,7 @@ function* longueur(poste: Poste, nom: string, depart: Sens): Commande {
   const [a, b] = o;
   let sens = depart;
   let impose = '';
-  const sur = (p: Pt): CoteDessin => coteEntre(a, b, sens ?? sensMontre(a, b, p), p, impose);
+  const sur = (p: Pt): CoteDessin => poste.planche().regle.mesurer(coteEntre(a, b, sens ?? sensMontre(a, b, p), p, impose));
   for (;;) {
     const x: Point | Nombre | Choisie | Fin = yield* pointOuNombre(poste, {
       invite: `${nom} — où passe la ligne de cote, ou sa distance`,
@@ -83,7 +84,7 @@ function* longueur(poste: Poste, nom: string, depart: Sens): Commande {
     });
     if (x.type === 'fin') return;
     if (x.type === 'option') {
-      if (x.mot === 'T') impose = yield* demanderLeTexte(sur(poste.visee()?.p ?? b), poste);
+      if (x.mot === 'T') impose = yield* demanderLeTexte(sur(poste.visee()?.p ?? b));
       else sens = x.mot as Sens;
       continue;
     }
@@ -91,7 +92,7 @@ function* longueur(poste: Poste, nom: string, depart: Sens): Commande {
     else {
       // La distance tapée se prend du côté où est le pointeur.
       const c = sur(poste.visee()?.p ?? pt(a.x, a.y + 1));
-      ajouter(poste, 'Cote', { ...c, decalage: (Math.sign(c.decalage) || 1) * auPapier(poste, x.v) });
+      ajouter(poste, 'Cote', { ...c, decalage: (Math.sign(c.decalage) || 1) * auPapier(poste, x.v, a) });
     }
     return;
   }
@@ -116,11 +117,11 @@ export function* coteContinue(poste: Poste): Commande {
     const avant: CoteDessin = de;
     const direction = avant.direction ?? Math.atan2(avant.b.y - avant.a.y, avant.b.x - avant.a.x);
     // ⚠ La ligne de cote reste où elle est : le décalage se recompte depuis la nouvelle origine.
-    const suivante = (b: Pt): CoteDessin => ({ kind: 'cote', a: avant.b, b, direction, decalage: avant.decalage + decalageVers(avant.b, direction, avant.a), texte: '', layer: 'cotation' });
+    const suivante = (b: Pt): CoteDessin => ({ kind: 'cote', a: avant.b, b, direction, decalage: avant.decalage + decalageVers(avant.b, direction, avant.a), texte: '', layer: 'cotation', echelle: 0 });
     const x: Point | Choisie | Fin = yield* point(poste, {
       invite: 'Cote continue — origine suivante [Entrée pour finir]',
       options: [{ mot: 'S', libelle: 'repartir d’une autre cote' }],
-      apercu: (v) => ({ traces: [suivante(v.p)] }),
+      apercu: (v) => ({ traces: [poste.planche().regle.mesurer(suivante(v.p))] }),
     });
     if (x.type === 'fin') return;
     if (x.type === 'option') {
@@ -128,7 +129,7 @@ export function* coteContinue(poste: Poste): Commande {
       continue;
     }
     const c = suivante(x.p);
-    if (Math.abs(valeurDe(c, 1)) < 0.005) {
+    if (Math.abs(valeurDe({ ...c, echelle: 1 })) < 0.005) {
       poste.dire('Cote continue : ce point est au droit du précédent, il n’y a rien à mesurer.');
       continue;
     }
@@ -142,9 +143,11 @@ export function* coteContinue(poste: Poste): Commande {
 function* rayon(poste: Poste, nom: string, diametre: boolean): Commande {
   const o = yield* objet(poste, { invite: `${nom} — le cercle ou l’arc à coter` }, (e) => (e.kind === 'cercle' || e.kind === 'arc' ? null : `${nom} : cliquez un cercle ou un arc.`));
   if (o.type !== 'objet') return;
-  const { c, r } = o.objet.source as { readonly c: Pt; readonly r: number };
+  const { source } = o.objet;
+  const { c, r, reel } = source as { readonly c: Pt; readonly r: number; readonly reel?: number };
+  const echelle = poste.planche().regle.de(source);
   let impose = '';
-  const sur = (vers: Pt): CoteDeRayon => ({ kind: 'cote-rayon', c, r, vers, diametre, texte: impose, layer: 'cotation' });
+  const sur = (vers: Pt): CoteDeRayon => ({ kind: 'cote-rayon', c, r, ...(reel === undefined ? {} : { reel }), vers, diametre, texte: impose, layer: 'cotation', echelle });
   for (;;) {
     const x: Point | Choisie | Fin = yield* point(poste, { invite: `${nom} — où se lit le chiffre`, base: c, accroche: 'rien', options: [TEXTE], apercu: (v) => ({ traces: [sur(v.p)] }) });
     if (x.type === 'fin') return;
@@ -152,7 +155,7 @@ function* rayon(poste: Poste, nom: string, diametre: boolean): Commande {
       ajouter(poste, nom, sur(x.p));
       return;
     }
-    impose = yield* demanderLeTexte(sur(poste.visee()?.p ?? pt(c.x + 2 * r, c.y)), poste);
+    impose = yield* demanderLeTexte(sur(poste.visee()?.p ?? pt(c.x + 2 * r, c.y)));
   }
 }
 
@@ -210,6 +213,6 @@ export function* coteDAngle(poste: Poste): Commande {
       ajouter(poste, 'Cote d’angle', secteur(angle, x.p, impose));
       return;
     }
-    impose = yield* demanderLeTexte(secteur(angle, poste.visee()?.p ?? angle.a, ''), poste);
+    impose = yield* demanderLeTexte(secteur(angle, poste.visee()?.p ?? angle.a, ''));
   }
 }

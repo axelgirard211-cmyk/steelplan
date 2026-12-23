@@ -9,7 +9,7 @@ type De<K extends DrawEntity['kind']> = Extract<DrawEntity, { readonly kind: K }
 const ligne = (x0: number, y0: number, x1: number, y1: number): De<'ligne'> => ({ kind: 'ligne', a: pt(x0, y0), b: pt(x1, y1), layer: 'contour' });
 const carre: De<'polyligne'> = { kind: 'polyligne', points: [pt(0, 0), pt(10, 0), pt(10, 10), pt(0, 10)], fermee: true, layer: 'contour' };
 const arc: De<'arc'> = { kind: 'arc', c: pt(0, 0), r: 10, a0: 0, a1: Math.PI / 2, layer: 'contour' };
-const cote = (direction?: number): CoteDessin => ({ kind: 'cote', a: pt(0, 0), b: pt(30, 40), decalage: 12, texte: '', layer: 'cotation', ...(direction === undefined ? {} : { direction }) });
+const cote = (direction?: number): CoteDessin => ({ kind: 'cote', a: pt(0, 0), b: pt(30, 40), decalage: 12, texte: '', layer: 'cotation', echelle: 1, ...(direction === undefined ? {} : { direction }) });
 
 describe('longueur et aire', () => {
   it('se lisent sur ce qui en a', () => {
@@ -21,6 +21,8 @@ describe('longueur et aire', () => {
     expect(surfaceDe(carre)).toBe(100);
     expect(surfaceDe({ ...carre, fermee: false })).toBeNull();
     expect(surfaceDe({ kind: 'cercle', c: pt(5, 5), r: 10, layer: 'contour' })).toBeCloseTo(100 * Math.PI, 9);
+    // Un trou dessiné plus gros que nature se mesure à sa taille.
+    expect(surfaceDe({ kind: 'cercle', c: pt(5, 5), r: 10, reel: 2, layer: 'contour' })).toBeCloseTo(4 * Math.PI, 9);
     expect(surfaceDe({ kind: 'hachure', contour: carre.points, trous: [[pt(2, 2), pt(4, 2), pt(4, 4), pt(2, 4)]], pas: 2, angle: 45, layer: 'hachure' })).toBe(96);
   });
 });
@@ -51,12 +53,12 @@ describe('un arc garde son sens', () => {
 describe('une cote se mesure dans un autre sens', () => {
   it('et sa ligne reste où elle est', () => {
     const e = cote();
-    expect([sensDe(e), valeurDe(e, 1)]).toEqual(['alignee', 50]);
+    expect([sensDe(e), valeurDe(e)]).toEqual(['alignee', 50]);
     const h = mesuree(e, 'horizontale');
-    expect([sensDe(h), valeurDe(h, 1)]).toEqual(['horizontale', 30]);
+    expect([sensDe(h), valeurDe(h)]).toEqual(['horizontale', 30]);
     expect(poigneesDe(h)[2]?.p.y).toBeCloseTo(poigneesDe(e)[2]?.p.y ?? NaN, 9);
     const v = mesuree(e, 'verticale');
-    expect([sensDe(v), valeurDe(v, 1)]).toEqual(['verticale', 40]);
+    expect([sensDe(v), valeurDe(v)]).toEqual(['verticale', 40]);
     expect(poigneesDe(v)[2]?.p.x).toBeCloseTo(poigneesDe(e)[2]?.p.x ?? NaN, 9);
     // Revenue à la distance de ses points, elle est comme on l'avait posée.
     const r = mesuree(mesuree(e, 'alignee'), 'alignee');

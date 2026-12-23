@@ -113,10 +113,12 @@ describe('composition sur la planche', () => {
     expect(elementsEditables(S, r)[rang]?.source).toEqual(transformer(texte.source, translation(5, 0)));
   });
 
-  it('dessine une cote avec la longueur RÉELLE, à l’échelle de la planche', () => {
-    const r = ajouter(retouchesVides(ID), [{ kind: 'cote', a: pt(10, 10), b: pt(30, 10), decalage: 5, texte: '', layer: 'cotation' }]);
-    const textes = appliquerRetouches(S, r).sheet.scene.entities.flatMap((e) => (e.kind === 'texte' ? [e.texte] : []));
-    expect(textes).toContain(String(20 * S.echelle));
+  it('dessine une cote avec la longueur RÉELLE, à l’échelle de la vue qu’elle mesure', () => {
+    const lus = (echelle: number): string[] =>
+      appliquerRetouches(S, ajouter(retouchesVides(ID), [{ kind: 'cote', a: pt(10, 10), b: pt(30, 10), decalage: 5, texte: '', layer: 'cotation', echelle }])).sheet.scene.entities.flatMap((e) => (e.kind === 'texte' ? [e.texte] : []));
+    expect(lus(7)).toContain('140');
+    // ⚠ Un dossier d'avant ne la disait pas : elle se relit là où est la cote.
+    expect(lus(0)).toContain(String(20 * S.echelle));
   });
 });
 

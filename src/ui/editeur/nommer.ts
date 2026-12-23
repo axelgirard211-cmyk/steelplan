@@ -35,7 +35,7 @@ export const NOM_DU_CALQUE: Readonly<Record<Layer, string>> = {
 export const CALQUES_DE_TRACE: readonly Layer[] = ['contour', 'contour-fin', 'cachee', 'axe', 'cotation', 'texte', 'reperage', 'cartouche'];
 
 /** NOM COURT d'un objet, tel qu'il se lit dans la barre d'état : ce qu'il est, et ce qui y est écrit. */
-export function nommer(e: EntiteDessin, echelle: number): string {
+export function nommer(e: EntiteDessin): string {
   const nom = NOM_DE_LA_NATURE[e.kind];
   switch (e.kind) {
     case 'texte':
@@ -44,7 +44,7 @@ export function nommer(e: EntiteDessin, echelle: number): string {
     case 'cote':
     case 'cote-rayon':
     case 'cote-angle':
-      return `${nom} ${inscription(e, echelle)}`;
+      return `${nom} ${inscription(e)}`;
     default:
       return `${nom}, ${NOM_DU_CALQUE[e.layer].replace(/ \(.*/, '').toLowerCase()}`;
   }

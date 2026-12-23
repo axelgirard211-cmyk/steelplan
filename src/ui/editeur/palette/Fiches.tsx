@@ -1,5 +1,7 @@
 import { inscription, valeurDe, type Annotation, type CoteDessin } from '../../../core/drawing/annotations';
-import { dInclinaison, deLongueur, dOuverture, inclinaisonDe, longueurDe, mesuree, ouvertureDe, sensDe, surfaceDe, type Mesuree } from '../../../core/drawing/mesures2d';
+import { dInclinaison, dOuverture, inclinaisonDe, longueurDe, mesuree, ouvertureDe, rayonDe, sensDe, surfaceDe, type Mesuree } from '../../../core/drawing/mesures2d';
+import { deRayon } from '../../../core/drawing/operations2d';
+import type { Regle } from '../../../core/drawing/regle';
 import type { EntiteDessin } from '../../../core/drawing/retouches';
 import type { TextAnchor } from '../../../core/drawing/scene';
 import { decimal, enMm, enSurface } from '../../../core/math/nombre';
@@ -11,14 +13,16 @@ import { commun } from '../../dao/valeurs';
  * LES PROPRIÉTÉS D'OBJETS DE MÊME NATURE. Une valeur écrite va à tous ; celle qu'ils
  * n'ont pas en commun se lit « varie ».
  *
- * ⚠ Ce qui se dessine est en millimètres réels, par l'échelle de la planche ; ce qui
+ * ⚠ Ce qui se dessine est en millimètres réels, à l'échelle de la vue où il est ; ce qui
  * s'écrit — hauteurs, hachures, écart d'une ligne de cote — en millimètres papier.
  */
 type De<K extends EntiteDessin['kind']> = Extract<EntiteDessin, { readonly kind: K }>;
+/** Ce qui a une taille en vrai. */
+type Trace = De<'ligne' | 'polyligne' | 'cercle' | 'arc' | 'hachure' | 'remplissage'>;
 
 export interface Fiche<E extends EntiteDessin = EntiteDessin> {
   readonly l: readonly E[];
-  readonly echelle: number;
+  readonly regle: Regle;
   /** Change tous ces objets, d'un seul geste. */
   changer(quoi: string, f: (e: E) => EntiteDessin): void;
 }
@@ -28,6 +32,7 @@ const net = (v: number): number => Math.round(v * 100) / 100 + 0;
 
 interface Mesure<E extends EntiteDessin> extends Fiche<E> {
   readonly nom: string;
+  /** Dans l'unité où elle se lit. */
   readonly lire: (e: E) => number;
   readonly ecrire: (e: E, v: number) => EntiteDessin;
   /** `vrai` : mm réels ; `papier` : mm sur la feuille. */
@@ -40,12 +45,11 @@ interface Mesure<E extends EntiteDessin> extends Fiche<E> {
 const UNITE = { vrai: 'mm', papier: 'mm papier', '°': '°', '%': '%' } as const;
 
 /** Une mesure que l'on change. */
-export function Nombre<E extends EntiteDessin>({ nom, l, echelle, changer, lire, ecrire, en, min, max, pas = 1 }: Mesure<E>): JSX.Element {
-  const k = en === 'vrai' ? echelle : 1;
+export function Nombre<E extends EntiteDessin>({ nom, l, changer, lire, ecrire, en, min, max, pas = 1 }: Mesure<E>): JSX.Element {
   return (
     <Ligne nom={nom}>
       <ChampNombre
-        valeur={commun(l.map((e) => net(lire(e) * k)))}
+        valeur={commun(l.map((e) => net(lire(e))))}
         unite={UNITE[en]}
         largeur={72}
         pas={pas}
@@ -53,7 +57,7 @@ export function Nombre<E extends EntiteDessin>({ nom, l, echelle, changer, lire,
         {...(max === undefined ? {} : { max })}
         onChange={(v) => {
           const borne = Math.max(min ?? -Infinity, Math.min(max ?? Infinity, v));
-          changer(nom, (e) => ecrire(e, borne / k));
+          changer(nom, (e) => ecrire(e, borne));
         }}
       />
     </Ligne>
@@ -91,8 +95,18 @@ function Case<E extends EntiteDessin>({ nom, l, changer, lire, ecrire }: Fiche<E
   );
 }
 
-const longueurs = ({ l, echelle }: Fiche): string[] => l.map((e) => `${enMm((longueurDe(e) ?? 0) * echelle)} mm`);
-const aires = ({ l, echelle }: Fiche): string[] => l.map((e) => enSurface((surfaceDe(e) ?? 0) * echelle * echelle));
+const longueurs = <E extends Trace>({ l, regle }: Fiche<E>): string[] => l.map((e) => `${enMm(longueurDe(regle.enVrai(e)) ?? 0)} mm`);
+const aires = <E extends Trace>({ l, regle }: Fiche<E>): string[] => l.map((e) => enSurface(surfaceDe(regle.enVrai(e)) ?? 0));
+
+/** ⚠ Celle de la vue où il est, tant qu'on n'en dit pas une autre : un détail se trace au 1:5 dans un coin d'une planche au 1:20. */
+function Echelle<E extends Trace>({ l, regle, changer }: Fiche<E>): JSX.Element {
+  return (
+    <Ligne nom="Échelle">
+      1:
+      <ChampNombre valeur={commun(l.map((e) => net(regle.de(e))))} largeur={56} min={0.01} onChange={(v) => v > 0 && changer('Échelle', (e) => ({ ...e, echelle: v }))} />
+    </Ligne>
+  );
+}
 
 export function FicheDeNature(f: Fiche): JSX.Element | null {
   const [premier] = f.l;
@@ -129,8 +143,9 @@ export function FicheDeNature(f: Fiche): JSX.Element | null {
 function DesLignes(f: Fiche<De<'ligne'>>): JSX.Element {
   return (
     <>
-      <Nombre {...f} nom="Longueur" en="vrai" min={0.01} lire={(e) => longueurDe(e) as number} ecrire={deLongueur} />
+      <Nombre {...f} nom="Longueur" en="vrai" min={0.01} lire={(e) => longueurDe(f.regle.enVrai(e)) as number} ecrire={(e, l) => f.regle.deLongueur(e, l)} />
       <Nombre {...f} nom="Inclinaison" en="°" lire={inclinaisonDe} ecrire={dInclinaison} />
+      <Echelle {...f} />
     </>
   );
 }
@@ -141,6 +156,7 @@ function DesPolylignes(f: Fiche<De<'polyligne'>>): JSX.Element {
       {f.l.every((e) => e.points.length > 2) && <Case {...f} nom="Fermée" lire={(e) => e.fermee} ecrire={(e, fermee) => ({ ...e, fermee })} />}
       <Lue nom="Longueur" valeurs={longueurs(f)} />
       {f.l.every((e) => surfaceDe(e) !== null) && <Lue nom="Aire" valeurs={aires(f)} />}
+      <Echelle {...f} />
     </>
   );
 }
@@ -148,8 +164,9 @@ function DesPolylignes(f: Fiche<De<'polyligne'>>): JSX.Element {
 function DesCercles(f: Fiche<De<'cercle'>>): JSX.Element {
   return (
     <>
-      <Nombre {...f} nom="Diamètre" en="vrai" min={0.02} lire={(e) => 2 * e.r} ecrire={(e, d) => ({ ...e, r: d / 2 })} />
+      <Nombre {...f} nom="Diamètre" en="vrai" min={0.02} lire={(e) => 2 * rayonDe(e) * f.regle.de(e)} ecrire={(e, d) => deRayon(e, d / 2 / f.regle.de(e))} />
       <Lue nom="Aire" valeurs={aires(f)} />
+      <Echelle {...f} />
     </>
   );
 }
@@ -157,9 +174,10 @@ function DesCercles(f: Fiche<De<'cercle'>>): JSX.Element {
 function DesArcs(f: Fiche<De<'arc'>>): JSX.Element {
   return (
     <>
-      <Nombre {...f} nom="Rayon" en="vrai" min={0.01} lire={(e) => e.r} ecrire={(e, r) => ({ ...e, r })} />
+      <Nombre {...f} nom="Rayon" en="vrai" min={0.01} lire={(e) => e.r * f.regle.de(e)} ecrire={(e, r) => ({ ...e, r: r / f.regle.de(e) })} />
       <Nombre {...f} nom="Ouverture" en="°" min={0.1} max={360} lire={ouvertureDe} ecrire={dOuverture} />
       <Lue nom="Développé" valeurs={longueurs(f)} />
+      <Echelle {...f} />
     </>
   );
 }
@@ -206,17 +224,20 @@ function DesReperes(f: Fiche<De<'repere'>>): JSX.Element {
 /* ---------------- Cotes ---------------- */
 
 /** Ce que la cote inscrit d'elle-même : c'est lui qui se lit dans le champ, tant que l'on n'écrit rien. */
-const mesureDe = (e: Annotation, echelle: number): string => inscription({ ...e, texte: '' }, echelle);
+const mesureDe = (e: Annotation): string => inscription({ ...e, texte: '' });
 
 function Inscrit<E extends Exclude<Annotation, De<'repere'>>>(f: Fiche<E>): JSX.Element {
-  const mesures = f.l.map((e) => mesureDe(e, f.echelle));
+  const mesures = f.l.map(mesureDe);
   return (
     <>
-      <Lue nom="Mesure" valeurs={f.l.map((e) => (e.kind === 'cote-angle' ? `${decimal(valeurDe(e, f.echelle), 1)}°` : `${enMm(valeurDe(e, f.echelle))} mm`))} />
+      <Lue nom="Mesure" valeurs={f.l.map((e) => (e.kind === 'cote-angle' ? `${decimal(valeurDe(e), 1)}°` : `${enMm(valeurDe(e))} mm`))} />
       <Texte {...(f as unknown as Fiche<E & { readonly texte: string }>)} aide={commun(mesures) ?? 'la mesure'} />
     </>
   );
 }
+
+/** L'échelle de la vue qu'elle mesure : c'est elle qui la dit. */
+const aLEchelle = (l: readonly { readonly echelle: number }[]): string[] => l.map((e) => `1:${enMm(e.echelle)}`);
 
 const SENS: readonly (readonly [Exclude<Mesuree, 'autre'>, string])[] = [
   ['alignee', 'entre ses points'],
@@ -239,6 +260,7 @@ function DesCotes(f: Fiche<CoteDessin>): JSX.Element {
       </Ligne>
       {/* ⚠ De quel côté elle est se règle à la main, sur le dessin : le champ garde le sien à chacune. */}
       <Nombre {...f} nom="Écart de la ligne" en="papier" min={0} lire={(e) => Math.abs(e.decalage)} ecrire={(e, d) => ({ ...e, decalage: e.decalage < 0 ? -d : d })} />
+      <Lue nom="Échelle" valeurs={aLEchelle(f.l)} />
     </>
   );
 }
@@ -255,6 +277,7 @@ function DesCotesDeRayon(f: Fiche<De<'cote-rayon'>>): JSX.Element {
           onChange={(v) => v !== '' && f.changer('Rayon ou diamètre', (e) => ({ ...e, diametre: v === 'd' }))}
         />
       </Ligne>
+      <Lue nom="Échelle" valeurs={aLEchelle(f.l)} />
     </>
   );
 }
@@ -276,6 +299,7 @@ function DesHachures(f: Fiche<De<'hachure'>>): JSX.Element {
       <Nombre {...f} nom="Écartement" en="papier" min={0.3} max={50} pas={0.5} lire={(e) => e.pas} ecrire={(e, pas) => ({ ...e, pas })} />
       <Nombre {...f} nom="Inclinaison" en="°" lire={(e) => e.angle} ecrire={(e, angle) => ({ ...e, angle })} />
       <Lue nom="Aire" valeurs={aires(f)} />
+      <Echelle {...f} />
     </>
   );
 }
@@ -285,6 +309,7 @@ function DesAplats(f: Fiche<De<'remplissage'>>): JSX.Element {
     <>
       <Nombre {...f} nom="Teinte de noir" en="%" min={0} max={100} pas={5} lire={(e) => (1 - e.gris) * 100} ecrire={(e, v) => ({ ...e, gris: 1 - v / 100 })} />
       <Lue nom="Aire" valeurs={aires(f)} />
+      <Echelle {...f} />
     </>
   );
 }

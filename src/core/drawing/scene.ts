@@ -10,7 +10,8 @@
  * ⚠ Toutes les coordonnées d'une `DrawScene` sont en MILLIMÈTRES PAPIER, origine
  * en bas à gauche de la feuille, Y vers le haut. La conversion depuis le modèle
  * est faite en amont par la vue et son échelle : à ce stade, plus aucune notion
- * de modèle ne subsiste, ce qui rend le rendu trivial et non ambigu.
+ * de modèle ne subsiste, ce qui rend le rendu trivial et non ambigu. Chaque vue laisse
+ * seulement son échelle à côté du dessin, pour la main qui viendra y mesurer (`regle.ts`).
  */
 
 export interface Pt {
@@ -72,7 +73,17 @@ export type DrawEntity =
       readonly fermee: boolean;
       readonly layer: Layer;
     }
-  | { readonly kind: 'cercle'; readonly c: Pt; readonly r: number; readonly layer: Layer }
+  | {
+      readonly kind: 'cercle';
+      readonly c: Pt;
+      readonly r: number;
+      /**
+       * Rayon à l'échelle, quand le cercle est dessiné plus gros que nature : un trou de
+       * 13 au 1:50 ne serait qu'un point. C'est lui que l'on mesure.
+       */
+      readonly reel?: number;
+      readonly layer: Layer;
+    }
   | {
       readonly kind: 'arc';
       readonly c: Pt;
@@ -114,6 +125,29 @@ export type DrawEntity =
       readonly layer: Layer;
     };
 
+/** Ce qu'une vue interrompue saute : ses bornes sur le papier (mm), et ce qu'elles valent en vrai. */
+export interface Saut {
+  readonly x0: number;
+  readonly x1: number;
+  /** Longueur réelle de la pièce entre ces deux bornes (mm). */
+  readonly reel: number;
+}
+
+/** Comment une vue se mesure : son échelle, et ce qu'elle saute. */
+export interface Mesurage {
+  /** Dénominateur de l'échelle : 1 mm de papier en vaut autant. */
+  readonly echelle: number;
+  /** Rien ne s'y mesure : un tableau, une perspective. */
+  readonly sansEchelle?: true;
+  readonly sauts?: readonly Saut[];
+}
+
+/** Une vue de la planche : les entités de rang `de` à `a`, celle-ci non comprise. */
+export interface VueTracee extends Mesurage {
+  readonly de: number;
+  readonly a: number;
+}
+
 /**
  * Accumulateur d'entités. Volontairement mutable pendant la construction d'une
  * planche, puis figé : construire un dessin est une suite d'ajouts, en faire un
@@ -121,6 +155,7 @@ export type DrawEntity =
  */
 export class DrawScene {
   private readonly entites: DrawEntity[] = [];
+  private readonly vuesTracees: VueTracee[] = [];
 
   ligne(a: Pt, b: Pt, layer: Layer = 'contour'): this {
     this.entites.push({ kind: 'ligne', a, b, layer });
@@ -142,6 +177,13 @@ export class DrawScene {
 
   cercle(c: Pt, r: number, layer: Layer = 'contour'): this {
     if (r > 0) this.entites.push({ kind: 'cercle', c, r, layer });
+    return this;
+  }
+
+  /** Un trou, à l'échelle ; ou de `mini` mm de rayon quand il ne se verrait plus. */
+  trou(c: Pt, r: number, mini: number, layer: Layer = 'contour'): this {
+    if (r >= mini) return this.cercle(c, r, layer);
+    this.entites.push({ kind: 'cercle', c, r: mini, reel: r, layer });
     return this;
   }
 
@@ -208,9 +250,21 @@ export class DrawScene {
     return this;
   }
 
-  /** Ajoute toutes les entités d'une autre scène, telles quelles. */
+  /** Ajoute toutes les entités d'une autre scène, telles quelles, et ses vues. */
   fusionner(autre: DrawScene): this {
+    const n = this.entites.length;
     this.entites.push(...autre.entities);
+    this.vuesTracees.push(...autre.vues.map((v) => ({ ...v, de: v.de + n, a: v.a + n })));
+    return this;
+  }
+
+  /**
+   * Ce qui s'est tracé depuis ce rang est une vue, et voici comment elle se mesure.
+   * ⚠ À dire par toute vue d'une planche qui en porte plusieurs, ou qui s'interrompt : la
+   * main qui la cote croirait sinon l'échelle du cartouche.
+   */
+  vue(depuis: number, mesurage: Mesurage): this {
+    if (this.entites.length > depuis) this.vuesTracees.push({ ...mesurage, de: depuis, a: this.entites.length });
     return this;
   }
 
@@ -231,6 +285,10 @@ export class DrawScene {
 
   get entities(): readonly DrawEntity[] {
     return this.entites;
+  }
+
+  get vues(): readonly VueTracee[] {
+    return this.vuesTracees;
   }
 
   get length(): number {

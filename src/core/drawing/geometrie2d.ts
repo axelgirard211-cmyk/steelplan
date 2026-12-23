@@ -95,6 +95,8 @@ export function similitude(a: Pt, a2: Pt, b: Pt, b2: Pt, echelle: boolean): Affi
 }
 
 const DEG = 180 / Math.PI;
+const ORIGINE = pt(0, 0);
+const moins = (a: Pt, b: Pt): Pt => pt(a.x - b.x, a.y - b.y);
 
 /** Applique une transformation à une entité du dessinateur. */
 export function transformer(e: EntiteDessin, t: Affine): EntiteDessin {
@@ -105,7 +107,7 @@ export function transformer(e: EntiteDessin, t: Affine): EntiteDessin {
     case 'polyligne':
       return { ...e, points: e.points.map(P) };
     case 'cercle':
-      return { ...e, c: P(e.c), r: e.r * t.facteur };
+      return { ...e, c: P(e.c), r: e.r * t.facteur, ...(e.reel === undefined ? {} : { reel: e.reel * t.facteur }) };
     case 'arc': {
       // Le départ suit la transformation, le balayage garde sa valeur — signée :
       // une symétrie inverse le sens de parcours.
@@ -129,15 +131,22 @@ export function transformer(e: EntiteDessin, t: Affine): EntiteDessin {
       };
     case 'remplissage':
       return { ...e, contour: e.contour.map(P), trous: e.trous.map((r) => r.map(P)) };
-    case 'cote':
+    case 'cote': {
       // Une symétrie échange la gauche et la droite : la ligne de cote reste du bon côté
       // si l'on parcourt la cote dans l'autre sens.
-      if (e.direction !== undefined) return { ...e, a: P(e.a), b: P(e.b), decalage: e.decalage * t.facteur, direction: t.miroir ? t.rotation - e.direction + Math.PI : e.direction + t.rotation };
-      return t.miroir
-        ? { ...e, a: P(e.b), b: P(e.a), decalage: e.decalage * t.facteur }
-        : { ...e, a: P(e.a), b: P(e.b), decalage: e.decalage * t.facteur };
+      const retournee = t.miroir && e.direction === undefined;
+      const saute = e.saut && moins(P(e.saut), P(ORIGINE));
+      return {
+        ...e,
+        a: P(retournee ? e.b : e.a),
+        b: P(retournee ? e.a : e.b),
+        decalage: e.decalage * t.facteur,
+        ...(e.direction === undefined ? {} : { direction: t.miroir ? t.rotation - e.direction + Math.PI : e.direction + t.rotation }),
+        ...(saute ? { saut: retournee ? moins(ORIGINE, saute) : saute } : {}),
+      };
+    }
     case 'cote-rayon':
-      return { ...e, c: P(e.c), r: e.r * t.facteur, vers: P(e.vers) };
+      return { ...e, c: P(e.c), r: e.r * t.facteur, vers: P(e.vers), ...(e.reel === undefined ? {} : { reel: e.reel * t.facteur }) };
     case 'cote-angle':
       return { ...e, sommet: P(e.sommet), a: P(t.miroir ? e.b : e.a), b: P(t.miroir ? e.a : e.b), r: e.r * t.facteur };
     case 'repere':

@@ -36,7 +36,8 @@ interface Espace<P, D, X> {
   /** Le point que désigne une saisie, ou `null`. `pointeur` donne la direction d'une distance seule. */
   saisi(s: Saisie, base: P | null, pointeur: P | null, poste: X, d: D): P | null;
   milieu(a: P, b: P): P;
-  readonly origine: P;
+  /** Le déplacement que dit une saisie, avant tout point de base. */
+  pas(s: Saisie, poste: X, d: D): P | null;
   /** La même demande, sans rien de ce qui l'accompagnait. */
   nue(d: D, invite: string): D;
   /** Comment se tape un décalage : « dx,dy,dz ». */
@@ -95,7 +96,7 @@ export function demandesDePoint<P, V extends { readonly p: P }, D extends Demand
       const o = optionDe(d.options, r.texte);
       if (o) return o;
       const s = lireSaisie(r.texte);
-      const pas = s.type === 'axe' || (s.type === 'coordonnees' && s.prefixe === '@') ? e.saisi(s, e.origine, null, poste, d) : null;
+      const pas = s.type === 'axe' || (s.type === 'coordonnees' && s.prefixe === '@') ? e.pas(s, poste, d) : null;
       if (pas) return { type: 'pas', d: pas };
       // Le reste se lit comme n'importe quel point, « DE » et « M2 » compris.
       const q = yield* reprendre(point(poste, d), r);

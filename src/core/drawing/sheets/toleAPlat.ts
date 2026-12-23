@@ -72,12 +72,14 @@ export function tracerTole(s: DrawScene, pl: Plate, nombre: number, echelle: num
   const P = (q: Pt2): Pt => pt(o.x + (q.y - y0) / echelle, o.y + (q.z - z0) / echelle);
   const [gauche, droite, bas, haut] = [P({ y: y0, z: z0 }).x, P({ y: y1, z: z0 }).x, P({ y: y0, z: z0 }).y, P({ y: y0, z: z1 }).y];
 
+  const debut = s.length;
   s.polyligne(pl.outline.map(P), true, 'contour');
   for (const h of pl.holes) {
     if (h.oblong) s.polyligne(contourDeTrou(h).map(P), true, 'contour');
     else s.cercle(P(h.at), h.d / 2 / echelle, 'contour');
     marquerAxe(s, P(h.at), Math.max(h.d / 2 / echelle + 1.5, 2));
   }
+  s.vue(debut, { echelle });
 
   /*
    * Le contour : chaque sommet se cote du côté dont il est le plus proche. Ceux

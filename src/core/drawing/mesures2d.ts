@@ -9,8 +9,8 @@ import { pt, type DrawEntity, type Pt } from './scene';
  * MESURES D'UNE ENTITÉ — sa longueur, son inclinaison, l'aire qu'elle enferme ; et la
  * même entité ramenée à la mesure que l'on écrit.
  *
- * ⚠ Tout est en millimètres papier et en degrés : l'échelle de la planche appartient à
- * qui lit et à qui écrit.
+ * ⚠ Tout est en millimètres papier et en degrés. Pour lire des mesures réelles, on donne
+ * l'entité elle-même en vrai (`Regle.enVrai`).
  */
 
 type De<K extends DrawEntity['kind']> = Extract<DrawEntity, { readonly kind: K }>;
@@ -29,6 +29,9 @@ const tour = (degres: number): number => {
   return a >= 360 ? 0 : a;
 };
 
+/** Rayon d'un cercle à l'échelle, même s'il est dessiné plus gros que nature. */
+export const rayonDe = (e: De<'cercle'>): number => e.reel ?? e.r;
+
 /** Longueur dessinée ; `null` pour ce qui n'est pas un trait. */
 export function longueurDe(e: EntiteDessin): number | null {
   switch (e.kind) {
@@ -40,7 +43,7 @@ export function longueurDe(e: EntiteDessin): number | null {
         return q ? s + Math.hypot(q.x - p.x, q.y - p.y) : s;
       }, 0);
     case 'cercle':
-      return 2 * Math.PI * e.r;
+      return 2 * Math.PI * rayonDe(e);
     case 'arc':
       return Math.abs(e.a1 - e.a0) * e.r;
     default:
@@ -50,7 +53,7 @@ export function longueurDe(e: EntiteDessin): number | null {
 
 /** Aire enfermée, trous déduits ; `null` pour ce qui n'enferme rien. */
 export function surfaceDe(e: EntiteDessin): number | null {
-  if (e.kind === 'cercle') return Math.PI * e.r * e.r;
+  if (e.kind === 'cercle') return Math.PI * rayonDe(e) ** 2;
   if (e.kind === 'polyligne') return e.fermee && e.points.length > 2 ? mesurerDes([{ contour: e.points, trous: [] }]).aire : null;
   return e.kind === 'hachure' || e.kind === 'remplissage' ? mesurerDes([e]).aire : null;
 }

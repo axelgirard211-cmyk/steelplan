@@ -261,6 +261,7 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
   const versPapier = (q: PointBarre): Pt => P({ x: X(q.y), y: q.z });
 
   /* --- Profil : tranché et hachuré en coupe, caché derrière une platine en vue --- */
+  const debut = s.length;
   const derriere = c.mode === 'vue' && aLAbout(e, c);
   const ext = profilPts.map(P);
   const trous = section.holes.map((r) => pts2(r).map(P));
@@ -301,7 +302,7 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
       const centre = versPapier(local(h.at));
       if (deFace) {
         if (h.oblong) s.polyligne(contourDeTrou(h, 16).map((q) => versPapier(local(q))), true, 'contour');
-        else s.cercle(centre, Math.max(0.4, h.d / 2 / d), 'contour');
+        else s.trou(centre, h.d / 2 / d, 0.4);
         const q = local(h.at);
         cotesX.add(aTracer(X(q.y) - xTrace));
         cotesY.add(aTracer(q.z - yTrace));
@@ -313,6 +314,7 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
       }
     }
   }
+  s.vue(debut, { echelle: d });
 
   /* --- Cotes depuis la ligne de trace : en travers sous le dessin, en hauteur à gauche --- */
   const yLigne = P({ x: 0, y: yMin }).y - 6;

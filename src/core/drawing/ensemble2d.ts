@@ -23,8 +23,8 @@ const distance = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y);
 /* ------------------------------------------------------------------ */
 
 /** Les traits simples dont une entité est faite, ou `null` si elle n'en a qu'un. */
-export function decomposer(e: EntiteDessin, echelle: number): EntiteDessin[] | null {
-  if (estAnnotation(e)) return traitsDe(e, echelle);
+export function decomposer(e: EntiteDessin): EntiteDessin[] | null {
+  if (estAnnotation(e)) return traitsDe(e);
   if (e.kind === 'polyligne') {
     const n = e.points.length;
     if (n < 2) return null;

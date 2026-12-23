@@ -9,7 +9,7 @@ import type { Option } from '../../dao/conversation';
 import { lireNombre, lireNombres } from '../../dao/saisie';
 import type { Objet } from '../planche';
 import type { Apercu, Changement, Commande, Dialogue, Poste } from './conversation';
-import { auPapier, choisis, ecrire, nombre, objet, point, texte, type Choisie, type Designe, type Fin } from './demandes';
+import { choisis, ecrire, nombre, objet, point, texte, type Choisie, type Designe, type Fin } from './demandes';
 import { combien } from './mouvoir';
 import { changer } from './proprietes';
 
@@ -98,8 +98,8 @@ interface OutilDeCoin {
   readonly nom: string;
   /** Ses réglages, tels que l'invite les dit. */
   regle(): string;
-  /** En millimètres papier. */
-  coupe(): Coupe;
+  /** Ce qu'il enlève à ce trait, en millimètres papier. */
+  coupe(e: EntiteDessin): Coupe;
   readonly option: Option;
   regler(): Dialogue<void>;
 }
@@ -118,7 +118,7 @@ function* auxCoins(poste: Poste, o: OutilDeCoin): Commande {
         options: [o.option, ...(un ? [] : [{ mot: 'P', libelle: 'tous les angles d’un contour' }])],
         apercu: (v): Apercu => {
           if (!un) return {};
-          const c = v.sous && refus(v.sous.source) === null ? auCoin(priseDe(un), { e: v.sous.source, p: v.brut }, o.coupe()) : null;
+          const c = v.sous && refus(v.sous.source) === null ? auCoin(priseDe(un), { e: v.sous.source, p: v.brut }, o.coupe(un.objet.source)) : null;
           return { surligne: [un.objet.cle], ...(c && typeof c !== 'string' ? { traces: [c.premier, c.second, c.entre].filter((e) => e !== null) } : {}) };
         },
       },
@@ -134,20 +134,20 @@ function* auxCoins(poste: Poste, o: OutilDeCoin): Commande {
       premier = x;
       continue;
     }
-    const c = auCoin(priseDe(un), priseDe(x), o.coupe());
+    const c = auCoin(priseDe(un), priseDe(x), o.coupe(un.objet.source));
     if (typeof c === 'string') {
       poste.dire(`${o.nom} : ${POURQUOI[c]}`);
       // Un contour fermé ne convient avec aucun autre trait : c'est le premier choix qui est à refaire.
       if (c === 'fermee') premier = null;
       continue;
     }
-    poste.ecrire(o.nom, [{ cle: un.objet.cle, par: [c.premier] }, ...(c.second ? [{ cle: x.objet.cle, par: [c.second] }] : [])], c.entre ? [c.entre] : []);
+    poste.ecrire(o.nom, [{ cle: un.objet.cle, par: [c.premier] }, ...(c.second ? [{ cle: x.objet.cle, par: [c.second] }] : [])], c.entre ? [poste.planche().regle.copie(un.objet.source, c.entre)] : []);
     return;
   }
 }
 
 function* tousSesAngles(poste: Poste, o: OutilDeCoin): Commande {
-  const arrondi = (e: EntiteDessin) => (e.kind === 'polyligne' ? tousLesCoins(e, o.coupe()) : null);
+  const arrondi = (e: EntiteDessin) => (e.kind === 'polyligne' ? tousLesCoins(e, o.coupe(e)) : null);
   const x = yield* objet(
     poste,
     {
@@ -165,11 +165,14 @@ function* tousSesAngles(poste: Poste, o: OutilDeCoin): Commande {
   else poste.ecrire(`${o.nom} ${r.faits === 1 ? 'un angle' : `${r.faits} angles`}`, [{ cle: x.objet.cle, par: [r.entite] }]);
 }
 
+/** Longueur réelle, ramenée au papier à l'échelle de ce trait. */
+const auPapier = (poste: Poste, mm: number, e: EntiteDessin): number => mm / poste.planche().regle.de(e);
+
 export const raccorder = (poste: Poste): Commande =>
   auxCoins(poste, {
     nom: 'Raccorder',
     regle: () => (poste.reglages().rayon === 0 ? 'à angle vif' : `au rayon de ${ecrire(poste.reglages().rayon)} mm`),
-    coupe: () => ({ rayon: auPapier(poste, poste.reglages().rayon) }),
+    coupe: (e) => ({ rayon: auPapier(poste, poste.reglages().rayon, e) }),
     option: { mot: 'R', libelle: 'rayon' },
     *regler() {
       const rayon = yield* nombre(poste, { invite: 'Raccorder — rayon (mm) ; 0 pour un angle vif', defaut: poste.reglages().rayon, mini: 0 });
@@ -181,9 +184,9 @@ export const chanfreiner = (poste: Poste): Commande =>
   auxCoins(poste, {
     nom: 'Chanfreiner',
     regle: () => `de ${poste.reglages().pan.map(ecrire).join(' × ')} mm`,
-    coupe: () => {
+    coupe: (e) => {
       const [a, b] = poste.reglages().pan;
-      return { d1: auPapier(poste, a), d2: auPapier(poste, b) };
+      return { d1: auPapier(poste, a, e), d2: auPapier(poste, b, e) };
     },
     option: { mot: 'D', libelle: 'distances' },
     *regler() {
@@ -238,7 +241,7 @@ export function* decomposer(poste: Poste): Commande {
   if (!cles) return;
   const l = cles.flatMap((cle): Changement[] => {
     const e = poste.planche().objet(cle)?.source;
-    const par = e && decomposerUneEntite(e, poste.planche().sheet.echelle);
+    const par = e && decomposerUneEntite(e);
     return par ? [{ cle, par }] : [];
   });
   if (l.length === 0) poste.dire('Décomposer : il n’y a là que des traits simples. Une cote, un contour ou des hachures se décomposent.');
@@ -258,7 +261,7 @@ export function* modifierLeTexte(poste: Poste): Commande {
   }
   const { cle, source: e } = x;
   const cote = estAnnotation(e) && e.kind !== 'repere' ? e : null;
-  const mesure = cote && inscription({ ...cote, texte: '' }, poste.planche().sheet.echelle);
+  const mesure = cote && inscription({ ...cote, texte: '' });
   const mot = yield* texte({
     invite: cote ? `Texte de la cote — « ${MESURE} » y met la mesure, ${mesure ?? ''}` : 'Texte — ce qu’il faut écrire',
     depart: texteDe(e) || MESURE,

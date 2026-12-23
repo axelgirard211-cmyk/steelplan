@@ -1,5 +1,7 @@
 import { mesurerDes, surfacesDe, type Surface } from '../../../core/drawing/contours2d';
 import { emprise, suivreLeTexte, transformer, type Affine } from '../../../core/drawing/geometrie2d';
+import { rayonDe } from '../../../core/drawing/mesures2d';
+import { deRayon } from '../../../core/drawing/operations2d';
 import { donner, semblables as seRessemblent, texteDe } from '../../../core/drawing/proprietes2d';
 import type { EntiteDessin } from '../../../core/drawing/retouches';
 import { pt, type Pt } from '../../../core/drawing/scene';
@@ -7,7 +9,7 @@ import { decimal, enSurface } from '../../../core/math/nombre';
 import { sansAccent } from '../../dao/conversation';
 import { optionDe } from '../../dao/demandes';
 import type { Commande, Copie, Papiers, Poste, Reponse } from './conversation';
-import { choisis, ebaucheDe, ecart, enVrai, mm, objet, point, texte, type Choisie, type Fin, type Point } from './demandes';
+import { choisis, distance, ebaucheDe, ecart, mm, objet, point, texte, type Choisie, type Fin, type Point } from './demandes';
 import { combien } from './mouvoir';
 import { changer } from './proprietes';
 
@@ -84,24 +86,33 @@ export function* copierLesProprietes(poste: Poste): Commande {
 export function* mesurer(poste: Poste): Commande {
   const a = yield* point(poste, { invite: 'Distance — premier point' });
   if (a.type !== 'point') return;
-  const b = yield* point(poste, { invite: 'Distance — second point', base: a.p, apercu: (v) => ({ aides: [[a.p, v.p]], texte: `${mm(enVrai(poste, ecart(a.p, v.p)))} mm` }) });
+  const b = yield* point(poste, { invite: 'Distance — second point', base: a.p, apercu: (v) => ({ aides: [[a.p, v.p]], texte: `${mm(distance(poste, a.p, v.p))} mm` }) });
   if (b.type !== 'point') return;
-  const [dx, dy, papier] = [b.p.x - a.p.x, b.p.y - a.p.y, ecart(a.p, b.p)];
-  poste.dire(`Distance ${mm(enVrai(poste, papier))} mm — ΔX ${mm(enVrai(poste, dx))}, ΔY ${mm(enVrai(poste, dy))}, angle ${mm((Math.atan2(dy, dx) * 180) / Math.PI)}°, ${mm(papier)} mm sur le papier.`);
+  const { x, y } = poste.planche().regle.chemin(a.p, b.p);
+  const angle = (Math.atan2(b.p.y - a.p.y, b.p.x - a.p.x) * 180) / Math.PI;
+  poste.dire(`Distance ${mm(Math.hypot(x, y))} mm — ΔX ${mm(x)}, ΔY ${mm(y)}, angle ${mm(angle)}°, ${mm(ecart(a.p, b.p))} mm sur le papier.`);
 }
 
-/** Aire et périmètre de surfaces, leurs trous déduits. */
+/** Aire et périmètre de surfaces, leurs trous déduits. Chacune se mesure dans sa vue. */
 function lireSurfaces(poste: Poste, l: readonly Surface[]): string {
-  const k = poste.planche().sheet.echelle;
-  const { aire, perimetre } = mesurerDes(l);
+  const { regle } = poste.planche();
+  const enVrai = ({ contour, trous }: Surface): Surface => {
+    const [o = pt(0, 0)] = contour;
+    const vrais = (m: readonly Pt[]): Pt[] => m.map((p) => regle.chemin(o, p));
+    return { contour: vrais(contour), trous: trous.map(vrais) };
+  };
+  const { aire, perimetre } = mesurerDes(l.map(enVrai));
   const trous = l.reduce((s, x) => s + x.trous.length, 0);
-  return `Aire ${enSurface(aire * k * k)}, périmètre ${mm(perimetre * k)} mm${trous > 0 ? `, ${trous === 1 ? 'un trou déduit' : `${trous} trous déduits`}` : ''}.`;
+  return `Aire ${enSurface(aire)}, périmètre ${mm(perimetre)} mm${trous > 0 ? `, ${trous === 1 ? 'un trou déduit' : `${trous} trous déduits`}` : ''}.`;
 }
+
+/** Un cercle dessiné plus gros que nature se mesure à sa taille. */
+const aSaTaille = (e: EntiteDessin): EntiteDessin => (e.kind === 'cercle' ? deRayon(e, rayonDe(e)) : e);
 
 /** L'aire de ce qui est choisi ; sinon, celle d'un contour donné point par point. */
 export function* aire(poste: Poste): Commande {
   const deCeux = (cles: readonly string[]): void => {
-    const l = surfacesDe(cles.flatMap((cle) => poste.planche().objet(cle)?.source ?? []));
+    const l = surfacesDe(cles.flatMap((cle) => poste.planche().objet(cle)?.source ?? []).map(aSaTaille));
     poste.dire(l.length === 0 ? 'Aire : ces traits n’enferment aucune surface.' : lireSurfaces(poste, l));
   };
   if (poste.selection().length > 0) return deCeux(poste.selection());
@@ -129,14 +140,21 @@ const contourProvisoire = (points: readonly Pt[]): EntiteDessin[] => (points.len
 
 /* ---------------- Presse-papiers ---------------- */
 
+/** Ses écritures et l'écart de ses lignes de cote ne rapetissent pas avec lui : on doit encore les lire. */
+function lisible(mene: EntiteDessin, entite: EntiteDessin): EntiteDessin {
+  if ('hauteur' in mene && 'hauteur' in entite) return { ...mene, hauteur: entite.hauteur };
+  if (mene.kind === 'cote' && entite.kind === 'cote') return { ...mene, decalage: entite.decalage, ...(entite.saut ? { saut: entite.saut } : {}) };
+  return mene;
+}
+
 /**
- * Pose un objet copié. ⚠ D'une planche au 1:10 à une autre au 1:20, une platine de
- * 200 mm reste de 200 mm : elle rapetisse sur le papier. Pas ses écritures, ni l'écart
- * de ses lignes de cote : on doit encore les lire.
+ * Pose un objet copié. ⚠ Il garde ses dimensions réelles : d'une vue au 1:10 à une autre au
+ * 1:20, une platine de 200 mm rapetisse sur le papier. Posée à la même taille, elle garde
+ * l'échelle d'où elle vient.
  */
 function posee({ entite, fond }: Copie, t: Affine): EntiteDessin[] {
-  const mene = transformer(entite, t);
-  const neuve = 'hauteur' in mene && 'hauteur' in entite ? { ...mene, hauteur: entite.hauteur } : mene.kind === 'cote' && entite.kind === 'cote' ? { ...mene, decalage: entite.decalage } : mene;
+  const menee = lisible(transformer(entite, t), entite);
+  const neuve: EntiteDessin = 'echelle' in menee && menee.echelle ? { ...menee, echelle: menee.echelle / t.facteur } : menee;
   if (!fond) return [neuve];
   return [neuve.kind === 'texte' && entite.kind === 'texte' ? suivreLeTexte(fond, emprise([entite]), emprise([neuve])) : transformer(fond, t), neuve];
 }
@@ -147,22 +165,26 @@ const vers = ({ base }: Papiers, q: Pt, k: number): Affine => ({ point: (p) => p
 export function* coller(poste: Poste): Commande {
   const l = poste.pressePapiers();
   if (!l) return poste.dire('Coller : rien n’a été copié. Choisissez des objets, puis Ctrl+C.');
-  const enMemeVrai = l.echelle / poste.planche().sheet.echelle;
+  const { regle } = poste.planche();
+  const pareil = (k: number): boolean => Math.abs(k - 1) < 1e-6;
+  const ailleurs = regle.echelles.some((k) => !pareil(l.echelle / k));
   let surLePapier = false;
   for (;;) {
-    const k: number = surLePapier ? 1 : enMemeVrai;
-    const enPapier: boolean = surLePapier;
+    const memeTaille: boolean = surLePapier;
+    // ⚠ Une planche montre plusieurs échelles : c'est celle de la vue où l'on pose qui compte.
+    const facteur = (p: Pt): number => (memeTaille ? 1 : l.echelle / regle.echelle(p));
+    const poses = (p: Pt): EntiteDessin[] => l.copies.flatMap((c) => posee(c, vers(l, p, facteur(p))));
     const x: Point | Choisie | Fin = yield* point(poste, {
-      invite: `Coller ${l.copies.length === 1 ? '1 objet' : `${l.copies.length} objets`}${enMemeVrai === 1 ? '' : enPapier ? ', à la même taille sur le papier' : `, à l’échelle de cette planche (× ${decimal(k, 2)})`} — point d’insertion`,
-      options: enMemeVrai === 1 ? [] : [{ mot: 'P', libelle: enPapier ? 'aux mêmes dimensions réelles' : 'à la même taille sur le papier' }],
-      apercu: (v) => ({ traces: l.copies.flatMap((c) => posee(c, vers(l, v.p, k))) }),
+      invite: `Coller ${combien(l.copies)}${!ailleurs ? '' : memeTaille ? ', à la même taille sur le papier' : ', à l’échelle de la vue où on le pose'} — point d’insertion`,
+      options: ailleurs ? [{ mot: 'P', libelle: memeTaille ? 'à l’échelle de la vue où on le pose' : 'à la même taille sur le papier' }] : [],
+      apercu: (v) => ({ traces: poses(v.p), ...(pareil(facteur(v.p)) ? {} : { texte: `× ${decimal(facteur(v.p), 2)}` }) }),
     });
     if (x.type === 'fin') return;
     if (x.type === 'option') {
       surLePapier = !surLePapier;
       continue;
     }
-    const r = poste.ecrire(`Coller ${l.copies.length === 1 ? '1 objet' : `${l.copies.length} objets`}`, [], l.copies.flatMap((c) => posee(c, vers(l, x.p, k))));
+    const r = poste.ecrire(`Coller ${combien(l.copies)}`, [], poses(x.p));
     if (r) poste.choisir(r.neuves);
     return;
   }

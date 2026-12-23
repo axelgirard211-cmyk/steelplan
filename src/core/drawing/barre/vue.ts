@@ -4,7 +4,7 @@ import { fibreAbscissa, memberFrame, type Member, type MemberFrame } from '../..
 import { sectionOutline } from '../../geometry/section';
 import { dot, sub, type Vec3 } from '../../math/vec3';
 import { pt, type Bbox, type DrawScene, type Layer, type Pt } from '../scene';
-import type { Axial, Interet } from './axial';
+import { mesurageDe, type Axial, type Interet } from './axial';
 
 /**
  * VUES D'UNE BARRE — élévation et faces percées, en vue interrompue.
@@ -97,6 +97,7 @@ export function dessinerVue(
     fibreAbscissa(f, m.start, cote === 'start' ? m.cutStart : m.cutEnd, fibre(t));
 
   /* --- Contour, zone par zone --- */
+  const debut = s.length;
   const zones = ax.zones;
   zones.forEach((z, i) => {
     for (const t of [tMin, tMax]) {
@@ -171,6 +172,7 @@ export function dessinerVue(
     const pts = acc.points.map((q) => P(q.s, transversale(face, q)));
     s.polyligne(enveloppe(pts), true, 'contour');
   }
+  s.vue(debut, mesurageDe(ax, origine.x));
 
   const xs = [P(about(tMin, 'start'), 0).x, P(about(tMin, 'end'), 0).x, P(about(tMax, 'start'), 0).x, P(about(tMax, 'end'), 0).x];
   const ts = [tMin, tMax, ...accessoires.flatMap((a) => a.points.map((q) => transversale(face, q)))];
@@ -188,7 +190,7 @@ export function dessinerVue(
 
 /** Perçage : cercle en vraie grandeur et croix d'axe. */
 export function dessinerTrou(s: DrawScene, centre: Pt, rayon: number): void {
-  s.cercle(centre, Math.max(rayon, 0.4), 'contour');
+  s.trou(centre, rayon, 0.4);
   const t = Math.max(rayon + 1.5, 2);
   s.ligne(pt(centre.x - t, centre.y), pt(centre.x + t, centre.y), 'axe');
   s.ligne(pt(centre.x, centre.y - t), pt(centre.x, centre.y + t), 'axe');

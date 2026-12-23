@@ -1,28 +1,29 @@
 import { etirer as etirerLesSommets } from '../../../core/drawing/ensemble2d';
 import { homothetie, rotationAutour, similitude, symetrie, transformer, translation, type Affine } from '../../../core/drawing/geometrie2d';
 import { decaler as decalerUnTrait } from '../../../core/drawing/operations2d';
+import type { EntiteDessin } from '../../../core/drawing/retouches';
 import { pt, type Bbox, type Pt } from '../../../core/drawing/scene';
 import { directionAu, type Suivi } from '../../../core/drawing/viseur2d';
 import type { Apercu, Changement, Commande, Dialogue, Poste, Reponse, Visee2d } from './conversation';
-import { auPapier, base, choisis, choix, ecart, ecrire, enVrai, mm, nombre, objet, point, pointOuNombre, type Choisie, type Fin, type Nombre, type Point } from './demandes';
+import { auPapier, base, choisis, choix, distance, ecart, ecrire, lieuDe, mm, nombre, objet, point, pointOuNombre, type Choisie, type Fin, type Nombre, type Point } from './demandes';
 
 /**
  * DÉPLACER, COPIER, TOURNER, RETOURNER, METTRE À L'ÉCHELLE, ÉTIRER, RÉPÉTER, DÉCALER,
  * ALIGNER.
  */
 
-export const combien = (cles: readonly string[]): string => (cles.length === 1 ? '1 objet' : `${cles.length} objets`);
+export const combien = (l: readonly unknown[]): string => (l.length === 1 ? '1 objet' : `${l.length} objets`);
 const par = (a: Pt, b: Pt): Affine => translation(b.x - a.x, b.y - a.y);
 
-/** Un objet mené ailleurs, et son fond avec lui. */
-const mene = (poste: Poste, cle: string, t: Affine): Changement[] => poste.planche().avecLeurFond([cle]).map((x) => ({ cle: x.cle, par: [transformer(x.source, t)] }));
-
+/** Des objets menés ailleurs, et leurs fonds avec eux. */
 export function mener(poste: Poste, nom: string, cles: readonly string[], t: Affine): void {
-  poste.ecrire(`${nom} ${combien(cles)}`, cles.flatMap((cle) => mene(poste, cle, t)));
+  poste.ecrire(`${nom} ${combien(cles)}`, poste.planche().avecLeurFond(cles).map((x) => ({ cle: x.cle, par: [transformer(x.source, t)] })));
 }
 
 export function recopier(poste: Poste, nom: string, cles: readonly string[], ts: readonly Affine[]): void {
-  poste.ecrire(`${nom} ${combien(cles)}`, [], ts.flatMap((t) => cles.flatMap((cle) => mene(poste, cle, t).flatMap((c) => c.par))));
+  const planche = poste.planche();
+  const modeles = planche.avecLeurFond(cles).map((x) => x.source);
+  poste.ecrire(`${nom} ${combien(cles)}`, [], ts.flatMap((t) => modeles.map((e) => planche.regle.copie(e, transformer(e, t)))));
 }
 
 /** Direction propre à la sélection, si elle n'a qu'un trait, que le pointeur peut suivre. */
@@ -32,23 +33,25 @@ function axesDe(poste: Poste, cles: readonly string[]): readonly Suivi[] {
   return u ? [{ dir: u, nom: 'le long du trait' }, { dir: pt(-u.y, u.x), nom: 'perpendiculaire' }] : [];
 }
 
-/** Ce qui se lit d'un déplacement : sa longueur, et ses deux composantes. */
-export function pasEcrit(poste: Poste, a: Pt, b: Pt): string {
-  const [dx, dy] = [enVrai(poste, b.x - a.x), enVrai(poste, b.y - a.y)];
-  return `${mm(Math.hypot(dx, dy))} mm (${mm(dx)} ; ${mm(dy)})`;
+/** Ce qui se lit d'un déplacement : sa longueur, et ses deux composantes. `lieu` : là où il se compte. */
+export function pasEcrit(poste: Poste, a: Pt, b: Pt, lieu?: Pt): string {
+  const { x, y } = poste.planche().regle.chemin(a, b, lieu);
+  return `${mm(Math.hypot(x, y))} mm (${mm(x)} ; ${mm(y)})`;
 }
 
 export function* deplacer(poste: Poste): Commande {
   const cles = yield* choisis(poste, 'Déplacer');
   if (!cles) return;
-  const a = yield* base(poste, { invite: 'Déplacer — point de base, ou déplacement (@dx,dy)' });
+  const lieu = lieuDe(poste, cles);
+  const a = yield* base(poste, { invite: 'Déplacer — point de base, ou déplacement (@dx,dy)', lieu });
   if (a.type === 'pas') return mener(poste, 'Déplacer', cles, translation(a.d.x, a.d.y));
   if (a.type !== 'point') return;
   const b = yield* point(poste, {
     invite: 'Déplacer — point de destination, ou distance',
     base: a.p,
+    lieu,
     axes: axesDe(poste, cles),
-    apercu: (v) => ({ mouvements: [par(a.p, v.p)], texte: pasEcrit(poste, a.p, v.p) }),
+    apercu: (v) => ({ mouvements: [par(a.p, v.p)], texte: pasEcrit(poste, a.p, v.p, lieu) }),
   });
   if (b.type === 'point') mener(poste, 'Déplacer', cles, par(a.p, b.p));
 }
@@ -56,7 +59,8 @@ export function* deplacer(poste: Poste): Commande {
 export function* copier(poste: Poste): Commande {
   const cles = yield* choisis(poste, 'Copier');
   if (!cles) return;
-  const a = yield* base(poste, { invite: 'Copier — point de base, ou déplacement (@dx,dy)' });
+  const lieu = lieuDe(poste, cles);
+  const a = yield* base(poste, { invite: 'Copier — point de base, ou déplacement (@dx,dy)', lieu });
   if (a.type === 'pas') return recopier(poste, 'Copier', cles, [translation(a.d.x, a.d.y)]);
   if (a.type !== 'point') return;
   // Une copie à chaque point, toutes depuis la même base, jusqu'à Entrée.
@@ -64,8 +68,9 @@ export function* copier(poste: Poste): Commande {
     const b = yield* point(poste, {
       invite: 'Copier — point de destination, ou distance [Entrée pour finir]',
       base: a.p,
+      lieu,
       axes: axesDe(poste, cles),
-      apercu: (v) => ({ mouvements: [par(a.p, v.p)], texte: pasEcrit(poste, a.p, v.p) }),
+      apercu: (v) => ({ mouvements: [par(a.p, v.p)], texte: pasEcrit(poste, a.p, v.p, lieu) }),
     });
     if (b.type !== 'point') return;
     recopier(poste, 'Copier', cles, [par(a.p, b.p)]);
@@ -152,30 +157,29 @@ export function* echelle(poste: Poste): Commande {
   const c = yield* point(poste, { invite: 'Échelle — point de base' });
   if (c.type !== 'point') return;
   let copie = false;
-  /** Longueur de référence (mm papier) : ce qu'elle devient donne le facteur. */
-  let ref: number | null = null;
+  let ref: Reference | null = null;
   for (;;) {
-    const de: number | null = ref;
+    const de: Reference | null = ref;
     const x: Point | Nombre | Choisie | Fin = yield* pointOuNombre(poste, {
-      invite: `Échelle${copie ? ' d’une copie' : ''} — ${de === null ? 'facteur (2, ou 0.5)' : `ce que deviennent les ${mm(enVrai(poste, de))} mm de référence`}`,
+      invite: `Échelle${copie ? ' d’une copie' : ''} — ${de === null ? 'facteur (2, ou 0.5)' : `ce que deviennent les ${mm(de.vrai)} mm de référence`}`,
       base: c.p,
       options: [{ mot: 'C', libelle: copie ? 'changer l’original' : 'garder l’original' }, { mot: 'R', libelle: 'par une longueur de référence' }],
       apercu: (v) => {
-        const k = ecart(c.p, v.p) / (de ?? 0);
+        const k = ecart(c.p, v.p) / (de?.papier ?? 0);
         return de === null || k < 1e-6 ? {} : { mouvements: [homothetie(c.p, k)], aides: [[c.p, v.p]], texte: `× ${ecrire(k)}` };
       },
     });
     if (x.type === 'fin') return;
     if (x.type === 'option') {
       if (x.mot === 'C') copie = !copie;
-      else ref = yield* longueurDeReference(poste);
+      else ref = yield* longueurDeReference(poste, lieuDe(poste, cles));
       continue;
     }
     if (x.type === 'point' && de === null) {
       poste.dire('Échelle : tapez le facteur, « 2 » ou « 0.5 », ou R pour partir d’une longueur connue.');
       continue;
     }
-    const k = x.type === 'point' ? ecart(c.p, x.p) / (de as number) : de === null ? x.v : auPapier(poste, x.v) / de;
+    const k = x.type === 'point' ? ecart(c.p, x.p) / (de as Reference).papier : x.v / (de?.vrai ?? 1);
     if (!(k > 1e-6)) {
       poste.dire('Échelle : le facteur doit être positif.');
       continue;
@@ -186,12 +190,18 @@ export function* echelle(poste: Poste): Commande {
   }
 }
 
-function* longueurDeReference(poste: Poste): Dialogue<number | null> {
+/** Une longueur connue, sur le papier et en vrai (mm) : ce qu'elle devient donne le facteur. */
+interface Reference {
+  readonly papier: number;
+  readonly vrai: number;
+}
+
+function* longueurDeReference(poste: Poste, lieu: Pt): Dialogue<Reference | null> {
   const a = yield* pointOuNombre(poste, { invite: 'Échelle — longueur de référence (mm), ou son premier point' });
-  if (a.type === 'nombre') return a.v > 0 ? auPapier(poste, a.v) : null;
+  if (a.type === 'nombre') return a.v > 0 ? { papier: auPapier(poste, a.v, lieu), vrai: a.v } : null;
   if (a.type !== 'point') return null;
-  const b = yield* point(poste, { invite: 'Échelle — second point de la longueur de référence', base: a.p, apercu: (v) => ({ aides: [[a.p, v.p]], texte: `${mm(enVrai(poste, ecart(a.p, v.p)))} mm` }) });
-  return b.type === 'point' && ecart(a.p, b.p) > 1e-6 ? ecart(a.p, b.p) : null;
+  const b = yield* point(poste, { invite: 'Échelle — second point de la longueur de référence', base: a.p, apercu: (v) => ({ aides: [[a.p, v.p]], texte: `${mm(distance(poste, a.p, v.p))} mm` }) });
+  return b.type === 'point' && ecart(a.p, b.p) > 1e-6 ? { papier: ecart(a.p, b.p), vrai: distance(poste, a.p, b.p) } : null;
 }
 
 /* ---------------- Étirer ---------------- */
@@ -228,15 +238,17 @@ export function* etirer(poste: Poste): Commande {
   if (touches.size + entiers.size === 0) return;
   const cles = new Set([...touches, ...entiers]);
   const tires = (d: Pt): Changement[] => etires(poste, cles, (cle, p) => entiers.has(cle) || fenetres.some((f) => dansLa(f, p)), d);
-  const a = yield* base(poste, { invite: 'Étirer — point de base, ou déplacement (@dx,dy)' });
+  const lieu = lieuDe(poste, cles);
+  const a = yield* base(poste, { invite: 'Étirer — point de base, ou déplacement (@dx,dy)', lieu });
   if (a.type !== 'point' && a.type !== 'pas') return;
   let d: Pt | null = a.type === 'pas' ? a.d : null;
   if (a.type === 'point') {
     const b = yield* point(poste, {
       invite: 'Étirer — point de destination, ou distance',
       base: a.p,
+      lieu,
       axes: axesDe(poste, [...cles]),
-      apercu: (v) => ({ traces: tires(pt(v.p.x - a.p.x, v.p.y - a.p.y)).flatMap((x) => x.par), texte: pasEcrit(poste, a.p, v.p) }),
+      apercu: (v) => ({ traces: tires(pt(v.p.x - a.p.x, v.p.y - a.p.y)).flatMap((x) => x.par), texte: pasEcrit(poste, a.p, v.p, lieu) }),
     });
     if (b.type === 'point') d = pt(b.p.x - a.p.x, b.p.y - a.p.y);
   }
@@ -272,7 +284,8 @@ export function* reseau(poste: Poste): Commande {
 type Mouvements = Dialogue<readonly Affine[] | null>;
 
 function* enLigne(poste: Poste, cles: readonly string[], deuxSens: boolean): Mouvements {
-  const a = yield* base(poste, { invite: `Réseau — point de base, ou écart entre deux ${deuxSens ? 'rangées' : 'copies'} (@dx,dy)` });
+  const lieu = lieuDe(poste, cles);
+  const a = yield* base(poste, { invite: `Réseau — point de base, ou écart entre deux ${deuxSens ? 'rangées' : 'copies'} (@dx,dy)`, lieu });
   if (a.type !== 'point' && a.type !== 'pas') return null;
   const de = a.type === 'point' ? a.p : pt(0, 0);
   const sens: { readonly pas: Pt; readonly n: number }[] = [];
@@ -284,8 +297,9 @@ function* enLigne(poste: Poste, cles: readonly string[], deuxSens: boolean): Mou
       const b = yield* point(poste, {
         invite: `Réseau — où va la deuxième ${quoi} ?`,
         base: de,
+        lieu,
         axes: axesDe(poste, cles),
-        apercu: (v) => ({ mouvements: grille([...connus, { pas: pt(v.p.x - de.x, v.p.y - de.y), n: 2 }]), texte: pasEcrit(poste, de, v.p) }),
+        apercu: (v) => ({ mouvements: grille([...connus, { pas: pt(v.p.x - de.x, v.p.y - de.y), n: 2 }]), texte: pasEcrit(poste, de, v.p, lieu) }),
       });
       if (b.type !== 'point') return null;
       pas = pt(b.p.x - de.x, b.p.y - de.y);
@@ -330,24 +344,28 @@ export function* decaler(poste: Poste): Commande {
   const d = yield* nombre(poste, { invite: 'Décaler — distance (mm)', defaut: poste.reglages().decalage, mini: 0.1 });
   if (d === null) return;
   poste.regler({ decalage: d });
-  const e = auPapier(poste, d);
   for (;;) {
     const x = yield* objet(poste, { invite: 'Décaler — trait à copier en parallèle [Entrée pour finir]' }, (s) =>
       ['ligne', 'polyligne', 'cercle', 'arc'].includes(s.kind) ? null : 'Décaler : une ligne, un contour, un cercle ou un arc.',
     );
     if (x.type !== 'objet') return;
     const { source } = x.objet;
+    const { regle } = poste.planche();
+    const parallele = (vers: Pt): EntiteDessin | null => {
+      const copie = decalerUnTrait(source, d / regle.de(source), vers);
+      return copie && regle.copie(source, copie);
+    };
     for (;;) {
       const cote = yield* point(poste, {
         invite: 'Décaler — de quel côté ?',
         accroche: 'rien',
         apercu: (v): Apercu => {
-          const copie = decalerUnTrait(source, e, v.brut);
+          const copie = parallele(v.brut);
           return { surligne: [x.objet.cle], texte: `${mm(d)} mm`, ...(copie ? { traces: [copie] } : {}) };
         },
       });
       if (cote.type !== 'point') return;
-      const copie = decalerUnTrait(source, e, cote.p);
+      const copie = parallele(cote.p);
       if (copie) {
         poste.ecrire('Décaler', [], [copie]);
         break;

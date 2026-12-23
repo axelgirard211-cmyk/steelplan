@@ -53,7 +53,8 @@ export interface EtatDuDessin {
   readonly texte: string | null;
   /** D'où partent les distances. */
   readonly base: Pt | null;
-  readonly echelle: number;
+  /** Ce que l'on a parcouru depuis (mm réels). */
+  readonly parcouru: number;
 }
 
 export const RIEN: EtatDuDessin = {
@@ -71,7 +72,7 @@ export const RIEN: EtatDuDessin = {
   frappe: '',
   texte: null,
   base: null,
-  echelle: 1,
+  parcouru: 0,
 };
 
 export function dessiner(ctx: CanvasRenderingContext2D, regard: RegardSurLaFeuille, d: EtatDuDessin, papier: string): void {
@@ -148,10 +149,9 @@ function suivre(ctx: CanvasRenderingContext2D, regard: RegardSurLaFeuille, { bas
 }
 
 /** Ce qui se lit près du pointeur : la valeur que l'on tape, ou la mesure ; puis ce à quoi l'on est accroché. */
-function lignes({ visee, frappe, texte, base, echelle }: EtatDuDessin): string[] {
+function lignes({ visee, frappe, texte, parcouru }: EtatDuDessin): string[] {
   if (!visee) return [];
-  const { p, nature, suivi } = visee.v;
-  const l = base ? Math.hypot(p.x - base.x, p.y - base.y) * echelle : 0;
-  const mesure = frappe !== '' ? `${frappe}▏` : (texte ?? (l > 0 ? `${enMm(l)} mm${suivi ? `, ${suivi.nom}` : ''}` : ''));
+  const { nature, suivi } = visee.v;
+  const mesure = frappe !== '' ? `${frappe}▏` : (texte ?? (parcouru > 0 ? `${enMm(parcouru)} mm${suivi ? `, ${suivi.nom}` : ''}` : ''));
   return [mesure, visee.marque ? LIBELLE_NATURE_2D[nature] : ''].filter((x) => x !== '');
 }
