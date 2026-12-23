@@ -1,13 +1,14 @@
 import { formeAFroid, getProfile } from '../../catalog/index';
 import { designationDeTrou } from '../../geometry/holes';
 import { cutAngleDeg } from '../../geometry/member';
-import { designationSoudure, longueurDeposee } from '../../geometry/weld';
+import { brins, longueurDeposee } from '../../geometry/weld';
 import {
   designationFinition,
   teinteFinition,
   zincExigible,
   type FinitionParams,
 } from '../../model/finition';
+import { cordonsDesPieces, DES_DEUX_COTES, phraseDesCordons } from './cordons';
 import { debitDe, implantations, tolesDistinctes, type ElementFabrication } from './element';
 
 /**
@@ -156,15 +157,9 @@ export function gammeDeFabrication(
   pousser('ASSEMBLAGE ET POINTAGE', assemblage);
 
   /* --- 5. Soudure --- */
-  const soudure: string[] = [];
-  const vues = new Set<string>();
-  for (const w of e.soudures) {
-    const t = designationSoudure(w);
-    if (vues.has(t)) continue;
-    vues.add(t);
-    soudure.push(t);
-  }
+  const soudure = cordonsDesPieces(e).map(phraseDesCordons);
   if (soudure.length > 0) {
+    if (e.soudures.some((w) => brins(w) === 2)) soudure.push(DES_DEUX_COTES);
     const metres = e.soudures.reduce((s, w) => s + longueurDeposee(w), 0) / 1000;
     soudure.push(`Longueur totale déposée : ${metres.toFixed(2).replace('.', ',')} m par pièce`);
   }

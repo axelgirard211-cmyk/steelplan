@@ -44,7 +44,9 @@ export function passagesDeLiernes(
       if (t <= 0 || t >= 1) continue;
       const q = add(ln.start, scale(u, t));
       const local = sub(q, pa.start);
-      const z = dot(local, f.az);
+      // Au millimètre : au faîtage, la lierne traverse l'âme à 32,16 mm de l'axe, et la
+      // faîtière prenait un autre repère que ses voisines pour un sixième de millimètre.
+      const z = Math.round(dot(local, f.az));
       if (Math.abs(z) > pr.h / 2) continue;
       ajouter(pa.id, [{ s: dot(local, f.ax), at: { y: yAme, z }, d, through: 'y', part: 'ame', from: ln.id }]);
     }

@@ -9,6 +9,7 @@ import {
   memberPaintM2,
   type Member,
 } from '../geometry/member';
+import { aLEndroit } from '../geometry/retournements';
 import type { SteelGradeId } from '../catalog/types';
 
 /**
@@ -46,7 +47,8 @@ export function debitList(model: StructuralModel): DebitLine[] {
   const out: DebitLine[] = [];
 
   for (const [mark, pieces] of groupByMark(model.members)) {
-    const m = pieces[0] as Member;
+    // Vue comme sur son plan : « origine » y désigne le même about.
+    const m = aLEndroit(pieces[0] as Member);
     const l = cutLengths(m);
     const profil = getProfile(m.profileId);
     /*
@@ -161,7 +163,7 @@ export function toleList(model: StructuralModel, masse: (pl: Plate) => number): 
 }
 
 /** Libellé lisible du rôle d'une pièce, pour la colonne « désignation ». */
-function libelleRole(m: Member): string {
+export function libelleRole(m: Pick<Member, 'role'>): string {
   const libelles: Record<Member['role'], string> = {
     poteau: 'Poteau',
     traverse: 'Traverse',

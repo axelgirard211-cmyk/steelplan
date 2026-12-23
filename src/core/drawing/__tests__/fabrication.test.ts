@@ -6,10 +6,13 @@ import { DEFAULT_PROJECT } from '../../model/defaults';
 import { TEMPLATES } from '../../model/templates';
 import type { Sheet } from '../sheet';
 import { elementsAFabriquer, implantations } from '../sheets/element';
-import { sheetFabrication, sheetsTolesAPlat } from '../sheets/fabrication';
+import { sheetFabrication } from '../sheets/fabrication';
+import { sheetsTolesAPlat } from '../sheets/tolesAPlat';
 import { planDeVues, titreDeCoupe } from '../sheets/coupes';
 import { sheetsGammes } from '../sheets/gammes';
 import { gammeDeFabrication } from '../sheets/gamme';
+import { cordonsDesPieces } from '../sheets/cordons';
+import { sheetsControle } from '../sheets/controle';
 import { sheetsPeinture } from '../sheets/peinture';
 
 /**
@@ -184,6 +187,72 @@ describe('gamme de fabrication', () => {
     expect(lignes).toContain('ISO 1461');
     expect(lignes).toContain('µm exigibles');
     expect(lignes).not.toContain('Couche 1');
+  });
+});
+
+describe('cordons de soudure, pièce par pièce', () => {
+  /** La traverse courante : deux platines, un jarret, des échantignolles. */
+  const traverse = ELEMENTS.find((e) => e.repere === 'TR1A')!;
+  const SOUDES = ELEMENTS.filter((e) => e.soudures.length > 0);
+
+  it('donne de chaque pièce sa gorge, ses longueurs et ce qui la porte', () => {
+    /*
+     * ⚠ Seules les pièces montrées en coupe avaient leur symbole : jarrets, goussets de palée
+     * et échantignolles partaient au poste de soudage sans gorge. La gamme alignait « a9 —
+     * angle double — 2 × 170 mm », « a6 — … — 2 × 120 mm » sans dire sur quelle pièce.
+     */
+    expect(cordonsDesPieces(traverse)).toEqual([
+      { repere: 'PL1', avec: null, nombre: 1, texte: 'a9 2 × 170 par semelle, a6 2 × 299 sur l’âme' },
+      { repere: 'PL3', avec: null, nombre: 1, texte: 'a9 2 × 170 par semelle, a6 2 × 299 sur l’âme' },
+      { repere: 'JA1', avec: null, nombre: 1, texte: 'a6 2 × 1518' },
+      { repere: 'PL1', avec: 'JA1', nombre: 1, texte: 'a9 2 × 170 sur la semelle, a6 2 × 327 sur l’âme' },
+      { repere: 'AT1', avec: null, nombre: 5, texte: 'a6 2 × 120' },
+    ]);
+    const poteau = ELEMENTS.find((e) => e.repere === 'PO1A')!;
+    expect(cordonsDesPieces(poteau)).toContainEqual({ repere: 'PP1', avec: null, nombre: 1, texte: 'a6 sur le pourtour (1467)' });
+    expect(cordonsDesPieces(poteau)).toContainEqual({ repere: 'RD1', avec: null, nombre: 4, texte: 'a9 2 × 110 sur les semelles, a6 2 × 323 sur l’âme' });
+    const tube = ELEMENTS.find((e) => e.toles.some((x) => x.kind === 'plat-tube'))!;
+    expect(cordonsDesPieces(tube).map((c) => c.texte)).toEqual(['a3 2 × 100 par lèvre de fente']);
+  });
+
+  it('n’en oublie aucune, sur aucun exemple', () => {
+    for (const p of [P, ...TEMPLATES.map((t) => t.build())]) {
+      const model = buildProject(p);
+      const repere = new Map([...model.plates, ...model.haunches, ...model.members].map((x) => [x.id, x.mark]));
+      for (const e of elementsAFabriquer(model)) {
+        const soudees = new Set(e.soudures.map((w) => repere.get(w.between[1])));
+        expect(new Set(cordonsDesPieces(e).map((c) => c.repere)), e.repere).toEqual(soudees);
+        const comptees = new Map<string, number>();
+        for (const c of cordonsDesPieces(e)) if (c.avec === null) comptees.set(c.repere, (comptees.get(c.repere) ?? 0) + c.nombre);
+        for (const [mark, n] of comptees) {
+          expect(n, `${e.repere} ${mark}`).toBe([...e.toles, ...e.jarrets, ...e.pieces].filter((x) => x.mark === mark).length);
+        }
+      }
+    }
+  });
+
+  it('les écrit sur le plan d’assemblage, la gamme et la fiche de contrôle', () => {
+    const fiche = sheetsControle(M, P.atelier, P.finition, META).flatMap(textes);
+    for (const e of SOUDES) {
+      const plan = textes(planche(ELEMENTS.indexOf(e)));
+      const gamme = gammeDeFabrication(e, P.finition).find((x) => x.poste === 'SOUDURE')!.lignes;
+      expect(plan, e.repere).toContain('SOUDURES');
+      for (const c of cordonsDesPieces(e)) {
+        expect(plan.some((t) => t.includes(c.texte)), `${e.repere} ${c.repere}`).toBe(true);
+        expect(gamme.some((t) => t.startsWith(c.repere) && t.endsWith(c.texte)), `${e.repere} ${c.repere} : ${gamme.join(' | ')}`).toBe(true);
+        expect(fiche.some((t) => t.endsWith(c.texte)), `${e.repere} ${c.repere}`).toBe(true);
+      }
+    }
+  });
+});
+
+describe('fiche de contrôle', () => {
+  it('réunit les pièces semblables au même endroit, au lieu de les relire deux fois', () => {
+    // ⚠ Deux raidisseurs de part et d'autre de l'âme faisaient deux lignes identiques.
+    const t = sheetsControle(M, P.atelier, P.finition, META).flatMap(textes);
+    const poteau = t.slice(t.findIndex((x) => x.startsWith('PO1A ×')), t.indexOf('Marquage du repère PO1A'));
+    const raidisseurs = poteau.filter((x) => x.startsWith('Implantation RD1'));
+    expect(raidisseurs).toEqual(['Implantation RD1 × 2', 'Implantation RD1 × 2']);
   });
 });
 

@@ -1,6 +1,7 @@
 import { decimal } from '../../math/nombre';
 import { AVERTISSEMENT, RATIO_LABELS, horsDomaineSecondOrdre, type ChecksReport } from '../../checks/types';
 import { dessinerCadre, fenetreDe, type CartoucheData } from '../layout';
+import { couperEnLignes, largeurTexte } from '../metriques';
 import { SANS_ECHELLE } from '../scale';
 import { DrawScene, pt } from '../scene';
 import type { Sheet } from '../sheet';
@@ -54,22 +55,6 @@ const COLONNES: Colonne[] = [
 ];
 
 const taux = (v: number): string => (v <= 0 ? '—' : decimal(v, 2));
-
-/**
- * Largeur d'un caractère, en fraction de la hauteur de texte.
- *
- * ⚠ Mesurée sur le rendu réel, pas estimée : 1,356 mm pour une hauteur de 2,2 mm,
- * soit 0,616. Une valeur trop faible fait croire qu'une ligne tient alors qu'elle
- * dépasse le cadre — et ce qui déborde ici, ce sont les hypothèses de calcul,
- * précisément ce qu'on ne peut pas se permettre de perdre à l'impression. La marge
- * portée à 0,65 couvre les chaînes riches en majuscules.
- */
-export const LARGEUR_CARACTERE = 0.65;
-
-/** Nombre de caractères qui tiennent sur une largeur donnée. */
-export function caracteresParLigne(largeur: number, hauteur = TEXTE): number {
-  return Math.max(10, Math.floor(largeur / (hauteur * LARGEUR_CARACTERE)));
-}
 
 export function sheetsNote(rapport: ChecksReport, opts: NoteOptions): Sheet[] {
   const format = 'A3' as const;
@@ -150,12 +135,12 @@ function planchesAssemblages(rapport: ChecksReport, opts: NoteOptions): Sheet[] 
   const largeur = largeurDeColonne(2);
   const blocs = rapport.assemblages.map((a): Bloc => {
     const texte = (t: string, x = 0, gras = false): Ligne[] =>
-      couper(t, caracteresParLigne(largeur - x)).map((morceau) => ({
+      couperEnLignes(t, largeur - x, TEXTE, gras).map((morceau) => ({
         avance: HAUTEUR_LIGNE,
         tracer: (s, x0, y) => s.texte(pt(x0 + x, y), morceau, { hauteur: TEXTE, gras }),
       }));
     return [
-      ...couper(`${a.libelle} — ${a.boulon}`, caracteresParLigne(largeur, TEXTE * 1.25)).map(
+      ...couperEnLignes(`${a.libelle} — ${a.boulon}`, largeur, TEXTE * 1.25, true).map(
         (morceau, i): Ligne => ({
           avance: HAUTEUR_LIGNE * (i === 0 ? 1.6 : 1.2),
           tracer: (s, x0, y) => s.texte(pt(x0, y), morceau, { hauteur: TEXTE * 1.25, gras: true }),
@@ -180,7 +165,7 @@ function planchesAssemblages(rapport: ChecksReport, opts: NoteOptions): Sheet[] 
         }),
       ),
       ...a.nonCouvert.flatMap((nc) =>
-        couper(nc, caracteresParLigne(largeur - 4) - 16).flatMap((morceau, i) => texte(i === 0 ? `⚠ non couvert : ${morceau}` : `   ${morceau}`, 4)),
+        texte(`⚠ non couvert : ${nc}`, 4),
       ),
     ];
   });
@@ -188,20 +173,6 @@ function planchesAssemblages(rapport: ChecksReport, opts: NoteOptions): Sheet[] 
 }
 
 const taux2 = (v: number): string => decimal(v, 2);
-
-/** Découpe un texte à la largeur utile, aux espaces. */
-function couper(texte: string, cars: number): string[] {
-  const out: string[] = [];
-  let ligne = '';
-  for (const mot of texte.split(' ')) {
-    if (ligne.length + mot.length + 1 > cars) {
-      if (ligne) out.push(ligne);
-      ligne = mot;
-    } else ligne = ligne ? `${ligne} ${mot}` : mot;
-  }
-  if (ligne) out.push(ligne);
-  return out;
-}
 
 /* ------------------------------------------------------------------ */
 
@@ -222,7 +193,7 @@ function planchesHypotheses(rapport: ChecksReport, opts: NoteOptions): Sheet[] {
   const paragraphe = (texte: string, puce = '—'): void => {
     // Les lignes de continuation sont décalées de 4 mm : la largeur disponible
     // en est réduite d'autant.
-    const lignes = couper(texte, caracteresParLigne(largeur - 4)).map(
+    const lignes = couperEnLignes(texte, largeur - 4, TEXTE).map(
       (morceau, i): Ligne => ({
         avance: HAUTEUR_LIGNE,
         tracer: (s, x0, y) => s.texte(pt(x0 + (i === 0 ? 0 : 4), y), i === 0 ? `${puce} ${morceau}` : morceau, { hauteur: TEXTE }),
@@ -260,8 +231,8 @@ function planchesHypotheses(rapport: ChecksReport, opts: NoteOptions): Sheet[] {
   // prenaient à elles seules plus de la moitié d'une feuille.
   section('Combinaisons examinées');
   const libelles = rapport.combinations.map((c) => `· ${c.id} : ${c.label}${c.windDirection < 0 && !c.vent ? ' (vent en sens inverse)' : ''}`);
-  const plusLong = Math.max(0, ...libelles.map((t) => t.length));
-  const parRang = [3, 2].find((k) => plusLong <= caracteresParLigne(largeur / k - 2)) ?? 1;
+  const plusLong = Math.max(0, ...libelles.map((t) => largeurTexte(t, TEXTE)));
+  const parRang = [3, 2].find((k) => plusLong <= largeur / k - 2) ?? 1;
   const rangs = Math.ceil(libelles.length / parRang);
   // De haut en bas, puis colonne suivante : l'ordre des numéros se suit de l'œil,
   // à condition que le tableau ne soit pas partagé entre deux feuilles.

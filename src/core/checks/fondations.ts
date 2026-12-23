@@ -30,7 +30,9 @@ export function surLeMassif(r: Pick<Reaction, 'fz' | 'fy' | 'm'>): Torseur {
 }
 
 export interface LigneEnveloppe extends Torseur {
-  /** Ce que cette combinaison rend extrême : « N maxi », « Soulèvement et V maxi ». */
+  /** Ce que cette combinaison rend extrême : « N maxi », « Soulèvement », « V maxi », « M maxi ». */
+  readonly extremes: readonly string[];
+  /** Les mêmes, d'un trait : « N, V et M maxi », « Soulèvement et V maxi ». */
   readonly cas: string;
   readonly combinaison: string;
 }
@@ -52,13 +54,22 @@ function enveloppeDe(a: EnveloppeAppui): LigneEnveloppe[] {
     ['V maxi', a.horizontal],
     ...(Math.abs(a.moment.m) >= MOMENT_NUL ? [['M maxi', a.moment] as [string, Reaction]] : []),
   ];
-  const parCombinaison = new Map<string, { cas: string[]; r: Reaction }>();
+  const parCombinaison = new Map<string, { extremes: string[]; r: Reaction }>();
   for (const [cas, r] of extremes) {
     const deja = parCombinaison.get(r.combinaison);
-    if (deja) deja.cas.push(cas);
-    else parCombinaison.set(r.combinaison, { cas: [cas], r });
+    if (deja) deja.extremes.push(cas);
+    else parCombinaison.set(r.combinaison, { extremes: [cas], r });
   }
-  return [...parCombinaison].map(([combinaison, { cas, r }]) => ({ cas: cas.join(' et '), combinaison, ...surLeMassif(r) }));
+  return [...parCombinaison].map(([combinaison, { extremes: l, r }]) => ({ extremes: l, cas: enUnTrait(l), combinaison, ...surLeMassif(r) }));
+}
+
+/** « N maxi », « V maxi », « M maxi » : « N, V et M maxi ». Le mot ne s'écrit qu'une fois, à la fin. */
+function enUnTrait(extremes: readonly string[]): string {
+  const MAXI = ' maxi';
+  const maxis = extremes.filter((c) => c.endsWith(MAXI));
+  const mots = [...extremes.filter((c) => !c.endsWith(MAXI)), ...maxis.map((c) => c.slice(0, -MAXI.length))];
+  const liste = mots.length > 1 ? `${mots.slice(0, -1).join(', ')} et ${mots.at(-1)}` : (mots[0] ?? '');
+  return maxis.length > 0 ? liste + MAXI : liste;
 }
 
 /** Les appuis du bâtiment, réunis quand leurs efforts s'écrivent pareil. */
@@ -80,11 +91,12 @@ export function groupesDAppuis(appuis: readonly EnveloppeAppui[]): GroupeDAppuis
 
 const ecrit = (t: Torseur): string[] => [t.n, t.v, t.m].map((x) => decimal(x, 1));
 
-/** « A2 à A5, B1 » : les files qui se suivent s'abrègent à partir de trois. */
+/** « A2 à A5, B1 » : file par file, et ceux qui se suivent s'abrègent à partir de trois. */
 export function listeDeReperes(reperes: readonly string[]): string {
   const suites: string[][] = [];
   const rang = (r: string): [string, number] => [r.replace(/\d+$/, ''), Number(/\d+$/.exec(r)?.[0] ?? 0)];
-  for (const r of reperes) {
+  const parFile = [...reperes].sort((a, b) => rang(a)[0].localeCompare(rang(b)[0]) || rang(a)[1] - rang(b)[1]);
+  for (const r of parFile) {
     const suite = suites.at(-1);
     const precedent = suite?.at(-1);
     const [lettre, n] = rang(r);

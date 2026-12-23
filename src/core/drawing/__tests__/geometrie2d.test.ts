@@ -10,6 +10,7 @@ import {
   transformer,
   translation,
 } from '../geometrie2d';
+import { largeurTexte } from '../metriques';
 import type { EntiteDessin } from '../retouches';
 import { pt, type DrawEntity } from '../scene';
 
@@ -86,6 +87,19 @@ describe('transformations', () => {
 });
 
 describe('désignation au pointeur', () => {
+  it('encadre un texte à sa largeur vraie, pas au nombre de ses lettres', () => {
+    // « illicite » et « WAGONNET » ont huit lettres : l'une tient deux fois dans l'autre.
+    const large = (texte: string, gras = false): number => {
+      const c = coinsDuTexte({ kind: 'texte', at: pt(5, 5), texte, hauteur: 2.5, ancrage: 'centre', ligneDeBase: 'milieu', rotation: 0, gras, layer: 'texte' });
+      return c[1]!.x - c[0]!.x;
+    };
+    for (const texte of ['illicite', 'WAGONNET', '36000']) {
+      expect(large(texte), texte).toBeCloseTo(largeurTexte(texte, 2.5), 9);
+      expect(large(texte, true), texte).toBeCloseTo(largeurTexte(texte, 2.5, true), 9);
+    }
+    expect(large('WAGONNET')).toBeGreaterThan(2 * large('illicite'));
+  });
+
   it('mesure la distance à chaque nature d’entité', () => {
     proche(distanceA(pt(5, 3), ligne(0, 0, 10, 0)), 3);
     proche(distanceA(pt(13, 0), { kind: 'cercle', c: pt(0, 0), r: 10, layer: 'contour' }), 3);

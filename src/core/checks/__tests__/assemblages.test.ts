@@ -144,7 +144,7 @@ describe('assemblages du projet', () => {
 
   it('vérifie le genou, le faîtage, le pied, chaque diagonale et chaque tête de potelet', () => {
     expect(R.assemblages.map((a) => a.id).sort()).toEqual([
-      'cv-CV1', 'cv-CV2', 'cv-CV3', 'cv-CV4', 'faitage', 'genou', 'pied', 'tete-PT1', 'tete-PT2',
+      'cv-CV1', 'cv-CV2', 'cv-CV3', 'cv-CV4', 'faitage', 'genou', 'pied', 'tete-PT1', 'tete-PT2', 'tete-PT3',
     ]);
   });
 
@@ -279,7 +279,7 @@ describe('attaches de tête de potelet', () => {
   const tete = R.assemblages.find((a) => a.id === 'tete-PT1');
 
   it('reprend la réaction de tête : celle du pied, même vent', () => {
-    const pied = R.piedsPotelets.find((a) => a.mark === 'PT1');
+    const pied = R.piedsDeFacade.find((a) => a.mark === 'PT1');
     expect(tete?.sollicitations).toContain((pied?.v ?? 0).toFixed(1).replace('.', ','));
   });
 

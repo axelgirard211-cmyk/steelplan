@@ -149,7 +149,7 @@ export function transformer(e: EntiteDessin, t: Affine): EntiteDessin {
 /* Emprise et désignation                                              */
 /* ------------------------------------------------------------------ */
 
-/** Les quatre coins d'un texte sur le papier. */
+/** Les quatre coins d'un texte sur le papier, de sa ligne de base au sommet de ses capitales. */
 export function coinsDuTexte(e: Extract<DrawEntity, { kind: 'texte' }>): Pt[] {
   const l = largeurTexte(e.texte, e.hauteur, e.gras);
   const h = e.hauteur;

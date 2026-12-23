@@ -14,17 +14,19 @@ import { sheetsExpedition } from './sheets/expedition';
 import { colisage } from '../bom/colisage';
 import { elementsAFabriquer, piecesDeDebit } from './sheets/element';
 import { PAGE_A_NUMEROTER } from './layout';
-import { sheetFabrication, sheetsTolesAPlat } from './sheets/fabrication';
+import { sheetFabrication } from './sheets/fabrication';
+import { sheetsTolesAPlat } from './sheets/tolesAPlat';
 import { sheetsGammes } from './sheets/gammes';
 import { fileDesDetails, sheetDetail, zoneDeDetail, type DetailKind } from './sheets/detail';
-import { sheetFondations } from './sheets/fondations';
+import { sheetsFondations } from './sheets/fondations';
 import { sheetsMontage } from './sheets/montage';
-import { sheetCoupe, sheetPlan, type CoupeRepere } from './sheets/ensemble';
+import { sheetCoupe } from './sheets/ensemble';
 import { sheetElevations } from './sheets/elevations';
 import { sheetsEnveloppe } from './sheets/enveloppe';
 import { sheetFacade, type Face } from './sheets/facades';
 import { sheetsNomenclature } from './sheets/nomenclature';
 import { sheetsNote } from './sheets/note';
+import { sheetPlan, type CoupeRepere } from './sheets/plan';
 import type { ChecksReport } from '../checks/types';
 import type { Bom } from '../bom/index';
 import type { Sheet } from './sheet';
@@ -156,10 +158,7 @@ export function buildSheets(
    * pas un détail d'ordre : c'est la première planche que le chantier utilise.
    * Les semelles se coulent des semaines avant que l'acier n'arrive.
    */
-  if (checks) {
-    const f = sheetFondations(model, checks, sansNumero);
-    if (f) sheets.push(f);
-  }
+  if (checks) sheets.push(...sheetsFondations(model, p, checks, sansNumero));
 
   // Couverture et bardage : le dernier lot du chantier, souvent confié à un poseur.
   if (bom) sheets.push(...sheetsEnveloppe(bom.enveloppe, p.meta));

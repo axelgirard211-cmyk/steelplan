@@ -1,5 +1,6 @@
 import { hauteurDuPan, type PanneauEnveloppe, type TrouDePan } from '../../build/enveloppe';
 import type { ElementEnveloppe, EnveloppeBom } from '../../bom/enveloppe';
+import { milliers } from '../../math/nombre';
 import { roundMm } from '../../math/tolerance';
 import { cross, dot, scale } from '../../math/vec3';
 import { LIBELLE_TYPE } from '../../model/ouvertures';
@@ -314,5 +315,3 @@ function sheetsCommandeEnveloppe(e: EnveloppeBom, meta: CartoucheData['meta']): 
 }
 
 const m2 = (v: number): string => v.toFixed(1).replace('.', ',');
-/** Séparateur de milliers : une espace insécable, que l'imprimante connaît. */
-const milliers = (v: number): string => String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');

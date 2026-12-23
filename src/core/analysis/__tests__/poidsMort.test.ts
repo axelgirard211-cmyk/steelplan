@@ -35,14 +35,14 @@ const verifier = (p: ProjectParams) => {
   const model = buildProject(p);
   return { model, r: runChecks(p, model) };
 };
-/** Σ des réactions verticales sous G seule : poteaux et potelets (kN). */
+/** Σ des réactions verticales sous G seule : poteaux, potelets et montants d'ouverture (kN). */
 function rendu({ model, r }: ReturnType<typeof verifier>, file?: 'A' | 'B'): number {
   const poteaux = r.reactions
     .filter((a) => !file || a.repere.startsWith(file))
     .reduce((t, a) => t + a.elementaires!.find((e) => e.combinaison.startsWith('G —'))!.fz, 0);
   if (file) return poteaux;
-  const parRepere = new Map(r.piedsPotelets.map((x) => [x.mark, x.poids]));
-  return poteaux + model.members.filter((m) => m.role === 'potelet').reduce((t, m) => t + (parRepere.get(m.mark) ?? 0), 0);
+  const parRepere = new Map(r.piedsDeFacade.map((x) => [x.mark, x.poids]));
+  return poteaux + model.members.reduce((t, m) => t + (parRepere.get(m.mark) ?? 0), 0);
 }
 
 describe('poids mort rendu aux massifs', () => {

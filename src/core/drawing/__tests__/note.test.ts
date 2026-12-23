@@ -6,7 +6,8 @@ import { AVERTISSEMENT } from '../../checks/types';
 import { effacerTout } from '../../edition3d/ensemble';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { buildSheets } from '../buildSheets';
-import { LARGEUR_CARACTERE, sheetsNote } from '../sheets/note';
+import { largeurTexte } from '../metriques';
+import { sheetsNote } from '../sheets/note';
 import { lignesParPage } from '../sheets/nomenclature';
 import { fenetreDe } from '../layout';
 import type { Sheet } from '../sheet';
@@ -137,14 +138,13 @@ describe('note de pré-dimensionnement', () => {
   it('ne laisse aucun texte sortir du cadre de dessin', () => {
     // ⚠ Un texte qui dépasse le cadre est perdu à l'impression. Sur cette planche
     // ce sont les hypothèses de calcul : une note tronquée n'est pas seulement
-    // laide, elle devient trompeuse. La largeur est estimée avec le même facteur
-    // que celui qui sert à la découpe, mesuré sur le rendu réel.
+    // laide, elle devient trompeuse.
     const fenetre = fenetreDe('A3');
     const droite = fenetre.max.x;
     for (const s of planches) {
       for (const e of s.scene.entities) {
         if (e.kind !== 'texte' || e.ancrage === 'droite') continue;
-        const largeur = e.texte.length * e.hauteur * LARGEUR_CARACTERE;
+        const largeur = largeurTexte(e.texte, e.hauteur, e.gras);
         expect(e.at.x + largeur).toBeLessThanOrEqual(droite + 0.5);
       }
     }
@@ -162,16 +162,16 @@ describe('dossier complet avec la note', () => {
   const sansNote = buildSheets(model, P, bom);
   const avecNote = buildSheets(model, P, bom, rapport);
 
-  it('ajoute les planches de note ET la planche de fondations', () => {
+  it('ajoute les planches de note ET le dossier de fondations', () => {
     /*
      * ⚠ Fournir le rapport de vérification ajoute DEUX choses au dossier, pas
-     * une : la note de pré-dimensionnement, et le plan d'implantation des
-     * ancrages — celui-ci vit du même calcul, puisque les réactions d'appui en
-     * sortent. Compter la seule note laisserait passer une planche non paginée.
+     * une : la note de pré-dimensionnement, et les trois planches de fondations
+     * — elles vivent du même calcul, puisque les réactions d'appui en sortent.
+     * Compter la seule note laisserait passer une planche non paginée.
      */
-    expect(avecNote.filter((s) => s.kind === 'fondations')).toHaveLength(1);
+    expect(avecNote.filter((s) => s.kind === 'fondations')).toHaveLength(3);
     expect(sansNote.filter((s) => s.kind === 'fondations')).toHaveLength(0);
-    expect(avecNote.length).toBe(sansNote.length + sheetsNote(rapport, { page: 1, total: 99, meta: P.meta }).length + 1);
+    expect(avecNote.length).toBe(sansNote.length + sheetsNote(rapport, { page: 1, total: 99, meta: P.meta }).length + 3);
   });
 
   it('implante les tiges là où les platines sont percées, potelets compris', () => {
@@ -181,7 +181,8 @@ describe('dossier complet avec la note', () => {
     const f = avecNote.find((s) => s.kind === 'fondations') as Sheet;
     const tiges = model.plates.filter((pl) => pl.kind === 'platine-pied').flatMap((pl) => pl.holes);
     expect(tiges).toHaveLength(60);
-    expect(f.scene.entities.filter((e) => e.kind === 'cercle')).toHaveLength(tiges.length);
+    // Les bulles d'axe sont des cercles aussi, sur un autre calque.
+    expect(f.scene.entities.filter((e) => e.kind === 'cercle' && e.layer === 'contour')).toHaveLength(tiges.length);
     const potelets = [...new Set(model.members.filter((m) => m.role === 'potelet').map((m) => m.assemblage))];
     for (const r of potelets) expect(textes(f)).toContain(r);
   });

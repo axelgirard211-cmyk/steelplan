@@ -1,7 +1,7 @@
 import { getProfile } from '../../catalog/index';
 import { fibreAbscissa, memberFrame, type Member } from '../../geometry/member';
 import { cross, dot, normalize, scale, sub, type Vec3 } from '../../math/vec3';
-import { holeDiameter, minEdgeDistance } from '../../model/connections';
+import { entraxeDesBoulons, holeDiameter, minEdgeDistance } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import { longueurDeFente, type Disposition } from './contreventement';
 import { trusquinage } from './eclisses';
@@ -111,7 +111,7 @@ export function dispositionSurCorniere(
   const bolt = p.connections.gusset.bolt;
   const d0 = holeDiameter(bolt);
   const pince = Math.max(1.5 * d0, minEdgeDistance(bolt));
-  const entraxe = 3 * d0;
+  const entraxe = entraxeDesBoulons(bolt);
   const largeurPlat = Math.ceil((diametreTube + 20) / 10) * 10;
   const dessous = decalage < -pr.cz;
 

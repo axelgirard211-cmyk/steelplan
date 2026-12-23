@@ -183,7 +183,7 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
     }
   }
 
-  const secondaire = perimetre === 'portique' ? { lines: [], piedsPotelets: [], tractions: [], exclus: [] } : checkSecondary(p, model, q, combinaisonsSecondaires(combs), suivi ? { parts: reprises(p, model), suivi } : null);
+  const secondaire = perimetre === 'portique' ? { lines: [], piedsDeFacade: [], tractions: [], exclus: [] } : checkSecondary(p, model, q, combinaisonsSecondaires(combs), suivi ? { parts: reprises(p, model), suivi } : null);
   for (const ligne of secondaire.lines) retenir(ligne);
 
   const reactions = enveloppe.resultat();
@@ -193,13 +193,13 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
   return {
     lines,
     reactions,
-    piedsPotelets: secondaire.piedsPotelets,
+    piedsDeFacade: secondaire.piedsDeFacade,
     palees: complet ? reactionsDePalees(p, q, assemblees ? model : null) : [],
     assemblages: complet
       ? [
           ...verifierAssemblages(p, effortsAssemblages, reactions),
           ...verifierAttachesDeContreventement(p, model, secondaire.tractions),
-          ...verifierTetesDePotelets(p, model, secondaire.piedsPotelets, courses),
+          ...verifierTetesDePotelets(p, model, secondaire.piedsDeFacade, courses),
         ].sort((a, b) => b.ratio - a.ratio)
       : [],
     nonVerifiables: [...secondaire.exclus, ...(suivi?.nonVerifies(meilleures) ?? [])],
@@ -207,7 +207,7 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
     parPiece: suivi?.parPiece() ?? SANS_PIECE,
     horsCalcul: suivi?.horsCalcul ?? [],
     combinations: combs,
-    hypotheses: complet ? [...(suivi ? retouchesAuRapport(p, model, suivi) : []), ...hypotheses(p, model, poids, pireSensibilite)] : [],
+    hypotheses: complet ? [...(suivi ? retouchesAuRapport(p, model, suivi) : []), ...hypotheses(p, model, poids, q, pireSensibilite)] : [],
     secondOrdre: pireSensibilite,
     chargesSaisies: p.site.mode === 'manuel',
     maxRatio: lines.reduce((m, l) => Math.max(m, l.ratio), 0),

@@ -10,6 +10,7 @@ import {
   chercher,
   chercherAutour,
   classeQuatre,
+  constructible,
   lignesDuPoste,
   longueurMax,
   minorant,
@@ -38,7 +39,7 @@ export interface ChangementPoste {
   readonly poste: string;
   readonly avant: string;
   readonly apres: string;
-  /** Taux de travail du poste avant et après, sur ses propres pièces. */
+  /** Taux de travail du poste dans le projet de départ et dans le projet rendu. */
   readonly tauxAvant: number;
   readonly tauxApres: number;
   readonly motif: MotifChangement;
@@ -114,8 +115,9 @@ export function dimensionner(
 
   let projet = depart;
   let evaluations = 0;
-  const changements = new Map<string, ChangementPoste>();
   const insuffisants = new Set<string>();
+  /** Postes dont le profil de départ n'est pas de ceux qu'on propose : trop élancé, ou de classe 4. */
+  const refuses = new Set<string>();
 
   /**
    * Taux de travail des pièces d'un poste, pour un projet donné — et le modèle
@@ -129,23 +131,26 @@ export function dimensionner(
     return { taux: tauxDuPoste(poste, model, rapport), model, rapport };
   };
 
-  /** Cherche le profil du poste, le reste du projet étant ce qu'il est à cet instant. */
-  const regler = (poste: Poste, initial: Evaluation): void => {
-    const avant = poste.profil(projet);
+  /**
+   * Le projet avec le profil le plus léger qui tient pour ce poste, le reste étant ce
+   * qu'il est à cet instant ; `null` si aucun profil du catalogue ne tient.
+   */
+  const regler = (p: ProjectParams, poste: Poste, initial: Evaluation): ProjectParams | null => {
+    const avant = poste.profil(p);
     const famille = getProfile(avant).family;
-    const tauxAvant = initial.taux;
     const liste = proposables(
-      candidats(poste).filter((id) => !classeQuatre(id, poste.nuance(projet))),
+      candidats(poste).filter((id) => !classeQuatre(id, poste.nuance(p))),
       longueurMax(initial.model, poste),
     );
+    if (avant === poste.profil(depart) && !liste.includes(avant)) refuses.add(poste.id);
 
     // Un profil déjà évalué ne l'est pas deux fois — à commencer par l'actuel.
-    const memo = new Map<string, number>([[avant, tauxAvant]]);
-    const taux = (p: ProjectParams): number => {
-      const id = poste.profil(p);
+    const memo = new Map<string, number>([[avant, initial.taux]]);
+    const taux = (essai: ProjectParams): number => {
+      const id = poste.profil(essai);
       const connu = memo.get(id);
       if (connu !== undefined) return connu;
-      const t = evaluer(p, poste).taux;
+      const t = evaluer(essai, poste).taux;
       memo.set(id, t);
       return t;
     };
@@ -164,46 +169,67 @@ export function dimensionner(
     const suitLaMasse = poste.monotone && famille !== 'Z' && famille !== 'C';
     let choix =
       opts.changerDeFamille || opts.balayageComplet || !suitLaMasse || !memeFamille.includes(avant)
-        ? chercher(projet, poste, opts.changerDeFamille ? triParMasse([...memeFamille, ...dans(false)]) : memeFamille, cible, taux)
-        : chercherAutour(projet, poste, memeFamille, avant, cible, taux);
+        ? chercher(p, poste, opts.changerDeFamille ? triParMasse([...memeFamille, ...dans(false)]) : memeFamille, cible, taux)
+        : chercherAutour(p, poste, memeFamille, avant, cible, taux);
     // Dernier recours : rien ne tient dans la famille. On cherche ailleurs — et
     // le changement de famille sera écrit sur la ligne.
-    if (choix === null && !opts.changerDeFamille) choix = chercher(projet, poste, dans(false), cible, taux);
-    if (choix === null) {
-      insuffisants.add(poste.libelle);
-      return;
-    }
-    if (choix.profil === avant) return;
-    projet = poste.poser(projet, choix.profil);
-    // Un poste repris deux fois ne fait qu'une ligne : du départ à l'arrivée.
-    const premiere = changements.get(poste.id);
-    const origine = premiere?.avant ?? avant;
-    const tauxOrigine = premiere?.tauxAvant ?? tauxAvant;
-    if (choix.profil === origine) {
-      changements.delete(poste.id);
-      return;
-    }
-    const ga = getProfile(origine).G;
-    const gb = getProfile(choix.profil).G;
-    changements.set(poste.id, {
-      poste: poste.libelle,
-      avant: origine,
-      apres: choix.profil,
-      tauxAvant: tauxOrigine,
-      tauxApres: choix.taux,
-      motif: tauxOrigine > cible ? 'renfort' : gb > ga ? 'elancement' : 'allegement',
-      deltaKgParM: gb - ga,
-      familleAvant: getProfile(origine).family,
-      familleApres: getProfile(choix.profil).family,
-      entraine: poste.entraine?.(projet) ?? null,
-    });
+    if (choix === null && !opts.changerDeFamille) choix = chercher(p, poste, dans(false), cible, taux);
+    if (choix === null) return null;
+    return choix.profil === avant ? p : poste.poser(p, choix.profil);
   };
 
-  let modeleDepart: StructuralModel | null = null;
+  /**
+   * LES CHEVÊTRES ET LA HAUTEUR DES LISSES, ensemble.
+   *
+   * ⚠ Ils ont la même hauteur, et la plus basse n'est pas toujours la plus légère :
+   * autour de cinq portails, des lisses passées d'UPE 160 à UPE 140 obligeaient leurs
+   * chevêtres au HEB 140, et le bâtiment « allégé » pesait 870 kg de plus qu'avant. On
+   * remonte donc les lisses, une hauteur à la fois, tant que leurs chevêtres pèsent plus
+   * qu'elles, et l'on garde le couple le plus léger. C'est aussi ce qui sort d'affaire un
+   * chevêtre qu'aucun profil ne tient à la hauteur des lisses.
+   */
+  const reglerAvecLesLisses = (p: ProjectParams, poste: Poste, initial: Evaluation): ProjectParams | null => {
+    const lisse = postes.find((x) => x.id === 'lisse');
+    const G = (x: Poste, projetEssaye: ProjectParams): number => getProfile(x.profil(projetEssaye)).G;
+    let essai = regler(p, poste, initial);
+    if (!lisse || (essai && G(poste, essai) <= G(lisse, essai))) return essai;
+
+    const depuis = getProfile(lisse.profil(p));
+    const plusHautes = triParMasse(candidats(lisse)).filter((id) => {
+      const q = getProfile(id);
+      return q.family === depuis.family && q.G > depuis.G && q.h > depuis.h && !classeQuatre(id, lisse.nuance(p));
+    });
+    const masse = (x: ProjectParams | null): number => (x ? buildProject(x).stats.massKg : Infinity);
+    let retenu = essai;
+    let masseRetenue = masse(essai);
+    for (const id of plusHautes) {
+      const monte = lisse.poser(p, id);
+      if (!constructible(p, monte)) continue;
+      const e = evaluer(monte, poste);
+      if (tauxDuPoste(lisse, e.model, e.rapport) > cible) continue;
+      essai = regler(monte, poste, e);
+      const m = masse(essai);
+      if (m < masseRetenue) [retenu, masseRetenue] = [essai, m];
+      if (essai && G(poste, essai) <= G(lisse, essai)) break;
+    }
+    return retenu;
+  };
+
+  const reglerPoste = (poste: Poste, initial: Evaluation): void => {
+    const regle = (poste.id === 'chevetre' ? reglerAvecLesLisses : regler)(projet, poste, initial);
+    if (regle) projet = regle;
+    else insuffisants.add(poste.libelle);
+  };
+
+  const modeleDepart = buildProject(depart);
+  const rapportDepart = runChecks(depart, modeleDepart);
   for (const [i, poste] of postes.entries()) {
-    const initial = evaluer(projet, poste);
-    modeleDepart ??= initial.model;
-    regler(poste, initial);
+    reglerPoste(
+      poste,
+      projet === depart
+        ? { taux: tauxDuPoste(poste, modeleDepart, rapportDepart), model: modeleDepart, rapport: rapportDepart }
+        : evaluer(projet, poste),
+    );
     opts.onProgres?.(i + 1, postes.length, poste.libelle);
   }
 
@@ -223,7 +249,7 @@ export function dimensionner(
     for (const poste of cedes) {
       const initial = evaluer(projet, poste);
       // Un poste renforcé juste avant a pu suffire à le soulager.
-      if (initial.taux > cible) regler(poste, initial);
+      if (initial.taux > cible) reglerPoste(poste, initial);
     }
     modeleFinal = buildProject(projet);
     final = runChecks(projet, modeleFinal);
@@ -242,22 +268,47 @@ export function dimensionner(
     }
   }
 
-  const [modele, rapport] = [modeleFinal, final];
-  const parId = new Map(postes.map((x) => [x.id, x]));
   return {
     assemblages,
     projet,
-    // Le taux écrit est celui du projet RENDU, pas celui de l'instant du choix.
-    changements: [...changements].map(([id, c]) => ({
-      ...c,
-      tauxApres: tauxDuPoste(parId.get(id) as Poste, modele, rapport),
-    })),
-    masseAvant: (modeleDepart ?? buildProject(depart)).stats.massKg,
+    changements: postes.flatMap((poste) => {
+      const c = changement(poste, depart, projet);
+      if (!c) return [];
+      /*
+       * ⚠ Les deux taux sont ceux de deux projets que l'utilisateur peut OUVRIR : le sien et
+       * celui qu'on lui rend. Lus à l'instant du choix, ils décrivaient des étapes du calcul.
+       */
+      const tauxAvant = tauxDuPoste(poste, modeleDepart, rapportDepart);
+      const tauxApres = tauxDuPoste(poste, modeleFinal, final);
+      const motif: MotifChangement =
+        tauxAvant > cible ? 'renfort' : c.deltaKgParM < 0 ? 'allegement' : refuses.has(poste.id) ? 'elancement' : 'suite';
+      return [{ ...c, tauxAvant, tauxApres, motif }];
+    }),
+    masseAvant: modeleDepart.stats.massKg,
     masseApres: modeleFinal.stats.massKg,
     tauxMax: final.maxRatio,
     insuffisants: [...insuffisants],
     evaluations,
     ms: performance.now() - t0,
+  };
+}
+
+/** Ce qui change pour ce poste entre les deux projets, `null` si rien. */
+function changement(
+  poste: Poste,
+  depart: ProjectParams,
+  arrivee: ProjectParams,
+): Omit<ChangementPoste, 'tauxAvant' | 'tauxApres' | 'motif'> | null {
+  const [avant, apres] = [getProfile(poste.profil(depart)), getProfile(poste.profil(arrivee))];
+  if (avant.id === apres.id) return null;
+  return {
+    poste: poste.libelle,
+    avant: avant.id,
+    apres: apres.id,
+    deltaKgParM: apres.G - avant.G,
+    familleAvant: avant.family,
+    familleApres: apres.family,
+    entraine: poste.entraine?.(arrivee) ?? null,
   };
 }
 

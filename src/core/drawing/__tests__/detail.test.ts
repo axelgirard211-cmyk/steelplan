@@ -6,8 +6,9 @@ import { runChecks } from '../../checks/index';
 import type { ProjectParams } from '../../model/project';
 import { TEMPLATES } from '../../model/templates';
 import { buildSheets } from '../buildSheets';
+import { distanceAuSegment, emprise } from '../geometrie2d';
 import { fenetreDe } from '../layout';
-import { chevauche, segmentCoupeBoite, textesDeLaScene } from '../reperage';
+import { chevauche, segmentCoupeBoite, textesDeLaScene } from '../encombrement';
 import type { DrawEntity } from '../scene';
 import type { Sheet } from '../sheet';
 
@@ -85,6 +86,39 @@ describe('détails d’assemblage', () => {
     }
   });
 
+  it('n’interrompt chaque barre du genou qu’une fois', () => {
+    // La traverse d'un grand jarret monte plus haut que le poteau : le cadre la coupait aussi par le dessus.
+    for (const c of CAS) {
+      const s = planche(c, 'detail-genou');
+      if (!s) continue;
+      const ruptures = s.scene.entities.filter((e) => e.kind === 'polyligne' && e.layer === 'contour-fin' && !e.fermee && e.points.length === 6);
+      expect(ruptures, c.id).toHaveLength(2);
+    }
+  });
+
+  it('ne pose aucune bulle sur une cote, ni une cote sur une autre', () => {
+    /*
+     * ⚠ Au faîtage d'un grand portique, les bulles du bas couvraient la longueur
+     * des jarrets, et leur hauteur s'écrivait en travers de cette ligne-là.
+     */
+    for (const c of CAS) {
+      for (const s of c.details) {
+        const traits = s.scene.entities.flatMap((e) => (e.kind === 'ligne' && e.layer === 'cotation' ? [[e.a, e.b] as const] : []));
+        const nombres = s.scene.entities.flatMap((e) => (e.kind === 'texte' && e.layer === 'cotation' ? [e] : []));
+        const bulles = s.scene.entities.flatMap((e) => (e.kind === 'cercle' && e.layer === 'reperage' ? [e] : []));
+        for (const b of bulles) {
+          expect(traits.filter(([p, q]) => distanceAuSegment(b.c, p, q) < b.r), `${c.id} ${s.id} : bulle sur un trait`).toEqual([]);
+        }
+        for (const n of nombres) {
+          const b = emprise([n]);
+          // Rentrée d'un cheveu : la ligne d'une cote passe au ras de son propre nombre.
+          const dedans = { x0: b.min.x + 0.3, y0: b.min.y + 0.3, x1: b.max.x - 0.3, y1: b.max.y - 0.3 };
+          expect(traits.filter(([p, q]) => segmentCoupeBoite(p, q, dedans)), `${c.id} ${s.id} : « ${n.texte} » barré`).toEqual([]);
+        }
+      }
+    }
+  });
+
   it('nomme et compte le jarret du genou', () => {
     // ⚠ Il était dessiné, coté, et absent du tableau comme des bulles.
     const c = cas('vierge');
@@ -97,7 +131,7 @@ describe('détails d’assemblage', () => {
     const c = cas('auvent-monopente');
     const s = planche(c, 'detail-faitage');
     expect(s.titre).toMatch(/^Détail [A-Z] — traverse \/ poteau haut$/);
-    expect(textes(s).some((x) => /^PLATINE D’ABOUT PL\d+ — VRAIE GRANDEUR$/.test(x))).toBe(true);
+    expect(textes(s).some((x) => /^PLATINE D’ABOUT PL\d+ — 1:\d+$/.test(x))).toBe(true);
     expect(planche(cas('vierge'), 'detail-faitage').titre).toMatch(/faîtage/);
   });
 

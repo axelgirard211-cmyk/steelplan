@@ -140,6 +140,28 @@ export function fenetreDe(format: SheetFormat): Bbox {
   };
 }
 
+/**
+ * Coin bas-gauche de la feuille, à côté du tableau des indices : libre jusqu'au
+ * cadre, quel que soit le nombre de diffusions. Un A4 n'en a pas, le tableau y
+ * touche le cadre.
+ */
+export function coinLibre(format: SheetFormat): Bbox | null {
+  const xTableau = FORMATS[format].largeur - MARGE - CARTOUCHE_L - LARGEUR_INDICES_MAX;
+  if (xTableau - MARGE_CLASSEMENT < 60) return null;
+  return { min: pt(MARGE_CLASSEMENT + 4, MARGE + 4), max: pt(xTableau - 4, MARGE + CARTOUCHE_H + 4) };
+}
+
+/**
+ * Format d'une vue du bâtiment entier : l'A3 du dossier, ou l'A2 quand il permet
+ * de passer au 1:100. ⚠ Au 1:200, le plan d'une halle de 20 m tient dans un tiers
+ * de A3 et ses repères s'y serrent ; le chantier lit un A2.
+ */
+export function meilleurFormat(echelleSur: (f: SheetFormat) => number): SheetFormat {
+  const a3 = echelleSur('A3');
+  if (a3 <= 100) return 'A3';
+  return echelleSur('A2') < a3 ? 'A2' : 'A3';
+}
+
 function champ(s: DrawScene, at: { x: number; y: number }, libelle: string, valeur: string): void {
   s.texte(pt(at.x, at.y), libelle, { hauteur: 1.8, layer: 'cartouche' });
   s.texte(pt(at.x, at.y - 4.5), valeur, { hauteur: 3, gras: true, layer: 'cartouche' });

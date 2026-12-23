@@ -2,7 +2,7 @@ import { getProfile } from '../../catalog/index';
 import { EN_ATTENTE, hole, type Hole } from '../../geometry/holes';
 import { memberFrame, sectionPointAt, type Member, type MemberFrame } from '../../geometry/member';
 import { add, dot, scale, sub, type Vec3 } from '../../math/vec3';
-import { holeDiameter, minEdgeDistance, rayonDeRondelle, type BoltSpec } from '../../model/connections';
+import { entraxeDesBoulons, holeDiameter, minEdgeDistance, rayonDeRondelle, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import { ailesBoulonnees, type AileBoulonnee } from '../../model/trusquinage';
 import { distanceAuSegment, longueurAxe } from './geom';
@@ -37,7 +37,6 @@ export function attachesDeLisses(
     const po = poteauDe(e, appuis);
     if (po) porteurs.set(e.id, po.id);
   }
-  if (!p.secondary.rails.enabled) return porteurs;
   const bolt = p.connections.secondaryBolt;
 
   for (const li of members.filter((m) => m.role === 'lisse')) {
@@ -178,7 +177,7 @@ function positionsDesBoulons(
   bolt: BoltSpec,
 ): number[] {
   const d0 = holeDiameter(bolt);
-  const entraxe = 3 * d0;
+  const entraxe = entraxeDesBoulons(bolt);
   const pr = getProfile(support.profileId);
   if (support.role === 'equerre' && pr.shape === 'L') {
     // L'aile boulonnée de l'équerre : de son talon, sur la longueur de l'aile.

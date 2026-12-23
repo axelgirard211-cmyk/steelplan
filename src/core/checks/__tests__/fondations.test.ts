@@ -118,7 +118,7 @@ describe('actions élémentaires, non pondérées', () => {
       for (const [a, b] of [['A1', 'B1'], ['A3', 'B3']] as const) {
         const [ga, gb] = [a, b].map((k) => groupesDAppuis([appui(r, k)])[0]!);
         for (const cas of ['N maxi', 'Soulèvement', 'V maxi']) {
-          const ligne = (g: typeof ga) => g!.enveloppe.find((l) => l.cas.includes(cas))!;
+          const ligne = (g: typeof ga) => g!.enveloppe.find((l) => l.extremes.includes(cas))!;
           expect(ligne(ga).n, `${a} ${cas}`).toBeCloseTo(ligne(gb).n, 6);
           expect(ligne(ga).v, `${a} ${cas}`).toBeCloseTo(-ligne(gb).v, 6);
         }
@@ -151,10 +151,27 @@ describe('appuis groupés', () => {
         }
         // Une combinaison qui gouverne deux efforts ne s'écrit qu'une fois.
         expect(new Set(g.enveloppe.map((l) => l.combinaison)).size).toBe(g.enveloppe.length);
-        const extremes = g.enveloppe.flatMap((l) => l.cas.split(' et '));
+        const extremes = g.enveloppe.flatMap((l) => l.extremes);
         expect(extremes).toEqual(expect.arrayContaining(['N maxi', 'V maxi']));
       }
     }
+  });
+});
+
+describe('désignation des cas extrêmes', () => {
+  it('dit une seule fois « maxi » quand une combinaison gouverne plusieurs efforts', () => {
+    // Le tableau écrivait « N maxi et V maxi et M maxi ».
+    const industriel = TEMPLATES.find((t) => t.id === 'batiment-industriel')!.build();
+    expect(groupesDAppuis([appui(verifier(industriel), 'A3')])[0]!.enveloppe.map((l) => l.cas)).toEqual(['N, V et M maxi', 'Soulèvement']);
+    expect(groupesDAppuis([appui(R, 'A3')])[0]!.enveloppe.map((l) => l.cas)).toEqual(['N maxi', 'Soulèvement et V maxi']);
+  });
+});
+
+describe('liste de repères', () => {
+  it('suit les files, même quand les pieds arrivent portique par portique', () => {
+    expect(listeDeReperes(['A1', 'B1', 'A2', 'B2', 'A3', 'B3'])).toBe('A1 à A3, B1 à B3');
+    expect(listeDeReperes(['A10', 'A9', 'A2'])).toBe('A2, A9, A10');
+    expect(listeDeReperes(['B4'])).toBe('B4');
   });
 });
 
@@ -185,10 +202,16 @@ describe('palées de stabilité', () => {
 
 describe('potelets', () => {
   it('donnent leur poids propre et le vent sans coefficient', () => {
-    for (const a of R.piedsPotelets) {
+    for (const a of R.piedsDeFacade) {
       expect(a.v / a.ventSeul).toBeCloseTo(1.5, 6);
       expect(a.n / a.poids).toBeCloseTo(1.35, 6);
     }
+  });
+
+  it('gardent leur poids quand aucun vent n’est saisi', () => {
+    const calme = verifier({ ...P, loads: { ...P.loads, loads: { ...P.loads.loads, ventPression: 0, ventDepression: 0 } } });
+    expect(calme.piedsDeFacade.map((a) => a.mark)).toEqual(R.piedsDeFacade.map((a) => a.mark));
+    for (const a of calme.piedsDeFacade) expect(a.poids).toBeGreaterThan(1);
   });
 });
 

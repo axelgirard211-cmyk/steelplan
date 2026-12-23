@@ -11,6 +11,7 @@ import { runChecks } from '../index';
 import { dimensionner, type OptionsDimensionnement, type Proposition } from '../dimensionner';
 import type { StructuralModel } from '../../build/types';
 import { candidats, postesActifs } from '../postes';
+import { tauxDuPoste } from '../rechercheProfil';
 
 /**
  * DIMENSIONNEMENT AUTOMATIQUE.
@@ -40,6 +41,17 @@ function proposer(cle: string, p: ProjectParams, opts: OptionsDimensionnement = 
 let modeleDefaut: StructuralModel | undefined;
 const modeleParDefaut = (): StructuralModel => (modeleDefaut ??= buildProject(DEFAULT_PROJECT));
 const industriel = (TEMPLATES.find((t) => t.id === 'batiment-industriel') ?? TEMPLATES[0])!;
+/** Le projet par défaut, un portail de 4 000 × 4 000 dans chacune des n premières travées. */
+const perce = (n: number): ProjectParams => ({
+  ...DEFAULT_PROJECT,
+  ouvertures: {
+    ...DEFAULT_PROJECT.ouvertures,
+    enabled: true,
+    items: Array.from({ length: n }, (_, i) => ({
+      id: `P${i + 1}`, face: 'long-pan-gauche' as const, type: 'portail' as const, position: 6000 * ((i + 1) % 5) + 1000, largeur: 4000, hauteur: 4000, allege: 0,
+    })),
+  },
+});
 
 describe('postes dimensionnables', () => {
   it('sépare les trois contreventements, qui partagent pourtant un rôle', () => {
@@ -169,21 +181,71 @@ describe('familles et pièces liées', () => {
      * toute lisse plus basse rendait le projet invalide et était écartée : les
      * lisses restaient bloquées à leur hauteur, sans explication.
      */
-    const p: ProjectParams = {
-      ...DEFAULT_PROJECT,
-      ouvertures: {
-        ...DEFAULT_PROJECT.ouvertures,
-        enabled: true,
-        items: [{ id: 'o1', face: 'long-pan-gauche', type: 'portail', position: 7000, largeur: 4000, hauteur: 4000, allege: 0 }],
-      },
-    };
-    const prop = dimensionner(p);
+    const prop = proposer('un portail', perce(1));
     expect(isValid(validateProject(prop.projet))).toBe(true);
-    expect(prop.projet.ouvertures.profile).toBe(prop.projet.secondary.rails.profile);
+    const h = (id: string): number => getProfile(id).h;
+    expect(h(prop.projet.ouvertures.profile)).toBeCloseTo(h(prop.projet.secondary.rails.profile), 1);
     const lisses = prop.changements.find((c) => c.poste === 'Lisses');
     if (lisses) expect(lisses.entraine).toMatch(/chevêtres/);
     // Et sans ouverture, rien n'est entraîné.
     expect(proposer('défaut', DEFAULT_PROJECT).changements.every((c) => c.entraine === null)).toBe(true);
+  });
+
+  it('compare au projet que l’utilisateur a sous les yeux, pas à une étape du calcul', () => {
+    /*
+     * ⚠ Les chevêtres, posés à la hauteur des lisses déjà allégées, s'affichaient
+     * « UPE 140 → HEB 140, insuffisant, 1,08 » dans un projet où ils sont en UPE 160
+     * et travaillent à 0,84 : ni le profil ni le taux n'existaient nulle part.
+     */
+    for (const [cle, p] of [['un portail', perce(1)], ['cinq portails', perce(5)], [industriel.id, industriel.build()]] as const) {
+      const model = buildProject(p);
+      const rapport = runChecks(p, model);
+      const postes = postesActifs(p);
+      for (const c of proposer(cle, p).changements) {
+        const poste = postes.find((x) => x.libelle === c.poste)!;
+        expect(c.avant, c.poste).toBe(poste.profil(p));
+        expect(c.tauxAvant, `${cle}, ${c.poste}`).toBeCloseTo(tauxDuPoste(poste, model, rapport), 9);
+      }
+    }
+  });
+
+  it('ne perd pas sur les chevêtres ce qu’il gagne sur les lisses', () => {
+    /*
+     * ⚠ Cinq portails : les lisses passées d'UPE 160 à UPE 140 obligeaient leurs
+     * chevêtres au HEB 140, et le bâtiment « allégé » pesait 870 kg de plus qu'en
+     * UPE 160 partout. La hauteur commune se choisit sur la masse des deux.
+     */
+    for (const n of [1, 5]) {
+      const { projet, masseApres } = proposer(n === 1 ? 'un portail' : 'cinq portails', perce(n));
+      const enUpe160: ProjectParams = {
+        ...projet,
+        secondary: { ...projet.secondary, rails: { ...projet.secondary.rails, profile: 'UPE 160' } },
+        ouvertures: { ...projet.ouvertures, profile: 'UPE 160' },
+      };
+      expect(masseApres, `${n} portail(s)`).toBeLessThanOrEqual(buildProject(enUpe160).stats.massKg + 1e-6);
+    }
+  });
+
+  it('monte les lisses quand aucun chevêtre ne tient à leur hauteur', () => {
+    /*
+     * ⚠ Lisses en UPE 100 tous les 400 : aucun profil de 100 ne tient un portail de
+     * 5 000 sous ce vent. Les chevêtres étaient déclarés insuffisants, à 2,55, alors
+     * qu'il suffit de monter la hauteur commune.
+     */
+    const D = DEFAULT_PROJECT;
+    const p: ProjectParams = {
+      ...D,
+      loads: { ...D.loads, loads: { ...D.loads.loads, ventPression: 1.08, ventDepression: 1.62 } },
+      secondary: { ...D.secondary, rails: { ...D.secondary.rails, profile: 'UPE 100', spacing: 400 } },
+      ouvertures: {
+        ...D.ouvertures, enabled: true, profile: 'UPE 100',
+        items: [{ id: 'P1', face: 'long-pan-gauche', type: 'portail', position: 6500, largeur: 5000, hauteur: 4800, allege: 0 }],
+      },
+    };
+    const prop = dimensionner(p);
+    expect(prop.insuffisants).toEqual([]);
+    expect(prop.tauxMax).toBeLessThanOrEqual(1);
+    expect(getProfile(prop.projet.secondary.rails.profile).h).toBeGreaterThan(100);
   });
 });
 

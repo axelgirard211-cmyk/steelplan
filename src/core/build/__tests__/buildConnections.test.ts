@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { getProfile } from '../../catalog/index';
-import { boltGrid, holeSignature, pitchFor } from '../../geometry/holes';
+import { boltGrid, pitchFor } from '../../geometry/holes';
 import type { Member } from '../../geometry/member';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { holeDiameter, minEdgeDistance, minPitch } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import { buildProject, plateMassKg } from '../buildProject';
+import { assignMarks } from '../marks';
 import type { Plate } from '../types';
 
 /** Portique seul : les assemblages du portique sans le bruit du reste. */
@@ -133,17 +134,16 @@ describe('genou traverse-poteau', () => {
      *   racine du jarret : 6000 + 220 × 0,1           = 6022,0
      *   dessus           : 6022 + 180 / 0,99504       = 6202,9
      *   dessous          : 6022 − 180,9 − (700 − 360) = 5501,1
-     *   centre de la grille : 5852,0, sur 701,8 mm de bande utile.
+     *   entraxe          : (701,8 − 2 × 45) / 5 = 122,36, tracé à 122
+     *   rangées          : 6157,9 en tête, 5547,9 en bas.
      * ⚠ Ce n'est plus « sous la tête du poteau » : la grille était calée sous
      * une tête coupée sous la traverse, et la moitié des rangées tombait sous
      * le jarret, face à rien.
      */
-    const centre = (Math.min(...ss) + Math.max(...ss)) / 2;
-    expect(centre).toBeCloseTo(5852.0, 0);
+    expect(ss).toEqual([5548, 5670, 5792, 5914, 6036, 6158]);
+    // L'entraxe se déduit de la bande utile, au millimètre inférieur.
     const bande = 6202.9 - 5501.1;
-    // Étendue = (rows − 1) × entraxe, avec l'entraxe déduit de la bande utile.
-    const attendu = (ep.rows - 1) * pitchFor(bande, ep.rows, ep.edgeDistance);
-    expect(Math.max(...ss) - Math.min(...ss)).toBeCloseTo(attendu, 0);
+    expect(Math.floor(pitchFor(bande, ep.rows, ep.edgeDistance))).toBe(122);
   });
 
   it('respecte les entraxes minimaux de l’EN 1993-1-8', () => {
@@ -344,15 +344,10 @@ describe('repérage et masses des assemblages', () => {
   });
 
   it('sépare deux pièces dont le perçage diffère vraiment', () => {
-    const a = holeSignature(
-      [{ s: 100, at: { y: 0, z: 200 }, d: 22, through: 'z', part: 'ame', from: 't' }],
-      { demiTourAutourDeLAxe: true },
-    );
-    const b = holeSignature(
-      [{ s: 150, at: { y: 0, z: 200 }, d: 22, through: 'z', part: 'ame', from: 't' }],
-      { demiTourAutourDeLAxe: true },
-    );
-    expect(a).not.toBe(b);
+    const poteau = M.members.find((m) => m.role === 'poteau') as Member;
+    const deplace = { ...poteau, holes: poteau.holes.map((h, i) => (i === 0 ? { ...h, s: h.s + 50 } : h)) };
+    const change = { ...poteau, holes: poteau.holes.map((h, i) => (i === 0 ? { ...h, d: h.d + 4 } : h)) };
+    expect(new Set(assignMarks([poteau, deplace, change, { ...poteau }]).map((m) => m.mark)).size).toBe(3);
   });
 
   it('calcule la masse d’une tôle en déduisant ses trous', () => {

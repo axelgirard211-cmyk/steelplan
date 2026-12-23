@@ -5,30 +5,26 @@ import { LIBELLE_TOLE } from '../../build/types';
 import { cutLengths, memberMassKg } from '../../geometry/member';
 import { roundMm } from '../../math/tolerance';
 import { designationFinition, teinteFinition, type FinitionParams } from '../../model/finition';
+import { ligneDeTrace } from '../../model/trusquinage';
+import { couperEnLignes } from '../metriques';
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import { encombrementTole, tolesDistinctes, type ElementFabrication } from './element';
-import type { EtapeGamme } from './gamme';
 
 /**
- * LES DEUX BLOCS ÉCRITS DE LA PLANCHE DE FABRICATION.
+ * LES BLOCS ÉCRITS DU PLAN D'ASSEMBLAGE.
  *
  * ⚠ Un plan d'atelier n'est pas qu'un dessin. Le dessin dit la FORME ; il ne dit
- * ni ce qu'il faut sortir du stock, ni dans quel ordre travailler. Ces deux
- * blocs le disent :
- *  - la NOMENCLATURE, qui liste tout ce qui compose la pièce, avec les masses ;
- *  - la GAMME, qui donne la suite des postes, du débit à la peinture.
+ * ni ce qu'il faut sortir du stock, ni ce qui vaut pour toute la planche :
+ *  - la NOMENCLATURE liste tout ce qui compose la pièce, avec les masses ;
+ *  - les NOTES donnent unités, tolérances, soudage, traitement et renvois.
  *
- * Ils sont ici plutôt que dans le tracé des vues parce qu'ils n'ont rien de
- * géométrique : ce sont des tableaux, et les mêlerait à la projection rendrait
- * les deux illisibles.
+ * Les cordons ont leur bloc à eux (`cordons.ts`), que la gamme et la fiche de
+ * contrôle lisent aussi.
  */
 
 const H_TEXTE = 2.0;
 const H_TITRE = 2.6;
 const PAS_LIGNE = 3.3;
-/** Largeur approchée d'un caractère, en fraction de la hauteur du texte. */
-const CHASSE = 0.55;
-
 
 /* ------------------------------------------------------------------ */
 /* Nomenclature                                                        */
@@ -192,16 +188,9 @@ function totalise(
 }
 
 /* ------------------------------------------------------------------ */
-/* Gamme                                                               */
+/* Notes                                                               */
 /* ------------------------------------------------------------------ */
 
-/**
- * La suite des postes, telle qu'elle se lit au pied de l'établi.
- *
- * Le pas des lignes s'adapte à la place disponible : une pièce à quatre platines
- * a une gamme deux fois plus longue qu'une panne, et un pas figé ferait déborder
- * l'une ou laisserait l'autre à moitié vide.
- */
 /**
  * NOTES du plan d'assemblage — ce qui vaut pour toute la planche et ne se
  * dessine pas : unités, projection, tolérances, soudage, traitement, renvois.
@@ -215,7 +204,7 @@ export function dessinerNotes(s: DrawScene, e: ElementFabrication, f: FinitionPa
   y -= 4.2;
   const notes = [
     'Cotes en millimètres. Projection européenne.',
-    'Implantations cotées en cumulé depuis l’about d’origine (repère 0) ; coupes cotées depuis l’axe du profil.',
+    `Implantations cotées en cumulé depuis l’about d’origine (repère 0) ; coupes cotées depuis ${ligneDeTrace(getProfile(e.membre.profileId)).nom}.`,
     'Tolérances : NF EN 1090-2, tolérances essentielles (annexe B), sauf plan qualité du fabricant.',
     'Soudures : symboles EN ISO 2553, gorge a en mm, cordons continus. Mode opératoire et soudeurs qualifiés (EN ISO 15614 / 9606-1).',
     `TRAITEMENT DE SURFACE : ${designationFinition(f)}${f.type === 'peinture' ? ` — teinte ${teinteFinition(f)}` : ''}.`,
@@ -223,8 +212,7 @@ export function dessinerNotes(s: DrawScene, e: ElementFabrication, f: FinitionPa
     'Flèches A, B… : vues de bout, dessinées sous l’extrémité qu’elles montrent. Une coupe vaut pour toutes les pièces du même type.',
   ];
   for (const n of notes) {
-    // La chasse réelle des majuscules et des accents dépasse la chasse moyenne.
-    for (const [i, l] of couper(n, (largeur - 6) * 0.8, H_TEXTE).entries()) {
+    for (const [i, l] of couperEnLignes(n, largeur - 4, H_TEXTE).entries()) {
       if (y < zone.min.y + 14) break;
       s.texte(pt(zone.min.x + (i === 0 ? 0 : 3), y), `${i === 0 ? '— ' : ''}${l}`, { hauteur: H_TEXTE });
       y -= PAS_LIGNE;
@@ -246,52 +234,4 @@ export function symboleProjectionEuropeenne(s: DrawScene, centre: Pt): void {
   s.cercle(pt(centre.x + 6, centre.y), h / 2, 'contour');
   s.cercle(pt(centre.x + 6, centre.y), h / 4, 'contour');
   s.ligne(pt(x0 - 2, centre.y), pt(centre.x + 6 + h / 2 + 2, centre.y), 'axe');
-}
-
-export function dessinerGamme(s: DrawScene, etapes: readonly EtapeGamme[], zone: Bbox): void {
-  const largeur = zone.max.x - zone.min.x;
-  let y = zone.max.y - H_TITRE - 1;
-  s.texte(pt(zone.min.x, y), 'GAMME DE FABRICATION', { hauteur: H_TITRE, gras: true });
-  y -= 1.6;
-  s.ligne(pt(zone.min.x, y), pt(zone.max.x, y), 'cotation');
-  y -= 4.4;
-
-  // Découpe d'abord, comptage ensuite : c'est le nombre de lignes RÉELLES, une
-  // fois les longues repliées, qui commande le pas.
-  const blocs = etapes.map((e) => ({
-    titre: `${e.numero}. ${e.poste}`,
-    lignes: e.lignes.flatMap((t) => couper(t, largeur - 3, H_TEXTE)),
-  }));
-  const nb = blocs.reduce((n, b) => n + 1 + b.lignes.length, 0);
-  const pas = Math.min(PAS_LIGNE, Math.max(2.4, (y - zone.min.y - blocs.length * 1.8) / nb));
-  const h = Math.min(H_TEXTE, pas * 0.66);
-
-  for (const b of blocs) {
-    s.texte(pt(zone.min.x, y), b.titre, { hauteur: h * 1.1, gras: true });
-    y -= pas;
-    for (const t of b.lignes) {
-      s.texte(pt(zone.min.x + 1, y), `— ${t}`, { hauteur: h });
-      y -= pas;
-    }
-    y -= 1.8;
-  }
-}
-
-/** Replie un texte trop long sur plusieurs lignes, aux espaces. */
-export function couper(texte: string, largeurMax: number, hauteur: number): string[] {
-  const maxCar = Math.max(12, Math.floor(largeurMax / (hauteur * CHASSE)));
-  if (texte.length <= maxCar) return [texte];
-
-  const out: string[] = [];
-  let courante = '';
-  for (const mot of texte.split(' ')) {
-    const essai = courante === '' ? mot : `${courante} ${mot}`;
-    if (essai.length <= maxCar) courante = essai;
-    else {
-      if (courante !== '') out.push(courante);
-      courante = mot;
-    }
-  }
-  if (courante !== '') out.push(courante);
-  return out;
 }

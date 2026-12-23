@@ -118,15 +118,16 @@ export interface PortiqueHorsCalcul {
   readonly tombe: boolean;
 }
 
-/** Réaction d'un pied de potelet (kN). */
-export interface AppuiPotelet {
+/** Réaction d'un pied de façade, articulé : potelet de pignon ou montant d'ouverture (kN). */
+export interface PiedDeFacade {
   readonly mark: string;
+  readonly role: 'potelet' | 'chevetre';
   readonly n: number;
   readonly v: number;
   readonly combinaison: string;
-  /** Poids du potelet et du pignon qu'il porte, sans coefficient. */
+  /** Poids de la barre et de ce qu'elle porte, sans coefficient. */
   readonly poids: number;
-  /** Réaction du vent de pignon, sans coefficient. */
+  /** Réaction du vent de façade, sans coefficient. */
   readonly ventSeul: number;
 }
 
@@ -154,14 +155,14 @@ export interface ChecksReport {
    */
   readonly reactions: readonly EnveloppeAppui[];
   /**
-   * Pieds de potelets, articulés : l'effort tranchant MAXIMAL sur toutes les
-   * combinaisons ELU, avec celle qui le produit.
+   * Pieds de potelets et de montants d'ouverture, articulés : l'effort tranchant
+   * MAXIMAL sur toutes les combinaisons ELU, avec celle qui le produit.
    *
    * ⚠ Pas l'effort de la ligne de vérification : celle-ci garde la combinaison
    * qui gouverne le TAUX — l'élancement, pour un potelet court, qui ne dépend
    * d'aucune — et annonçait alors au maçon un pied sans effort de vent.
    */
-  readonly piedsPotelets: readonly AppuiPotelet[];
+  readonly piedsDeFacade: readonly PiedDeFacade[];
   /** Pieds des travées contreventées en long-pan, sous le vent de pignon. */
   readonly palees: readonly ReactionPalee[];
   /**
@@ -267,8 +268,9 @@ export function resumerVerifications(rapport: ChecksReport): {
  * que la ligne la plus défavorable ferait disparaître la flèche du rapport — la
  * vérification aurait bien eu lieu, mais son résultat serait invisible.
  *
- * Chaque taux garde la trace de la combinaison qui l'a produit : celle affichée
- * est celle du taux gouvernant.
+ * La combinaison affichée est celle du taux gouvernant. ⚠ L'élancement ne dépend
+ * d'aucune : la ligne montre alors celle qui sollicite le plus la barre, au lieu de la
+ * première venue — un potelet sortait à « My = 0 » sous une charge de toiture.
  */
 export function fusionner(a: CheckLine, b: CheckLine): CheckLine {
   const ratios: Ratios = {
@@ -280,7 +282,8 @@ export function fusionner(a: CheckLine, b: CheckLine): CheckLine {
     elancement: Math.max(a.ratios.elancement, b.ratios.elancement),
   };
   const { ratio, gouverne } = pire(ratios);
-  const source = depasse(b.ratios[gouverne], a.ratios[gouverne]) ? b : a;
+  const juge = (r: Ratios): number => (gouverne === 'elancement' ? Math.max(r.section, r.cisaillement, r.flambement, r.stabilite) : r[gouverne]);
+  const source = depasse(juge(b.ratios), juge(a.ratios)) ? b : a;
   const cotéFleche = depasse(b.ratios.fleche, a.ratios.fleche) ? b : a;
   return {
     ...source,

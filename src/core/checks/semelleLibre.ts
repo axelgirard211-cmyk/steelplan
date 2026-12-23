@@ -1,7 +1,12 @@
 import { rect, type Rect } from '../catalog/geom';
+import { getProfile } from '../catalog/index';
 import type { ColdProfile } from '../catalog/types';
-import type { SystemeEnveloppe } from '../model/enveloppe';
+import type { Member } from '../geometry/member';
+import { decimal } from '../math/nombre';
+import { systemeEnveloppe, type SystemeEnveloppe } from '../model/enveloppe';
+import type { ProjectParams } from '../model/project';
 import { GAMMA_M1 } from './coefficients';
+import { fyDe } from './element';
 import { sectionEfficace } from './froid';
 
 /**
@@ -284,4 +289,81 @@ export function verifierSemelleLibre(d: DonneesSemelle): VerificationSemelle {
   const weff = sectionEfficace(p, fy, libre).Weff;
   const partLaterale = mfz / (s.module * fyd);
   return { ratio: Math.abs(d.my) / (chi * weff * fyd) + partLaterale, la, lfz, lambda, chi, kh, mfz, partLaterale };
+}
+
+/* ------------------------------------------------------------------ */
+/* Dans le rapport                                                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Semelle libre comprimée d'une panne ou d'une lisse formée à froid.
+ *
+ * QUAND elle est comprimée :
+ *  — PANNE : sous SOULÈVEMENT seulement, quand le moment s'inverse. Sous la
+ *    gravité, c'est l'aile haute qui est comprimée, et le bac la tient ;
+ *  — LISSE : toujours en jeu, car le vent la charge dans les deux sens et le
+ *    calcul ne retient que l'intensité. Sous dépression, l'aile intérieure —
+ *    celle qui ne porte pas le bardage — est comprimée et libre.
+ *
+ * Les LIERNES sont comptées comme maintiens latéraux de la semelle libre d'une
+ * panne : c'est l'hypothèse de l'EN 1993-1-3 pour des liernes attachées près de
+ * cette semelle. Des liernes fixées sur l'aile haute seule ne la tiendraient
+ * pas : le rapport le rappelle.
+ */
+export function semelleLibreComprimee(
+  p: ProjectParams,
+  m: Member,
+  qFort: number,
+  myEd: number,
+  L: number,
+): { ratio: number; message: string } | null {
+  const profil = getProfile(m.profileId);
+  if (profil.shape !== 'Z' && profil.shape !== 'C') return null;
+  if (m.role !== 'panne' && m.role !== 'lisse') return null;
+  const panne = m.role === 'panne';
+  if (panne ? myEd >= 0 : myEd === 0) return null;
+
+  const { purlins, rails } = p.secondary;
+  const liernes = panne && purlins.sagBars.enabled ? purlins.sagBars.rows : 0;
+  const peau = panne ? p.enveloppe.couverture : p.enveloppe.bardage;
+  const systeme = peau.enabled ? systemeEnveloppe(peau.systeme) : null;
+  // Lisse : la semelle libre peut être l'une ou l'autre, on retient la pire.
+  const ailes: Aile[] = panne ? ['basse'] : ['haute', 'basse'];
+  const cas = ailes.map((libre) => {
+    const maintien = maintienDeLaPeau(
+      panne ? purlins.raideurPeau : rails.raideurPeau,
+      systeme,
+      libre === 'basse' ? profil.aile2 : profil.aile,
+    );
+    const v = verifierSemelleLibre({
+      profil,
+      fy: fyDe(profil, m.grade),
+      libre,
+      portee: L,
+      liernes,
+      q: Math.abs(qFort),
+      my: Math.abs(myEd),
+      cd: maintien.cd,
+    });
+    return { v, maintien };
+  });
+  const { v, maintien } = cas.reduce((a, b) => (b.v.ratio > a.v.ratio ? b : a));
+
+  const tenue =
+    maintien.cd > 0
+      ? `maintien par la peau ${decimal(maintien.cd, 0)} N·m/m/rad (${maintien.origine})`
+      : `aucun maintien attribué à la peau (${maintien.origine})`;
+  const conseil =
+    liernes > 0
+      ? ' Les liernes sont comptées comme maintiens de cette semelle : elles doivent lui être attachées.'
+      : '';
+  return {
+    ratio: v.ratio,
+    message:
+      `Semelle libre comprimée sous dépression (EN 1993-1-3 § 10.1.4) : ${decimal(v.la / 1000, 2)} m entre ` +
+      `maintiens, lfz = ${decimal(v.lfz / 1000, 2)} m, λfz = ${decimal(v.lambda, 2)}, χLT = ${decimal(v.chi, 2)} ; ` +
+      `flexion latérale Mfz = ${decimal(v.mfz / 1e6, 2)} kN·m (kh = ${decimal(v.kh, 2)}), soit ` +
+      `${decimal(100 * v.partLaterale, 0)} % de la résistance ; ${tenue}.` +
+      conseil,
+  };
 }

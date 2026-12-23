@@ -1,16 +1,15 @@
-import type { Plate, StructuralModel } from '../../build/types';
 import { getProfile } from '../../catalog/index';
 import type { FinitionParams } from '../../model/finition';
+import { ligneDeTrace } from '../../model/trusquinage';
 import { dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '../layout';
-import { SANS_ECHELLE } from '../scale';
-import { DrawScene, pt, type Bbox } from '../scene';
+import { DrawScene, pt } from '../scene';
 import type { Sheet } from '../sheet';
+import { dessinerCordons } from './cordons';
 import { dessinerCoupe, planDeVues } from './coupes';
 import { dessinerVue3D } from './vue3d';
-import { encombrementTole, type ElementFabrication } from './element';
+import type { ElementFabrication } from './element';
 import { dessinerNomenclature, dessinerNotes } from './fabricationBlocs';
 import { dessinerVuesAssemblage } from './fabricationVues';
-import { dessinerToleAPlat, largeurNecessaire } from './toleAPlat';
 
 /**
  * PLAN D'ASSEMBLAGE D'ÉLÉMENT — ce que l'assembleur pointe et soude.
@@ -28,8 +27,8 @@ import { dessinerToleAPlat, largeurNecessaire } from './toleAPlat';
  *  - BULLES DE REPÈRE rangées au-dessus de la vue, une par repère ;
  *  - un TRAIT DE COUPE à chaque pièce soudée, et la COUPE correspondante en bas
  *    de planche, à grande échelle : profil tranché, pièce à sa place, cotes
- *    depuis l'axe du profil, symbole de soudure au joint ;
- *  - la NOMENCLATURE et les NOTES — tolérances, soudage, traitement.
+ *    depuis sa ligne de trace, symbole de soudure au joint ;
+ *  - la NOMENCLATURE, les SOUDURES pièce par pièce, et les NOTES.
  *
  * Les tôles à plat ont leurs planches de découpe ; la gamme a sa fiche. Chacune
  * à sa place, et la vue de l'élément a toute la sienne.
@@ -77,7 +76,7 @@ export function sheetFabrication(e: ElementFabrication, opts: FabricationOptions
     // Une vue de bout seule se place sous SON extrémité, pas au milieu.
     const x0De = (i: number): number =>
       cases[i]?.c === plan.droite ? droite - largeur : fenetre.min.x + i * largeur;
-    s.texte(pt(fenetre.min.x, fenetre.min.y + hBas - 1), 'VUES DE BOUT ET COUPES — cotes depuis l’axe du profil', {
+    s.texte(pt(fenetre.min.x, fenetre.min.y + hBas - 2.4), `VUES DE BOUT ET COUPES — cotes depuis ${ligneDeTrace(profil).nom}`, {
       hauteur: 2.4,
       gras: true,
     });
@@ -97,7 +96,8 @@ export function sheetFabrication(e: ElementFabrication, opts: FabricationOptions
   );
 
   const bas = dessinerNomenclature(s, e, { min: pt(xTexte, fenetre.min.y), max: fenetre.max });
-  const sousNotes = dessinerNotes(s, e, opts.finition, { min: pt(xTexte, fenetre.min.y), max: pt(fenetre.max.x, bas - 4) });
+  const sousCordons = dessinerCordons(s, e, { min: pt(xTexte, fenetre.min.y), max: pt(fenetre.max.x, bas - 3) });
+  const sousNotes = dessinerNotes(s, e, opts.finition, { min: pt(xTexte, fenetre.min.y), max: pt(fenetre.max.x, sousCordons - 3) });
   // Sous les notes, la pièce en 3D : pour la reconnaître, pas pour la mesurer.
   if (sousNotes - fenetre.min.y >= 45) {
     dessinerVue3D(s, e, { min: pt(xTexte, fenetre.min.y + 2), max: pt(fenetre.max.x, sousNotes - 2) }, raccourci);
@@ -119,94 +119,4 @@ export function sheetFabrication(e: ElementFabrication, opts: FabricationOptions
     echelle,
     scene: s,
   };
-}
-
-/* ------------------------------------------------------------------ */
-
-/** Entre deux vues, la place d'un libellé de cote : celui d'une cote courte s'écrit hors de sa ligne. */
-const ECART = 16;
-/** Les tôles côte à côte, chacune dans la largeur qu'elle occupe à cette hauteur. */
-function rangeeDeToles(
-  s: DrawScene,
-  distinctes: readonly { pl: Parameters<typeof dessinerToleAPlat>[1]; nombre: number }[],
-  zone: Bbox,
-): void {
-  const hauteur = zone.max.y - zone.min.y;
-  const utiles = distinctes.map(({ pl }) => {
-    const d = encombrementTole(pl);
-    return largeurNecessaire(d.largeur, d.hauteur, hauteur);
-  });
-  const somme = utiles.reduce((a, b) => a + b, 0) + ECART * (distinctes.length + 1);
-  let x = zone.min.x + Math.max(0, (zone.max.x - zone.min.x - somme) / 2) + ECART;
-  for (const [i, { pl, nombre }] of distinctes.entries()) {
-    const largeur = utiles[i] as number;
-    dessinerToleAPlat(s, pl, nombre, { min: pt(x, zone.min.y), max: pt(x + largeur, zone.max.y) });
-    x += largeur + ECART;
-  }
-}
-
-/**
- * TÔLES À PLAT — le plan de découpe de chaque repère de tôle, une vue cotée par
- * repère, avec la quantité totale à découper.
- *
- * ⚠ Les tôles n'avaient de vue cotée que dans la bande de détails de chaque
- * plan d'assemblage : six tôles s'y partageaient 180 mm et tombaient à un
- * contour de 0,4 mm, et un même gousset, posé sur dix traverses, était redessiné
- * dix fois. Le découpeur reçoit ici chaque repère une fois.
- */
-export function sheetsTolesAPlat(model: StructuralModel, opts: FabricationOptions): Sheet[] {
-  const format = opts.format ?? 'A3';
-  const fenetre = fenetreDe(format);
-  const parRepere = new Map<string, { pl: Plate; nombre: number }>();
-  for (const pl of model.plates) {
-    const d = parRepere.get(pl.mark);
-    if (d) d.nombre += 1;
-    else parRepere.set(pl.mark, { pl, nombre: 1 });
-  }
-  const toutes = [...parRepere.values()].sort((a, b) => a.pl.mark.localeCompare(b.pl.mark, 'fr', { numeric: true }));
-  if (toutes.length === 0) return [];
-
-  const RANGEES = 3;
-  const hauteurRangee = (fenetre.max.y - fenetre.min.y - 8) / RANGEES;
-  const largeurDe = (pl: Plate): number => {
-    const d = encombrementTole(pl);
-    return largeurNecessaire(d.largeur, d.hauteur, hauteurRangee - 8) + ECART;
-  };
-  // Rangées remplies dans l'ordre des repères, tant que la largeur le permet.
-  const rangees: (typeof toutes)[] = [];
-  let courante: typeof toutes = [];
-  let largeur = ECART;
-  for (const t of toutes) {
-    const l = largeurDe(t.pl);
-    if (courante.length > 0 && largeur + l > fenetre.max.x - fenetre.min.x) {
-      rangees.push(courante);
-      courante = [];
-      largeur = ECART;
-    }
-    courante.push(t);
-    largeur += l;
-  }
-  rangees.push(courante);
-
-  const planches: Sheet[] = [];
-  for (let n = 0; n * RANGEES < rangees.length; n++) {
-    const s = new DrawScene();
-    for (const [r, rangee] of rangees.slice(n * RANGEES, (n + 1) * RANGEES).entries()) {
-      const haut = fenetre.max.y - 4 - r * hauteurRangee;
-      rangeeDeToles(s, rangee, { min: pt(fenetre.min.x, haut - hauteurRangee + 8), max: pt(fenetre.max.x, haut) });
-    }
-    const total = Math.ceil(rangees.length / RANGEES);
-    const titre = `Tôles à plat — plans de découpe${total > 1 ? ` (${n + 1}/${total})` : ''}`;
-    dessinerCadre(s, format, { meta: opts.meta, titre, ...SANS_ECHELLE, page: opts.page, total: opts.total });
-    planches.push({
-      id: `toles-a-plat-${n + 1}`,
-      kind: 'atelier',
-      titre,
-      format,
-      ...SANS_ECHELLE,
-      scene: s,
-      postes: ['tolerie', 'assemblage', 'controle'],
-    });
-  }
-  return planches;
 }

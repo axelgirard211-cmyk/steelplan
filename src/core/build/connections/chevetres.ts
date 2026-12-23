@@ -3,7 +3,7 @@ import { hole, type Hole } from '../../geometry/holes';
 import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { add, dot, normalize, scale, sub, v3, EZ, type Vec3 } from '../../math/vec3';
-import { holeDiameter, minEdgeDistance, tigeDAncrage, type BoltSpec } from '../../model/connections';
+import { entraxeDesBoulons, holeDiameter, minEdgeDistance, tigeDAncrage, type BoltSpec } from '../../model/connections';
 import { buildingLength } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { ailesBoulonnees } from '../../model/trusquinage';
@@ -32,6 +32,10 @@ import { EPAISSEUR_PIED_POTELET } from './platines';
 
 /** Jeu entre une tôle et ce qu'elle longe (mm). */
 const JEU = 10;
+/** Deux plats plus proches que cela sur une même semelle n'en font qu'un : il faut passer la torche (mm). */
+const ENTRE_DEUX_PLATS = 20;
+/** Débord d'une platine de pied sous le dos du montant, côté vide : la place de son cordon (mm). */
+const DEBORD_AU_VIDE = 10;
 /** Recouvrement du plat de tête sur le montant, pour ses cordons (mm). */
 const RECOUVREMENT = 60;
 
@@ -58,7 +62,7 @@ export function attachesDeChevetres(
   const bolt = p.connections.secondaryBolt;
   const d0 = holeDiameter(bolt);
   const pince = Math.max(2 * d0, minEdgeDistance(bolt));
-  const entraxe = 3 * d0;
+  const entraxe = entraxeDesBoulons(bolt);
   const t = p.connections.gusset.thickness;
 
   for (const mo of montants) {
@@ -71,7 +75,7 @@ export function attachesDeChevetres(
     plates.push(piedDeMontant(p, mo));
 
     // Abouts de lisses, de linteau et de traverse basse arrivant sur ce montant.
-    const arrivees = new Map<number, Arrivee[]>();
+    const arrivees: Arrivee[] = [];
     for (const h of horizontales) {
       if (!memePlan(h, mo, facade.interieur)) continue;
       for (const bout of ['start', 'end'] as const) {
@@ -79,18 +83,15 @@ export function attachesDeChevetres(
         if (e.z < mo.start.z || e.z > mo.end.z) continue;
         const le = dot(sub(e, mo.start), f.ay);
         if (Math.abs(le) > Math.max(-ext.yMin, ext.yMax) + JEU + 15) continue;
-        const cle = Math.round(e.z);
-        arrivees.set(cle, [...(arrivees.get(cle) ?? []), { h, bout, cote: le >= 0 ? 1 : -1 }]);
+        // Hauteur : celle de la semelle de la pièce, entre ses rives.
+        const eh = etendue(h.profileId);
+        const rives = [eh.yMin, eh.yMax].map((y) => e.z + memberFrame(h).ay.z * y);
+        arrivees.push({ h, bout, cote: le >= 0 ? 1 : -1, zBas: Math.min(...rives), zHaut: Math.max(...rives) });
       }
     }
-    /*
-     * ⚠ Une lisse coupée autour du montant y arrive DES DEUX CÔTÉS à la même
-     * hauteur : deux plats auraient occupé la même semelle. Un seul plat de
-     * continuité les reçoit toutes deux.
-     */
     let hautDesPlats = -Infinity;
-    for (const groupe of arrivees.values()) {
-      const pl = platLateral(mo, groupe.slice(0, 2), facade, faceInterieure, { pince, entraxe, d0, t, bolt });
+    for (const groupe of parPlat(arrivees)) {
+      const pl = platLateral(mo, groupe, facade, faceInterieure, { pince, entraxe, d0, t, bolt });
       if (!pl) continue;
       plates.push(pl.plat);
       for (const [id, trous] of pl.trous) ajouter(id, trous);
@@ -148,6 +149,27 @@ interface Arrivee {
   readonly bout: 'start' | 'end';
   /** Côté du montant, selon son axe y. */
   readonly cote: 1 | -1;
+  readonly zBas: number;
+  readonly zHaut: number;
+}
+
+/**
+ * Regroupe les abouts qu'un même plat reçoit.
+ *
+ * ⚠ Une lisse coupée autour du montant y arrive DES DEUX CÔTÉS à la même hauteur, et
+ * une lisse voisine d'un linteau à quelques centimètres de lui : deux plats auraient
+ * occupé la même semelle. Un seul plat de continuité les reçoit.
+ */
+function parPlat(arrivees: readonly Arrivee[]): Arrivee[][] {
+  const groupes: Arrivee[][] = [];
+  let haut = -Infinity;
+  for (const a of [...arrivees].sort((x, y) => x.zBas - y.zBas)) {
+    const dernier = groupes[groupes.length - 1];
+    if (dernier && a.zBas < haut + ENTRE_DEUX_PLATS) dernier.push(a);
+    else groupes.push([a]);
+    haut = Math.max(haut, a.zHaut);
+  }
+  return groupes;
 }
 
 function platLateral(
@@ -160,17 +182,18 @@ function platLateral(
   const f = memberFrame(mo);
   const ext = etendue(mo.profileId);
   const premiere = arrivees[0] as Arrivee;
-  const eh = etendue(premiere.h.profileId);
-  const fh0 = memberFrame(premiere.h);
-  const e0 = premiere.bout === 'start' ? premiere.h.start : premiere.h.end;
+  const zBas = Math.min(...arrivees.map((a) => a.zBas));
+  // Au millimètre depuis sa rive basse.
+  const hauteur = Math.ceil(Math.max(...arrivees.map((a) => a.zHaut)) - zBas - 1e-6);
   // Un seul côté : le plat part de la rive opposée de la semelle du montant.
-  const u = scale(f.ay, arrivees.length === 1 ? premiere.cote : 1);
-  let uMin = arrivees.length === 1 ? (premiere.cote > 0 ? ext.yMin : -ext.yMax) : Infinity;
+  const dUnCote = arrivees.every((a) => a.cote === premiere.cote);
+  const u = scale(f.ay, dUnCote ? premiere.cote : 1);
+  let uMin = dUnCote ? (premiere.cote > 0 ? ext.yMin : -ext.yMax) : Infinity;
   let uMax = -Infinity;
   const id =
     arrivees.length === 1
       ? `${premiere.h.id}-AL${premiere.bout === 'start' ? 0 : 1}`
-      : `${mo.id}-ALC${Math.round(e0.z)}`;
+      : `${mo.id}-ALC${Math.round(zBas)}`;
   const trous = new Map<string, Hole[]>();
   const boulonsDuPlat: { u: number; z: number }[] = [];
   for (const a of arrivees) {
@@ -194,12 +217,11 @@ function platLateral(
     );
     for (const ub of us) boulonsDuPlat.push({ u: ub, z: zBoulon });
   }
-  // Hauteur : celle de la semelle de la pièce, entre ses rives.
-  const zs = [eh.yMin, eh.yMax].map((y) => e0.z + fh0.ay.z * y);
-  const zBas = Math.min(...zs);
-  const zHaut = Math.max(...zs);
-  const uMil = (uMin + uMax) / 2;
-  const zMil = (zBas + zHaut) / 2;
+  // Compté depuis sa rive, posée sur celle du montant : le plat et ses trous se tracent
+  // au millimètre. Arrondi à 5 mm et recentré, il débordait la semelle de 1,2 mm.
+  const longueur = Math.ceil(uMax - uMin - 1e-6);
+  const uMil = uMin + longueur / 2;
+  const zMil = zBas + hauteur / 2;
   const plan = add(v3(mo.start.x, mo.start.y, 0), scale(facade.interieur, faceInterieure + c.t / 2));
   const premierRole = premiere.h.role === 'lisse' ? 'lisse' : 'chevêtre';
   return {
@@ -208,7 +230,7 @@ function platLateral(
       kind: 'attache-lisse',
       grade: mo.grade,
       thickness: c.t,
-      outline: rectangle(Math.ceil((uMax - uMin) / 5) * 5, zHaut - zBas),
+      outline: contourDuPlat(arrivees, dot(u, f.ay) * ext.yMin - uMil, dot(u, f.ay) > 0 ? -1 : 1, { zMil, longueur, hauteur }),
       holes: boulonsDuPlat.map((b) => ({ at: { y: b.u - uMil, z: b.z - zMil }, d: c.d0 })),
       pairedWith: null,
       porteur: mo.id,
@@ -225,10 +247,53 @@ function platLateral(
   };
 }
 
+/**
+ * Contour du plat, dans son repère : un rectangle, entaillé là où il dépasserait dans le vide.
+ *
+ * ⚠ Une lisse à la hauteur du linteau descend plus bas que lui. Le plat qui les reçoit tous
+ * deux, laissé rectangulaire, entrait de 47 mm dans l'angle du passage. Au-delà du dos du
+ * montant, il n'a que la hauteur de ce qui arrive de ce côté-là.
+ */
+function contourDuPlat(
+  arrivees: readonly Arrivee[],
+  dos: number,
+  versLeVide: 1 | -1,
+  c: { zMil: number; longueur: number; hauteur: number },
+): { y: number; z: number }[] {
+  const [b, h] = [c.longueur / 2, c.hauteur / 2];
+  const duVide = arrivees.filter((a) => a.h.role === 'chevetre');
+  if (duVide.length === 0) return rectangle(c.longueur, c.hauteur);
+  /** Altitude ramenée au plat, à un nombre entier de millimètres de sa rive basse. */
+  const cale = (z: number): number => Math.min(h, Math.max(-h, Math.round(z - c.zMil + h) - h));
+  const bas = cale(Math.min(...duVide.map((a) => a.zBas)));
+  const haut = cale(Math.max(...duVide.map((a) => a.zHaut)));
+  if (haut - bas > c.hauteur - 1) return rectangle(c.longueur, c.hauteur);
+  const bout = versLeVide * b;
+  const tour = (
+    [
+      [-bout, -h],
+      [dos, -h],
+      [dos, bas],
+      [bout, bas],
+      [bout, haut],
+      [dos, haut],
+      [dos, h],
+      [-bout, h],
+    ] as const
+  ).map(([y, z]) => ({ y, z }));
+  // Le chevêtre affleure en haut ou en bas : l'entaille n'y a pas de côté.
+  const voisin = (k: number): { y: number; z: number } => tour[(k + tour.length) % tour.length] as { y: number; z: number };
+  const pts = tour.filter((q, k) => {
+    const [a, d] = [voisin(k - 1), voisin(k + 1)];
+    return Math.abs((q.y - a.y) * (d.z - a.z) - (q.z - a.z) * (d.y - a.y)) > 0.5;
+  });
+  return versLeVide > 0 ? pts : pts.reverse();
+}
+
 function platDeTete(
   mo: Member,
   r: Member,
-  zBas: number,
+  pied: number,
   facade: Facade,
   faceInterieure: number,
   c: { pince: number; entraxe: number; d0: number; t: number; bolt: ProjectParams['connections']['secondaryBolt'] },
@@ -242,10 +307,12 @@ function platDeTete(
   const largeur = Math.ceil(Math.max(ext.yMax - ext.yMin, c.entraxe + 2 * c.pince) / 10) * 10;
   const zs = [er.yMin, er.yMax].map((y) => r.start.z + fr.ay.z * y);
   const zHaut = Math.max(...zs);
+  const hauteur = Math.floor(zHaut - pied);
+  const zMil = zHaut - hauteur / 2;
   const aile = aileInterieure(r, facade, c.bolt);
   const zBoulon = r.start.z + fr.ay.z * aile.y;
   const plan = add(v3(mo.start.x, mo.start.y, 0), scale(facade.interieur, faceInterieure + c.t / 2));
-  const origine = add(add(plan, scale(f.ay, milieu)), scale(EZ, (zBas + zHaut) / 2));
+  const origine = add(add(plan, scale(f.ay, milieu)), scale(EZ, zMil));
   const id = `${mo.id}-ALT`;
   const sCentre = dot(sub(add(mo.start, scale(f.ay, milieu)), r.start), fr.ax);
   const signe = Math.sign(dot(fr.ax, f.ay)) || 1;
@@ -256,8 +323,8 @@ function platDeTete(
       kind: 'attache-lisse',
       grade: mo.grade,
       thickness: c.t,
-      outline: rectangle(largeur, zHaut - zBas),
-      holes: decalages.map((dy) => ({ at: { y: dy, z: zBoulon - (zBas + zHaut) / 2 }, d: c.d0 })),
+      outline: rectangle(largeur, hauteur),
+      holes: decalages.map((dy) => ({ at: { y: dy, z: zBoulon - zMil }, d: c.d0 })),
       pairedWith: null,
       porteur: mo.id,
       origin: origine,
@@ -271,32 +338,47 @@ function platDeTete(
 }
 
 /**
- * Platine de pied d'un montant : deux tiges d'ancrage de part et d'autre de la
- * section, le long de la façade, du diamètre des tiges de poteaux.
+ * Platine de pied d'un montant : deux tiges d'ancrage le long de la façade, du
+ * diamètre des tiges de poteaux, TOUTES DEUX du côté du bardage.
+ *
+ * ⚠ Elles encadraient la section : au pied d'un portail, l'une sortait du sol à 61 mm
+ * dans le passage. La première se loge contre l'âme, entre les semelles.
  */
 function piedDeMontant(p: ProjectParams, mo: Member): Plate {
   const f = memberFrame(mo);
   const ext = etendue(mo.profileId);
   const { bolt, dTrou } = tigeDAncrage(p.connections.columnBase);
   const pince = Math.max(1.5 * dTrou, minEdgeDistance(bolt));
-  const ecart = Math.max(-ext.yMin, ext.yMax) + 1.25 * bolt.d + 5;
-  const arrondi = (v: number): number => Math.ceil(v / 10) * 10;
+  // Depuis la face tournée vers le vide, au millimètre : c'est d'elle que l'assembleur la pose.
+  const premiere = Math.ceil(matiereAMiHauteur(mo.profileId) + 1.25 * bolt.d + 5);
+  // Même pince aux deux bouts : montants de gauche et de droite se scellent pareil.
+  const bord = Math.max(premiere + DEBORD_AU_VIDE, Math.ceil(pince));
+  const longueur = Math.ceil((2 * bord + 3 * dTrou) / 10) * 10;
+  const centre = longueur / 2 - DEBORD_AU_VIDE;
   const ep = EPAISSEUR_PIED_POTELET;
   return {
     id: `${mo.id}-PLP`,
     kind: 'platine-pied',
     grade: mo.grade,
     thickness: ep,
-    outline: rectangle(arrondi(2 * (ecart + pince)), arrondi(ext.zMax - ext.zMin + 30)),
-    holes: [-1, 1].map((sy) => ({ at: { y: sy * ecart, z: 0 }, d: dTrou })),
+    outline: rectangle(longueur, Math.ceil((ext.zMax - ext.zMin + 30) / 10) * 10),
+    holes: [-1, 1].map((cote) => ({ at: { y: cote * (longueur / 2 - bord), z: 0 }, d: dTrou })),
     pairedWith: null,
     porteur: mo.id,
-    origin: add(mo.start, scale(f.ax, -ep / 2)),
+    origin: add(add(mo.start, scale(f.ax, -ep / 2)), scale(f.ay, ext.yMin + centre)),
     u: f.ay,
     v: f.az,
     mark: '',
     position: `pied de montant de chevêtre — ${mo.position}`,
   };
+}
+
+/** Jusqu'où va l'acier à mi-hauteur de la section, depuis sa face tournée vers le vide : l'âme (mm). */
+function matiereAMiHauteur(profil: string): number {
+  const pr = getProfile(profil);
+  if (pr.shape === 'I') return (pr.b + pr.tw) / 2;
+  if (pr.shape === 'U') return pr.tw;
+  return pr.shape === 'C' ? pr.t : pr.b;
 }
 
 /**

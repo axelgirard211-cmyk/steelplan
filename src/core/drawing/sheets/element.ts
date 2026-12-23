@@ -16,6 +16,7 @@ import {
   type CutPlane,
   type MemberFrame,
 } from '../../geometry/member';
+import { aLEndroit } from '../../geometry/retournements';
 import type { Weld } from '../../geometry/weld';
 import { dot, sub, type Vec3 } from '../../math/vec3';
 import { plateFrame } from '../../build/connections/geom';
@@ -35,7 +36,7 @@ import { fenteDuPlat } from '../../build/connections/contreventement';
  */
 
 export interface ElementFabrication {
-  /** Barre principale représentant le repère : celle qu'on débite d'abord. */
+  /** Barre principale représentant le repère : celle qu'on débite d'abord, remise à l'endroit. */
   readonly membre: Member;
   /** Repère d'ASSEMBLAGE — celui qu'on peint sur la pièce finie. */
   readonly repere: string;
@@ -78,10 +79,10 @@ export function elementsAFabriquer(model: StructuralModel): ElementFabrication[]
 
   const out: ElementFabrication[] = [];
   for (const [repere, membres] of parRepere) {
-    const membre = membres[0] as Member;
+    const membre = aLEndroit(membres[0] as Member);
     const toles = model.plates.filter((pl) => pl.porteur === membre.id);
     const jarrets = model.haunches.filter((h) => h.porteur === membre.id);
-    const pieces = model.members.filter((x) => x.porteur === membre.id);
+    const pieces = model.members.filter((x) => x.porteur === membre.id).map(aLEndroit);
     const ids = new Set([
       membre.id,
       ...toles.map((x) => x.id),
@@ -115,7 +116,7 @@ export function elementsAFabriquer(model: StructuralModel): ElementFabrication[]
   return out.sort((a, b) => b.masseUnitaire * b.quantite - a.masseUnitaire * a.quantite);
 }
 
-/** Une pièce de débit : un repère de barre et le nombre d'exemplaires. */
+/** Une pièce de débit : un repère de barre, remise à l'endroit, et le nombre d'exemplaires. */
 export interface PieceDeDebit {
   readonly membre: Member;
   readonly quantite: number;
@@ -135,7 +136,7 @@ export function piecesDeDebit(model: StructuralModel): PieceDeDebit[] {
   for (const m of model.members) {
     const deja = parRepere.get(m.mark);
     if (deja) deja.quantite += 1;
-    else parRepere.set(m.mark, { membre: m, quantite: 1 });
+    else parRepere.set(m.mark, { membre: aLEndroit(m), quantite: 1 });
   }
   return [...parRepere.values()];
 }

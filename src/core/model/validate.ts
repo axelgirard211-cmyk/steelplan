@@ -332,7 +332,7 @@ export function validateProject(p: ProjectParams): Issue[] {
       const hauteur = haunch.enabled ? Math.max(haunch.depth, rafter.h / cosA) : rafter.h / cosA;
       const grille = grilleDePlatine({ ...e, hauteurUtile: hauteur, semelles: semellesDerrierePlatine(rafter.h, rafter.tf, cosA, hauteur) });
       const bas = Math.min(...grille.map((q) => q.z));
-      if (hauteur / 2 + bas < e.edgeDistance - 0.5) {
+      if (hauteur / 2 + bas < e.edgeDistance - 1) {
         err(
           `${path}.rows`,
           `${e.rows} rangées de M${e.bolt.d} ne tiennent pas sur la platine (${Math.round(hauteur)} mm utiles, entraxe mini ${Math.ceil(minPitch(e.bolt))} mm, semelles évitées) : réduire le nombre de rangées${haunch.enabled ? '' : ' ou ajouter un jarret'}.`,

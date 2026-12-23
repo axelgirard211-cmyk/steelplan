@@ -1,5 +1,5 @@
 import { getProfile } from '../../catalog/index';
-import { boltGrid, grilleDePlatine, hole, pitchFor, semellesDerrierePlatine, type Hole } from '../../geometry/holes';
+import { grilleDePlatine, hole, semellesDerrierePlatine, type Hole } from '../../geometry/holes';
 import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline, type Pt2 } from '../../geometry/section';
 import { add, cross, distance, dot, length, normalize, scale, sub, type Vec3 } from '../../math/vec3';
@@ -191,7 +191,7 @@ export function piedsDePotelets(
     if (pr.shape !== 'I') continue;
     const f = memberFrame(po);
     const ep = epaisseurDeTole(p, `${po.id}-PLP`, EPAISSEUR_PIED_POTELET);
-    const ecart = pr.tw / 2 + 6 + 1.25 * bolt.d + 5;
+    const ecart = Math.ceil(pr.tw / 2 + 6 + 1.25 * bolt.d + 5);
     const largeur = arrondi(2 * Math.max(ecart + pince, pr.b / 2 + 15));
     const longueur = arrondi(pr.h + 30);
     plates.push({
@@ -334,7 +334,7 @@ export function consoles(
       epaisseur: epaisseurDeTole(p, id, ep.thickness),
       axePoteau: axeDuPoteau(po),
     });
-    const grille = boltGrid(2, ep.cols, pitchFor(c.platine.hauteurUtile, 2, ep.edgeDistance), ep.gauge);
+    const grille = grilleDePlatine({ ...ep, rows: 2, hauteurUtile: c.platine.hauteurUtile });
     ajouter(po.id, percerLaSemelle(po, c, grille, ep.bolt, id));
     plates.push({
       ...toleDuNoeud(po, c, grille, ep.bolt),
@@ -367,21 +367,21 @@ export function consoles(
 export function dimensionsPlatineDeFaitage(
   p: ProjectParams,
   profilTraverse: string,
-): { largeur: number; hauteur: number; hauteurUtile: number; dessous: number } {
+): { largeur: number; hauteur: number; hauteurUtile: number; dessus: number; dessous: number } {
   const ep = p.connections.ridge;
   const h = getProfile(profilTraverse).h;
-  const hauteurUtile = p.frame.ridgeHaunch.enabled ? p.frame.ridgeHaunch.depth : getProfile(profilTraverse).h;
   const sousJarret = p.frame.ridgeHaunch.enabled ? Math.max(0, p.frame.ridgeHaunch.depth - h) : 0;
-  // Le versant le plus raide donne la platine la plus basse.
-  const dessous = Math.max(
-    ...[leftSlopeRad(p.grid), rightSlopeRad(p.grid)].map(
-      (a) => ep.thickness * Math.tan(a) + h / 2 / Math.cos(a) + sousJarret + ep.overhang,
-    ),
-  );
-  const dessus = Math.min(
-    ...[leftSlopeRad(p.grid), rightSlopeRad(p.grid)].map((a) => h / 2 / Math.cos(a) - ep.thickness * Math.tan(a)),
-  );
-  return { largeur: getProfile(profilTraverse).b + 2 * ep.overhang, hauteur: dessus + dessous, hauteurUtile, dessous };
+  /*
+   * Le joint suit la BISSECTRICE des deux versants : ils le rencontrent sous le même
+   * angle, quelle que soit la différence de leurs pentes, et la même tôle sert des deux
+   * côtés — boulonnées l'une contre l'autre, leurs trous se font face.
+   */
+  const [g, d] = [leftSlopeRad(p.grid), rightSlopeRad(p.grid)];
+  const a = (g + d) / 2;
+  const pente = ep.thickness * Math.tan(a);
+  const dessous = Math.ceil(pente + h / 2 / Math.cos(a) + sousJarret / Math.cos((d - g) / 2) + ep.overhang);
+  const dessus = Math.floor(h / 2 / Math.cos(a) - pente);
+  return { largeur: getProfile(profilTraverse).b + 2 * ep.overhang, hauteur: dessus + dessous, hauteurUtile: h + sousJarret, dessus, dessous };
 }
 
 /**
@@ -438,37 +438,37 @@ export function faitages(p: ProjectParams, members: readonly Member[], jarrets: 
      * dépassait de cent millimètres au-dessus de la semelle : dans les pannes
      * faîtières, et sous la couverture.
      */
-    const bande = (t: Member, about: Vec3): { haut: number; utile: number; profil: string; sousJarret: number } => {
+    const bande = (t: Member, about: Vec3): Bande => {
       const pr = getProfile(t.profileId);
       const ft = memberFrame(t);
       const haut = ft.az.z >= 0 ? ft.az : scale(ft.az, -1);
-      // ⚠ Chacune à mi-épaisseur de SA platine : prolongée jusqu'à celle d'en
-      // face, sa pente les décalait de deux millimètres, et leurs trous avec.
+      // ⚠ Au nu de SA coupe, là où la platine est soudée : au plan du faîtage, la
+      // pente aurait déjà fait monter la traverse d'un ou deux millimètres.
       const nt = normalize((about === t.end ? t.cutEnd : t.cutStart).normal);
-      const plan = add(about, scale(nt, -epaisseurDeTole(p, `${t.id}-PLF`, ep.thickness) / 2));
-      const surLePlan = (k: number): number => {
+      const nu = add(about, scale(nt, -epaisseurDeTole(p, `${t.id}-PLF`, ep.thickness)));
+      const auNu = (k: number): number => {
         const a = add(t.start, scale(haut, (k * pr.h) / 2));
-        const x = dot(sub(plan, a), nt) / dot(ft.ax, nt);
+        const x = dot(sub(nu, a), nt) / dot(ft.ax, nt);
         return dot(sub(add(a, scale(ft.ax, x)), o), vHaut);
       };
       const sousJarret = sousJarretAuBout(jarrets, t, about);
-      return { haut: surLePlan(1), utile: surLePlan(-1) - sousJarret / Math.max(0.2, vHaut.z), profil: t.profileId, sousJarret };
+      return { dessus: auNu(1), dessous: sousJarret / Math.max(0.2, vHaut.z) + ep.overhang - auNu(-1), profil: t.profileId, sousJarret };
     };
     const ici = bande(tr, sommet);
     const face = bande(enFace.traverse, enFace.sommet);
     /*
-     * Deux traverses différentes de part et d'autre — la main en a changé une :
-     * leurs platines se boulonnent l'une sur l'autre, elles ont donc la même
-     * hauteur et les mêmes trous, ceux de la plus haute des deux.
+     * Boulonnées l'une contre l'autre, les deux platines ont la même hauteur et les
+     * mêmes trous : ceux du versant le plus raide, ou de la plus haute des deux
+     * traverses quand la main en a changé une.
      */
+    const grande = ici.dessus + ici.dessous >= face.dessus + face.dessous ? ici : face;
     const pareilles = ici.profil === face.profil && Math.abs(ici.sousJarret - face.sousJarret) < 0.5;
-    const meneuse = pareilles || hauteurDe(ici) >= hauteurDe(face) ? ici : face;
-    const zHaut = meneuse.haut;
-    const zUtile = meneuse.utile;
-    const zBas = zUtile - ep.overhang;
-    const centre = (zHaut + zBas) / 2;
-    // Grille centrée sur la hauteur utile, exprimée dans le repère (u, v) de la tôle.
-    const decalage = sens * ((zHaut + zUtile) / 2 - centre);
+    const cotes = pareilles ? [ici, face] : [grande];
+    const dessus = Math.floor(Math.min(...cotes.map((b) => b.dessus)) + 1e-6);
+    const hauteur = dessus + Math.ceil(Math.max(...cotes.map((b) => b.dessous)) - 1e-6);
+    const centre = dessus - hauteur / 2;
+    // La grille se compte depuis le bord haut de la tôle, dans son repère (u, v).
+    const decalage = sens * ((hauteur - getProfile(grande.profil).h - grande.sousJarret) / 2);
     const largeur = Math.max(getProfile(ici.profil).b, getProfile(face.profil).b) + 2 * ep.overhang;
 
     plates.push({
@@ -476,9 +476,9 @@ export function faitages(p: ProjectParams, members: readonly Member[], jarrets: 
       kind: 'platine-about',
       grade: tr.grade,
       thickness: epaisseur,
-      outline: rectangle(largeur, zHaut - zBas),
+      outline: rectangle(largeur, hauteur),
       // ⚠ Le repère (u, v) de la tôle peut être retourné : la grille se compte vers le haut.
-      holes: grilleDeFaitage(p, meneuse.profil, meneuse.sousJarret).map((q) => ({
+      holes: grilleDeFaitage(p, grande.profil, grande.sousJarret).map((q) => ({
         at: { y: q.y, z: sens * q.z + decalage },
         d: holeDiameter(ep.bolt),
       })),
@@ -495,7 +495,13 @@ export function faitages(p: ProjectParams, members: readonly Member[], jarrets: 
   }
 }
 
-const hauteurDe = (b: { readonly haut: number; readonly utile: number }): number => b.haut - b.utile;
+/** Ce qu'une platine de faîtage couvre d'une traverse, compté depuis le point de travail (mm). */
+interface Bande {
+  readonly dessus: number;
+  readonly dessous: number;
+  readonly profil: string;
+  readonly sousJarret: number;
+}
 
 /**
  * Boulons d'une platine de faîtage. ⚠ Par traverse : celle d'un portique de

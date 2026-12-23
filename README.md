@@ -12,7 +12,7 @@ Les paramètres du projet sont la seule source de vérité. Tout le reste est re
 |---|---|---|
 | 1. Concevoir | Paramètres, Modèle 3D, Édition 3D / 2D, Variantes | La maquette 3D complète : barres coupées, jarrets, tôles percées, boulons, cordons de soudure, repères de débit et d'assemblage. Les erreurs de saisie sont listées et renvoient à la rubrique à corriger. Plusieurs solutions se comparent côte à côte, prix et tonnage compris. |
 | 2. Vérifier | Vérifications | Le verdict, puis le taux de travail de chaque repère et de chaque assemblage avec la combinaison qui le produit, les combinaisons examinées et les hypothèses de calcul. Le dimensionnement automatique se lance depuis cette étape. |
-| 3. Plans | Dossiers par poste | Le dossier d'exécution complet et numéroté, ou le dossier d'un poste d'atelier ou de chantier avec son bordereau d'envoi. Exports PDF et DXF ; le perçage reçoit en plus son lot DSTV et la tôlerie ses DXF de découpe. La descente de charges aux appuis figure sur le plan d'implantation des tiges d'ancrage. |
+| 3. Plans | Dossiers par poste | Le dossier d'exécution complet et numéroté, ou le dossier d'un poste d'atelier ou de chantier avec son bordereau d'envoi. Exports PDF et DXF ; le perçage reçoit en plus son lot DSTV et la tôlerie ses DXF de découpe. Le dossier de fondations réunit l'implantation des tiges d'ancrage, leur scellement et la descente de charges. |
 | 4. Fabriquer | Nomenclatures et chiffrage | Listes de débit, de tôles, de boulonnerie et de soudures, colisage, couverture et bardage à commander, synthèse (tonnage, m² à peindre, kg/m²), chiffrage HT par lot et devis client en PDF, pièces à refaire et planches à remplacer depuis le dernier indice envoyé. Export CSV de chaque liste, lot DSTV et lot de DXF de découpe des tôles. |
 
 La barre des étapes, en haut de l'écran, résume l'avancement : erreurs de saisie, taux maximal ou nombre d'éléments à reprendre, tonnage. Une étape accomplie porte une coche. L'en-tête ne garde que Enregistrer, Annuler et Rétablir ; Nouveau, Ouvrir, Enregistrer sous, le catalogue de profils, le thème, la langue et l'aide sont dans le menu ☰.
@@ -31,7 +31,7 @@ La barre des étapes, en haut de l'écran, résume l'avancement : erreurs de sai
   - lisses de long pan et de pignon en C, Z, UPE, UPN ou IPE, percées et boulonnées par l'aile sur les poteaux, les potelets et les équerres d'angle ;
   - potelets de pignon à trous oblongs en tête.
 - **Contreventements** : poutre au vent, palées de stabilité et contreventement de pignon. Chacun peut être en croix de Saint-André, en diagonale simple ou en K, sur les travées choisies.
-- **Ouvertures de façade** (portail, porte, châssis), encadrées automatiquement par un chevêtre. Une ouverture impossible est refusée avec sa raison.
+- **Ouvertures de façade** (portail, porte, châssis), encadrées automatiquement par un chevêtre. Le passage a la largeur et la hauteur demandées, entre nus d'acier. La tête des montants est tenue par une lisse, ajoutée quand il n'en passe aucune au-dessus du linteau. Une ouverture impossible est refusée avec sa raison.
 - **Couverture et bardage** : bac acier, bac avec régulateur de condensation, panneau sandwich de 40 à 120 mm, double peau ou étanchéité, avec la teinte RAL et les façades à fermer. Les pans, les éléments à commander, les façonnés et les fixations se déduisent de la géométrie. Une pente trop faible pour le système, ou une couverture plus lourde que la charge permanente saisie, est signalée.
 - **Assemblages générés** : platines d'about de genou et de faîtage, raidisseurs du poteau (en tête et au pied du jarret), consoles, pieds de poteau et de potelet avec tiges d'ancrage, goussets de treillis, éclisses, attaches de contreventement par tube fendu, échantignolles, attaches de lisses et de chevêtres. Une même grille de boulons sert à la tôle, au perçage du porteur et au calcul ; elle évite les semelles.
 - **Repérage automatique** de débit (17 préfixes de barres : PO, TR, PA, LI… et 9 de tôles : PL, PP, RD…) puis d'assemblage. Le repère d'assemblage prend une lettre (TR1A, TR1B) quand les pièces soudées diffèrent.
@@ -40,7 +40,7 @@ La barre des étapes, en haut de l'écran, résume l'avancement : erreurs de sai
 - **Validation avant génération** : les erreurs bloquent, les avertissements laissent passer. Exemples : pinces sous les minima de l'EN 1993-1-8, tiges d'ancrage hors du poteau, bâtiment de plus de 100 m sans joint.
 - **Barres libres** (bracons, potences, poutres de reprise) : ajoutées à la main et dupliquables en série.
 
-Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) génère 389 barres, 12 jarrets, 204 tôles, 888 boulons et 60 tiges d'ancrage, et 514 cordons (213,6 m). Cela représente 41 repères, 30,26 t et 903 m² à peindre, tôles comprises : le même chiffre en Vue 3D, dans les nomenclatures et au chiffrage.
+Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) génère 389 barres, 12 jarrets, 204 tôles, 888 boulons et 60 tiges d'ancrage, et 514 cordons (213,6 m). Cela représente 41 repères, 30,21 t et 902 m² à peindre, tôles comprises : le même chiffre en Vue 3D, dans les nomenclatures et au chiffrage.
 
 ### Calcul et vérifications
 
@@ -57,35 +57,43 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 - **Barres, selon l'EN 1993-1-1** : classe de section, résistance, cisaillement, flambement, déversement, interaction N + M, flèches et déplacements en tête, élancement de bonne pratique.
 - **Ossature secondaire** :
   - pannes et lisses formées à froid selon l'EN 1993-1-3 : section efficace, distorsion, semelle libre comprimée (flambement et flexion latérale), avec le maintien apporté par le bac quand sa raideur est connue ;
-  - pannes, lisses, potelets, contreventements et liernes calculés analytiquement.
+  - pannes, lisses, potelets, contreventements et liernes calculés analytiquement ;
+  - ouvertures : le vent descend de la fermeture et des lisses coupées aux montants, puis à la lisse qui tient leur tête, niveau par niveau.
 - **Assemblages, selon l'EN 1993-1-8** :
   - genou et faîtage par la méthode des composants (§ 6.2), dans les deux sens de flexion : platine et semelle du poteau fléchies rangée par rangée et par groupes, âmes tendues, âme du poteau écrasée et cisaillée, raidisseurs, semelle comprimée, boulons et cordons. Trois exemples publiés (JRC, IDEA StatiCa, SCI P398) sont retrouvés à moins de 1 % dans les tests ;
   - pied de poteau ;
   - attaches des diagonales de contreventement (tube fendu sur gousset) ;
   - têtes de potelets à oblongs, dont la course est comparée à la flèche de la traverse.
 - **Descente de charges** par appui (A1, B3…) : compression, soulèvement, effort horizontal et moment, avec la combinaison qui produit chaque valeur.
-- **Dimensionnement automatique** (étape Vérifier ou assistant) : poste par poste (portique ou ferme, pannes, lisses et contreventements, laminés ou formés à froid), le logiciel cherche le profil le plus léger qui tient. En option, il change de famille et règle les assemblages. Il présente ensuite une proposition, appliquée d'un clic et annulable d'un seul Ctrl+Z. Le calcul tourne en tâche de fond, avec suivi de l'avancement, et peut être interrompu.
+- **Dimensionnement automatique** (étape Vérifier ou assistant) : poste par poste (portique ou ferme, pannes, lisses et contreventements, laminés ou formés à froid), le logiciel cherche le profil le plus léger qui tient ; lisses et chevêtres d'ouverture, de même hauteur, se choisissent ensemble. En option, il change de famille et règle les assemblages. Il présente ensuite une proposition, appliquée d'un clic et annulable d'un seul Ctrl+Z. Le calcul tourne en tâche de fond, avec suivi de l'avancement, et peut être interrompu.
 - **Rapport** : une ligne par pièce, qui garde le pire de chaque critère. Les hypothèses sont rédigées avec les valeurs réelles. Les pièces non vérifiées sont nommées avec leur raison.
 
 ### Plans d'atelier par poste
 
 - **Dossier toujours à jour** : il est recalculé à chaque modification, cotes comprises, et numéroté « n/N » au cartouche.
 - **Plans d'ensemble** : vue en plan avec traits de coupe, élévations, quatre façades vues de l'extérieur, coupes, et détails des nœuds réellement présents dans le modèle.
-- **Chantier** : plans de repérage, ordre de montage en cinq phases, plan d'implantation des tiges d'ancrage avec la descente de charges, pour le génie civil.
+- **Chantier** : plans de repérage où chaque pièce porte son repère, puis ordre de montage phase par phase, avec la masse, la longueur et l'emplacement de chaque repère (« A3 à A5 », « travées 1-2, 5-6 »), goussets boulonnés compris.
+- **Fondations**, pour le maçon et l'étude béton :
+  - implantation des tiges d'ancrage, cotée depuis les axes, avec les diagonales d'équerrage ;
+  - scellement de chaque type de pied : tiges cotées depuis les axes, longueur prise dans le béton, dépassement, calage et niveau du béton ;
+  - descente de charges : chaque action seule et sans coefficient, pied par pied, puis l'enveloppe ELU où les efforts d'une ligne viennent de la même combinaison ; pieds de potelets, montants d'ouverture et palées compris.
 - **Couverture et bardage** : une planche de calepinage par versant et par façade, vue de l'extérieur, avec les ouvertures, les appuis cotés et le repère de chaque élément, puis le bordereau de commande (éléments par longueur, façonnés, fixations, fermetures).
 - **Atelier**, dans l'ordre de fabrication :
   1. commande matière ;
   2. calepinage de débit ;
   3. plan de pièce (débit et perçage) pour chaque repère ;
-  4. imbrication des tôles et tôles à plat cotées ;
-  5. plans d'assemblage avec symboles de soudure ;
+  4. imbrication des tôles, chaque pièce à sa forme et sous son repère, puis tôles à plat avec tous leurs sommets et leurs trous cotés ;
+  5. plans d'assemblage, avec symboles de soudure et cordons donnés pièce par pièce ;
   6. gammes de fabrication ;
   7. bon de traitement de surface ;
   8. fiche de contrôle avant expédition ;
   9. bordereaux d'expédition par colis.
 - **Nomenclatures et note de pré-dimensionnement** intégrées au dossier, au même indice que les plans.
 - **12 postes** : bureau d'études, approvisionnement, débit, perçage, tôlerie, assemblage et soudage, traitement de surface, contrôle, expédition, montage, couverture et bardage, génie civil. L’étape Plans demande d’abord quel dossier sortir. Chaque poste reçoit un bordereau d'envoi, puis ses planches avec leur numéro dans le dossier complet. Le perçage reçoit en plus son lot DSTV et la tôlerie ses DXF de découpe, annoncés sur le bordereau.
-- **Mise en page normalisée** : cadre ISO 5457, cartouche avec tableau des indices de révision, échelles ISO 5455, traits ISO 128, symboles de soudure NF EN ISO 2553.
+- **Mise en page normalisée** : cadre ISO 5457, cartouche avec tableau des indices de révision, échelles ISO 5455, traits ISO 128, cotation ISO 129-1, symboles de soudure NF EN ISO 2553.
+  - Chaque vue prend la plus grande échelle normalisée qui tient sur sa feuille, A3 ou A2 pour le bâtiment entier.
+  - Aucun trait ne barre un nombre, et les repères se posent dans les blancs du dessin.
+  - Platines, trous et tracés tombent au millimètre entier ; les cornières se cotent depuis leur talon, les U et les Z depuis le dos de leur âme, là où l'on pose l'équerre.
 - **Retouches manuelles** du dessinateur conservées à chaque régénération. Une retouche dont l'entité d'origine a changé est signalée « à revoir » ; elle n'est ni appliquée ni perdue en silence.
 
 ### Nomenclatures, chiffrage et devis
@@ -284,7 +292,7 @@ Les tests (Vitest) sont rangés dans des dossiers `__tests__` à côté des modu
   - comptage des boulons ;
   - invariants géométriques : aucun perçage dans le vide, pinces minimales respectées, aucune pièce enfoncée dans une autre ;
   - gabarits, qui doivent tous sortir vérifiés du calcul ;
-- **les plans** : cartouche, cotation, élévations, façades, plans de fabrication, montage, repérage, diffusion par poste, retouches, géométrie et opérations 2D, translittération des textes ;
+- **les plans** : cartouche, cotation, élévations, façades, plans de fabrication, montage, repérage, dossier de fondations relu contre le modèle et le calcul, diffusion par poste, retouches, géométrie et opérations 2D, translittération des textes ;
 - **les nomenclatures** : listes, calepinage, imbrication, et conservation de la masse entre le modèle, la nomenclature et la livraison ;
 - **la couverture et le bardage** : surface des pans contre un calcul à la main, façades et versants jointifs, éléments qui recouvrent exactement chaque pan, prix par lot dont la somme est le total ;
 - **le devis** : montants recalculés ligne à ligne sur tous les gabarits, sort de chaque lot, régimes de TVA, mentions manquantes, absence du déboursé et de la marge, marges de page et coupures avec des textes démesurés, en-tête relu comme une entrée non fiable ;
@@ -318,7 +326,7 @@ SteelPlan est un outil de **pré-dimensionnement indicatif**. Chaque planche por
 
 - Le genou et le faîtage sont tirés du seul portique courant : un seul détail vaut pour tous.
 - Genou et faîtage : les nœuds sont supposés rigides, leur raideur (§ 5.2) n'est pas calculée ; la pointe du jarret n'est pas vérifiée ; au-delà de deux files de boulons, les files extérieures sont négligées en traction ; les doublures d'âme ne sont pas modélisées. Le poteau n'est vérifié que s'il est en I.
-- Pied de poteau : seul le pied le plus comprimé est vérifié. La bêche n'est pas calculée. L'ancrage dans le béton (EN 1992-4) et la fondation ne sont pas couverts.
+- Pied de poteau : tous les pieds sont vérifiés sous toutes leurs combinaisons ultimes, et le rapport garde le plus chargé. La bêche n'est pas calculée. L'ancrage dans le béton (EN 1992-4) et la fondation ne sont pas couverts.
 - Attaches de diagonales : ne sont pas couverts le cisaillement de bloc, le flambement du gousset, le traînage de cisaillement du tube fendu ni l'excentrement du recouvrement simple.
 - Têtes de potelets : ne sont pas couvertes la flexion de l'âme du potelet ni celle du gousset ; les oblongs sont supposés ne transmettre aucun effort vertical.
 - Les goussets de treillis, éclisses, échantignolles et attaches de lisses ne sont pas vérifiés.
@@ -327,7 +335,7 @@ SteelPlan est un outil de **pré-dimensionnement indicatif**. Chaque planche por
 
 - Aucun joint de dilatation n'est modélisé : un simple avertissement apparaît au-delà de 100 m.
 - Les grugeages sont prévus dans le format mais ne sont pas encore générés.
-- Ouvertures : la menuiserie n'est pas traitée, ni les percements de toiture.
+- Ouvertures : la menuiserie n'est pas traitée, ni les percements de toiture. Le poids d'un portail n'est pas compté. Ne sont pas vérifiés le plat qui tient la tête d'un montant ni les boulons d'about des lisses.
 - Couverture et bardage : le catalogue est générique. La portée admissible d'un élément entre deux appuis, la densité de fixation sous vent et les ponts thermiques dépendent du fabricant et ne sont pas vérifiés. Les coupes de noue, de lanterneau et de raccord entre deux bâtiments ne sont pas traitées.
 
 **Fichiers et chiffrage**

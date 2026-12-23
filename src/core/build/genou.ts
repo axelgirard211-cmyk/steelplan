@@ -113,7 +113,7 @@ export function genou(
    * la couverture, et heurté l'échantignolle de la panne sablière.
    */
   const hauteurUtile = 2 * demiTraverse + sousJarret;
-  const hauteur = hauteurUtile + ep.overhang;
+  const hauteur = Math.ceil(hauteurUtile + ep.overhang);
   // Milieu de la tôle, à mi-épaisseur, au niveau de la racine ; tout s'y compte le long du poteau.
   const surLaTole = (k: number): Vec3 => add(racine, add(scale(vers, -t / 2), scale(c, k)));
   const haut = normalize(sub(c, scale(d, dot(c, d))));

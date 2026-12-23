@@ -94,6 +94,20 @@ export function largeurTexte(texte: string, hauteur: number, gras = false): numb
 }
 
 /**
+ * Ce qu'une fin de ligne ne sépare pas : un mot et la ponctuation qui le suit (» : ; ? ! %),
+ * un guillemet ouvrant et ce qu'il ouvre, les facteurs d'une dimension.
+ */
+function motsDe(paragraphe: string): string[] {
+  const mots: string[] = [];
+  for (const mot of paragraphe.split(/ +/)) {
+    const precedent = mots.at(-1);
+    if (precedent !== undefined && (/^[»:;?!%×]/.test(mot) || /[«×]$/.test(precedent))) mots[mots.length - 1] = `${precedent} ${mot}`;
+    else mots.push(mot);
+  }
+  return mots;
+}
+
+/**
  * Découpe un texte en lignes qui tiennent dans `largeur` (mm).
  *
  * Les retours à la ligne saisis sont gardés. Seule l'espace ordinaire coupe :
@@ -104,7 +118,7 @@ export function couperEnLignes(texte: string, largeur: number, hauteur: number, 
   const out: string[] = [];
   for (const paragraphe of texte.split('\n')) {
     let ligne = '';
-    for (const mot of paragraphe.split(/ +/)) {
+    for (const mot of motsDe(paragraphe)) {
       const essai = ligne === '' ? mot : `${ligne} ${mot}`;
       if (largeurTexte(essai, hauteur, gras) <= largeur) {
         ligne = essai;

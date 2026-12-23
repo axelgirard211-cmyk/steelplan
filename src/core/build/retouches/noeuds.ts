@@ -5,7 +5,8 @@ import { sectionOutline } from '../../geometry/section';
 import { add, cross, distance, dot, length, normalize, scale, sub, type Vec3 } from '../../math/vec3';
 import type { ProjectParams } from '../../model/project';
 import { epaisseurDeTole } from '../connections/liaisons';
-import { sousLEntrait } from '../connections/platines';
+import { leftSlopeRad, rightSlopeRad } from '../../model/grid';
+import { dimensionsPlatineDeFaitage, sousLEntrait } from '../connections/platines';
 import { consoleDeDebord, genou } from '../genou';
 import type { Constat, Haunch } from '../types';
 
@@ -179,13 +180,24 @@ function coifferLePotelet(ctx: Contexte, avant: Member, generees: readonly Membe
   const dessus1 = pieceAuDessus(po, coiffes.flatMap((m) => ctx.pieces.get(m.id) ?? []));
   if (!dessus0 || !dessus1 || (!aReprendre(po.id) && !aReprendre(dessus0.piece.id) && !aReprendre(dessus1.piece.id))) return;
   const axe = memberFrame(po).ax;
-  const tete = sub(dessus1.q, scale(axe, distance(dessus0.q, avant.end)));
-  if (distance(tete, po.end) > portee(po, dessus1.piece)) return;
   // Coupée suivant la pente, elle la reste ; d'équerre sous le faîtage, aussi.
   const suivantLaPente = Math.abs(dot(avant.cutEnd.normal, memberFrame(dessus0.piece).az)) > 0.99999;
+  const platine = suivantLaPente ? 0 : sousLaTraverse(ctx.p, dessus1.piece) - sousLaTraverse(ctx.p, dessus0.piece);
+  const tete = sub(dessus1.q, scale(axe, distance(dessus0.q, avant.end) + platine));
+  if (distance(tete, po.end) > portee(po, dessus1.piece)) return;
   const n = memberFrame(dessus1.piece).az;
   const coupe = suivantLaPente ? { point: tete, normal: scale(n, dot(n, axe) >= 0 ? 1 : -1) } : squareCut(tete, axe, 1);
   ctx.pieces.set(po.id, abouter(ctx, po, 'end', tete, coupe));
+}
+
+/**
+ * De combien la platine de faîtage descend sous sa traverse (mm). ⚠ Coupée au
+ * millimètre, elle ne dépasse pas tout à fait d'autant sous tous les profils.
+ */
+function sousLaTraverse(p: ProjectParams, m: Member): number {
+  if (m.role !== 'traverse') return 0;
+  const cosA = Math.min(Math.cos(leftSlopeRad(p.grid)), Math.cos(rightSlopeRad(p.grid)));
+  return dimensionsPlatineDeFaitage(p, m.profileId).dessous - getProfile(m.profileId).h / 2 / cosA;
 }
 
 /** La pièce que l'axe du potelet rencontre au-dessus de sa tête, et le point de sa sous-face qu'il touche. */
