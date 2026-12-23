@@ -8,7 +8,7 @@ import {
 } from '../../core/model/freeMembers';
 import type { FreeMember } from '../../core/model/project';
 import { useProjectStore } from '../../state/store';
-import { ChampProfil, ChampTexte } from '../champs';
+import { ChampNombre, ChampProfil, ChampTexte } from '../champs';
 import { num } from '../format';
 
 /**
@@ -105,6 +105,7 @@ export function BarresLibresFiche(): JSX.Element {
                   </td>
                   <td>
                     <select
+                      aria-label={`${m.id} — nuance`}
                       value={m.grade}
                       onChange={(e) =>
                         edit(`${m.id} — nuance`, (d) => {
@@ -122,28 +123,36 @@ export function BarresLibresFiche(): JSX.Element {
                   </td>
                   {(['x', 'y', 'z'] as const).map((a) => (
                     <td key={`s${a}`}>
-                      <Coord
+                      <ChampNombre
                         valeur={m.start[a]}
+                        pas={100}
+                        largeur={76}
+                        precision={`${m.id} — origine ${a.toUpperCase()}`}
                         onChange={(v) => majSommet(m.id, 'start', a, v)}
                       />
                     </td>
                   ))}
                   {(['x', 'y', 'z'] as const).map((a) => (
                     <td key={`e${a}`}>
-                      <Coord valeur={m.end[a]} onChange={(v) => majSommet(m.id, 'end', a, v)} />
+                      <ChampNombre
+                        valeur={m.end[a]}
+                        pas={100}
+                        largeur={76}
+                        precision={`${m.id} — extrémité ${a.toUpperCase()}`}
+                        onChange={(v) => majSommet(m.id, 'end', a, v)}
+                      />
                     </td>
                   ))}
                   <td className="nombre">
-                    <input
-                      type="number"
-                      step={15}
-                      value={m.rotation}
-                      style={{ width: 62, textAlign: 'right' }}
-                      onWheel={(e) => e.currentTarget.blur()}
-                      onChange={(e) =>
+                    <ChampNombre
+                      valeur={m.rotation}
+                      pas={15}
+                      largeur={62}
+                      precision={`${m.id} — rotation`}
+                      onChange={(v) =>
                         edit(`${m.id} — rotation`, (d) => {
                           const b = d.freeMembers.find((x) => x.id === m.id);
-                          if (b) b.rotation = Number(e.target.value) || 0;
+                          if (b) b.rotation = v;
                         })
                       }
                     />
@@ -184,42 +193,17 @@ export function BarresLibresFiche(): JSX.Element {
         </button>
         <label className="etiquette">
           Dupliquer en
-          <input
-            type="number"
+          <ChampNombre
+            valeur={copies}
             min={1}
             max={50}
-            value={copies}
-            style={{ width: 56, textAlign: 'right' }}
-            onWheel={(e) => e.currentTarget.blur()}
-            onChange={(e) => setCopies(Math.max(1, Math.min(50, Number(e.target.value) || 1)))}
+            largeur={56}
+            onChange={(v) => setCopies(Math.max(1, Math.min(50, Math.round(v))))}
           />
           exemplaire(s), décalés de {num(dec.x, 0)} mm selon X
         </label>
       </div>
     </div>
-  );
-}
-
-/** Coordonnée en millimètres, comme toutes les longueurs. */
-function Coord({
-  valeur,
-  onChange,
-}: {
-  valeur: number;
-  onChange: (mm: number) => void;
-}): JSX.Element {
-  return (
-    <input
-      type="number"
-      step={100}
-      value={valeur}
-      style={{ width: 76, textAlign: 'right' }}
-      onWheel={(e) => e.currentTarget.blur()}
-      onChange={(e) => {
-        const v = Number(e.target.value);
-        if (Number.isFinite(v)) onChange(v);
-      }}
-    />
   );
 }
 
