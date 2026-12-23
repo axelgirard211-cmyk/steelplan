@@ -93,7 +93,7 @@ function aLever(model: StructuralModel): ALever[] {
       role: e.membre.role,
       piece: libelleRole(e.membre),
       profil: e.membre.profileId,
-      longueur: cutLengths(e.membre).max,
+      longueur: cutLengths(e.membre).horsTout,
       unitaire: e.masseUnitaire,
       lieux: model.members.filter((m) => m.porteur === null && m.assemblage === e.repere).map((m) => ({ a: m.start, b: m.end })),
     }),

@@ -49,6 +49,33 @@ export function longueurSemelleJarret(h: Haunch): number {
   return length(sub(c.pointe, c.bas));
 }
 
+/**
+ * LE JARRET COUCHÉ SUR SA SEMELLE, tel qu'on le trace sur le profil d'où il sort :
+ * abscisses et hauteurs (mm) comptées depuis le bas de sa racine.
+ */
+export interface JarretCouche {
+  /** Sa semelle, du bas de la racine à la pointe. */
+  readonly semelle: number;
+  /** Le haut de sa racine : `avance` le long de la semelle, `hauteur` au-dessus d'elle. */
+  readonly avance: number;
+  readonly hauteur: number;
+  /** Ce qu'il occupe le long du profil. */
+  readonly longueur: number;
+}
+
+export function jarretCouche(h: Haunch): JarretCouche {
+  const { haut, bas, pointe } = contourJarret(h);
+  const semelle = length(sub(pointe, bas));
+  const racine = sub(haut, bas);
+  const avance = dot(racine, scale(sub(pointe, bas), 1 / semelle));
+  return {
+    semelle,
+    avance,
+    hauteur: Math.sqrt(Math.max(0, dot(racine, racine) - avance * avance)),
+    longueur: Math.max(semelle, avance) - Math.min(0, avance),
+  };
+}
+
 /** Aire du triangle d'âme (mm²). */
 function aireAme(h: Haunch): number {
   const c = contourJarret(h);

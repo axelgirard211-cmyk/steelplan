@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildBom } from '../../bom/index';
 import { buildProject } from '../../build/buildProject';
-import { memberMassKg, memberPaintM2 } from '../../geometry/member';
+import { cutLengths, memberMassKg, memberPaintM2 } from '../../geometry/member';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { TEMPLATES } from '../../model/templates';
 import type { Sheet } from '../sheet';
@@ -129,6 +129,35 @@ describe('gamme de fabrication', () => {
       const trous = e.membre.holes.length + e.toles.reduce((n, pl) => n + pl.holes.length, 0);
       expect(postes.includes('PERÇAGE'), e.membre.mark).toBe(trous > 0);
     }
+  });
+
+  it('donne au scieur la longueur que rend son mètre, et chaque coupe dans le plan où elle se règle', () => {
+    /*
+     * ⚠ « Longueur de coupe : 9809 mm sur toutes les fibres » : la traverse en
+     * mesure 9 845, et sciée dans une barre de 9 809 elle est bonne à jeter.
+     */
+    const debit = (repere: string) => gammeDeFabrication(ELEMENTS.find((e) => e.repere === repere)!, P.finition)[0]!.lignes;
+    expect(debit('TR1A').slice(1)).toEqual([
+      'Longueur hors tout : 9845 mm — chaque côté 9809',
+      'Coupe de l’about origine : 84,3° dans l’âme, recul 36 mm',
+      'Coupe de l’about extrémité : 84,3° dans l’âme, recul 36 mm',
+    ]);
+    expect(debit('PO1A').slice(1)).toEqual([
+      'Longueur hors tout : 6201 mm — petit côté 6161',
+      'Coupe de l’about origine : d’équerre',
+      'Coupe de l’about extrémité : 84,3° dans l’âme, recul 40 mm',
+    ]);
+    // ⚠ La tête d'un potelet se scie dans l'autre plan : âme à plat sur la table.
+    expect(debit('PT1')).toContain('Coupe de l’about extrémité : 84,3° dans les semelles, recul 12 mm');
+    expect(debit('PA1')).toContain('Coupes d’équerre aux deux abouts');
+  });
+
+  it('mesure un grugeage depuis l’about, comme le plan de pièce', () => {
+    const e = ELEMENTS.find((x) => x.repere === 'TR1A')!;
+    const { s0 } = cutLengths(e.membre);
+    const membre = { ...e.membre, notches: [{ s0: s0 + 500, s1: s0 + 620, depth: 30, side: 'inf' as const, reason: 'passage' }] };
+    const gruge = gammeDeFabrication({ ...e, membre }, P.finition).find((x) => x.poste === 'GRUGEAGE')!;
+    expect(gruge.lignes).toEqual(['Entaille semelle inférieure : de 500 mm à 620 mm depuis l’about origine, profondeur 30 mm (passage)']);
   });
 
   it('n’implante jamais une tôle à une cote négative', () => {

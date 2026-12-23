@@ -92,3 +92,21 @@ export function seCroisent(a: readonly Pt[], b: readonly Pt[], jeu: number): boo
   }
   return true;
 }
+
+/** Points qui bornent une entité. */
+export function pointsDe(e: DrawEntity): readonly Pt[] {
+  switch (e.kind) {
+    case 'ligne':
+      return [e.a, e.b];
+    case 'polyligne':
+      return e.points;
+    case 'cercle':
+    case 'arc':
+      return [{ x: e.c.x - e.r, y: e.c.y }, { x: e.c.x + e.r, y: e.c.y }, { x: e.c.x, y: e.c.y - e.r }, { x: e.c.x, y: e.c.y + e.r }];
+    case 'hachure':
+    case 'remplissage':
+      return e.contour;
+    case 'texte':
+      return coinsDe(e);
+  }
+}

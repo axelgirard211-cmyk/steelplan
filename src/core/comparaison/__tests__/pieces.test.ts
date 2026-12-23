@@ -151,7 +151,7 @@ describe('ce qui change d’un indice à l’autre', () => {
     const traverse = piece(comparerPieces(DEPART, { model, bom: buildBom(D, model) }), 'TR1');
     expect(traverse.statut).toBe('modifiee');
     expect(traverse.differences).toContain('coupe ou grugeage modifié');
-    expect(traverse.reprise).toBeNull();
+    expect(traverse.reprise).toBe('');
   });
 
   it('les masses avant et après sont celles des deux nomenclatures', () => {

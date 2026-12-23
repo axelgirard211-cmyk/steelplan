@@ -17,7 +17,7 @@ import type { Sheet } from '../sheet';
 import { sheetCoupe } from '../sheets/ensemble';
 import { sheetFacade, type Face } from '../sheets/facades';
 import { sheetPlan } from '../sheets/plan';
-import { coinsDe } from './textesSuperposes';
+import { coinsDe, pointsDe } from './textesSuperposes';
 
 /**
  * LES VUES DU BÂTIMENT — plan, coupes, façades : les premières planches du dossier.
@@ -342,23 +342,6 @@ describe('mise en page', () => {
     }
   });
 });
-
-function pointsDe(e: DrawEntity): readonly Pt[] {
-  switch (e.kind) {
-    case 'ligne':
-      return [e.a, e.b];
-    case 'polyligne':
-      return e.points;
-    case 'cercle':
-    case 'arc':
-      return [{ x: e.c.x - e.r, y: e.c.y }, { x: e.c.x + e.r, y: e.c.y }, { x: e.c.x, y: e.c.y - e.r }, { x: e.c.x, y: e.c.y + e.r }];
-    case 'hachure':
-    case 'remplissage':
-      return e.contour;
-    case 'texte':
-      return coinsDe(e);
-  }
-}
 
 function dedans(poly: readonly Pt[], q: Pt): boolean {
   let in_ = false;

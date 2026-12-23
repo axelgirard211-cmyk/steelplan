@@ -50,13 +50,12 @@ export function dessinerNomenclature(
   for (const p of parts) bornes.push((bornes[bornes.length - 1] as number) + p * largeur);
 
   const profil = getProfile(e.membre.profileId);
-  const l = cutLengths(e.membre);
 
   const lignes: string[][] = [
     [
       e.membre.mark,
       profil.id,
-      `L = ${roundMm(l.axis)}${Math.abs(l.max - l.min) > 1 ? ` (maxi ${roundMm(l.max)})` : ''}`,
+      `L = ${roundMm(cutLengths(e.membre).horsTout)}`,
       e.membre.grade,
       '1',
       masse(masseBarre(e)),
@@ -99,7 +98,7 @@ export function dessinerNomenclature(
     lignes.push([
       mark,
       getProfile(x.profileId).id,
-      `L = ${roundMm(cutLengths(x).axis)}`,
+      `L = ${roundMm(cutLengths(x).horsTout)}`,
       x.grade,
       `${n}`,
       masse(memberMassKg(x) * n),

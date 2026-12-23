@@ -1,6 +1,7 @@
 import { getProfile } from '../../catalog/index';
+import type { Profile } from '../../catalog/types';
 import type { Hole } from '../../geometry/holes';
-import { fibreAbscissa, memberFrame, type Member, type MemberFrame } from '../../geometry/member';
+import { cutLengths, fibreAbscissa, memberFrame, type Member, type MemberFrame } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { dot, sub, type Vec3 } from '../../math/vec3';
 import { pt, type Bbox, type DrawScene, type Layer, type Pt } from '../scene';
@@ -18,11 +19,12 @@ import type { Axial, Interet } from './axial';
  */
 export type Face = 'v' | 'o' | 'u';
 
-export const LIBELLE_FACE: Readonly<Record<Face, string>> = {
-  v: 'ÉLÉVATION — face v (âme)',
-  o: 'VUE DE DESSUS — face o',
-  u: 'VUE DE DESSOUS — face u',
-};
+/** Titre d'une vue : la face que l'on regarde, et ce qu'elle est sur ce profil. */
+export function titreDeFace(face: Face, forme: Profile['shape']): string {
+  if (face !== 'v') return face === 'o' ? 'VUE DE DESSUS — face o' : 'VUE DE DESSOUS — face u';
+  const ame = forme === 'I' || forme === 'U' || forme === 'Z' || forme === 'C';
+  return `ÉLÉVATION — face v${ame ? ' (âme)' : forme === 'L' ? ' (aile)' : ''}`;
+}
 
 /** Face qui MONTRE un perçage en vraie forme. */
 export function faceDuTrou(h: Hole): Face {
@@ -68,6 +70,67 @@ export interface Vue {
   readonly tMax: number;
   /** Emprise papier du dessin, cotes non comprises. */
   readonly cadre: Bbox;
+  readonly bouts: { readonly start: Bout; readonly end: Bout };
+}
+
+export type NomDeBout = 'start' | 'end';
+
+/** Un about tel qu'il est dessiné dans une vue. */
+export interface Bout {
+  /** Son bord, de bas en haut du papier. */
+  readonly bord: readonly Pt[];
+  /** Là où l'axe de la pièce le rencontre. */
+  readonly axe: Pt;
+}
+
+/**
+ * La POINTE d'un about : son point le plus avancé, là où s'accroche le mètre. À
+ * égalité, celle du haut (`sens` 1) ou du bas (−1), du côté où l'on cote.
+ */
+export function pointe(v: Vue, nom: NomDeBout, sens: 1 | -1): Pt {
+  const dehors = nom === 'start' ? -1 : 1;
+  return v.bouts[nom].bord.reduce((a, q) => {
+    const avance = dehors * (q.x - a.x);
+    return avance > 1e-6 || (avance > -1e-6 && sens * (q.y - a.y) > 0) ? q : a;
+  });
+}
+
+/**
+ * Le métal le plus avancé d'un about, à chaque hauteur de la vue : ce que l'œil en
+ * voit, et non la seule fibre de l'axe.
+ *
+ * ⚠ La tête d'un potelet, biaise dans le plan de ses semelles, se dessinait dans
+ * l'élévation au milieu de leur largeur : la pièce y mesurait 6 mm de moins que
+ * vraie, et sa cote ne s'accrochait à rien.
+ */
+function silhouetteDuBout(m: Member, face: Face, nom: NomDeBout): (t: number) => number {
+  const f = memberFrame(m);
+  const plan = nom === 'start' ? m.cutStart : m.cutEnd;
+  const dehors = nom === 'start' ? -1 : 1;
+  const contour = sectionOutline(getProfile(m.profileId), 8).outer;
+  return (t) => {
+    let s = -Infinity;
+    contour.forEach((a, i) => {
+      const b = contour[(i + 1) % contour.length] as { y: number; z: number };
+      const [ta, tb] = [transversale(face, a), transversale(face, b)];
+      if (t < Math.min(ta, tb) - 1e-6 || t > Math.max(ta, tb) + 1e-6) return;
+      const parts = Math.abs(tb - ta) < 1e-6 ? [0, 1] : [(t - ta) / (tb - ta)];
+      for (const p of parts) {
+        const q = { y: a.y + p * (b.y - a.y), z: a.z + p * (b.z - a.z) };
+        s = Math.max(s, dehors * fibreAbscissa(f, m.start, plan, q));
+      }
+    });
+    return dehors * s;
+  };
+}
+
+/** Hauteurs où le bord d'un about change de direction, dans une vue. */
+function cassures(m: Member, face: Face): number[] {
+  const E = 0.01;
+  const ts = sectionOutline(getProfile(m.profileId), 8).outer.map((q) => transversale(face, q)).sort((a, b) => a - b);
+  const distinctes = ts.filter((t, i) => i === 0 || t - (ts[i - 1] as number) > 3 * E);
+  // De part et d'autre de chacune : une semelle s'arrête net au-dessus de l'âme.
+  return distinctes.flatMap((t, i) => [...(i > 0 ? [t - E] : []), t, ...(i < distinctes.length - 1 ? [t + E] : [])]);
 }
 
 /**
@@ -90,11 +153,12 @@ export function dessinerVue(
   const s0 = ax.zones[0]?.a ?? 0;
   const P = (sAbs: number, t: number): Pt => pt(origine.x + ax.x(sAbs) - ax.x(s0), origine.y + t * k);
 
-  // Abscisse de l'about sur la fibre vue au bord haut ou bas de la vue.
-  const fibre = (t: number): { y: number; z: number } =>
-    face === 'v' ? { y: 0, z: t } : face === 'o' ? { y: t, z: e.zMax } : { y: -t, z: e.zMin };
-  const about = (t: number, cote: 'start' | 'end'): number =>
-    fibreAbscissa(f, m.start, cote === 'start' ? m.cutStart : m.cutEnd, fibre(t));
+  // Abscisse de l'about au bord haut ou bas de la vue : en élévation, tout le métal ;
+  // vue de dessus ou de dessous, la semelle qu'on a devant soi.
+  const silhouettes = { start: silhouetteDuBout(m, face, 'start'), end: silhouetteDuBout(m, face, 'end') };
+  const fibre = (t: number): { y: number; z: number } => (face === 'o' ? { y: t, z: e.zMax } : { y: -t, z: e.zMin });
+  const about = (t: number, nom: NomDeBout): number =>
+    face === 'v' ? silhouettes[nom](t) : fibreAbscissa(f, m.start, nom === 'start' ? m.cutStart : m.cutEnd, fibre(t));
 
   /* --- Contour, zone par zone --- */
   const zones = ax.zones;
@@ -104,12 +168,30 @@ export function dessinerVue(
       const b = Math.min(z.b, about(t, 'end'));
       if (b > a) s.ligne(P(a, t), P(b, t), 'contour');
     }
-    if (i === 0) s.ligne(P(about(tMin, 'start'), tMin), P(about(tMax, 'start'), tMax), 'contour');
-    if (i === zones.length - 1) s.ligne(P(about(tMin, 'end'), tMin), P(about(tMax, 'end'), tMax), 'contour');
     // Interruptions : un trait brisé à chaque bord de coupure.
     if (i > 0) traitDInterruption(s, P(z.a, tMin), P(z.a, tMax));
     if (i < zones.length - 1) traitDInterruption(s, P(z.b, tMin), P(z.b, tMax));
   });
+
+  /* --- Abouts --- */
+  // La hauteur qu'une vue ne montre pas incline-t-elle la coupe ? Sinon, un seul trait.
+  const enFace = cutLengths(m).pentes.map((p) => (face === 'v' ? p.y : p.z));
+  const bout = (nom: NomDeBout): Bout => {
+    const droit = [tMin, tMax];
+    const ts = Math.abs(enFace[nom === 'start' ? 0 : 1] ?? 0) < 1e-6 ? droit : cassures(m, face);
+    const bord = sansAlignes(ts.map((t) => P(silhouettes[nom](t), t)));
+    if (face === 'v') tracerLeBord(s, bord, 'contour');
+    else {
+      s.ligne(P(about(tMin, nom), tMin), P(about(tMax, nom), tMax), 'contour');
+      // Ce qui dépasse derrière la semelle qu'on regarde : l'âme et l'autre semelle.
+      if (droit.some((t) => Math.abs(silhouettes[nom](t) - about(t, nom)) > 0.5)) {
+        tracerLeBord(s, bord, 'contour-fin');
+        for (const t of droit) s.ligne(P(about(t, nom), t), P(silhouettes[nom](t), t), 'contour-fin');
+      }
+    }
+    return { bord, axe: P(about(0, nom), 0) };
+  };
+  const bouts = { start: bout('start'), end: bout('end') };
 
   /* --- Arêtes intérieures : semelles en élévation, âme cachée en plan --- */
   const lignesInterieures: { t: number; layer: Layer }[] = [];
@@ -172,7 +254,7 @@ export function dessinerVue(
     s.polyligne(enveloppe(pts), true, 'contour');
   }
 
-  const xs = [P(about(tMin, 'start'), 0).x, P(about(tMin, 'end'), 0).x, P(about(tMax, 'start'), 0).x, P(about(tMax, 'end'), 0).x];
+  const xs = [...bouts.start.bord, ...bouts.end.bord].map((q) => q.x);
   const ts = [tMin, tMax, ...accessoires.flatMap((a) => a.points.map((q) => transversale(face, q)))];
   return {
     face,
@@ -183,7 +265,25 @@ export function dessinerVue(
       min: pt(Math.min(...xs), origine.y + Math.min(...ts) * k),
       max: pt(Math.max(...xs), origine.y + Math.max(...ts) * k),
     },
+    bouts,
   };
+}
+
+function tracerLeBord(s: DrawScene, bord: readonly Pt[], layer: Layer): void {
+  bord.forEach((q, i) => {
+    if (i > 0) s.ligne(bord[i - 1] as Pt, q, layer);
+  });
+}
+
+/** Une ligne brisée sans ses points alignés, ni ceux que le crayon confond. */
+function sansAlignes(points: readonly Pt[]): Pt[] {
+  const out: Pt[] = [];
+  for (const q of points) {
+    const [a, b] = [out[out.length - 2], out[out.length - 1]];
+    if (a && b && Math.abs((b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x)) < 0.02 * Math.hypot(q.x - a.x, q.y - a.y)) out.pop();
+    out.push(q);
+  }
+  return out;
 }
 
 /** Perçage : cercle en vraie grandeur et croix d'axe. */

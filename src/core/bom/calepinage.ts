@@ -117,7 +117,7 @@ export function calepiner(model: StructuralModel, a: AtelierParams): CalepinageP
 function coupeDe(m: Member): Coupe {
   return {
     mark: m.mark,
-    longueur: cutLengths(m).max,
+    longueur: cutLengths(m).horsTout,
     angleDebut: cutAngleDeg(m, 'start'),
     angleFin: cutAngleDeg(m, 'end'),
   };

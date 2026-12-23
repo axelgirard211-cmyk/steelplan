@@ -1,5 +1,6 @@
-import { decimal } from '../../math/nombre';
+import { decimal, milliers } from '../../math/nombre';
 import { getProfile } from '../../catalog/index';
+import { phraseDeCoupe } from '../../geometry/coupe';
 import {
   cutLengths,
   fibreAbscissa,
@@ -11,17 +12,19 @@ import { sectionOutline } from '../../geometry/section';
 import { roundMm } from '../../math/tolerance';
 import { biaiseDansLesSemelles, coterBiais, noterEquerres } from '../barre/angles';
 import { miseEnPageAxiale, type Axial, type Interet } from '../barre/axial';
-import { chaineTransversale, coteDeLongueur, cotesCumulees, noterExtremes } from '../barre/cotes';
+import { chaineTransversale, coteDeLongueur, cotesCumulees, noterRives, type CoteCumulee } from '../barre/cotes';
 import { traceEnTravers } from '../barre/trace';
 import {
   dessinerVue,
   encombrementSection,
   faceDuTrou,
-  LIBELLE_FACE,
+  pointe,
+  titreDeFace,
   transversale,
   type Face,
 } from '../barre/vue';
 import { coinLibre, dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '../layout';
+import { couperEnLignes, largeurTexte } from '../metriques';
 import { choisirEchelle, ECHELLES } from '../scale';
 import { ordonnees } from './coupes';
 import { DrawScene, pt, type Bbox, type Pt } from '../scene';
@@ -41,9 +44,9 @@ import { appliquer, type Transform2D } from '../view';
  * trous des deux semelles se superposaient sur la même vue de dessus. Les cotes
  * se chevauchaient — l'atelier ne pouvait rien en tirer.
  *
- * Cotes CUMULÉES depuis l'about d'origine, à l'axe : c'est l'origine que prend
- * aussi le fichier de commande numérique, si bien que le plan et la machine
- * disent la même chose dans la même référence.
+ * Cotes CUMULÉES depuis la POINTE de l'about d'origine, là où s'accroche le
+ * mètre : c'est l'origine que prend aussi le fichier de commande numérique, si
+ * bien que le plan et la machine disent la même chose dans la même référence.
  *
  * ⚠ Toutes les valeurs cotées viennent du modèle, pas du dessin.
  */
@@ -97,12 +100,9 @@ export function sheetDebit(m: Member, opts: DebitOptions): Sheet {
   const { fenetre, ax } = page;
   const profil = getProfile(m.profileId);
   const l = cutLengths(m);
-  const f = memberFrame(m);
   const e = encombrementSection(m);
   const s = new DrawScene();
   const k = 1 / ax.echelle;
-  const sOrigine = fibreAbscissa(f, m.start, m.cutStart, { y: 0, z: 0 });
-  const sFin = fibreAbscissa(f, m.start, m.cutEnd, { y: 0, z: 0 });
   const xOrigine = fenetre.min.x + MARGE_GAUCHE;
 
   /* ---------------- Vues, de haut en bas ---------------- */
@@ -116,25 +116,30 @@ export function sheetDebit(m: Member, opts: DebitOptions): Sheet {
     const parDiametre = new Map<number, number>();
     for (const h of m.holes.filter((x) => faceDuTrou(x) === face)) parDiametre.set(h.d, (parDiametre.get(h.d) ?? 0) + 1);
     const percage = [...parDiametre.entries()].sort((a, b) => a[0] - b[0]).map(([d, n]) => `${n} trou${n > 1 ? 's' : ''} Ø${d}`).join(', ');
-    s.texte(pt(fenetre.min.x + 2, y - 3), `${LIBELLE_FACE[face]} — 1:${ax.echelle}${percage ? ` — ${percage}` : ''}`, { hauteur: 2.2, gras: true });
+    s.texte(pt(fenetre.min.x + 2, y - 3), `${titreDeFace(face, profil.shape)} — 1:${ax.echelle}${percage ? ` — ${percage}` : ''}`, { hauteur: 2.2, gras: true });
     const yAxe = y - BANDE_TITRE - dessus - tMax * k;
     const v = dessinerVue(s, m, face, ax, pt(xOrigine, yAxe));
 
     if (face === 'v') {
-      // Longueur de coupe à l'axe, et fibres extrêmes si une coupe est biaise.
-      coteDeLongueur(s, v.P(sOrigine, 0), v.P(sFin, 0), yAxe + tMax * k + 9, l.axis, ax, xOrigine, '', 3);
-      noterExtremes(s, v.P(sFin, 0).x, yAxe + tMax * k + 4, l, 2, fenetre);
+      // Longueur d'une pointe à l'autre, et celle de ses bords si une coupe est biaise.
+      const [a, b] = [pointe(v, 'start', 1), pointe(v, 'end', 1)];
+      coteDeLongueur(s, a, b, yAxe + tMax * k + 9, l.horsTout, ax, xOrigine, '', 3);
+      noterRives(s, b.x, yAxe + tMax * k + 4, l, 2, fenetre);
     }
 
     // Perçages vus en vraie forme sur cette face : cotes cumulées et chaîne
     // transversale au premier groupe.
     const trous = m.holes.filter((h) => faceDuTrou(h) === face);
     const yCotes = yAxe + tMin * k - 4;
-    const points = [
-      ...trous.map((h) => ({ s: h.s, vise: v.P(h.s, transversale(face, h.at)) })),
-      ...(face === 'v' ? m.notches.flatMap((n) => [{ s: n.s0, vise: v.P(n.s0, n.side === 'sup' ? tMax : tMin) }, { s: n.s1, vise: v.P(n.s1, n.side === 'sup' ? tMax : tMin) }]) : []),
+    // Une semelle peut s'arrêter avant la pointe, que l'autre semelle porte : on la situe aussi.
+    const retrait = fibreAbscissa(memberFrame(m), m.start, m.cutStart, { y: 0, z: face === 'o' ? e.zMax : e.zMin });
+    const abscisses = [
+      ...trous.map((h) => h.s),
+      ...(face === 'v' ? m.notches.flatMap((n) => [n.s0, n.s1]) : trous.length > 0 && retrait - l.s0 > 1 ? [retrait] : []),
     ];
-    const bas = cotesCumulees(s, { s: sOrigine, x: v.P(sOrigine, 0).x }, points.map((p) => ({ ...p, vise: pt(p.vise.x, yAxe + tMin * k) })), yCotes, -1);
+    const points = abscisses.map((x): CoteCumulee => ({ s: x, vise: pt(v.P(x, 0).x, yAxe + tMin * k) }));
+    const zero = pointe(v, 'start', -1);
+    const bas = cotesCumulees(s, { s: l.s0, x: zero.x, depuis: zero.y }, points, yCotes, -1);
     if (trous.length > 0) {
       const sPremier = Math.min(...trous.map((h) => h.s));
       const groupe = trous.filter((h) => Math.abs(h.s - sPremier) < 1);
@@ -157,9 +162,8 @@ export function sheetDebit(m: Member, opts: DebitOptions): Sheet {
         });
       }
     }
-    const sommets = { start: v.P(sOrigine, 0), end: v.P(sFin, 0) };
-    if (face === 'v') noterEquerres(s, m, v, sommets, ax.echelle);
-    coterBiais(s, m, v, sommets, ax.echelle, fenetre);
+    if (face === 'v') noterEquerres(s, m, v, ax.echelle);
+    coterBiais(s, m, v, ax.echelle, fenetre);
     y = Math.min(bas, v.cadre.min.y) - 6;
   }
 
@@ -173,7 +177,7 @@ export function sheetDebit(m: Member, opts: DebitOptions): Sheet {
   const section = m.holes.length > 0 ? placeDeLaSection(m, format, xOrigine + ax.longueur + 24, y) : null;
   if (section && section.d <= ax.echelle) dessinerSectionPercee(s, m, section.zone, section.d);
   else dessinerSection(s, m, fenetre, ax.echelle);
-  ficheTechnique(s, m, opts.quantite, fenetre, l.axis, l.max);
+  ficheTechnique(s, m, opts.quantite, fenetre);
   const cartouche: CartoucheData = {
     meta: opts.meta,
     titre: `Pièce ${m.mark} — ${profil.id}`,
@@ -293,12 +297,23 @@ function placeDeLaSection(m: Member, format: SheetFormat, xDroite: number, yBas:
   return lisibles.sort((a, b) => a.d - b.d)[0] ?? null;
 }
 
+const TITRE = 2.2;
+const PAS_DU_TITRE = 3.2;
+
+/** Titre de la section, coupé quand la place à droite des vues est trop étroite pour lui. */
+function titreDeSection(m: Member, d: number, largeur: number): string[] {
+  const quoi = `perçages en travers, depuis ${traceEnTravers(m).ligne.nom}`;
+  const entier = `SECTION — ${quoi} — 1:${d}`;
+  if (largeurTexte(entier, TITRE, true) <= largeur) return [entier];
+  return [`SECTION — 1:${d}`, ...couperEnLignes(quoi, largeur, TITRE)];
+}
+
 /** Place des cotes en travers autour de la section, là seulement où il y a des trous à coter. */
-function margesDeSection(m: Member): { haut: number; bas: number; gauche: number; droite: number } {
+function margesDeSection(m: Member, titre: readonly string[]): { haut: number; bas: number; gauche: number; droite: number } {
   const semelle = (haute: boolean): boolean => m.holes.some((h) => h.through === 'z' && h.at.z >= 0 === haute);
   return {
     // Le titre au-dessus, puis la ligne de cote et ses nombres écrits debout.
-    haut: 8 + (semelle(true) ? 13 : 4),
+    haut: 8 + (titre.length - 1) * PAS_DU_TITRE + (semelle(true) ? 13 : 4),
     bas: semelle(false) ? 13 : 4,
     // Sous les vues, la section s'aligne sur leur about d'origine.
     gauche: MARGE_GAUCHE - 2,
@@ -309,12 +324,11 @@ function margesDeSection(m: Member): { haut: number; bas: number; gauche: number
 /** Échelle normalisée de la section dans cette zone ; null si elle n'y serait qu'une tache. */
 function echelleDeSection(m: Member, zone: Bbox): number | null {
   const profil = getProfile(m.profileId);
-  const marge = margesDeSection(m);
-  const d = ECHELLES.find(
-    (k) =>
-      profil.b / k <= zone.max.x - zone.min.x - marge.gauche - marge.droite &&
-      profil.h / k <= zone.max.y - zone.min.y - marge.haut - marge.bas,
-  );
+  const largeur = zone.max.x - zone.min.x;
+  const d = ECHELLES.find((k) => {
+    const marge = margesDeSection(m, titreDeSection(m, k, largeur));
+    return profil.b / k <= largeur - marge.gauche - marge.droite && profil.h / k <= zone.max.y - zone.min.y - marge.haut - marge.bas;
+  });
   return d !== undefined && Math.max(profil.h, profil.b) / d >= 15 ? d : null;
 }
 
@@ -327,7 +341,8 @@ function dessinerSectionPercee(s: DrawScene, m: Member, zone: Bbox, d: number): 
   const ys = contour.outer.map((q) => q.y);
   const zs = contour.outer.map((q) => q.z);
   const [y0, y1, z0, z1] = [Math.min(...ys), Math.max(...ys), Math.min(...zs), Math.max(...zs)];
-  const marge = margesDeSection(m);
+  const titre = titreDeSection(m, d, zone.max.x - zone.min.x);
+  const marge = margesDeSection(m, titre);
   const cx = zone.min.x + marge.gauche - y0 / d;
   const cy = zone.max.y - marge.haut - z1 / d;
   const P = (y: number, z: number): Pt => pt(cx + y / d, cy + z / d);
@@ -359,37 +374,29 @@ function dessinerSectionPercee(s: DrawScene, m: Member, zone: Bbox, d: number): 
   ordonnees(s, trace.haut, (v) => P(ligne.y + v, z1), o, P(0, z1).y + 7, 'h', 1);
   ordonnees(s, trace.bas, (v) => P(ligne.y + v, z0), o, P(0, z0).y - 7, 'h');
   ordonnees(s, trace.ame, (v) => P(y0, ligne.z + v), o, P(y0, 0).x - 6, 'v');
-  s.texte(pt(zone.min.x, zone.max.y - 3), `SECTION — perçages en travers, depuis ${ligne.nom} — 1:${d}`, { hauteur: 2.2, gras: true });
+  titre.forEach((t, i) => s.texte(pt(zone.min.x, zone.max.y - 3 - i * PAS_DU_TITRE), t, { hauteur: TITRE, gras: i === 0 }));
 }
 
 /** Bloc d'identification de la pièce, en haut à gauche de la feuille. */
-function ficheTechnique(
-  s: DrawScene,
-  m: Member,
-  quantite: number,
-  fenetre: Bbox,
-  longueurAxe: number,
-  longueurMaxi: number,
-): void {
+function ficheTechnique(s: DrawScene, m: Member, quantite: number, fenetre: Bbox): void {
   const profil = getProfile(m.profileId);
+  const coupes = [phraseDeCoupe(m, 'start'), phraseDeCoupe(m, 'end')] as const;
   const lignes: [string, string][] = [
     ['Repère', m.mark],
     ['Profil', profil.id],
     ['Nuance', m.grade],
     ['Quantité', `${quantite}`],
-    ['Longueur de coupe', `${roundMm(longueurAxe)} mm`],
-    ['Longueur maxi', `${roundMm(longueurMaxi)} mm`],
-    ['Masse unitaire', `${decimal(memberMassKg(m), 1)} kg`],
-    ['Masse totale', `${decimal(memberMassKg(m) * quantite, 1)} kg`],
+    ['Longueur hors tout', `${roundMm(cutLengths(m).horsTout)} mm`],
+    ...(coupes[0] === 'd’équerre' && coupes[1] === 'd’équerre'
+      ? ([['Coupes', 'd’équerre aux deux abouts']] as [string, string][])
+      : ([['Coupe d’origine', coupes[0]], ['Coupe d’extrémité', coupes[1]]] as [string, string][])),
+    ['Masse', `${decimal(memberMassKg(m), 1)} kg${quantite > 1 ? ` — lot de ${quantite} : ${milliers(memberMassKg(m) * quantite)} kg` : ''}`],
     ['Perçages', `${m.holes.length}`],
     ...(m.fentes && m.fentes.length > 0
       ? ([['Fentes d’about', m.fentes.map((f) => `${f.about === 'origine' ? 'origine' : 'extrémité'} ${roundMm(f.longueur)} × ${f.largeur}`).join(', ')]] as [string, string][])
       : []),
     ...(m.notches.length > 0
-      ? ([
-          ['Grugeages', `${m.notches.length}`],
-          ['Motif', m.notches[0]?.reason ?? ''],
-        ] as [string, string][])
+      ? ([['Grugeages', `${m.notches.length}${m.notches[0]?.reason ? ` — ${m.notches[0].reason}` : ''}`]] as [string, string][])
       : []),
   ];
   const x = fenetre.min.x + 18;
