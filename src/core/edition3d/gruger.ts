@@ -1,5 +1,5 @@
 import { getProfile } from '../catalog/index';
-import { sortant, type Bout } from '../geometry/coupe';
+import { sortant, type Bout } from '../geometry/coupeDAbout';
 import { fibreAbscissa, memberFrame, type Member } from '../geometry/member';
 import type { Notch, NotchSide } from '../geometry/notches';
 import { sectionOutline } from '../geometry/section';

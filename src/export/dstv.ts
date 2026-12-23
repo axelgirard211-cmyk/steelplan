@@ -2,15 +2,11 @@ import { getProfile } from '../core/catalog/index';
 import type { Profile } from '../core/catalog/types';
 import type { PieceDeDebit } from '../core/drawing/sheets/element';
 import type { Hole } from '../core/geometry/holes';
-import {
-  cutAngleDeg,
-  cutLengths,
-  fibreAbscissa,
-  memberFrame,
-  type Member,
-} from '../core/geometry/member';
-import type { ProjectMeta } from '../core/model/project';
+import { cutLengths, inclinaisonDeCoupe, type Fente, type Member } from '../core/geometry/member';
 import { sectionOutline } from '../core/geometry/section';
+import { rad2deg } from '../core/math/tolerance';
+import type { ProjectMeta } from '../core/model/project';
+import { contoursGruges, type Contour } from './dstvContours';
 
 /**
  * EXPORT DSTV (NC1) — le format que lisent les perceuses-scies à commande
@@ -22,11 +18,18 @@ import { sectionOutline } from '../core/geometry/section';
  * plan — et une halle courante en compte plusieurs centaines. C'est là que se
  * fabriquent les erreurs qui ne se voient qu'au montage.
  *
- * ⚠⚠ LIMITE DE VÉRIFICATION, à connaître avant d'employer ces fichiers. Le
- * format est écrit conformément à la spécification DSTV 1998, et les contrôles
- * automatiques vérifient la structure des blocs, la position des perçages dans
- * les limites du profil et la concordance avec le modèle. Mais AUCUN de ces
- * fichiers n'a été lu par une machine réelle. Avant de lancer une série,
+ * CONVENTIONS, relues dans la norme et dans son exemple du HEB 400 :
+ * - l'abscisse zéro est la POINTE de l'about d'origine, et la longueur de
+ *   l'en-tête va d'une pointe à l'autre — pas d'un axe à l'autre ;
+ * - chaque face se regarde de l'extérieur. L'ordonnée de l'âme part du bas ;
+ *   celle d'une semelle, haute ou basse, part de son bord ARRIÈRE ;
+ * - un angle de coupe est positif dans le sens trigonométrique, celui de l'âme
+ *   vu de face et celui des semelles vu de dessous.
+ *
+ * ⚠⚠ LIMITE DE VÉRIFICATION, à connaître avant d'employer ces fichiers. Les
+ * contrôles automatiques relisent chaque fichier avec un lecteur écrit d'après
+ * la norme, rebâtissent la pièce et la superposent à celle du modèle. Mais AUCUN
+ * de ces fichiers n'a été lu par une machine réelle. Avant de lancer une série,
  * contrôler une pièce : la faire percer, la mesurer, comparer au plan de débit.
  */
 
@@ -61,8 +64,8 @@ export function champTexte(v: string | undefined, repli: string, max = LONGUEUR_
   return tronque || repli;
 }
 
-/** Faces d'un profil, notation DSTV. */
-type Face = 'v' | 'o' | 'u' | 'h';
+/** Faces d'un profil, notation DSTV : âme vue de face, semelle haute, semelle basse. */
+type Face = 'v' | 'o' | 'u';
 
 export interface OptionsDstv {
   readonly meta: ProjectMeta;
@@ -89,8 +92,9 @@ function codeProfil(p: Profile): string | null {
     case 'CHS':
       return 'RO';
     case 'BOX':
-    case 'RECT':
       return 'M';
+    case 'RECT':
+      return 'B';
     default:
       return null;
   }
@@ -113,94 +117,107 @@ export function elementToDstv(e: PieceDeDebit, opts: OptionsDstv): string | null
   const p = getProfile(m.profileId);
   const code = codeProfil(p);
   if (!code) return null;
-
-  const l = cutLengths(m);
-
-  /*
-   * ⚠ ORIGINE DES ABSCISSES. La machine mesure tout depuis la FACE DE COUPE ;
-   * le modèle, lui, place les perçages depuis le POINT DE TRAVAIL. Sur une barre
-   * éboutée les deux diffèrent de plusieurs centimètres, et une barre percée
-   * depuis la mauvaise origine sort de la machine inutilisable — les trous ne
-   * tombent en face de rien.
-   *
-   * C'est le même piège que celui qui avait déjà produit des « trous à −14 mm de
-   * l'about » sur les plans d'atelier. Sur le projet par défaut l'écart est nul,
-   * ce qui rend le défaut invisible : raison de plus pour le corriger ici plutôt
-   * que d'attendre le premier projet qui l'expose.
-   */
-  const f0 = memberFrame(m);
-  const origine = fibreAbscissa(f0, m.start, m.cutStart, { y: 0, z: 0 });
-
-  const lignes: string[] = ['ST'];
+  const d = dimensions(p);
+  const [ame, semelles] = anglesDeCoupe(m, p);
 
   /*
    * ⚠ L'en-tête ST est POSITIONNEL : chaque ligne a un sens fixé par son rang,
    * il n'y a pas de nom de champ. Insérer ou omettre une ligne décale tout ce
    * qui suit — la machine lirait l'épaisseur d'âme comme une hauteur de profil.
    */
-  lignes.push(
-    ...[
-      champTexte(opts.meta.nom, 'SteelPlan'), // commande
-      champTexte(opts.meta.chantier, champTexte(opts.meta.nom, 'SteelPlan')), // dessin
-      champTexte(opts.phase, '1'), // phase
-      champTexte(m.mark, '-'), // repère de la pièce
-      champTexte(m.grade, '-', LONGUEUR_NUANCE), // nuance
-      String(e.quantite), // quantité
-      p.id, // désignation du profil
-      code, // code de forme
-      f(l.axis), // longueur de débit
-      f(p.h), // hauteur
-      f(p.b), // largeur
-      f(epaisseurSemelle(p)),
-      f(epaisseurAme(p)),
-      f(rayon(p)),
-      f(p.G), // masse linéique
-      // ⚠ En m² par mètre, unité du format. Le catalogue porte un périmètre en
-      // millimètres : le livrer tel quel annoncerait 1466 m² de peinture au mètre.
-      f(p.perimeter / 1000),
-      /*
-       * Angles de coupe aux deux abouts, âme puis semelles. `cutAngleDeg` rend
-       * l'écart à l'équerre ; le format attend le même écart, en degrés.
-       */
-      f(cutAngleDeg(m, 'start')),
-      f(cutAngleDeg(m, 'end')),
-      f(cutAngleDeg(m, 'start')),
-      f(cutAngleDeg(m, 'end')),
-      '-', // texte libre 1
-      '-', // texte libre 2
-      '-', // texte libre 3
-      '-', // texte libre 4
-    ].map((x) => `  ${x}`),
-  );
+  const entete = [
+    champTexte(opts.meta.nom, 'SteelPlan'), // commande
+    champTexte(opts.meta.chantier, champTexte(opts.meta.nom, 'SteelPlan')), // dessin
+    champTexte(opts.phase, '1'), // phase
+    champTexte(m.mark, '-'), // repère de la pièce
+    champTexte(m.grade, '-', LONGUEUR_NUANCE), // nuance
+    String(e.quantite), // quantité
+    p.id, // désignation du profil
+    code, // code de forme
+    /*
+     * ⚠ D'une pointe à l'autre. La longueur à l'axe, écrite ici auparavant,
+     * sortait une traverse coupée de biais 36 mm trop courte.
+     */
+    nombre(cutLengths(m).horsTout),
+    nombre(d.hauteur),
+    nombre(d.largeur),
+    nombre(d.semelle),
+    nombre(d.ame),
+    nombre(d.conge),
+    nombre(p.G, 3), // masse linéique
+    // ⚠ En m² par mètre, unité du format. Le catalogue porte un périmètre en
+    // millimètres : le livrer tel quel annoncerait 1466 m² de peinture au mètre.
+    nombre(p.perimeter / 1000, 3),
+    ...ame.map((a) => nombre(a, 3)),
+    ...semelles.map((a) => nombre(a, 3)),
+    ...textesLibres(m),
+  ];
 
-  const trous = m.holes
-    .map((h) => percage(h, p, origine))
-    .filter((x): x is LignePercage => x !== null);
+  const lignes = ['ST', ...entete.map((x) => `  ${x}`)];
+  const trous = percages(m, p);
   if (trous.length > 0) {
-    lignes.push('BO');
-    for (const t of trous) {
-      lignes.push(`  ${t.face}  ${f(t.x)}${sep}${f(t.y)}${sep}${f(t.d)}${sep}0.00`);
-    }
+    lignes.push('BO', ...trous.map((t) => ligne(t.face, t.x, reference(p, t.face), t.y, t.d) + nombre(0).padStart(9)));
   }
-
-  /*
-   * GRUGEAGES : le format les décrit par le CONTOUR de la pièce, bloc AK, et non
-   * par un enlèvement de matière. On ne trace donc pas l'entaille, on trace la
-   * silhouette de l'âme telle qu'elle sort de la machine.
-   */
-  for (const bloc of contoursGrugeage(m, p, l.axis, origine)) lignes.push(...bloc);
-
+  for (const c of contoursGruges(m)) lignes.push('AK', ...lignesDeContour(c));
   lignes.push('EN');
   return `${lignes.join('\n')}\n`;
 }
 
-/** Séparateur de colonnes du format : espaces, pas de tabulation. */
-const sep = '  ';
+/** Nombre au format DSTV : point décimal, jamais de zéro négatif. */
+function nombre(v: number, decimales = 2): string {
+  const t = v.toFixed(decimales);
+  return Number(t) === 0 ? (0).toFixed(decimales) : t;
+}
 
-/** Nombre au format DSTV : deux décimales, point décimal. */
-const f = (v: number): string => v.toFixed(2);
+/** Une ligne de coordonnées : la face en troisième colonne, puis l'abscisse et sa référence. */
+function ligne(face: Face | ' ', x: number, ref: string, y: number, valeur: number): string {
+  return `  ${face}${nombre(x).padStart(10)}${ref}${nombre(y).padStart(10)}${nombre(valeur).padStart(10)}`;
+}
 
-interface LignePercage {
+/**
+ * Dimensions de la section, au rang où la machine les attend.
+ *
+ * ⚠ Un plat est une TÔLE pour le format : sa largeur s'écrit à la place de la
+ * hauteur, son épaisseur à celle de l'âme, et il n'a pas de semelles. Sous le
+ * code des tubes, la machine cherchait un vide au milieu.
+ */
+function dimensions(p: Profile): { hauteur: number; largeur: number; semelle: number; ame: number; conge: number } {
+  switch (p.shape) {
+    case 'I':
+    case 'U':
+      return { hauteur: p.h, largeur: p.b, semelle: p.tf, ame: p.tw, conge: p.r };
+    case 'L':
+      return { hauteur: p.h, largeur: p.b, semelle: p.t, ame: p.t, conge: p.r };
+    case 'RECT':
+      return { hauteur: p.b, largeur: 0, semelle: 0, ame: p.t, conge: 0 };
+    case 'CHS':
+    case 'BOX':
+      return { hauteur: p.h, largeur: p.b, semelle: p.t, ame: p.t, conge: 0 };
+    default:
+      return { hauteur: p.h, largeur: p.b, semelle: 0, ame: 0, conge: 0 };
+  }
+}
+
+type Angles = readonly [number, number];
+
+/**
+ * Angles de coupe des deux abouts (degrés) : dans l'âme, puis dans les semelles.
+ *
+ * ⚠ SIGNÉS, et chacun dans son plan. L'export écrivait quatre fois l'écart à
+ * l'équerre, sans signe : une traverse en parallélogramme sortait en trapèze, et
+ * un potelet biseauté dans ses semelles l'était aussi dans son âme.
+ */
+function anglesDeCoupe(m: Member, p: Profile): [Angles, Angles] {
+  const bouts = [inclinaisonDeCoupe(m, 'start'), inclinaisonDeCoupe(m, 'end')] as const;
+  // Vue de face, monter le long d'une coupe qui avance tourne dans le sens horaire.
+  const ame = bouts.map((b) => -rad2deg(b.ame)) as unknown as Angles;
+  // Vue de dessous, l'arrière est en bas : le même geste s'y lit à l'envers.
+  const semelles = bouts.map((b) => rad2deg(b.semelles)) as unknown as Angles;
+  // La face d'un plat est celle de ses « semelles », vue de dessus.
+  return p.shape === 'RECT' ? [semelles.map((a) => -a) as unknown as Angles, ame] : [ame, semelles];
+}
+
+interface Percage {
   readonly face: Face;
   readonly x: number;
   readonly y: number;
@@ -208,100 +225,64 @@ interface LignePercage {
 }
 
 /**
- * Un perçage, traduit dans le repère de sa FACE.
+ * Les perçages, chacun dans le repère de sa FACE, dans l'ordre où la machine
+ * avance le long de la barre.
  *
  * ⚠ Chaque face a sa propre origine, et c'est la source d'erreur principale du
- * format. Sur l'âme (face v), y se mesure depuis la fibre INFÉRIEURE du profil ;
- * sur une semelle (faces o et u), depuis le bord de semelle situé du même côté
- * que la face v. Notre modèle, lui, place tout depuis le CENTRE de gravité. Une
- * traduction qui oublierait le décalage percerait tous les trous d'âme une
- * demi-hauteur trop bas.
+ * format. Notre modèle place tout depuis le centre de gravité. Sur l'âme,
+ * l'ordonnée se mesure depuis le bas ; sur une semelle, depuis son bord arrière —
+ * la prendre du bord avant perçait une échantignolle 81 mm du mauvais côté.
  */
-function percage(h: Hole, p: Profile, origine: number): LignePercage | null {
-  const x = h.s - origine;
-  /*
-   * ⚠ L'ordonnée DSTV se mesure depuis le BORD de la face, pas depuis le centre
-   * de gravité. On ajoutait h/2 ou b/2 — juste pour un profil symétrique, faux
-   * pour une cornière dont le centre de gravité est à 28 mm du dos : le trou
-   * d'une échantignolle sortait à 102 mm sur une aile de 100, et ceux des
-   * cornières de treillis 22 mm à côté de leur place, sans sortir du profil —
-   * donc sans que rien ne le signale.
-   */
+function percages(m: Member, p: Profile): Percage[] {
   const c = sectionOutline(p, 8).outer;
   const yMin = Math.min(...c.map((q) => q.y));
+  const yMax = Math.max(...c.map((q) => q.y));
   const zMin = Math.min(...c.map((q) => q.z));
-  if (h.through === 'y') {
-    // Traversant la largeur : c'est un trou d'âme, face avant.
-    return { face: 'v', x, y: h.at.z - zMin, d: h.d };
-  }
-  // Traversant la hauteur : semelle supérieure ou inférieure selon le signe.
-  return { face: h.at.z >= 0 ? 'o' : 'u', x, y: h.at.y - yMin, d: h.d };
+  /*
+   * ⚠ ORIGINE DES ABSCISSES : la pointe de la pièce. Le modèle, lui, place les
+   * perçages depuis le POINT DE TRAVAIL. Sur une barre éboutée les deux diffèrent
+   * de plusieurs centimètres, et une barre percée depuis la mauvaise origine sort
+   * de la machine inutilisable — les trous ne tombent en face de rien.
+   */
+  const { s0 } = cutLengths(m);
+  const face = (h: Hole): Face => (h.through === 'y' || p.shape === 'RECT' ? 'v' : h.at.z >= 0 ? 'o' : 'u');
+  const y = (h: Hole): number =>
+    p.shape === 'RECT' ? h.at.y - yMin : h.through === 'y' ? h.at.z - zMin : yMax - h.at.y;
+  return m.holes
+    .map((h) => ({ face: face(h), x: h.s - s0, y: y(h), d: h.d }))
+    .sort((a, b) => 'vou'.indexOf(a.face) - 'vou'.indexOf(b.face) || a.x - b.x || a.y - b.y);
 }
 
 /**
- * Contour de l'âme quand la pièce est grugée, bloc AK.
+ * Bord où la machine tient la cote quand le laminé n'est pas à ses dimensions
+ * nominales : `u` le bas de la vue, `o` son haut, `s` l'axe.
  *
- * ⚠ Un grugeage n'est PAS un trou : c'est un enlèvement de matière en rive, et
- * le format ne le décrit que par la silhouette obtenue. Le décrire autrement — en
- * BO, ou pas du tout — ferait sortir de la machine une pièce non grugée, qui ne
- * s'emboîterait pas.
- *
- * Le contour est parcouru dans le sens direct, en partant de l'origine de la
- * pièce, et il se referme sur son point de départ.
+ * Celui d'où se trace la pièce à la main : la semelle basse d'une âme, l'axe
+ * d'une semelle, le talon d'une cornière et le dos d'un U.
  */
-function contoursGrugeage(
-  m: Member,
-  p: Profile,
-  longueur: number,
-  origine: number,
-): string[][] {
-  if (m.notches.length === 0) return [];
-
-  const haut = p.h;
-  // Mêmes abscisses que les perçages : ramenées à la face de coupe.
-  const a = (s: number): number => s - origine;
-  const points: { x: number; y: number }[] = [{ x: 0, y: 0 }];
-
-  // Fibre inférieure, de l'origine vers l'extrémité, entailles comprises.
-  for (const n of [...m.notches].filter((n) => n.side === 'inf').sort((x, y) => x.s0 - y.s0)) {
-    points.push(
-      { x: a(n.s0), y: 0 },
-      { x: a(n.s0), y: n.depth },
-      { x: a(n.s1), y: n.depth },
-      { x: a(n.s1), y: 0 },
-    );
-  }
-  points.push({ x: longueur, y: 0 }, { x: longueur, y: haut });
-
-  // Fibre supérieure, au retour.
-  for (const n of [...m.notches].filter((n) => n.side === 'sup').sort((x, y) => y.s0 - x.s0)) {
-    points.push(
-      { x: a(n.s1), y: haut },
-      { x: a(n.s1), y: haut - n.depth },
-      { x: a(n.s0), y: haut - n.depth },
-      { x: a(n.s0), y: haut },
-    );
-  }
-  points.push({ x: 0, y: haut }, { x: 0, y: 0 });
-
-  return [['AK', ...points.map((q) => `  v  ${f(q.x)}${sep}${f(q.y)}${sep}0.00`)]];
+function reference(p: Profile, face: Face): 'o' | 's' | 'u' {
+  if (face === 'v') return p.shape === 'RECT' ? 's' : 'u';
+  // Le talon et le dos sont DEVANT : en haut de la vue de dessous, en bas de la vue de dessus.
+  if (p.shape === 'L' || p.shape === 'U') return face === 'u' ? 'o' : 'u';
+  return 's';
 }
 
-/* ------------------------------------------------------------------ */
-
-function epaisseurAme(p: Profile): number {
-  if (p.shape === 'I' || p.shape === 'U') return p.tw;
-  if (p.shape === 'L' || p.shape === 'CHS' || p.shape === 'BOX' || p.shape === 'RECT') return p.t;
-  return p.h;
+/** Un contour : la face sur la première ligne seulement, chaque point tenu depuis son bord le plus proche. */
+function lignesDeContour(c: Contour): string[] {
+  return c.points.map((q, i) => ligne(i === 0 ? c.face : ' ', q.x, q.y > c.bord / 2 ? 'o' : 'u', q.y, 0));
 }
 
-function epaisseurSemelle(p: Profile): number {
-  if (p.shape === 'I' || p.shape === 'U') return p.tf;
-  return epaisseurAme(p);
-}
-
-function rayon(p: Profile): number {
-  return p.shape === 'I' || p.shape === 'U' ? p.r : 0;
+/**
+ * Les quatre lignes libres de l'en-tête, que l'opérateur lit à l'écran.
+ *
+ * ⚠ La fente d'un tube n'a de bloc dans aucun de ces fichiers : écrite ici, elle
+ * part au moins avec la pièce. En majuscules sans accent, seules lettres que
+ * toutes les commandes affichent.
+ */
+function textesLibres(m: Member): string[] {
+  const cote = (f: Fente): string => `${nombre(f.longueur, 0)} x ${nombre(f.largeur, 0)}`;
+  const textes = (m.fentes ?? []).map((f) => `FENTE A SCIER ${f.about === 'origine' ? 'A L ORIGINE' : 'A L EXTREMITE'} ${cote(f)}`);
+  return Array.from({ length: 4 }, (_, i) => textes[i] ?? '-');
 }
 
 /* ------------------------------------------------------------------ */
@@ -320,6 +301,21 @@ export interface LotDstv {
    * croit programmé et qui n'arrivera jamais à la machine.
    */
   readonly ecartes: readonly { readonly mark: string; readonly raison: string }[];
+  /** Repères dont la machine ne fera pas tout, avec ce qui reste à faire. */
+  readonly aFinir: readonly { readonly mark: string; readonly raison: string }[];
+}
+
+/** Pourquoi une forme n'a pas de fichier. */
+function motifDEcart(p: Profile): string {
+  switch (p.shape) {
+    case 'ROND':
+      return 'tige à couper et à fileter, hors de la ligne de perçage';
+    case 'Z':
+    case 'C':
+      return 'profil à froid, livré coupé et percé par son fabricant';
+    default:
+      return 'forme non descriptible en DSTV';
+  }
 }
 
 /** Le lot complet : un fichier NC1 par repère exportable. */
@@ -329,17 +325,18 @@ export function lotDstv(
 ): LotDstv {
   const fichiers: FichierDstv[] = [];
   const ecartes: { mark: string; raison: string }[] = [];
+  const aFinir: { mark: string; raison: string }[] = [];
 
   for (const e of elements) {
+    const { mark, profileId, fentes = [] } = e.membre;
     const contenu = elementToDstv(e, opts);
     if (contenu === null) {
-      ecartes.push({
-        mark: e.membre.mark,
-        raison: `profil ${getProfile(e.membre.profileId).id} : forme non descriptible en DSTV`,
-      });
+      const p = getProfile(profileId);
+      ecartes.push({ mark, raison: `${p.id} : ${motifDEcart(p)}` });
       continue;
     }
-    fichiers.push({ nom: `${e.membre.mark}.nc1`, contenu });
+    fichiers.push({ nom: `${mark}.nc1`, contenu });
+    if (fentes.length > 0) aFinir.push({ mark, raison: fentes.length > 1 ? 'fentes d’about à scier' : 'fente d’about à scier' });
   }
-  return { fichiers, ecartes };
+  return { fichiers, ecartes, aFinir };
 }

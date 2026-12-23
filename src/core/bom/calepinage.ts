@@ -1,8 +1,10 @@
 import { formeAFroid, getProfile } from '../catalog/index';
 import type { SteelGradeId } from '../catalog/types';
 import type { StructuralModel } from '../build/types';
-import { cutAngleDeg, cutLengths, type Member } from '../geometry/member';
+import { jarretCouche, seDecoupeDansSonProfil } from '../geometry/jarret';
+import { cutLengths } from '../geometry/member';
 import type { AtelierParams } from '../model/atelier';
+import { jarretsParRepere, longueurTeteBeche } from './jarrets';
 
 /**
  * CALEPINAGE DE DÉBIT — comment les coupes se rangent dans les barres du
@@ -26,10 +28,10 @@ import type { AtelierParams } from '../model/atelier';
 
 export interface Coupe {
   readonly mark: string;
-  /** Longueur à prélever : la fibre la plus longue (mm). */
+  /** Longueur à prélever, d'une pointe à l'autre (mm). */
   readonly longueur: number;
-  readonly angleDebut: number;
-  readonly angleFin: number;
+  /** Jarrets à découper dans cette longueur : deux tête-bêche, ou un seul. Absent pour une barre. */
+  readonly jarrets?: 1 | 2;
 }
 
 /**
@@ -99,11 +101,19 @@ export function seCommandeALongueur(profileId: string): boolean {
 export function calepiner(model: StructuralModel, a: AtelierParams): CalepinageProfil[] {
   // Une coupe par PIÈCE, regroupées par profil et nuance.
   const groupes = new Map<string, { profil: string; grade: SteelGradeId; coupes: Coupe[] }>();
-  for (const m of model.members) {
-    const cle = `${m.profileId}|${m.grade}`;
-    const g = groupes.get(cle) ?? { profil: m.profileId, grade: m.grade, coupes: [] };
-    g.coupes.push(coupeDe(m));
+  const prelever = (x: { readonly profileId: string; readonly grade: SteelGradeId }, coupe: Coupe): void => {
+    const cle = `${x.profileId}|${x.grade}`;
+    const g = groupes.get(cle) ?? { profil: x.profileId, grade: x.grade, coupes: [] };
+    g.coupes.push(coupe);
     groupes.set(cle, g);
+  };
+  for (const m of model.members) prelever(m, { mark: m.mark, longueur: cutLengths(m).horsTout });
+  // Les jarrets par deux, tête-bêche ; le dernier d'un nombre impair, seul.
+  for (const { jarret, nombre } of jarretsParRepere(model)) {
+    if (!seDecoupeDansSonProfil(jarret)) continue;
+    const paire = longueurTeteBeche(jarret, a.traitDeScie);
+    for (let i = 0; i < Math.floor(nombre / 2); i += 1) prelever(jarret, { mark: jarret.mark, longueur: paire, jarrets: 2 });
+    if (nombre % 2 === 1) prelever(jarret, { mark: jarret.mark, longueur: jarretCouche(jarret).longueur, jarrets: 1 });
   }
 
   const out: CalepinageProfil[] = [];
@@ -112,15 +122,6 @@ export function calepiner(model: StructuralModel, a: AtelierParams): CalepinageP
   }
   // Ordre de la commande : les plus lourds d'abord.
   return out.sort((x, y) => y.masseCommandee - x.masseCommandee);
-}
-
-function coupeDe(m: Member): Coupe {
-  return {
-    mark: m.mark,
-    longueur: cutLengths(m).max,
-    angleDebut: cutAngleDeg(m, 'start'),
-    angleFin: cutAngleDeg(m, 'end'),
-  };
 }
 
 /**
@@ -195,7 +196,7 @@ function aRecouper(courtes: readonly Coupe[], plusLongue: number, a: AtelierPara
 function grouper(barres: readonly Barre[]): (Barre & { nombre: number })[] {
   const parSignature = new Map<string, Barre & { nombre: number }>();
   for (const b of barres) {
-    const sig = `${b.barre}|${b.coupes.map((c) => `${c.mark}:${Math.round(c.longueur)}`).join(',')}`;
+    const sig = `${b.barre}|${b.coupes.map((c) => `${c.mark}:${Math.round(c.longueur)}:${c.jarrets ?? ''}`).join(',')}`;
     const deja = parSignature.get(sig);
     if (deja) deja.nombre += 1;
     else parSignature.set(sig, { ...b, nombre: 1 });

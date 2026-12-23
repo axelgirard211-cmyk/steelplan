@@ -1,4 +1,4 @@
-import type { Bout } from '../geometry/coupe';
+import type { Bout } from '../geometry/coupeDAbout';
 import { memberFrame, sectionPointAt, type Member } from '../geometry/member';
 import { add, distance, dot, scale, sub, type Vec3 } from '../math/vec3';
 import type { FreeMember, ProjectParams } from '../model/project';

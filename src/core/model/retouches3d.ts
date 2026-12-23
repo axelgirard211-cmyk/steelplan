@@ -1,5 +1,5 @@
 import type { SteelGradeId } from '../catalog/types';
-import type { CoupeDAbout } from '../geometry/coupe';
+import type { CoupeDAbout } from '../geometry/coupeDAbout';
 import type { Hole, Oblong } from '../geometry/holes';
 import { notch, type Notch } from '../geometry/notches';
 import type { Pt2 } from '../geometry/section';

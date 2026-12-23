@@ -10,9 +10,10 @@ interface Ecrite {
   readonly scene: DrawScene;
   readonly a: Pt;
   readonly b: Pt;
+  /** Une cote cumulée a un sens : elle recule devant son origine. */
   readonly v: number;
-  /** Une cote cumulée ne compte que ce qui se parcourt le long de la barre, et son sens. */
-  readonly cumulee?: true;
+  /** Elle ne compte que ce qui se parcourt le long de la barre, à quelque hauteur que soient ses points. */
+  readonly auLong?: true;
 }
 const { ecrites, muet } = vi.hoisted(() => ({ ecrites: [] as Ecrite[], muet: { n: 0 } }));
 
@@ -36,12 +37,12 @@ vi.mock('../barre/cotes', async (original) => {
     ...vrai,
     cotesCumulees: (...l: Parameters<typeof vrai.cotesCumulees>) => {
       const [scene, origine, points] = l;
-      for (const { s, vise } of points) ecrites.push({ scene, a: { x: origine.x, y: vise.y }, b: vise, v: s - origine.s, cumulee: true });
+      for (const { s, vise } of points) ecrites.push({ scene, a: { x: origine.x, y: vise.y }, b: vise, v: s - origine.s, auLong: true });
       return vrai.cotesCumulees(...l);
     },
     // Elle se trace au-dessus de la barre ; ce qu'elle cote est la barre.
     coteDeLongueur: (...l: Parameters<typeof vrai.coteDeLongueur>) => {
-      ecrites.push({ scene: l[0], a: l[1], b: l[2], v: l[4] });
+      ecrites.push({ scene: l[0], a: l[1], b: l[2], v: l[4], auLong: true });
       muet.n++;
       vrai.coteDeLongueur(...l);
       muet.n--;
@@ -90,7 +91,7 @@ describe.each(TEMPLATES.map((t) => [t.id, t] as const))('%s', (_, t) => {
       for (const c of cotes.filter((x) => ouElleFinit(x.scene) === sheet.scene)) {
         lues.push(c);
         const d = regle.chemin(c.a, c.b);
-        const [lue, dite] = c.cumulee ? [d.x, c.v] : [Math.hypot(d.x, d.y), Math.abs(c.v)];
+        const [lue, dite] = c.auLong ? [d.x, c.v] : [Math.hypot(d.x, d.y), Math.abs(c.v)];
         // La valeur écrite est arrondie au millimètre.
         if (Math.abs(lue - dite) > 0.501) fausses.push(`${sheet.id} : ${dite.toFixed(1)} écrit, ${lue.toFixed(1)} mesuré, de ${c.a.x.toFixed(1)},${c.a.y.toFixed(1)} à ${c.b.x.toFixed(1)},${c.b.y.toFixed(1)}`);
       }

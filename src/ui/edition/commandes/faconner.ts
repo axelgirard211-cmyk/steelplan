@@ -1,5 +1,5 @@
 import { getProfile } from '../../../core/catalog/index';
-import { sortant, type Bout } from '../../../core/geometry/coupe';
+import { sortant, type Bout } from '../../../core/geometry/coupeDAbout';
 import { memberFrame, type Member } from '../../../core/geometry/member';
 import type { NotchSide } from '../../../core/geometry/notches';
 import { add, distance, dot, normalize, scale, sub, type Vec3 } from '../../../core/math/vec3';

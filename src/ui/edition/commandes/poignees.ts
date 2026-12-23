@@ -1,4 +1,4 @@
-import type { Bout } from '../../../core/geometry/coupe';
+import type { Bout } from '../../../core/geometry/coupeDAbout';
 import { memberFrame } from '../../../core/geometry/member';
 import type { Pt2 } from '../../../core/geometry/section';
 import { add, distance, dot, normalize, scale, sub, type Vec3 } from '../../../core/math/vec3';

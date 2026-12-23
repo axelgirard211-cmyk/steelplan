@@ -128,7 +128,7 @@ export function colisage(
     profileId: e.membre.profileId,
     role: e.membre.role,
     quantite: e.quantite,
-    longueur: cutLengths(e.membre).max,
+    longueur: cutLengths(e.membre).horsTout,
     unitaire: e.masseUnitaire,
   }));
   const libres = new Map<string, ACharger>();

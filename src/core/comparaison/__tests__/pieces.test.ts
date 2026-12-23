@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { buildBom, type Bom } from '../../bom/index';
 import { buildProject } from '../../build/buildProject';
 import type { StructuralModel } from '../../build/types';
+import { memberFrame } from '../../geometry/member';
+import { dot, scale, sub, type Vec3 } from '../../math/vec3';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
 import { comparerPieces, type ComparaisonPieces, type PieceComparee } from '../pieces';
@@ -138,6 +140,18 @@ describe('ce qui change d’un indice à l’autre', () => {
     expect(tole.statut).toBe('modifiee');
     expect(tole.reprise).toBe('percer 1 trou de plus sur la pièce existante');
     expect(tole.aFabriquer).toBe(0);
+  });
+
+  it('une coupe de même angle, penchée de l’autre côté : la barre se refait, et ce n’est pas un grugeage', () => {
+    const symetrique = (n: Vec3, axe: Vec3): Vec3 => sub(scale(axe, 2 * dot(n, axe)), n);
+    const members = DEPART.model.members.map((m) =>
+      m.mark === 'TR1' ? { ...m, cutEnd: { ...m.cutEnd, normal: symetrique(m.cutEnd.normal, memberFrame(m).ax) } } : m,
+    );
+    const model = { ...DEPART.model, members };
+    const traverse = piece(comparerPieces(DEPART, { model, bom: buildBom(D, model) }), 'TR1');
+    expect(traverse.statut).toBe('modifiee');
+    expect(traverse.differences).toContain('coupe ou grugeage modifié');
+    expect(traverse.reprise).toBe('');
   });
 
   it('les masses avant et après sont celles des deux nomenclatures', () => {

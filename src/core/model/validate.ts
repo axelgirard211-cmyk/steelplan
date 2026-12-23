@@ -4,7 +4,7 @@ import { rad2deg } from '../math/tolerance';
 import { minEdgeDistance, minGauge, minPitch, positionsDesAncrages, tigeDAncrage, type EndPlateParams } from './connections';
 import { grilleDePlatine, semellesDerrierePlatine } from '../geometry/holes';
 import { defautsDesTravees, dilatation } from './bracing';
-import { leftSlopeRad, rafterLength, ridgeHeight, ridgeY, rightSlopeRad } from './grid';
+import { leftSlopeRad, ridgeHeight, ridgeY, rightSlopeRad } from './grid';
 import { ETATS_MAX } from './etats';
 import { barresEstimees, PLAFONDS } from './plafonds';
 import type { ProjectParams } from './project';
@@ -14,6 +14,7 @@ import { verifierEnveloppe } from './validationEnveloppe';
 import { verifierFacades } from './validationFacades';
 import { verifierGenou } from './validationGenou';
 import { verifierRetouches3d } from './validationRetouches';
+import { verifierJarrets } from './validationJarrets';
 
 export type IssueLevel = 'erreur' | 'avertissement';
 
@@ -168,16 +169,7 @@ export function validateProject(p: ProjectParams): Issue[] {
       profil('frame.gableColumnProfile', f.gableColumnProfile);
       profil('frame.gableRafterProfile', f.gableRafterProfile);
     }
-    const rafter = findProfile(f.rafterProfile);
-    if (f.haunch.enabled) {
-      const lmax = rafterLength(g, 'gauche');
-      if (trameValide && f.haunch.length >= lmax) {
-        err('frame.haunch.length', `Le jarret (${f.haunch.length} mm) dépasse la longueur du rampant (${lmax.toFixed(0)} mm).`);
-      }
-      if (rafter && f.haunch.depth <= rafter.h) {
-        err('frame.haunch.depth', `La hauteur au droit du jarret (${f.haunch.depth} mm) doit dépasser celle de la traverse (${rafter.h} mm).`);
-      }
-    }
+    verifierJarrets(p, trameValide, err, warn);
   }
 
   if (p.truss.enabled) {

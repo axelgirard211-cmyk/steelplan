@@ -1,7 +1,8 @@
 import { getProfile } from '../catalog/index';
 import { groupByMark } from '../build/marks';
-import { LIBELLE_TOLE, type Haunch, type Plate, type StructuralModel } from '../build/types';
+import { LIBELLE_TOLE, type Plate, type StructuralModel } from '../build/types';
 import { haunchMassKg, haunchPaintM2, platePaintM2 } from '../build/buildProject';
+import { anglesDuJarret, jarretCouche } from '../geometry/jarret';
 import {
   cutAngleDeg,
   cutLengths,
@@ -10,7 +11,9 @@ import {
   type Member,
 } from '../geometry/member';
 import { aLEndroit } from '../geometry/retournements';
+import { roundTenth } from '../math/tolerance';
 import type { SteelGradeId } from '../catalog/types';
+import { jarretsParRepere } from './jarrets';
 
 /**
  * LISTE DE DÉBIT.
@@ -28,10 +31,9 @@ export interface DebitLine {
   readonly designation: string;
   readonly profileId: string;
   readonly grade: SteelGradeId;
-  /** Longueur de débit à l'axe (mm). */
+  /** Longueur hors tout, d'une pointe à l'autre (mm) : ce que donne le mètre, et ce qu'on sort du stock. */
   readonly length: number;
-  /** Fibre la plus longue (mm) : c'est elle qui définit la barre à commander. */
-  readonly lengthMax: number;
+  /** Angle de chaque coupe avec l'axe de la pièce, comme sur son plan : 90° d'équerre. */
   readonly angleStart: number;
   readonly angleEnd: number;
   readonly holes: number;
@@ -42,6 +44,8 @@ export interface DebitLine {
   readonly paintM2: number;
 }
 
+const surLaScie = (m: Member, bout: 'start' | 'end'): number => roundTenth(90 - cutAngleDeg(m, bout));
+
 /** Liste de débit des barres et des jarrets, dans l'ordre des repères. */
 export function debitList(model: StructuralModel): DebitLine[] {
   const out: DebitLine[] = [];
@@ -49,7 +53,6 @@ export function debitList(model: StructuralModel): DebitLine[] {
   for (const [mark, pieces] of groupByMark(model.members)) {
     // Vue comme sur son plan : « origine » y désigne le même about.
     const m = aLEndroit(pieces[0] as Member);
-    const l = cutLengths(m);
     const profil = getProfile(m.profileId);
     /*
      * ⚠ Masse de la pièce FINIE, grugeages déduits — et non masse de la barre
@@ -57,9 +60,7 @@ export function debitList(model: StructuralModel): DebitLine[] {
      * total intitulé « masse à livrer » : le logiciel annonçait alors 29 776 kg
      * en synthèse et 29 771 kg au colisage, deux chiffres sous le même nom.
      *
-     * Ce qu'on livre, lève et pèse au pont bascule, c'est la pièce grugée. La
-     * barre à COMMANDER, elle, est décrite par `lengthMax` : c'est la fibre la
-     * plus longue qui fixe la longueur à sortir du stock, pas la masse.
+     * Ce qu'on livre, lève et pèse au pont bascule, c'est la pièce grugée.
      */
     const massUnit = memberMassKg(m);
     out.push({
@@ -67,10 +68,9 @@ export function debitList(model: StructuralModel): DebitLine[] {
       designation: libelleRole(m),
       profileId: profil.id,
       grade: m.grade,
-      length: l.axis,
-      lengthMax: l.max,
-      angleStart: cutAngleDeg(m, 'start'),
-      angleEnd: cutAngleDeg(m, 'end'),
+      length: cutLengths(m).horsTout,
+      angleStart: surLaScie(m, 'start'),
+      angleEnd: surLaScie(m, 'end'),
       holes: m.holes.length,
       notches: m.notches.length,
       quantity: pieces.length,
@@ -80,31 +80,27 @@ export function debitList(model: StructuralModel): DebitLine[] {
     });
   }
 
-  // Jarrets : ce ne sont pas des barres prismatiques, leur longueur est celle du
-  // tronçon découpé.
-  const parRepere = new Map<string, Haunch[]>();
-  for (const h of model.haunches) {
-    parRepere.set(h.mark, [...(parRepere.get(h.mark) ?? []), h]);
-  }
-  for (const [mark, jarrets] of parRepere) {
-    const h = jarrets[0] as Haunch;
-    const l = Math.hypot(h.tip.x - h.root.x, h.tip.y - h.root.y, h.tip.z - h.root.z);
+  // Jarrets : ce ne sont pas des barres prismatiques, leur longueur est celle
+  // qu'ils prennent dans le profil d'où on les découpe.
+  for (const { jarret: h, nombre } of jarretsParRepere(model)) {
     const massUnit = haunchMassKg(h);
+    const couche = jarretCouche(h);
+    const { racine, pointe } = anglesDuJarret(couche);
     out.push({
-      mark,
+      mark: h.mark,
       designation: 'Jarret',
       profileId: getProfile(h.profileId).id,
       grade: h.grade,
-      length: l,
-      lengthMax: Math.hypot(l, h.rootDepth),
-      angleStart: 0,
-      angleEnd: 0,
+      length: couche.longueur,
+      // Avec sa semelle, comme sur son plan ; l'angle aigu, comme pour une barre.
+      angleStart: roundTenth(Math.min(racine, 180 - racine)),
+      angleEnd: roundTenth(pointe),
       holes: 0,
       notches: 0,
-      quantity: jarrets.length,
+      quantity: nombre,
       massUnit,
-      massTotal: massUnit * jarrets.length,
-      paintM2: haunchPaintM2(h) * jarrets.length,
+      massTotal: massUnit * nombre,
+      paintM2: haunchPaintM2(h) * nombre,
     });
   }
 

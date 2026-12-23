@@ -1,10 +1,10 @@
 import { getProfile } from '../../catalog/index';
 import { tauxDeChute, type CalepinageProfil, type Coupe, type Schema } from '../../bom/calepinage';
-import { decimal, enMetres } from '../../math/nombre';
+import { decimal, enMetres, milliers } from '../../math/nombre';
 import { roundMm } from '../../math/tolerance';
 import { fenetreDe, type CartoucheData } from '../layout';
 import { largeurTexte } from '../metriques';
-import { pt, type DrawScene } from '../scene';
+import { pt, type DrawScene, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
 import { Curseur, planchesDe } from './curseur';
 
@@ -15,6 +15,9 @@ import { Curseur, planchesDe } from './curseur';
  * décrit : les coupes bout à bout, à l'échelle de la barre, avec leur repère et
  * leur longueur, puis la chute hachurée. Le scieur lit « schéma 2 × 6 » et sort
  * six barres qu'il coupe toutes de la même façon : il ne recompose rien.
+ *
+ * Deux jarrets sortent tête-bêche d'une même longueur, séparés par une coupe biaise :
+ * leur plan de pièce dit comment la tracer.
  */
 
 const TEXTE = 2.0;
@@ -22,6 +25,8 @@ const TEXTE = 2.0;
 const TEXTE_AU_DESSUS = 1.8;
 const HAUTEUR_BARRE = 6;
 const PAS_SCHEMA = 13;
+/** Ce qu'une étiquette laisse voir au moins d'une coupe biaise, ses deux côtés réunis. */
+const BIAIS_LISIBLE = 10;
 const ENTETE_PROFIL = 9;
 
 export interface OptionsCalepinage {
@@ -53,7 +58,7 @@ export function sheetsCalepinage(calepinage: readonly CalepinageProfil[], opts: 
       // Les coupes qu'aucune barre ne contient, et les profils livrés à longueur.
       const parLongueur = new Map<string, number>();
       for (const x of c.aLongueur) {
-        const cle = `${x.mark} × ${roundMm(x.longueur)} mm`;
+        const cle = `${x.jarrets === 2 ? `(${nomDe(x)})` : x.mark} × ${roundMm(x.longueur)} mm`;
         parLongueur.set(cle, (parLongueur.get(cle) ?? 0) + 1);
       }
       const liste = [...parLongueur.entries()].map(([cle, nb]) => `${nb} × ${cle}`).join(' ; ');
@@ -72,7 +77,7 @@ function enteteProfil(k: Curseur, c: CalepinageProfil, suite: string): void {
   const taux = decimal(tauxDeChute(c) * 100, 1);
   const barres = c.barres > 0 ? `${c.barres} barre${c.barres > 1 ? 's' : ''}` : 'à longueur';
   k.s.texte(pt(f.min.x, k.y), `${getProfile(c.profil).id} — ${c.grade}${suite}`, { hauteur: 3, gras: true });
-  k.s.texte(pt(f.max.x, k.y), `${barres} — ${roundMm(c.masseCommandee)} kg commandés — chute ${taux} %`, {
+  k.s.texte(pt(f.max.x, k.y), `${barres} — ${milliers(c.masseCommandee)} kg commandés — chute ${taux} %`, {
     hauteur: 2.4,
     ancrage: 'droite',
   });
@@ -80,12 +85,15 @@ function enteteProfil(k: Curseur, c: CalepinageProfil, suite: string): void {
   k.y -= ENTETE_PROFIL;
 }
 
+/** Ce qu'on tire d'une longueur : une pièce, ou deux jarrets tête-bêche. */
+const nomDe = (c: Coupe): string => (c.jarrets === 2 ? `2 ${c.mark} tête-bêche` : c.mark);
+
 /** Coupes identiques qui se suivent dans la barre. */
 function suitesDe(coupes: readonly Coupe[]): { coupe: Coupe; nombre: number }[] {
   const out: { coupe: Coupe; nombre: number }[] = [];
   for (const c of coupes) {
     const d = out.at(-1);
-    if (d && d.coupe.mark === c.mark && roundMm(d.coupe.longueur) === roundMm(c.longueur)) d.nombre += 1;
+    if (d && nomDe(d.coupe) === nomDe(c) && roundMm(d.coupe.longueur) === roundMm(c.longueur)) d.nombre += 1;
     else out.push({ coupe: c, nombre: 1 });
   }
   return out;
@@ -105,11 +113,14 @@ function dessinerSchema(s: DrawScene, sch: Schema, x0: number, y: number, largeu
   let finDEtiquette = x0;
   for (const { coupe, nombre } of suitesDe(sch.coupes)) {
     const l = coupe.longueur * k;
-    const libelle = `${coupe.mark} · ${roundMm(coupe.longueur)}`;
-    const dedans = l > largeurTexte(libelle, TEXTE) + 2;
+    const libelle = `${nomDe(coupe)} · ${roundMm(coupe.longueur)}`;
+    const large = largeurTexte(libelle, TEXTE) + 2;
+    // Deux jarrets : la coupe biaise doit encore se voir de part et d'autre du nom.
+    const dedans = l > large + (coupe.jarrets === 2 ? BIAIS_LISIBLE : 0);
     for (let i = 1; i <= nombre; i += 1) {
       s.ligne(pt(x + i * l, yb), pt(x + i * l, y), 'contour');
       if (dedans) s.texte(pt(x + (i - 0.5) * l, yb + 1.6), libelle, { hauteur: TEXTE, ancrage: 'centre' });
+      if (coupe.jarrets === 2) couperEnBiais(s, x + (i - 1) * l, y, l, dedans ? large : 0);
     }
     /*
      * ⚠ Trop étroites pour porter leur étiquette, les pièces d'une suite en
@@ -133,4 +144,15 @@ function dessinerSchema(s: DrawScene, sch: Schema, x0: number, y: number, largeu
   }
   // En long seulement : sa hauteur n'est à aucune échelle.
   s.vue(debut, { echelle: 1 / k });
+}
+
+/** La coupe qui sépare deux jarrets, d'une semelle à l'autre ; elle s'interrompt sur l'étiquette. */
+function couperEnBiais(s: DrawScene, x: number, y: number, l: number, etiquette: number): void {
+  const sur = (dx: number): Pt => pt(x + dx, y - (HAUTEUR_BARRE * dx) / l);
+  if (etiquette === 0) {
+    s.ligne(sur(0), sur(l), 'contour-fin');
+    return;
+  }
+  s.ligne(sur(0), sur((l - etiquette) / 2), 'contour-fin');
+  s.ligne(sur((l + etiquette) / 2), sur(l), 'contour-fin');
 }

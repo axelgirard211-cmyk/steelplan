@@ -42,7 +42,7 @@ const CHASSE = 0.55;
 const TOLERANCE = 1.2;
 
 /** Un libellé de cote : nombre seul, cote répétée, angle, cote préfixée. */
-const EST_UNE_COTE = /^(mini |maxi )?[\d\s×.,°=-]+$/u;
+const EST_UNE_COTE = /^[\d\s×.,°=-]+$/u;
 
 interface Boite {
   readonly texte: string;

@@ -1,5 +1,5 @@
 import { memberFrame, type Member } from '../../../core/geometry/member';
-import type { Bout } from '../../../core/geometry/coupe';
+import type { Bout } from '../../../core/geometry/coupeDAbout';
 import { add, cross, distance, dot, EX, EY, EZ, normalize, scale, sub, v3, ZERO, type Vec3 } from '../../../core/math/vec3';
 import { buildingLength } from '../../../core/model/grid';
 import { plateFrame } from '../../../core/build/connections/geom';

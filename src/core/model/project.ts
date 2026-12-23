@@ -2,7 +2,7 @@ import type { AtelierParams } from './atelier';
 import type { SteelGradeId } from '../catalog/types';
 import type { Vec3 } from '../math/vec3';
 import type { RetouchesDePlanche } from '../drawing/retouches';
-import type { CoupeDAbout } from '../geometry/coupe';
+import type { CoupeDAbout } from '../geometry/coupeDAbout';
 import type { MemberRole } from '../geometry/member';
 import type { BracingParams } from './bracing';
 import type { ConnectionParams } from './connections';

@@ -1,4 +1,4 @@
-import { sortant, type Bout } from '../geometry/coupe';
+import { sortant, type Bout } from '../geometry/coupeDAbout';
 import { memberFrame, type Member } from '../geometry/member';
 import { distance, scale, type Vec3 } from '../math/vec3';
 import type { ProjectParams } from '../model/project';

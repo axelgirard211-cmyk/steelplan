@@ -1,5 +1,5 @@
 import { getProfile } from '../catalog/index';
-import { coupeAuxAngles, coupePossible, sortant, type Bout, type CoupeDAbout } from '../geometry/coupe';
+import { coupeAuxAngles, coupePossible, sortant, type Bout, type CoupeDAbout } from '../geometry/coupeDAbout';
 import { fibreAbscissa, memberFrame, type Member, type MemberFrame } from '../geometry/member';
 import { sectionOutline } from '../geometry/section';
 import { add, cross, dot, length, normalize, scale, sub, v3, type Vec3 } from '../math/vec3';

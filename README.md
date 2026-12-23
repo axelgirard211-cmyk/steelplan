@@ -82,8 +82,8 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 - **Couverture et bardage** : une planche de calepinage par versant et par façade, vue de l'extérieur, avec les ouvertures, les appuis cotés et le repère de chaque élément, puis le bordereau de commande (éléments par longueur, façonnés, fixations, fermetures).
 - **Atelier**, dans l'ordre de fabrication :
   1. commande matière ;
-  2. calepinage de débit ;
-  3. plan de pièce (débit et perçage) pour chaque repère ;
+  2. calepinage de débit, où deux jarrets sortent tête-bêche d'une même longueur de profil ;
+  3. plan de pièce (débit et perçage) pour chaque repère, et plan de découpe de chaque jarret ;
   4. imbrication des tôles, chaque pièce à sa forme et sous son repère, puis tôles à plat avec tous leurs sommets et leurs trous cotés ;
   5. plans d'assemblage, avec symboles de soudure et cordons donnés pièce par pièce ;
   6. gammes de fabrication ;
@@ -121,7 +121,7 @@ Sur les **planches**, 45 commandes : lignes, contours, polygones, cercles, arcs,
 ### Nomenclatures, chiffrage et devis
 
 - **Listes** :
-  - débit par repère : longueurs à l'axe et maxi, angles de coupe, perçages, masses, surface à peindre ;
+  - débit par repère : longueur d'une pointe à l'autre, angles de coupe comptés depuis le profil (90° pour une coupe d'équerre), perçages, masses, surface à peindre ;
   - tôles ;
   - boulonnerie, avec une longueur calculée d'après le serrage réel ;
   - soudures ;
@@ -158,7 +158,7 @@ Sur les **planches**, 45 commandes : lignes, contours, polygones, cercles, arcs,
 | PDF vectoriel | export | Dossier complet, dossier d'un poste ou planche seule, en mm à l'échelle 1 ; devis client en A4 |
 | DXF R12 | export | Une planche par fichier |
 | DXF de découpe (ZIP) | export | Un fichier par repère de tôle (calques DECOUPE / PERCAGE / MARQUAGE), pour l'oxycoupage ou le plasma |
-| DSTV NC1 (ZIP) | export | Un fichier `.nc1` par repère de débit, pour les perceuses-scies à commande numérique |
+| DSTV NC1 (ZIP) | export | Un fichier `.nc1` par repère de débit, pour les perceuses-scies à commande numérique : longueur d'une pointe à l'autre, trous face par face, angles de coupe signés, silhouette de chaque face grugée |
 | IFC4 | export | Maquette BIM (barres, tôles, boulons, assemblages), avec des identifiants stables d'un indice à l'autre |
 | CSV | export | Nomenclatures et chiffrage |
 
@@ -360,12 +360,13 @@ SteelPlan est un outil de **pré-dimensionnement indicatif**. Chaque planche por
 - Aucun joint de dilatation n'est modélisé : un simple avertissement apparaît au-delà de 100 m.
 - Le générateur ne gruge aucune pièce : un grugeage se fait à la main, avec la commande Gruger.
 - Pas de contrainte entre deux pièces retouchées, ni d'ouverture de fichiers DWG ou DXF.
+- Un jarret plus haut que le profil où il se découpe est signalé, avec la hauteur à ne pas dépasser : il est alors à reconstituer en tôle, et SteelPlan n'en donne ni les tôles ni la commande.
 - Ouvertures : la menuiserie n'est pas traitée, ni les percements de toiture. Le poids d'un portail n'est pas compté. Ne sont pas vérifiés le plat qui tient la tête d'un montant ni les boulons d'about des lisses.
 - Couverture et bardage : le catalogue est générique. La portée admissible d'un élément entre deux appuis, la densité de fixation sous vent et les ponts thermiques dépendent du fabricant et ne sont pas vérifiés. Les coupes de noue, de lanterneau et de raccord entre deux bâtiments ne sont pas traitées.
 
 **Fichiers et chiffrage**
 
-- DSTV : aucun fichier n'a encore été lu par une machine réelle. Faites percer et mesurer une pièce avant toute série. Sont exportés les profils I, U, L, CHS, caissons et plats (ces derniers sous le code M, à valider) ; les ronds et les Z et C formés à froid sont écartés et nommés.
+- DSTV : aucun fichier n'a encore été lu par une machine réelle. Les tests relisent chaque fichier avec un lecteur écrit d'après la norme, rebâtissent la pièce et la superposent à celle du modèle, ce qui ne remplace pas un essai : faites percer et mesurer une pièce avant toute série. Sont exportés les profils I, U, L, les tubes et les plats ; les ronds, les Z et C formés à froid et les jarrets sont écartés et nommés. La fente d'about d'un tube n'est pas décrite par le format : elle est rappelée dans l'en-tête et reste à scier.
 - IFC : les barres sont exportées sans leurs perçages par défaut, car certains lecteurs soustraient mal les trous. La maquette n'a qu'un seul niveau.
 - DXF R12 : la cotation n'est pas associative ; les cotes et les hachures sont exportées en traits.
 - Variantes et indices : un projet en garde quarante au plus. L'écart de prix entre deux variantes vaut ce que vaut la grille de prix ; les massifs n'y sont pas chiffrés, alors que des pieds encastrés les alourdissent. « Ce qui change » compare les fichiers, pas ce que l'atelier a réellement débité.

@@ -1,5 +1,5 @@
 import { getProfile } from '../catalog/index';
-import { coupeDroite, lireCoupe, type Bout, type CoupeDAbout } from '../geometry/coupe';
+import { coupeDroite, lireCoupe, type Bout, type CoupeDAbout } from '../geometry/coupeDAbout';
 import type { Hole } from '../geometry/holes';
 import { memberFrame, type Member } from '../geometry/member';
 import { add, cross, distance, dot, length, normalize, scale, sub, type Vec3 } from '../math/vec3';

@@ -5,6 +5,7 @@ import type { Haunch, Plate, StructuralModel } from '../../../core/build/types';
 import { changerTout } from '../../../core/edition3d/ensemble';
 import type { Proprietes } from '../../../core/edition3d/proprietes';
 import { dimensionsDe, redimensionner } from '../../../core/edition3d/regler';
+import { seDecoupeDansSonProfil } from '../../../core/geometry/jarret';
 import type { Weld, WeldType } from '../../../core/geometry/weld';
 import { distance } from '../../../core/math/vec3';
 import { estAjoutee } from '../../../core/model/retouches3d';
@@ -101,6 +102,7 @@ export function FicheDesJarrets({ session, l }: Props<Haunch>): JSX.Element {
         </Ligne>
         <Ligne nom="Masse">{kg(l.reduce((s, h) => s + haunchMassKg(h), 0))} kg</Ligne>
       </dl>
+      {!l.every(seDecoupeDansSonProfil) && <p className="note">Trop haut pour sortir de ce profil : à reconstituer en tôle. SteelPlan ne le calepine pas et ne le commande pas.</p>}
       {seul && <VoirEn2d debit={seul.mark} assemblage="" />}
     </>
   );

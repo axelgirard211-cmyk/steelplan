@@ -33,7 +33,7 @@ const ENTREES: readonly Entree[] = [
   { cle: 'Pieds de poteaux', texte: 'Articulé : platine à 2 tiges, aucun moment transmis à la fondation. Encastré : 4 tiges ou plus, moment repris par la fondation, portique plus raide.' },
   { cle: 'Jarret de genou', texte: 'Renfort soudé sous la traverse, près du poteau, là où le moment est le plus fort : il allège la traverse sur le reste du rampant.' },
   { cle: 'Jarret de genou — longueur', texte: 'Longueur du jarret le long de la traverse, depuis le poteau ; de l’ordre de 10 % de la portée.' },
-  { cle: 'Jarret de genou — hauteur au genou', texte: 'Hauteur totale, traverse et jarret, au droit du poteau. Elle doit dépasser celle de la traverse seule.' },
+  { cle: 'Jarret de genou — hauteur au genou', texte: 'Hauteur totale, traverse et jarret, au droit du poteau. Elle doit dépasser celle de la traverse seule et rester sous le double environ : le jarret se découpe dans le même profil.' },
   { cle: 'Jarret de faîtage', texte: 'Renfort sous l’assemblage des deux traverses au faîtage : plus de hauteur de platine, donc plus de rangées de boulons.' },
   { cle: 'Portique de pignon distinct', texte: 'Profils propres aux portiques de rive : ne portant qu’une demi-travée, ils peuvent être plus légers que les portiques courants.' },
   // Ossature secondaire

@@ -1,4 +1,4 @@
-import { BOUTS, lireCoupe, type Bout, type CoupeDAbout } from '../geometry/coupe';
+import { BOUTS, lireCoupe, type Bout, type CoupeDAbout } from '../geometry/coupeDAbout';
 import { memberFrame, type Member, type MemberRole } from '../geometry/member';
 import { add, cross, defaultUp, dot, EX, EY, EZ, length, normalize, scale, sub, v3, type Vec3 } from '../math/vec3';
 import type { FreeMember, ProjectParams } from '../model/project';

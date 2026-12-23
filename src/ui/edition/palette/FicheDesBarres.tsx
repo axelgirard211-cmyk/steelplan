@@ -6,7 +6,7 @@ import { changerTout } from '../../../core/edition3d/ensemble';
 import { degruger } from '../../../core/edition3d/gruger';
 import type { Proprietes } from '../../../core/edition3d/proprietes';
 import { longueurVisible, mettreALongueur, orienter, placerLAbout } from '../../../core/edition3d/regler';
-import { anglesDeCoupe, BOUTS, lireCoupe, type Bout } from '../../../core/geometry/coupe';
+import { anglesDeCoupe, BOUTS, lireCoupe, type Bout } from '../../../core/geometry/coupeDAbout';
 import { cutLengths, memberMassKg, memberPaintM2, type Member, type MemberRole } from '../../../core/geometry/member';
 import type { Vec3 } from '../../../core/math/vec3';
 import { estAjoutee, tientAUneAjoutee } from '../../../core/model/retouches3d';
@@ -77,7 +77,7 @@ export function FicheDesBarres({ session, m, l, suivi }: Props): JSX.Element {
       <Rubrique titre="Place">
         {seule && <Abouts session={session} b={seule} />}
         <dl className="paires">
-          <Ligne nom="Longueur">
+          <Ligne nom="Longueur à l’axe">
             <ChampNombre
               valeur={coteCommune(l.map(longueurVisible))}
               pas={10}
@@ -105,7 +105,7 @@ export function FicheDesBarres({ session, m, l, suivi }: Props): JSX.Element {
 
       <Rubrique titre="Débit">
         <dl className="paires">
-          <Ligne nom={seule ? 'Longueur à scier' : 'Longueur totale à scier'}>{mm(l.reduce((s, b) => s + cutLengths(b).max, 0))} mm</Ligne>
+          <Ligne nom={seule ? 'Longueur hors tout' : 'Longueurs hors tout, ensemble'}>{mm(l.reduce((s, b) => s + cutLengths(b).horsTout, 0))} mm</Ligne>
           <Ligne nom="Masse">{kg(l.reduce((s, b) => s + memberMassKg(b), 0))} kg</Ligne>
           <Ligne nom="Surface à peindre">{num(l.reduce((s, b) => s + memberPaintM2(b), 0), 1)} m²</Ligne>
         </dl>

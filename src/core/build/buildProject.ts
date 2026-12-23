@@ -1,4 +1,4 @@
-import { poserCoupe } from '../geometry/coupe';
+import { poserCoupe } from '../geometry/coupeDAbout';
 import {
   cutLengths,
   memberFrame,

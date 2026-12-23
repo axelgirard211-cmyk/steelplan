@@ -39,7 +39,7 @@ export function lignesDuNoeud(p: ProjectParams, n: PiecesDuNoeud): string[][] {
   };
   const lignes: string[][] = [];
   for (const { x: m, n: nb } of compte(n.barres, (b) => b.mark).values()) {
-    lignes.push([m.mark, `${LIBELLE_ROLE[m.role] ?? m.role} ${getProfile(m.profileId).id}`, `L = ${roundMm(cutLengths(m).axis)} — ${m.grade}`, `${nb}`]);
+    lignes.push([m.mark, `${LIBELLE_ROLE[m.role] ?? m.role} ${getProfile(m.profileId).id}`, `L = ${roundMm(cutLengths(m).horsTout)} — ${m.grade}`, `${nb}`]);
   }
   for (const { x: j, n: nb } of compte(n.jarrets, (h) => h.mark).values()) {
     const k = contourJarret(j);

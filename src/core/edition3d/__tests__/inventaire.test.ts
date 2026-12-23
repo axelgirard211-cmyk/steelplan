@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildProject } from '../../build/buildProject';
 import type { StructuralModel } from '../../build/types';
-import { anglesDeCoupe, lireCoupe } from '../../geometry/coupe';
+import { anglesDeCoupe, lireCoupe } from '../../geometry/coupeDAbout';
 import { v3 } from '../../math/vec3';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';

@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import type { Plate, StructuralModel } from '../../../core/build/types';
-import { plateFrame } from '../../../core/build/connections/geom';
 import { trousEnFace } from '../../../core/edition3d/ensemble';
+import { implantation } from '../../../core/edition3d/implantation';
 import { reprendreTrous, trousDe, type Reprise, type TrouSitue } from '../../../core/edition3d/percer';
-import { memberFrame, type Member } from '../../../core/geometry/member';
+import type { Member } from '../../../core/geometry/member';
 import { scale, type Vec3 } from '../../../core/math/vec3';
 import { vueDuProjet } from '../seance';
 import type { Session } from '../session';
@@ -11,15 +11,6 @@ import { Cote, Rubrique } from '../../dao/Champs';
 
 /** Au-delà, la liste se replie : une traverse porte cinquante trous, et l'on en cherche un. */
 const VISIBLES = 8;
-
-/** Les deux cotes d'un trou sur sa pièce, et la direction que suit chacune. */
-interface Implantation {
-  readonly h: TrouSitue;
-  readonly a: number;
-  readonly b: number;
-  readonly versA: Vec3;
-  readonly versB: Vec3;
-}
 
 /**
  * LES TROUS D'UNE PIÈCE, cotés comme sur son plan de débit : on les déplace, on les
@@ -32,7 +23,7 @@ export function Trous({ session, m, x }: { session: Session; m: StructuralModel;
   if (trous.length === 0) return null;
 
   const [titreA, titreB] = 'outline' in x ? ['à gauche', 'en bas'] : ['du départ', 'de l’axe'];
-  const l = trous.map((h, k) => implanter(x, h, k)).sort((p, q) => p.a - q.a || p.b - q.b);
+  const l = trous.map((h, k) => ({ h, ...implantation(x, k) })).sort((p, q) => p.a - q.a || p.b - q.b);
   const reprendre = (libelle: string, h: TrouSitue, quoi: Reprise): void =>
     void session.executer(libelle, (p, n) => reprendreTrous(p, n, enFace ? trousEnFace(p, n, h) : [h], quoi));
   const deplacer = (h: TrouSitue, vers: Vec3, pas: number): void => reprendre('Déplacer un trou', h, { pas: scale(vers, pas) });
@@ -80,17 +71,4 @@ export function Trous({ session, m, x }: { session: Session; m: StructuralModel;
       </label>
     </Rubrique>
   );
-}
-
-function implanter(x: Member | Plate, h: TrouSitue, k: number): Implantation {
-  if ('outline' in x) {
-    const { u, v } = plateFrame(x);
-    const at = x.holes[k]?.at ?? { y: 0, z: 0 };
-    const bord = (c: 'y' | 'z'): number => Math.min(...x.outline.map((q) => q[c]));
-    return { h, a: at.y - bord('y'), b: at.z - bord('z'), versA: u, versB: v };
-  }
-  const f = memberFrame(x);
-  const t = x.holes[k];
-  if (!t) return { h, a: 0, b: 0, versA: f.ax, versB: f.ay };
-  return t.through === 'z' ? { h, a: t.s, b: t.at.y, versA: f.ax, versB: f.ay } : { h, a: t.s, b: t.at.z, versA: f.ax, versB: f.az };
 }

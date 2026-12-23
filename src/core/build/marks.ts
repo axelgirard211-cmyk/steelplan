@@ -167,9 +167,9 @@ export function assignAssemblyMarks(
   }));
 }
 
-/** A, B… Z, puis AA, AB : retouchées à la main, les variantes d'un repère peuvent dépasser vingt-six. */
-function lettre(n: number): string {
-  return n < 26 ? String.fromCharCode(65 + n) : lettre(Math.floor(n / 26) - 1) + lettre(n % 26);
+/** A, B… Z, puis AA, AB… : comme les colonnes d'un tableur. */
+function lettre(rang: number): string {
+  return `${rang < 26 ? '' : lettre(Math.floor(rang / 26) - 1)}${String.fromCharCode(65 + (rang % 26))}`;
 }
 
 /** Regroupe les barres par repère, dans l'ordre d'apparition des repères. */

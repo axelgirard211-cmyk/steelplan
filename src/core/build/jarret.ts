@@ -1,53 +1,10 @@
 import { getProfile } from '../catalog/index';
-import { add, cross, dot, length, normalize, scale, sub, type Vec3 } from '../math/vec3';
+import { contourJarret, longueurSemelleJarret } from '../geometry/jarret';
+import { cross, length, sub } from '../math/vec3';
 import { RHO_ACIER } from '../math/tolerance';
 import type { Haunch } from './types';
 
-/**
- * CONTOUR D'UN JARRET — l'unique définition de sa forme.
- *
- * ⚠ Elle était écrite quatre fois, et quatre fois différemment : la vue 3D
- * mesurait la hauteur perpendiculairement à la traverse, le détail et la coupe
- * verticalement, et la fiche de fabrication la faisait partir de l'AXE de la
- * traverse au lieu de sa semelle basse — une demi-hauteur de profil d'écart sur
- * le plan même d'après lequel on découpe la pièce.
- *
- * Le jarret est un triangle d'âme bordé d'une semelle sur l'hypoténuse :
- *  - `haut`   : racine, sous la semelle inférieure de la traverse ;
- *  - `bas`    : racine, au bas du renfort — `rootDepth` plus loin suivant `down` ;
- *  - `pointe` : extrémité, sous la semelle inférieure de la traverse.
- *
- * La racine suit `down` : verticale au genou, pour s'appliquer d'aplomb contre la
- * platine d'about. Perpendiculaire à la traverse, elle laissait un coin vide de
- * cinq centimètres au bas de la platine — là où le cordon devait être déposé.
- */
-export interface ContourJarret {
-  readonly haut: Vec3;
-  readonly bas: Vec3;
-  readonly pointe: Vec3;
-}
-
-export function contourJarret(h: Haunch): ContourJarret {
-  const sousAxe = h.sousAxe ?? getProfile(h.profileId).h / 2;
-  const ax = normalize(sub(h.tip, h.root));
-  const down = normalize(h.down);
-  // Normale de la traverse, vers le haut de sa section : la composante de −down
-  // perpendiculaire à l'axe.
-  const n = normalize(sub(scale(down, -1), scale(ax, dot(scale(down, -1), ax))));
-  const cos = Math.max(0.2, -dot(down, n));
-  const haut = add(h.root, scale(down, sousAxe / cos));
-  return {
-    haut,
-    bas: add(haut, scale(down, h.rootDepth)),
-    pointe: sub(h.tip, scale(n, sousAxe)),
-  };
-}
-
-/** Longueur de la semelle du jarret, de la racine à la pointe (mm). */
-export function longueurSemelleJarret(h: Haunch): number {
-  const c = contourJarret(h);
-  return length(sub(c.pointe, c.bas));
-}
+export { contourJarret, longueurSemelleJarret } from '../geometry/jarret';
 
 /** Aire du triangle d'âme (mm²). */
 function aireAme(h: Haunch): number {

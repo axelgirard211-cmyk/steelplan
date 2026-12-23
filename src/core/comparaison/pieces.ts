@@ -250,7 +250,7 @@ function pieceModifiee(a: Fiche, b: Fiche): PieceComparee {
   }
   const trous = comparerTrous(a, b);
   if (trous.texte) differences.push(trous.texte);
-  if (!trous.memeContour && !cotes) differences.push(b.genre === 'tole' ? 'contour modifié' : 'grugeage modifié');
+  if (!trous.memeContour && !cotes) differences.push(b.genre === 'tole' ? 'contour modifié' : 'coupe ou grugeage modifié');
   if (a.quantite !== b.quantite) differences.push(`${a.quantite} → ${b.quantite} pièces`);
 
   /*

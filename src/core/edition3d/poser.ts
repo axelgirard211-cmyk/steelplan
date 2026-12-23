@@ -1,6 +1,6 @@
 import { getProfile } from '../catalog/index';
 import type { SteelGradeId } from '../catalog/types';
-import { sortant, type Bout } from '../geometry/coupe';
+import { sortant, type Bout } from '../geometry/coupeDAbout';
 import { memberFrame, type Member } from '../geometry/member';
 import { contourDuRaidisseur, profondeurDeRaidissage, raidisseurDuPoteau } from '../geometry/raidisseur';
 import { add, dot, scale, sub, type Vec3 } from '../math/vec3';

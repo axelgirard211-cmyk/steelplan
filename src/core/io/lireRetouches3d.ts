@@ -2,7 +2,7 @@ import { GRADE_IDS } from '../catalog/grades';
 import type { SteelGradeId } from '../catalog/types';
 import type { PlateKind } from '../build/types';
 import { LIBELLE_TOLE } from '../build/types';
-import { coupePossible, type Bout, type CoupeDAbout } from '../geometry/coupe';
+import { coupePossible, type Bout, type CoupeDAbout } from '../geometry/coupeDAbout';
 import type { Oblong } from '../geometry/holes';
 import type { MemberRole } from '../geometry/member';
 import { polygonArea, type Pt2 } from '../geometry/section';

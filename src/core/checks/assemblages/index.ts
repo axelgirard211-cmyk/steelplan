@@ -42,7 +42,7 @@ export function verifierAssemblages(
   const out = new Map<string, AssemblageCheck>();
   const retenir = (c: AssemblageCheck): void => {
     const actuel = out.get(c.id);
-    if (!actuel || depasse(c.ratio, actuel.ratio)) out.set(c.id, c);
+    if (!actuel || estPire(c, actuel)) out.set(c.id, c);
   };
 
   if (p.frame.enabled) {
@@ -98,6 +98,23 @@ export function verifierAssemblages(
   }
 
   return [...out.values()].sort((a, b) => b.ratio - a.ratio);
+}
+
+/**
+ * Le plus défavorable de deux cas du même assemblage : au taux le plus élevé, et
+ * à égalité au taux suivant.
+ *
+ * ⚠ L'élancement d'un raidisseur ne dépend d'aucune charge : quand il gouverne,
+ * toutes les combinaisons se valent. On gardait la première venue, et le rapport
+ * donnait le moment et les cordons d'un genou qui n'était pas le plus chargé.
+ */
+function estPire(c: AssemblageCheck, actuel: AssemblageCheck): boolean {
+  if (depasse(c.ratio, actuel.ratio)) return true;
+  if (depasse(actuel.ratio, c.ratio)) return false;
+  const duPlusFort = (x: AssemblageCheck): number[] => x.verifs.map((v) => v.ratio).sort((a, b) => b - a);
+  const reference = duPlusFort(actuel);
+  const ecart = duPlusFort(c).map((r, i) => ({ r, ref: reference[i] ?? 0 })).find(({ r, ref }) => depasse(r, ref) || depasse(ref, r));
+  return ecart !== undefined && depasse(ecart.r, ecart.ref);
 }
 
 /**

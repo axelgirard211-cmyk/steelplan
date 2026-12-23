@@ -1,5 +1,5 @@
 import { findProfile, getProfile } from '../../catalog/index';
-import { lireCoupe, poserCoupe, type CoupeDAbout } from '../../geometry/coupe';
+import { lireCoupe, poserCoupe, type CoupeDAbout } from '../../geometry/coupeDAbout';
 import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { add, defaultUp, dot, EX, EY, length, normalize, scale, sub, v3, type Vec3 } from '../../math/vec3';
