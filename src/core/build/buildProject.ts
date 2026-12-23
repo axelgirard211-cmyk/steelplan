@@ -26,6 +26,7 @@ import { compterBoulons as compter } from './bolts';
 import { haunchMassKg, haunchPaintM2 } from './jarret';
 import { assignAssemblyMarks, assignHaunchMarks, assignMarks, assignPlateMarks } from './marks';
 import { sansObjet } from './retouches/assemblages';
+import { piecesLointaines } from './retouches/lointaines';
 import { retoucherOssature } from './retouches/ossature';
 import { sansVisAVis } from './retouches/visAVis';
 import type { Constat, Haunch, ModelStats, Plate, RoleStat, StructuralModel } from './types';
@@ -124,6 +125,7 @@ export function buildProject(p: ProjectParams): StructuralModel {
         ...contreventements.constats,
         ...assemblages.constats,
         ...sansVisAVis(p, members, plates),
+        ...piecesLointaines(p.grid, { members, haunches, plates }),
       ];
       return constats;
     },

@@ -2,7 +2,7 @@ import { getProfile } from '../../catalog/index';
 import type { StructuralModel } from '../../build/types';
 import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
-import { v3 } from '../../math/vec3';
+import { v3, type Vec3 } from '../../math/vec3';
 import { buildingLength, frameStations, ridgeHeight } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import type { FaceOuverture } from '../../model/ouvertures';
@@ -13,7 +13,7 @@ import { dessinerOuvertures } from '../ouvertures';
 import { etiqueterPieces } from '../reperage';
 import { DrawScene, pt, unionBbox, type Bbox, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
-import { emprise, silhouette, tracer } from '../silhouette';
+import { coinsDeSection, embrasser, emprise, silhouette, tracer } from '../silhouette';
 import {
   appliquer,
   project,
@@ -26,7 +26,7 @@ import {
 } from '../view';
 import type { EnsembleOptions, RenvoiDetail } from './ensemble';
 import { HAUTEUR_TRAME, LARGEUR_NIVEAUX, niveauxACote, solSous, trameSousLaVue, type Repere } from './habillage';
-import { tracerJarrets } from './reperageVues';
+import { contoursDesJarrets, tracerJarrets } from './reperageVues';
 
 /**
  * LES QUATRE FAÇADES.
@@ -100,7 +100,15 @@ export function sheetFacade(
    * pourtant partie de ce qu'on voit.
    */
   const visibles = model.members.filter((m) => duCote(m, face, g.span, L));
-  const bati = emprise(visibles, v);
+  const pignon = longPan ? null : face === 'ouest' ? 0 : L;
+  /*
+   * Les pièces qui ABOUTISSENT sur la façade — pannes et lisses vues en bout sur
+   * un pignon — se voient par leur section, mais SANS hachures : on ne les coupe
+   * pas, on les regarde. Hachurer ferait de cette façade une coupe.
+   */
+  const enBout = pignon === null ? [] : model.members.flatMap((m) => boutSur(m, pignon));
+  const jarrets = pignon === null ? [] : contoursDesJarrets(model, pignon, v);
+  const bati = embrasser(emprise(visibles, v), [...enBout.flatMap(({ m, ou }) => coinsDeSection(m, v, ou)), ...jarrets.flat()]);
   const cercles = renvois.map((r) => ({ c: project(r.point, v), r: r.rayon }));
   const objet = cercles.reduce((e, { c, r }) => unionBbox(e, { min: pt(c.x - r, c.y - r), max: pt(c.x + r, c.y + r) }), bati);
   const { format, echelle, t, fenetre } = cadrerSurFeuille(objet, renvois.length > 0 ? { ...MARGES, bas: HAUTEUR_TRAME + 6 } : MARGES, opts.format);
@@ -114,16 +122,8 @@ export function sheetFacade(
     const fort = m.role === 'poteau' || m.role === 'potelet';
     tracer(s, t, silhouette(m, v), fort ? 'contour' : 'contour-fin');
   }
-  if (!longPan) tracerJarrets(s, t, model, face === 'ouest' ? 0 : L, v, false);
-
-  /*
-   * Les pièces qui ABOUTISSENT sur la façade — pannes et lisses vues en bout sur
-   * un pignon — se voient par leur section, mais SANS hachures : on ne les coupe
-   * pas, on les regarde. Hachurer ferait de cette façade une coupe.
-   */
-  for (const m of model.members.filter((x) => aboutissantSur(x, face, L))) {
-    sectionVue(s, t, m, v);
-  }
+  tracerJarrets(s, t, jarrets, false);
+  for (const { m, ou } of enBout) sectionVue(s, t, m, v, ou);
 
   const P = (x: number, y: number, z: number): Pt => appliquer(t, project(v3(x, y, z), v));
   const ySol = P(0, 0, 0).y;
@@ -193,14 +193,12 @@ function duCote(m: Member, face: Face, span: number, longueur: number): boolean 
   }
 }
 
-/** La pièce aboutit-elle sur le plan de cette façade, vue en bout ? */
-function aboutissantSur(m: Member, face: Face, longueur: number): boolean {
-  if (face === 'avant' || face === 'arriere') return false;
-  const plan = face === 'ouest' ? 0 : longueur;
+/** Une pièce qui s'arrête dans le plan d'un pignon, et le bout qu'on y voit. */
+function boutSur(m: Member, plan: number): { m: Member; ou: Vec3 }[] {
   const a = Math.abs(m.start.x - plan) < 1;
   const b = Math.abs(m.end.x - plan) < 1;
   // Une seule extrémité dans le plan : la pièce s'y arrête et se voit en bout.
-  return a !== b;
+  return a === b ? [] : [{ m, ou: a ? m.start : m.end }];
 }
 
 /**
@@ -209,11 +207,10 @@ function aboutissantSur(m: Member, face: Face, longueur: number): boolean {
  * ⚠ Sans hachures, contrairement à `sectionCoupee`. La hachure signifie « matière
  * tranchée par le plan de coupe » ; sur une façade, rien n'est tranché.
  */
-function sectionVue(s: DrawScene, t: Transform2D, m: Member, v: ViewDir): void {
+function sectionVue(s: DrawScene, t: Transform2D, m: Member, v: ViewDir, centre: Vec3): void {
   const profil = getProfile(m.profileId);
   const contour = sectionOutline(profil, 6);
   const f = memberFrame(m);
-  const centre = m.start;
 
   const versVue = (q: { y: number; z: number }): Pt => {
     const global = {

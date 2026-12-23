@@ -160,10 +160,21 @@ const encombrement = (c: Coupe, a: AtelierParams): number => c.longueur + a.trai
 /** Place utile d'une barre : sa longueur moins les deux tombées. */
 const capacite = (barre: number, a: AtelierParams): number => barre - 2 * a.tombee + a.traitDeScie;
 
+/**
+ * Les plus longues d'abord ; à longueur égale, repère par repère.
+ * ⚠ Mêlées, douze échantignolles de deux repères se succédaient en désordre dans la
+ * barre : autant de changements à la scie, et deux barres pareilles passaient pour
+ * deux schémas.
+ */
+function parLongueur(coupes: readonly Coupe[]): Coupe[] {
+  const auCentieme = (c: Coupe): number => Math.round(c.longueur * 100);
+  return [...coupes].sort((x, y) => auCentieme(y) - auCentieme(x) || x.mark.localeCompare(y.mark, 'fr', { numeric: true }));
+}
+
 /** Meilleur ajustement décroissant. Chaque coupe doit tenir dans la plus longue des barres. */
 function ranger(coupes: readonly Coupe[], disponibles: readonly number[], a: AtelierParams): Barre[] {
   const ouvertes: Barre[] = [];
-  for (const c of [...coupes].sort((x, y) => y.longueur - x.longueur)) {
+  for (const c of parLongueur(coupes)) {
     const e = encombrement(c, a);
     // La barre ouverte où la coupe laisse le moins de reste…
     let meilleure: Barre | null = null;

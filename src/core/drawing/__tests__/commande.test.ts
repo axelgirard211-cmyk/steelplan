@@ -3,10 +3,12 @@ import type { BoltLine } from '../../bom/index';
 import { calepinerProfil, type Coupe } from '../../bom/calepinage';
 import { ATELIER_PAR_DEFAUT } from '../../model/atelier';
 import { DEFAULT_PROJECT } from '../../model/defaults';
+import { fenetreDe } from '../layout';
 import type { DrawEntity } from '../scene';
 import type { Sheet } from '../sheet';
 import { sheetsCalepinage } from '../sheets/calepinage';
 import { sheetsCommande } from '../sheets/commande';
+import { coinsDe, textesSuperposes } from './textesSuperposes';
 
 const META = DEFAULT_PROJECT.meta;
 const n = (k: number, mark: string, longueur: number): Coupe[] =>
@@ -94,6 +96,40 @@ describe('calepinage de débit — ce que lit le scieur', () => {
     // Un jarret seul garde son nom de pièce.
     const seul = sheetsCalepinage([calepinage('IPE 360', n(1, 'TR1', 9845), jarrets(1, 1588, 1))], { meta: META });
     expect(textes(seul).map((e) => e.texte)).toContain('JA1 · 1588');
+  });
+
+  it('débite repère par repère les pièces de même longueur, et réunit les barres pareilles', () => {
+    // ⚠ Mêlées, elles donnaient autant d'étiquettes que de pièces, et chaque barre passait pour un schéma.
+    const melees = Array.from({ length: 160 }, (_, i): Coupe => ({ mark: i % 2 === 0 ? 'AT2' : 'AT1', longueur: 120 }));
+    const c = calepinage('L 100x100x10', melees);
+    expect(c.schemas.map((x) => x.coupes.map((q) => q.mark).join(' '))).toEqual([
+      ...[[80, 17], [0, 63]].map(([un, deux]) => [...Array(un as number).fill('AT1'), ...Array(deux as number).fill('AT2')].join(' ')),
+    ]);
+    const t = textes(sheetsCalepinage([c], { meta: META })).map((e) => e.texte);
+    expect(t).toEqual(expect.arrayContaining(['80 × AT1 · 120', '17 × AT2 · 120', '63 × AT2 · 120']));
+    // Deux barres de la même suite n'en font qu'une, à débiter deux fois.
+    expect(calepinage('L 100x100x10', n(97, 'AT2', 120), n(97, 'AT2', 120)).schemas.map((x) => x.nombre)).toEqual([2]);
+  });
+
+  it('range sur plusieurs lignes les étiquettes de pièces toutes différentes, sans sortir de la feuille', () => {
+    const s = sheetsCalepinage([calepinage('L 100x100x10', ...Array.from({ length: 90 }, (_, i) => n(1, `AT${i + 1}`, 120)))], { meta: META });
+    const etiquettes = textes(s).filter((e) => /^AT\d+ · 120$/.test(e.texte));
+    expect(etiquettes.map((e) => e.texte)).toEqual(Array.from({ length: 90 }, (_, i) => `AT${i + 1} · 120`));
+    // De gauche à droite, puis à la ligne : l'ordre où elles sortent de la barre.
+    const [xs, ys] = [etiquettes.map((e) => e.at.x), etiquettes.map((e) => e.at.y)];
+    expect(ys.every((y, i) => i === 0 || y < ys[i - 1]! || (y === ys[i - 1] && xs[i]! > xs[i - 1]!))).toBe(true);
+    expect(new Set(ys).size).toBeGreaterThan(1);
+    const droite = fenetreDe('A3').max.x;
+    expect(etiquettes.every((e) => Math.max(...coinsDe(e).map((q) => q.x)) <= droite)).toBe(true);
+    expect(s.flatMap((x) => textesSuperposes(x))).toEqual([]);
+  });
+
+  it('coupe en fin de ligne, entre deux pièces, une longue commande à longueur', () => {
+    const s = sheetsCalepinage([calepinage('IPE 160', ...Array.from({ length: 40 }, (_, i) => n(1, `PA${i + 1}`, 6000)))], { meta: META });
+    const l = textes(s).filter((e) => e.gras && e.texte.includes('× 6000 mm'));
+    expect(l.length).toBeGreaterThan(1);
+    expect(l.map((e) => e.texte).join(' ')).toBe(`À commander à longueur : ${Array.from({ length: 40 }, (_, i) => `1 × PA${i + 1} × 6000 mm`).join(' ; ')}`);
+    expect(l.every((e) => /mm( ;)?$/.test(e.texte) && Math.max(...coinsDe(e).map((q) => q.x)) <= fenetreDe('A3').max.x)).toBe(true);
   });
 
   it('annonce « à longueur » le profil dont aucune barre du commerce ne se débite', () => {

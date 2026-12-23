@@ -14,6 +14,8 @@ const RAYON_BULLE = 4;
 export const HAUTEUR_TRAME = SOUS.bulles + RAYON_BULLE + 1;
 /** Place à garder du côté des niveaux (mm papier). */
 export const LARGEUR_NIVEAUX = 25;
+/** D'un niveau écrit à celui du dessus (mm papier). */
+const ENTRE_NIVEAUX = 5;
 
 export interface Repere {
   /** Abscisse sur la feuille. */
@@ -51,17 +53,20 @@ export function trameSousLaVue(s: DrawScene, reperes: readonly Repere[], bas: nu
 /**
  * Niveaux du sol, de l'égout et du faîtage, à côté du dessin.
  * ⚠ Posés sur l'axe du poteau, « +6,000 » s'écrivait en travers du jarret.
+ *
+ * ⚠ Deux niveaux trop proches pour deux lignes d'écriture : celle du second remonte
+ * avant son nombre. Décalé vers le dehors, il barrait « +6,000 » de son trait et, sur
+ * un bâtiment qui remplit la feuille, passait le cadre.
  */
 export function niveauxACote(s: DrawScene, niveaux: readonly { readonly y: number; readonly altitude: number }[], x: number, sens: 1 | -1): void {
-  let dernier = { y: -Infinity, rang: 0 };
+  let dernier = -Infinity;
   for (const n of [...niveaux].sort((a, b) => a.y - b.y)) {
-    // Deux niveaux trop proches pour deux lignes d'écriture : le second se décale.
-    const rang = n.y - dernier.y < 5 ? dernier.rang + 1 : 0;
-    dernier = { y: n.y, rang };
-    const depart = x + sens * (3 + rang * 19);
+    const y = Math.max(n.y, dernier + ENTRE_NIVEAUX);
+    dernier = y;
+    const depart = x + sens * 3;
     s.ligne(pt(x + sens * 1.5, n.y), pt(depart, n.y), 'cotation');
-    coteNiveau(s, pt(depart + sens * 2, n.y), n.altitude, 17, sens);
-    s.ligne(pt(depart, n.y), pt(depart + sens * 2, n.y), 'cotation');
+    coteNiveau(s, pt(depart + sens * 2, y), n.altitude, 17, sens);
+    s.ligne(pt(depart, n.y), pt(depart + sens * 2, y), 'cotation');
   }
 }
 

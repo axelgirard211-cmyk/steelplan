@@ -3,7 +3,7 @@ import { getProfile } from '../../catalog/index';
 import type { StructuralModel } from '../../build/types';
 import { memberFrame, sectionPointAt, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
-import { dot, type Vec3 } from '../../math/vec3';
+import { add, dot, scale, sub, v3, type Vec3 } from '../../math/vec3';
 import { rad2deg } from '../../math/tolerance';
 import { frameStations, leftSlopeRad, ridgeHeight, ridgeY, rightSlopeRad, type GridParams } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
@@ -15,10 +15,10 @@ import { poserAuMieux } from '../encombrement';
 import { DrawScene, pt, unionBbox, type Bbox, type Pt } from '../scene';
 import { etiqueterPieces } from '../reperage';
 import type { Sheet } from '../sheet';
-import { emprise, silhouette, tracer } from '../silhouette';
+import { coinsDeSection, embrasser, emprise, silhouette, tracer } from '../silhouette';
 import { appliquer, project, VUE_TRANSVERSALE, type Transform2D, type ViewDir } from '../view';
 import { HAUTEUR_TRAME, LARGEUR_NIVEAUX, niveauxACote, solSous, trameSousLaVue } from './habillage';
-import { tracerJarrets } from './reperageVues';
+import { contoursDesJarrets, tracerJarrets } from './reperageVues';
 
 /**
  * COUPES TRANSVERSALES : le portique ou la ferme en vraie forme, les pannes et
@@ -66,16 +66,17 @@ export function sheetCoupe(
   const titre = `Coupe ${lettre}-${lettre} — file ${station + 1}${pignon ? ' (pignon)' : ''}`;
 
   const dansLePlan = model.members.filter((m) => estDansLePlan(m, x0));
-  // Barres traversant le plan : elles se voient en section.
-  const traversantes = model.members.filter(
-    (m) => (m.start.x - x0) * (m.end.x - x0) < -1 || (Math.abs(m.start.x - x0) < 1) !== (Math.abs(m.end.x - x0) < 1),
-  );
+  // Barres traversant le plan : elles se voient en section, là où il les tranche.
+  const traversantes = model.members
+    .filter((m) => (m.start.x - x0) * (m.end.x - x0) < -1 || (Math.abs(m.start.x - x0) < 1) !== (Math.abs(m.end.x - x0) < 1))
+    .map((m) => ({ m, ou: percee(m, x0) }));
+  const jarrets = contoursDesJarrets(model, x0, v);
 
   /*
    * Le cercle d'un renvoi se mesure sur le bâtiment, sa bulle sur le papier : le
    * premier compte dans l'emprise, la seconde dans les marges.
    */
-  const bati = emprise(dansLePlan, v);
+  const bati = embrasser(emprise(dansLePlan, v), [...traversantes.flatMap(({ m, ou }) => coinsDeSection(m, v, ou)), ...jarrets.flat()]);
   const cercles = renvois.map((r) => ({ c: project(r.point, v), r: r.rayon }));
   const objet = cercles.reduce((e, { c, r }) => unionBbox(e, { min: pt(c.x - r, c.y - r), max: pt(c.x + r, c.y + r) }), bati);
   const { format, echelle, t, fenetre } = cadrerSurFeuille(objet, renvois.length > 0 ? MARGES_AVEC_RENVOIS : MARGES, opts.format);
@@ -84,8 +85,8 @@ export function sheetCoupe(
   const dessin: Bbox = { min: appliquer(t, bati.min), max: appliquer(t, bati.max) };
 
   for (const m of dansLePlan) tracer(s, t, silhouette(m, v), m.role === 'contreventement' ? 'contour-fin' : 'contour');
-  for (const m of traversantes) sectionCoupee(s, t, m, v);
-  tracerJarrets(s, t, model, x0, v, true);
+  for (const { m, ou } of traversantes) sectionCoupee(s, t, m, v, ou);
+  tracerJarrets(s, t, jarrets, true);
 
   /*
    * Renvois de détail d'abord : les cotes passent dessous, et les étiquettes des
@@ -117,7 +118,7 @@ export function sheetCoupe(
    */
   const cotes = { x0: dessin.max.x + HAUTEURS.egout - 1, x1: fenetre.max.x + 40, y0: fenetre.min.y, y1: fenetre.max.y };
   const trame = { x0: fenetre.min.x - 40, x1: fenetre.max.x + 40, y0: fenetre.min.y - 40, y1: ySol - 1 };
-  etiqueterPieces(s, t, v, [...dansLePlan, ...traversantes], { fenetre, occupe: [...bulles, cotes, trame], cachent: dansLePlan });
+  etiqueterPieces(s, t, v, [...dansLePlan, ...traversantes.map(({ m, ou }) => tranche(m, ou))], { fenetre, occupe: [...bulles, cotes, trame], cachent: dansLePlan });
   return { id: `coupe-${lettre}`, kind: 'coupe', titre, format, echelle, scene: s };
 }
 
@@ -137,18 +138,34 @@ function estDansLePlan(m: Member, x0: number): boolean {
   return Math.min(...xs) <= x0 + DEMI_GOUSSET && Math.max(...xs) >= x0 - DEMI_GOUSSET;
 }
 
+/**
+ * Où une barre perce le plan de la coupe.
+ * ⚠ Une barre biaise, posée ou déplacée à la main, était dessinée à son ORIGINE :
+ * parfois à cent mètres de la coupe, et de la feuille.
+ */
+function percee(m: Member, x0: number): Vec3 {
+  const k = Math.min(1, Math.max(0, (x0 - m.start.x) / (m.end.x - m.start.x)));
+  return add(m.start, scale(sub(m.end, m.start), k));
+}
+
+/** Ce que la coupe montre d'une barre biaise : la tranche où accrocher son repère, vue en bout. */
+function tranche(m: Member, ou: Vec3): Member {
+  const biaise = Math.hypot(m.end.y - m.start.y, m.end.z - m.start.z) > 1;
+  return biaise ? { ...m, start: ou, end: add(ou, v3(1, 0, 0)) } : m;
+}
+
 /** Lignes de cote des hauteurs, à droite du dessin (mm papier). */
 const HAUTEURS = { egout: 24, faitage: 32 } as const;
 const MARGES: Marges = { gauche: 28, droite: HAUTEURS.faitage + 3 + LARGEUR_NIVEAUX, haut: 18, bas: HAUTEUR_TRAME };
 /** Au-delà des cercles de renvoi : la ligne de rappel, la bulle et le mot « Détail ». */
 const MARGES_AVEC_RENVOIS: Marges = { ...MARGES, gauche: 32, haut: 20, bas: HAUTEUR_TRAME + 2 };
 
-/** Section hachurée d'une barre traversant le plan de coupe. */
-export function sectionCoupee(s: DrawScene, t: Transform2D, m: Member, v: ViewDir): void {
+/** Section hachurée d'une barre traversant le plan de coupe, au point où il la tranche. */
+export function sectionCoupee(s: DrawScene, t: Transform2D, m: Member, v: ViewDir, ou: Vec3 = m.start): void {
   const profil = getProfile(m.profileId);
   const f = memberFrame(m);
   const contour = sectionOutline(profil, 6);
-  const centre = project(m.start, v);
+  const centre = project(ou, v);
 
   const en2d = (q: { y: number; z: number }): Pt => {
     const offset: Vec3 = {

@@ -102,7 +102,7 @@ export function sheetDetail(
   );
   const enProfondeur = (q: Vec3): boolean => Math.abs(dot(sub(q, noeud), viewNormal(v))) < epaisseurDuPlan + 200;
   const toles = model.plates.filter((pl) => distance(pl.origin, noeud) < rayon && enProfondeur(pl.origin));
-  const jarrets = model.haunches.filter((h) => Math.abs(h.root.x - noeud.x) < 1 && distance(h.root, noeud) < rayon);
+  const jarrets = model.haunches.filter((h) => tientAuNoeud(h, noeud, rayon));
   const cordons = model.welds.filter((w) => distance(w.at, noeud) < rayon && enProfondeur(w.at));
   const boulons = listerBoulons(model.members, model.plates).filter(
     (b) => distance(b.at, noeud) < rayon && enProfondeur(b.at),
@@ -353,7 +353,7 @@ export function zoneDeDetail(
 ): { readonly point: Vec3; readonly rayon: number } | null {
   if (kind === 'palee') return zoneDePalee(model, p);
   const point = pointDuNoeud(model, p, kind);
-  return point ? { point, rayon: rayonDeVoisinage(p, kind) } : null;
+  return point ? { point, rayon: rayonDeVoisinage(model, p, kind, point) } : null;
 }
 
 /**
@@ -415,16 +415,23 @@ function pointDuNoeud(model: StructuralModel, p: ProjectParams, kind: DetailKind
 /**
  * Rayon du voisinage à représenter : assez large pour montrer l'assemblage en
  * entier, déduit de la hauteur des pièces assemblées et de la longueur du jarret.
+ *
+ * ⚠ Les jarrets sont ceux que le MODÈLE porte à ce nœud, pas la longueur des
+ * paramètres : au poteau haut d'un auvent, au faîtage, ou allongé à la main, le
+ * jarret dépassait la vue — et sa cote, prise à sa pointe, sortait de la feuille.
  */
-function rayonDeVoisinage(p: ProjectParams, kind: DetailKind): number {
+function rayonDeVoisinage(model: StructuralModel, p: ProjectParams, kind: DetailKind, noeud: Vec3): number {
   const hPoteau = getProfile(p.frame.columnProfile).h;
   const hTraverse = p.frame.enabled ? getProfile(p.frame.rafterProfile).h : hPoteau;
   if (kind === 'pied') return Math.max(500, 3 * hPoteau);
-  if (kind === 'genou') {
-    const jarret = p.frame.haunch.enabled ? p.frame.haunch.length : 0;
-    return Math.max(900, jarret + 2 * hTraverse);
-  }
-  return Math.max(700, 4 * hTraverse);
+  const pieces = kind === 'genou' ? Math.max(900, 2 * hTraverse) : Math.max(700, 4 * hTraverse);
+  const jarrets = model.haunches.filter((h) => tientAuNoeud(h, noeud, pieces)).map((h) => distance(h.root, h.tip));
+  return Math.max(pieces, ...jarrets.map((l) => l + 2 * hTraverse));
+}
+
+/** Un jarret dont la racine est dans la file et le voisinage du nœud. */
+function tientAuNoeud(h: Haunch, noeud: Vec3, rayon: number): boolean {
+  return Math.abs(h.root.x - noeud.x) < 1 && distance(h.root, noeud) < rayon;
 }
 
 function distance(a: Vec3, b: Vec3): number {

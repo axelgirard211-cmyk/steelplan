@@ -8,12 +8,13 @@ import { coteLineaire } from '../dimension';
 import { bulleDeFile } from '../reperage';
 import { dessinerCadre, fenetreDe, meilleurFormat, type CartoucheData, type SheetFormat } from '../layout';
 import { choisirEchelle } from '../scale';
-import { DrawScene, pt, unionBbox, type Bbox, type Pt } from '../scene';
+import { DrawScene, pt, type Bbox, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
 import { sheetsOrdreDeMontage } from './ordreDeMontage';
 import { appliquer, cadrer, project, VUE_LONG_PAN, VUE_PLAN, VUE_TRANSVERSALE, type Transform2D, type ViewDir } from '../view';
-import { silhouette } from '../silhouette';
+import { coinsDeSection, embrasser, emprise } from '../silhouette';
 import {
+  contoursDesJarrets,
   etiquetteDeBarre,
   poserEtiquettes,
   tracerBarre,
@@ -82,9 +83,14 @@ const VUE_OUEST: ViewDir = { origin: v3(0, 0, 0), right: v3(0, -1, 0), up: v3(0,
  */
 const MARGES = { cote: 18, haut: 10, bas: 26, basDePignon: 19 };
 
+/** Ce qu'une vue doit montrer : ses barres, celles qu'elle voit en bout, et ses jarrets. */
+function objetDe(membres: readonly Member[], v: ViewDir, jarrets: readonly (readonly Pt[])[] = []): Bbox {
+  const enBout = membres.filter((m) => vueEnBout(m, v));
+  return embrasser(emprise(membres, v), [...enBout.flatMap((m) => coinsDeSection(m, v, m.end)), ...jarrets.flat()]);
+}
+
 /** Cadrage d'une vue sur sa zone, à la plus grande échelle qui tient ou à celle qu'on lui impose. */
-function cadrerVue(membres: readonly Member[], v: ViewDir, zone: Bbox, bas = MARGES.bas, imposee?: number): { t: Transform2D; echelle: number } {
-  const e = emprise(membres, v);
+function cadrerVue(e: Bbox, zone: Bbox, bas = MARGES.bas, imposee?: number): { t: Transform2D; echelle: number } {
   const interieur: Bbox = { min: pt(zone.min.x + MARGES.cote, zone.min.y + bas), max: pt(zone.max.x - MARGES.cote, zone.max.y - MARGES.haut) };
   const echelle = imposee ?? choisirEchelle(e, interieur, 1.02);
   return { t: cadrer(e, interieur, echelle), echelle };
@@ -131,10 +137,11 @@ function toiture(model: StructuralModel, p: ProjectParams, opts: MontageOptions)
   const membres = model.members.filter(
     (m) => toit.includes(m.role) || m.role === 'poteau' || m.role === 'potelet' || (m.role === 'contreventement' && m.id.startsWith('CVT')),
   );
-  const format = meilleurFormat((f) => cadrerVue(membres, v, fenetreDe(f)).echelle);
+  const objet = objetDe(membres, v);
+  const format = meilleurFormat((f) => cadrerVue(objet, fenetreDe(f)).echelle);
   const fenetre = fenetreDe(format);
   const s = new DrawScene();
-  const { t, echelle } = cadrerVue(membres, v, fenetre);
+  const { t, echelle } = cadrerVue(objet, fenetre);
   tracerTout(s, t, v, membres);
   const occupe: Bbox[] = [];
   axesDuBatiment(s, t, p, v, occupe, true);
@@ -156,10 +163,11 @@ function facade(
 ): Sheet {
   const roles: readonly MemberRole[] = ['poteau', 'lisse', 'contreventement', 'chevetre', 'equerre', 'potelet', 'console'];
   const membres = model.members.filter((m) => roles.includes(m.role) && dansLaFacade(m));
-  const format = meilleurFormat((f) => cadrerVue(membres, v, fenetreDe(f)).echelle);
+  const objet = objetDe(membres, v);
+  const format = meilleurFormat((f) => cadrerVue(objet, fenetreDe(f)).echelle);
   const fenetre = fenetreDe(format);
   const s = new DrawScene();
-  const { t, echelle } = cadrerVue(membres, v, fenetre);
+  const { t, echelle } = cadrerVue(objet, fenetre);
   tracerTout(s, t, v, membres);
   sol(s, t, v, membres);
   const occupe: Bbox[] = [];
@@ -186,7 +194,10 @@ function pignons(
   const vues = [
     { titre: 'PIGNON OUEST — vu de l’extérieur', v: VUE_OUEST, membres: du(ouest), x: 0 },
     { titre: 'PIGNON EST — vu de l’extérieur', v: VUE_TRANSVERSALE, membres: du(est), x: buildingLength(p.grid) },
-  ];
+  ].map((vue) => {
+    const jarrets = contoursDesJarrets(model, vue.x, vue.v);
+    return { ...vue, jarrets, objet: objetDe(vue.membres, vue.v, jarrets) };
+  });
   const partage = (format: SheetFormat): { zones: readonly Bbox[]; echelle: number; trait: readonly [Pt, Pt] } => {
     const f = fenetreDe(format);
     const c = pt((f.min.x + f.max.x) / 2, (f.min.y + f.max.y) / 2);
@@ -195,17 +206,17 @@ function pignons(
       { zones: [{ min: pt(f.min.x, c.y + 3), max: f.max }, { min: f.min, max: pt(f.max.x, c.y - 3) }], trait: [pt(f.min.x, c.y), pt(f.max.x, c.y)] },
     ];
     return possibles
-      .map((q) => ({ ...q, echelle: Math.max(...vues.map((x, i) => cadrerVue(x.membres, x.v, q.zones[i] as Bbox, MARGES.basDePignon).echelle)) }))
+      .map((q) => ({ ...q, echelle: Math.max(...vues.map((x, i) => cadrerVue(x.objet, q.zones[i] as Bbox, MARGES.basDePignon).echelle)) }))
       .reduce((a, b) => (b.echelle < a.echelle ? b : a));
   };
   const format = meilleurFormat((f) => partage(f).echelle);
   const { zones, echelle, trait } = partage(format);
   const s = new DrawScene();
-  for (const [i, { titre, v, membres, x }] of vues.entries()) {
+  for (const [i, { titre, v, membres, jarrets, objet }] of vues.entries()) {
     const zone = zones[i] as Bbox;
-    const { t } = cadrerVue(membres, v, zone, MARGES.basDePignon, echelle);
+    const { t } = cadrerVue(objet, zone, MARGES.basDePignon, echelle);
     tracerTout(s, t, v, membres);
-    tracerJarrets(s, t, model, x, v, true);
+    tracerJarrets(s, t, jarrets, true);
     sol(s, t, v, membres);
     const occupe: Bbox[] = [];
     axesDuBatiment(s, t, p, v, occupe, false);
@@ -215,21 +226,6 @@ function pignons(
   s.ligne(trait[0], trait[1], 'cotation');
   dessinerCadre(s, format, { meta: opts.meta, titre: 'Plan de repérage — pignons', echelle, page: opts.page, total: opts.total });
   return { id: 'montage-pignons', kind: 'montage', titre: 'Plan de repérage — pignons', format, echelle, scene: s };
-}
-
-/** Emprise projetée des barres, section comprise. */
-function emprise(membres: readonly Member[], v: ViewDir): Bbox {
-  let b: Bbox | null = null;
-  for (const m of membres) {
-    const sil = silhouette(m, v);
-    if (sil.length === 0) continue;
-    const e: Bbox = {
-      min: pt(Math.min(...sil.map((q) => q.x)), Math.min(...sil.map((q) => q.y))),
-      max: pt(Math.max(...sil.map((q) => q.x)), Math.max(...sil.map((q) => q.y))),
-    };
-    b = b ? unionBbox(b, e) : e;
-  }
-  return b ?? { min: pt(0, 0), max: pt(1, 1) };
 }
 
 /** Ligne de sol sous une façade. */

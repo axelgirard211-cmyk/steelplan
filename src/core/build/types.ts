@@ -174,7 +174,7 @@ export interface ActualSpacings {
 export interface Constat {
   /** Identifiant de la pièce, de la tôle ou du cordon concerné. */
   readonly piece: string;
-  readonly nature: 'orpheline' | 'impossible' | 'noeud' | 'sans-vis-a-vis' | 'volante' | 'hors-du-metal' | 'au-bord';
+  readonly nature: 'orpheline' | 'impossible' | 'noeud' | 'sans-vis-a-vis' | 'volante' | 'hors-du-metal' | 'au-bord' | 'lointaine';
   readonly message: string;
 }
 

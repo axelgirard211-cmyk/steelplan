@@ -11,7 +11,7 @@ import { bulleRepere, chaineDeCotes, coteLineaire } from '../dimension';
 import { choisirEchelle } from '../scale';
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import { appliquer, cadrer, project, viewNormal, type Transform2D, type ViewDir } from '../view';
-import { silhouette } from '../silhouette';
+import { coinsDeSection, silhouette } from '../silhouette';
 import { sectionCoupee } from './ensemble';
 
 /**
@@ -91,7 +91,7 @@ export function dessinerElevationDuNoeud(
   // panne montait au-dessus du dessin, et son propre repère se posait sur elle.
   const sections = vues
     .filter((x) => x.coupe && dans(project(x.m.start, c.v), rect))
-    .flatMap((x) => empriseDeSection(x.m, c.v));
+    .flatMap((x) => coinsDeSection(x.m, c.v));
 
   const points = [
     ...vues.flatMap((x) => x.sil),
@@ -145,19 +145,6 @@ export function dessinerElevationDuNoeud(
 
   const dessin = boite([...vues.flatMap((x) => x.sil), ...points, ...sections, ...bouts].map(P));
   return { t, echelle, dessin, ancres, cadre: rect };
-}
-
-/** Les quatre coins de la section d'une barre vue en bout. */
-function empriseDeSection(m: Member, v: ViewDir): Pt[] {
-  const pr = getProfile(m.profileId);
-  const f = memberFrame(m);
-  const c = project(m.start, v);
-  return [-1, 1].flatMap((i) =>
-    [-1, 1].map((k) => {
-      const q = add(scale(f.ay, (i * pr.b) / 2), scale(f.az, (k * pr.h) / 2));
-      return pt(c.x + dot(q, v.right), c.y + dot(q, v.up));
-    }),
-  );
 }
 
 /** Une barre que le plan de vue traverse se voit en section. */

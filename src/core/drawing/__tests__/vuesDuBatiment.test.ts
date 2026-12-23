@@ -20,7 +20,7 @@ import { sheetElevations } from '../sheets/elevations';
 import { sheetCoupe } from '../sheets/ensemble';
 import { sheetFacade, type Face } from '../sheets/facades';
 import { sheetPlan } from '../sheets/plan';
-import { coinsDe, pointsDe } from './textesSuperposes';
+import { coinsDe, pointsDe, textesBarres } from './textesSuperposes';
 
 /**
  * LES VUES DU BÂTIMENT — plan, coupes, façades : les premières planches du dossier.
@@ -234,6 +234,16 @@ describe('coupes et façades', () => {
     expect(niveaux('arriere')).toEqual(['±0,000', '+4,960']);
     expect(niveaux('avant')).toEqual(['±0,000', '+4,000', '+4,960']);
     expect(niveaux('ouest')).toEqual(['±0,000', '+4,000', '+4,960']);
+  });
+
+  it('écrit l’un au-dessus de l’autre deux niveaux que l’échelle rapproche', () => {
+    // ⚠ Décalé vers le dehors, « +6,250 » barrait « +6,000 » de son trait et passait le cadre d'une feuille pleine.
+    const s = facade({ ...P, grid: { ...P.grid, span: 10_000, slope: 5, slopeRight: 5 } }, 'avant');
+    const n = textes(s).filter((e) => /^[+−±]\d+,\d{3}$/.test(e.texte)).sort((a, b) => a.at.y - b.at.y);
+    expect(n.map((e) => e.texte)).toEqual(['±0,000', '+6,000', '+6,250']);
+    expect(new Set(n.map((e) => e.at.x)).size).toBe(1);
+    expect(n[2]!.at.y - n[1]!.at.y).toBeCloseTo(5, 6);
+    expect(textesBarres(s.scene.entities).filter((x) => n.some((e) => e.texte === x))).toEqual([]);
   });
 
   it('trace le sol sous les quatre façades', () => {

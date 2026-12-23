@@ -109,12 +109,17 @@ export function tracerSection(s: DrawScene, t: Transform2D, m: Member, v: ViewDi
  * ⚠ Sous la traverse, comme ils se découpent. La coupe les faisait partir de l'AXE de
  * la traverse, et les façades de pignon les oubliaient.
  */
-export function tracerJarrets(s: DrawScene, t: Transform2D, model: StructuralModel, x: number, v: ViewDir, fort: boolean): void {
-  for (const j of model.haunches) {
-    if (Math.abs(j.root.x - x) >= 1) continue;
-    const k = contourJarret(j);
-    s.polyligne([k.haut, k.bas, k.pointe].map((q) => appliquer(t, project(q, v))), true, fort ? 'contour' : 'contour-fin');
-  }
+export function contoursDesJarrets(model: StructuralModel, x: number, v: ViewDir): Pt[][] {
+  return model.haunches
+    .filter((j) => Math.abs(j.root.x - x) < 1)
+    .map((j) => {
+      const k = contourJarret(j);
+      return [k.haut, k.bas, k.pointe].map((q) => project(q, v));
+    });
+}
+
+export function tracerJarrets(s: DrawScene, t: Transform2D, jarrets: readonly (readonly Pt[])[], fort: boolean): void {
+  for (const contour of jarrets) s.polyligne(contour.map((q) => appliquer(t, q)), true, fort ? 'contour' : 'contour-fin');
 }
 
 /** La barre est-elle vue en bout dans cette vue ? */
