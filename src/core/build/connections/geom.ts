@@ -86,21 +86,21 @@ export function plateFrame(pl: Plate): { u: Vec3; v: Vec3; n: Vec3 } {
   return { u, v, n: cross(u, v) };
 }
 
-/** Enveloppe convexe (monotone chain), sens trigonométrique. */
+/** Enveloppe convexe (monotone chain), sens trigonométrique, sans sommet au milieu d'un côté. */
 export function enveloppe(points: readonly Pt2[]): Pt2[] {
-  const pts = [...points].sort((a, b) => a.y - b.y || a.z - b.z);
-  const croix = (o: Pt2, a: Pt2, b: Pt2): number => (a.y - o.y) * (b.z - o.z) - (a.z - o.z) * (b.y - o.y);
-  const bas: Pt2[] = [];
-  for (const q of pts) {
-    while (bas.length >= 2 && croix(bas[bas.length - 2] as Pt2, bas[bas.length - 1] as Pt2, q) <= 0) bas.pop();
-    bas.push(q);
-  }
-  const haut: Pt2[] = [];
-  for (const q of [...pts].reverse()) {
-    while (haut.length >= 2 && croix(haut[haut.length - 2] as Pt2, haut[haut.length - 1] as Pt2, q) <= 0) haut.pop();
-    haut.push(q);
-  }
-  return [...bas.slice(0, -1), ...haut.slice(0, -1)];
+  // ⚠ Au bruit de calcul près : les bas de deux octogones côte à côte sont une seule droite.
+  const pts = [...points].sort((a, b) => (Math.abs(a.y - b.y) > 1e-6 ? a.y - b.y : a.z - b.z));
+  const sansSaillie = (o: Pt2, a: Pt2, b: Pt2): boolean =>
+    (a.y - o.y) * (b.z - o.z) - (a.z - o.z) * (b.y - o.y) <= 1e-3 * Math.hypot(b.y - o.y, b.z - o.z);
+  const chaine = (ordre: readonly Pt2[]): Pt2[] => {
+    const c: Pt2[] = [];
+    for (const q of ordre) {
+      while (c.length >= 2 && sansSaillie(c[c.length - 2] as Pt2, c[c.length - 1] as Pt2, q)) c.pop();
+      c.push(q);
+    }
+    return c.slice(0, -1);
+  };
+  return [...chaine(pts), ...chaine([...pts].reverse())];
 }
 
 /**

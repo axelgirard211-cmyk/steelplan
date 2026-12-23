@@ -354,6 +354,21 @@ describe('invariant — géométrie saine de toute pièce', () => {
     }
   });
 
+  it('ne laisse à aucune tôle un sommet au milieu d’un côté droit', () => {
+    // Le traceur en ferait un point à marquer, et la planche une cote de trop.
+    for (const [nom, model] of modeles) {
+      for (const pl of model.plates) {
+        const n = pl.outline.length;
+        pl.outline.forEach((b, i) => {
+          const a = pl.outline[(i + n - 1) % n] as Pt2;
+          const c = pl.outline[(i + 1) % n] as Pt2;
+          const fleche = Math.abs((c.y - a.y) * (b.z - a.z) - (c.z - a.z) * (b.y - a.y)) / Math.hypot(c.y - a.y, c.z - a.z);
+          expect(fleche, `${nom} ${pl.id} (${pl.kind}) : (${b.y} ; ${b.z}) est sur la droite de ses voisins`).toBeGreaterThan(0.1);
+        });
+      }
+    }
+  });
+
   it('donne une masse positive à toute pièce, grugeages déduits', () => {
     for (const [nom, m] of modeles) {
       expect(m.stats.massKg, nom).toBeGreaterThan(0);
