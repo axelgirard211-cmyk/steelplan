@@ -97,7 +97,13 @@ function Jeu({ titre, cle }: { titre: string; cle: 'roof' | 'wall' | 'gable' }):
                 <Travees
                   nBays={nBays}
                   retenues={retenues}
-                  explicite={set.bays.length > 0}
+                  auto={
+                    set.bays.length > 0
+                      ? null
+                      : retenues.join() === bracedBays(set, nBays).join()
+                        ? 'auto'
+                        : 'auto, à l’écart des ouvertures'
+                  }
                   onToggle={(i) =>
                     edit(`Travées ${titre}`, (d) => {
                       // Un jeu au placement automatique devient explicite dès la
@@ -123,12 +129,13 @@ function Jeu({ titre, cle }: { titre: string; cle: 'roof' | 'wall' | 'gable' }):
 function Travees({
   nBays,
   retenues,
-  explicite,
+  auto,
   onToggle,
 }: {
   nBays: number;
   retenues: readonly number[];
-  explicite: boolean;
+  /** Comment les travées ont été placées, si ce n'est pas à la main. */
+  auto: string | null;
   onToggle: (i: number) => void;
 }): JSX.Element {
   return (
@@ -139,7 +146,7 @@ function Travees({
           {i + 1}
         </label>
       ))}
-      {!explicite && <em style={{ opacity: 0.65 }}>(auto)</em>}
+      {auto && <em style={{ opacity: 0.65 }}>({auto})</em>}
     </span>
   );
 }
