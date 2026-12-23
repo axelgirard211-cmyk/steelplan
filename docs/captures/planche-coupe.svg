@@ -232,6 +232,16 @@
 <text x="368.84" y="86.5" font-family="Helvetica, Arial, sans-serif" font-size="2.97" fill="#111318" stroke="none" text-anchor="end" dominant-baseline="auto">+7,000</text>
 <line x1="350.84" y1="87.7" x2="352.84" y2="87.7" stroke="#111318" stroke-width="0.18"/>
 <text x="160.36" y="83.7" font-family="Helvetica, Arial, sans-serif" font-size="3.375" fill="#111318" stroke="none" text-anchor="middle" dominant-baseline="auto">pente 10 % (5,7°)</text>
+<line x1="112.36" y1="137.7" x2="308.36" y2="137.7" stroke="#111318" stroke-width="0.18"/>
+<path d="M 112.36 137.7 L 115.56 136.7 L 115.56 138.7 Z" fill="#111318" fill-rule="evenodd" stroke="none"/>
+<path d="M 308.36 137.7 L 305.16 138.7 L 305.16 136.7 Z" fill="#111318" fill-rule="evenodd" stroke="none"/>
+<text x="161.36" y="136.7" font-family="Helvetica, Arial, sans-serif" font-size="3.375" fill="#111318" stroke="none" text-anchor="middle" dominant-baseline="auto">19600 entre poteaux</text>
+<line x1="306.86" y1="157.7" x2="294.36" y2="157.7" stroke="#111318" stroke-width="0.18"/>
+<line x1="306.86" y1="103.1" x2="294.36" y2="103.1" stroke="#111318" stroke-width="0.18"/>
+<line x1="296.36" y1="157.7" x2="296.36" y2="103.1" stroke="#111318" stroke-width="0.18"/>
+<path d="M 296.36 157.7 L 295.36 154.5 L 297.36 154.5 Z" fill="#111318" fill-rule="evenodd" stroke="none"/>
+<path d="M 296.36 103.1 L 297.36 106.3 L 295.36 106.3 Z" fill="#111318" fill-rule="evenodd" stroke="none"/>
+<text x="295.36" y="122.21" font-family="Helvetica, Arial, sans-serif" font-size="3.375" fill="#111318" stroke="none" text-anchor="middle" dominant-baseline="auto" transform="rotate(-90 295.36 122.21)">5460 sous jarret</text>
 <text x="24" y="19" font-family="Helvetica, Arial, sans-serif" font-size="3.375" fill="#111318" stroke="none" text-anchor="start" dominant-baseline="auto">Poteaux IPE 400</text>
 <text x="24" y="23" font-family="Helvetica, Arial, sans-serif" font-size="3.375" fill="#111318" stroke="none" text-anchor="start" dominant-baseline="auto">Traverses IPE 360</text>
 <line x1="160.36" y1="92.7" x2="160.957" y2="98.67" stroke="#111318" stroke-width="0.35"/>

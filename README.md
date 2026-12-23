@@ -21,15 +21,15 @@ La barre des étapes, en haut de l'écran, résume l'avancement : erreurs de sai
 
 ### Saisie et modèle
 
-- **Trame** : nombre de travées, entraxe des portiques, portée, hauteur à l'égout. Toiture bipente ou monopente, pente en % ou en degrés, versants dissymétriques possibles.
+- **Trame** : nombre de travées, entraxe des portiques, portée, hauteur à l'égout. Toiture bipente ou monopente, pente en % ou en degrés (changer d'unité convertit la valeur), versants dissymétriques possibles. La largeur et la hauteur libres de passage, sous jarret, sous traverse ou sous ferme, se lisent sur le bâtiment construit et s'affichent à côté de la saisie.
 - **Structure porteuse**, au choix :
   - portique à âme pleine : jarret de genou, renfort de faîtage en option, pieds articulés ou encastrés, portique de pignon distinct possible ;
-  - ferme treillis Warren, Pratt, Howe ou Polonceau : entrait droit ou retroussé, doubles cornières dos à dos possibles.
+  - ferme treillis Warren, Pratt, Howe ou Polonceau : entrait droit ou retroussé (la hauteur au faîtage se choisit alors), doubles cornières dos à dos possibles.
 - **Ossature secondaire** :
   - pannes, réparties par entraxe ou par nombre, avec sablière, faîtière, et débord d'égout porté par une console. La panne de rive et sa console restent derrière le bardage, ou passent devant si le débord demandé le permet ;
   - liernes ;
   - lisses en C, Z, UPE, UPN ou IPE, du soubassement jusqu'en haut de chaque mur : sous le rampant au pignon, jusqu'à la rive du côté haut d'un bâtiment à une pente. Le pas est le même sur toutes les façades et ne dépasse jamais l'entraxe demandé. Elles sont percées et boulonnées par l'aile sur les poteaux, les potelets et les équerres d'angle ;
-  - potelets de pignon à trous oblongs en tête.
+  - potelets de pignon, en nombre ou par entraxe, à trous oblongs en tête.
 - **Contreventements** : poutre au vent, palées de stabilité et contreventement de pignon. Chacun peut être en croix de Saint-André, en diagonale simple ou en K, sur les travées choisies. Sans choix, les palées se posent aux deux bouts du bâtiment et laissent à un portail la travée qu'il occupe ; une croix qui passe quand même devant une porte ou un portail est signalée au contrôle du modèle.
 - **Ouvertures de façade** (portail, porte, châssis), encadrées automatiquement par un chevêtre. Le passage a la largeur et la hauteur demandées, entre nus d'acier ; il peut dépasser l'égout là où le mur monte plus haut, au pignon ou du côté haut d'un bâtiment à une pente. La tête des montants est tenue par une lisse, ajoutée quand il n'en passe aucune au-dessus du linteau. Une ouverture impossible est refusée avec sa raison.
 - **Couverture et bardage** : bac acier, bac avec régulateur de condensation, panneau sandwich de 40 à 120 mm, double peau ou étanchéité, avec la teinte RAL et les façades à fermer. Les pans, les éléments à commander, les façonnés et les fixations se déduisent de la géométrie. Une pente trop faible pour le système, ou une couverture plus lourde que la charge permanente saisie, est signalée.
@@ -37,7 +37,7 @@ La barre des étapes, en haut de l'écran, résume l'avancement : erreurs de sai
 - **Repérage automatique** de débit (17 préfixes de barres : PO, TR, PA, LI… et 9 de tôles : PL, PP, RD…) puis d'assemblage. Le repère d'assemblage prend une lettre (TR1A, TR1B) quand les pièces soudées diffèrent.
 - **Catalogue de 419 profils européens en 15 familles** : IPE, HEA, HEB, HEM, UPN, UPE, cornières égales et inégales, CHS, SHS, RHS, plats, ronds, Z et C formés à froid. Nuances S235, S275, S355, S420 et S460.
 - **Cinq gabarits de départ** : projet vierge, hangar agricole, bâtiment industriel, ferme treillis en doubles cornières, auvent monopente. Chacun a son habillage courant.
-- **Validation avant génération** : les erreurs bloquent, les avertissements laissent passer. Exemples : pinces sous les minima de l'EN 1993-1-8, tiges d'ancrage hors du poteau, bâtiment de plus de 100 m sans joint.
+- **Validation avant génération** : les erreurs bloquent, les avertissements laissent passer. Un nombre qui n'a pas de sens (gousset de 0 mm, neige de 45 kN/m² tapée en daN/m², longueur en mètres) se refuse à son champ, avec ce qu'il faut écrire. Autres exemples : pinces sous les minima de l'EN 1993-1-8, tiges d'ancrage hors du poteau, bâtiment de plus de 100 m sans joint. Un réglage sans effet sur le bâtiment décrit (les jarrets d'une ferme, les couches de peinture d'une charpente galvanisée) ne se montre pas et ne bloque rien.
 - **Barres libres** (bracons, potences, poutres de reprise) : ajoutées à la main et dupliquables en série.
 
 Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) génère 393 barres, 12 jarrets, 204 tôles, 896 boulons et 60 tiges d'ancrage, et 514 cordons (213,6 m). Cela représente 38 repères, 30,55 t et 913 m² à peindre, tôles comprises : le même chiffre en Vue 3D, dans les nomenclatures et au chiffrage.
@@ -71,7 +71,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 ### Plans d'atelier par poste
 
 - **Dossier toujours à jour** : il est recalculé à chaque modification, cotes comprises, et numéroté « n/N » au cartouche.
-- **Plans d'ensemble** : vue en plan avec traits de coupe, élévations, quatre façades vues de l'extérieur, coupes, et détails des nœuds réellement présents dans le modèle.
+- **Plans d'ensemble** : vue en plan avec traits de coupe, élévations, quatre façades vues de l'extérieur, coupes avec le passage libre coté, et détails des nœuds réellement présents dans le modèle.
 - **Chantier** : plans de repérage où chaque pièce porte son repère, puis ordre de montage phase par phase, avec la masse, la longueur et l'emplacement de chaque repère (« A3 à A5 », « travées 1-2, 5-6 »), goussets boulonnés compris.
 - **Fondations**, pour le maçon et l'étude béton :
   - implantation des tiges d'ancrage, cotée depuis les axes, avec les diagonales d'équerrage ;
@@ -115,7 +115,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 - **Devis client** en PDF (A4), tiré du chiffrage ; l'écran montre le document tel qu'il s'imprime :
   - chaque lot est compris, proposé en option ou non compris ; un poste sans prix s'écrit de lui-même dans « Non compris » ;
   - prix de vente seulement : le déboursé, les frais généraux et la marge n'y figurent jamais ;
-  - descriptif et vue d'ensemble du bâtiment, charges retenues, remise, TVA facturée, autoliquidée ou non applicable, acompte, conditions et cadre de signature ;
+  - descriptif et vue d'ensemble du bâtiment, passage libre, charges retenues, remise, TVA facturée, autoliquidée ou non applicable, acompte, conditions et cadre de signature ;
   - l'en-tête de l'entreprise (logo, SIRET, assurance décennale) se saisit une fois : il reste sur le poste et n'entre jamais dans le fichier du projet ;
   - tant qu'une mention attendue manque, le document s'intitule « Projet de devis » et la liste des manques s'affiche.
 - **Export CSV** de chaque nomenclature au format français : point-virgule, virgule décimale, UTF-8 avec BOM.

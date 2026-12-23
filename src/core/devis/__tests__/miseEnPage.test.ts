@@ -46,6 +46,21 @@ describe('mise en page du devis', () => {
     pages.forEach((p, i) => expect(textes(p).some((t) => t.texte.endsWith(`page ${i + 1} sur ${pages.length}`))).toBe(true));
   });
 
+  it('laisse un blanc entre deux textes d’une même ligne', () => {
+    // ⚠ « Passage libre » touchait « 19,60 m » : la colonne des intitulés avait une largeur écrite d'avance.
+    for (const [i, p] of pagesDevis(devis()).entries()) {
+      const lignes = textes(p).map((t) => {
+        const l = largeurTexte(t.texte, t.hauteur, t.gras);
+        const x = t.at.x - (t.ancrage === 'droite' ? l : t.ancrage === 'centre' ? l / 2 : 0);
+        return { texte: t.texte, y: t.at.y, x0: x, x1: x + l };
+      });
+      for (const a of lignes) {
+        const voisin = lignes.filter((b) => b.x0 > a.x0 && Math.abs(b.y - a.y) < 0.5).sort((b, c) => b.x0 - c.x0)[0];
+        if (voisin) expect(voisin.x0 - a.x1, `page ${i + 1}, « ${a.texte} » et « ${voisin.texte} »`).toBeGreaterThan(0.9);
+      }
+    }
+  });
+
   it('garde les totaux lisibles et la mention du régime de TVA', () => {
     const p = { ...DEFAULT_PROJECT, devis: { ...DEFAULT_PROJECT.devis, remise: 3, regimeTva: 'autoliquidation' as const } };
     const t = tout(pagesDevis(devis(p)));
