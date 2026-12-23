@@ -60,12 +60,13 @@ function Proprietes({ session, m, suivi }: { session: Session; m: StructuralMode
   const ajoutees = ids.filter(estAjoutee);
   const sortes = sortesDe(tri);
   const une = ids.length === 1 ? (tri.barres[0] ?? tri.toles[0] ?? tri.jarrets[0]) : undefined;
+  const ou = une?.position ?? (ids.length === 1 ? tri.cordons[0]?.note : undefined);
 
   return (
     <>
       <header className="dao-choix">
         <Choix groupes={groupes} partie={partie} regarder={regarder} precision={une && (('assemblage' in une && une.assemblage) || une.mark) || ''} quoi="ces pièces" garder={(l) => session.choisir(l)} />
-        {une && <p>{une.position}</p>}
+        {ou && <p>{ou}</p>}
         {ajoutees.length > 0 && <p>{ids.length === 1 ? 'Ajoutée à la main.' : ajoutees.length === ids.length ? 'Ajoutées à la main.' : `Dont ${ajoutees.length} à la main.`}</p>}
         {changees.length > 0 && (
           <p>

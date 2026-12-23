@@ -116,7 +116,7 @@ export function FicheDesBoulons({ session, m, l }: Props<{ readonly id: string; 
   return (
     <>
       <dl className="paires">
-        <Ligne nom="Boulon">{diametre === null ? 'varie' : `M${diametre}`}</Ligne>
+        <Ligne nom="Diamètre">{diametre === null ? 'varie' : `M${diametre}`}</Ligne>
         <Ligne nom="Diamètre des trous">
           <ChampNombre valeur={commun(l.map((x) => x.b.d))} min={4} max={200} unite="mm" onChange={(percage) => changer('le perçage', { percage })} />
         </Ligne>
@@ -156,7 +156,7 @@ export function FicheDesSoudures({ session, m, l }: Props<Weld>): JSX.Element {
   return (
     <>
       <dl className="paires">
-        <Ligne nom="Soudure">
+        <Ligne nom="Type">
           <ChampChoix<WeldType | ''>
             valeur={type ?? ''}
             options={[...(type === null ? [['', 'varie'] as const] : []), ...SORTES_DE_CORDON]}

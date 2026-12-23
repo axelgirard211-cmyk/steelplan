@@ -4,7 +4,9 @@ Application web de conception de charpente métallique pour le bureau d'études.
 
 ![Étape Concevoir : barre des 4 étapes, saisie par rubriques et aperçu 3D](docs/captures/projet.jpg)
 
-Les paramètres du projet sont la seule source de vérité. Tout le reste est recalculé à chaque modification valide : maquette, rapport de vérification, planches, nomenclatures et fichiers machine. Ces éléments ne peuvent donc pas diverger entre eux. Tant qu'une saisie comporte une erreur, les vues restent sur le dernier état valide, et un bandeau le signale avec un lien vers la rubrique à corriger. Les perçages, les soudures et les boulons ne se saisissent pas : ils sont déduits des pièces posées.
+Les paramètres du projet sont la seule source de vérité. Tout le reste est recalculé à chaque modification valide : maquette, rapport de vérification, planches, nomenclatures et fichiers machine. Ces éléments ne peuvent donc pas diverger entre eux. Tant qu'une saisie comporte une erreur, les vues restent sur le dernier état valide, et un bandeau le signale avec un lien vers la rubrique à corriger.
+
+Tout ce que le logiciel pose se reprend ensuite à la main, comme dans un logiciel de dessin : barres, tôles, jarrets, trous, boulons et soudures dans le modèle 3D, traits, cotes et textes sur les planches. La retouche tient quand les paramètres changent, et les plans, le débit, le devis et le calcul la suivent.
 
 ## Le parcours
 
@@ -34,11 +36,11 @@ La barre des étapes, en haut de l'écran, résume l'avancement : erreurs de sai
 - **Ouvertures de façade** (portail, porte, châssis), encadrées automatiquement par un chevêtre. Le passage a la largeur et la hauteur demandées, entre nus d'acier. La tête des montants est tenue par une lisse, ajoutée quand il n'en passe aucune au-dessus du linteau. Une ouverture impossible est refusée avec sa raison.
 - **Couverture et bardage** : bac acier, bac avec régulateur de condensation, panneau sandwich de 40 à 120 mm, double peau ou étanchéité, avec la teinte RAL et les façades à fermer. Les pans, les éléments à commander, les façonnés et les fixations se déduisent de la géométrie. Une pente trop faible pour le système, ou une couverture plus lourde que la charge permanente saisie, est signalée.
 - **Assemblages générés** : platines d'about de genou et de faîtage, raidisseurs du poteau (en tête et au pied du jarret), consoles, pieds de poteau et de potelet avec tiges d'ancrage, goussets de treillis, éclisses, attaches de contreventement par tube fendu, échantignolles, attaches de lisses et de chevêtres. Une même grille de boulons sert à la tôle, au perçage du porteur et au calcul ; elle évite les semelles.
-- **Repérage automatique** de débit (17 préfixes de barres : PO, TR, PA, LI… et 9 de tôles : PL, PP, RD…) puis d'assemblage. Le repère d'assemblage prend une lettre (TR1A, TR1B) quand les pièces soudées diffèrent.
+- **Repérage automatique** de débit (17 préfixes de barres : PO, TR, PA, LI… et 10 de tôles : PL, PP, RD…) puis d'assemblage. Le repère d'assemblage prend une lettre (TR1A, TR1B) quand les pièces soudées diffèrent.
 - **Catalogue de 419 profils européens en 15 familles** : IPE, HEA, HEB, HEM, UPN, UPE, cornières égales et inégales, CHS, SHS, RHS, plats, ronds, Z et C formés à froid. Nuances S235, S275, S355, S420 et S460.
 - **Cinq gabarits de départ** : projet vierge, hangar agricole, bâtiment industriel, ferme treillis en doubles cornières, auvent monopente. Chacun a son habillage courant.
 - **Validation avant génération** : les erreurs bloquent, les avertissements laissent passer. Exemples : pinces sous les minima de l'EN 1993-1-8, tiges d'ancrage hors du poteau, bâtiment de plus de 100 m sans joint.
-- **Barres libres** (bracons, potences, poutres de reprise) : ajoutées à la main et dupliquables en série.
+- **Retouche à la main** de chaque pièce, sur les paramètres et sans les remplacer (voir [Modifier à la main](#modifier-à-la-main)) ; ajout de barres libres (bracons, potences, poutres de reprise), de tôles, de raidisseurs et de soudures.
 
 Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) génère 389 barres, 12 jarrets, 204 tôles, 888 boulons et 60 tiges d'ancrage, et 514 cordons (213,6 m). Cela représente 41 repères, 30,21 t et 902 m² à peindre, tôles comprises : le même chiffre en Vue 3D, dans les nomenclatures et au chiffrage.
 
@@ -96,6 +98,26 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
   - Platines, trous et tracés tombent au millimètre entier ; les cornières se cotent depuis leur talon, les U et les Z depuis le dos de leur âme, là où l'on pose l'équerre.
 - **Retouches manuelles** du dessinateur conservées à chaque régénération. Une retouche dont l'entité d'origine a changé est signalée « à revoir » ; elle n'est ni appliquée ni perdue en silence.
 
+### Modifier à la main
+
+Vue « Édition 3D / 2D » de l'étape Concevoir, et bouton « Modifier la planche » de l'étape Plans. Les gestes sont ceux d'un logiciel de DAO, les mêmes dans le modèle et sur les planches :
+
+- **Choisir** : clic pour ajouter, Maj pour retirer, fenêtre de gauche à droite, capture de droite à gauche, pièces semblables, recherche d'un repère ou d'un profil.
+- **Commander** : barre d'outils, clic droit, ou ligne de commande avec les raccourcis habituels, en français et en anglais (`D` ou `M` déplace, `CO` copie, `AJ` ou `TR` ajuste). `?` les donne tous. Entrée relance la dernière commande, Échap en sort.
+- **Placer** : accrochage aux extrémités, aux milieux, aux centres des trous, aux arêtes et aux perpendiculaires (F3), ortho (F8), distance tapée dans la direction du pointeur, ou coordonnées : `0,250` depuis le dernier point, `#3000,4000` depuis l'origine, `500<30`, `z500`. L'aperçu montre le résultat avant le clic.
+- **Tirer** les poignées, ou écrire la valeur dans la palette des propriétés, pour une pièce ou pour toute la sélection.
+
+Dans le **modèle 3D**, 39 commandes :
+
+- tracer une barre, une tôle, une platine, une paire de raidisseurs, un cordon ;
+- déplacer, copier (une pièce ou un portique entier), tourner, retourner, étirer, répéter, décaler, aligner, effacer ;
+- ajuster et prolonger, raccorder, couper en deux, rejoindre, donner une longueur, percer, gruger ;
+- changer un profil, une nuance, une épaisseur, un diamètre, une gorge ; copier les propriétés d'une pièce à d'autres.
+
+Les assemblages suivent tant que les pièces se rencontrent : la traverse d'un poteau changé de profil est recoupée, sa platine percée en face. Un nœud défait est signalé, jamais réparé en silence. Un portique retouché est calculé pour lui-même. L'onglet « Retouches » liste ce que la main a changé, et chaque pièce se rend au générateur d'un geste.
+
+Sur les **planches**, 45 commandes : lignes, contours, polygones, cercles, arcs, textes, repères fléchés, hachures, cotes (alignées, droites, continues, de rayon, de diamètre, d'angle), ajuster, prolonger, arrondir, chanfreiner, étirer, répéter, décomposer, joindre, mesurer une distance ou une aire. On copie d'une planche à l'autre, on masque un calque, on corrige un texte d'un double-clic. Depuis une pièce en 3D, « Voir en 2D » ouvre la planche où elle figure et l'y montre.
+
 ### Nomenclatures, chiffrage et devis
 
 - **Listes** :
@@ -132,7 +154,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 
 | Format | Sens | Usage |
 |---|---|---|
-| `.steelplan` (JSON) | lecture / écriture | Fichier projet versionné (format 6) avec migration des anciens fichiers. Il est relu comme une entrée non fiable : types et valeurs contrôlés, 5 Mo au plus, plafonds sur les paramètres |
+| `.steelplan` (JSON) | lecture / écriture | Fichier projet versionné (format 7) avec migration des anciens fichiers. Il est relu comme une entrée non fiable : types et valeurs contrôlés, 5 Mo au plus, plafonds sur les paramètres |
 | PDF vectoriel | export | Dossier complet, dossier d'un poste ou planche seule, en mm à l'échelle 1 ; devis client en A4 |
 | DXF R12 | export | Une planche par fichier |
 | DXF de découpe (ZIP) | export | Un fichier par repère de tôle (calques DECOUPE / PERCAGE / MARQUAGE), pour l'oxycoupage ou le plasma |
@@ -154,13 +176,9 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
   - cinq modes de couleurs : réaliste, par type, par profil, par taux de travail, uniforme ;
   - repère et profil au survol, fiche de débit et taux de travail de la pièce sélectionnée, isolement d'un repère, masquage ;
   - image PNG à la taille d'une page et export IFC.
-- **Édition 3D / 2D** :
-  - sélection d'une pièce : le profil d'une pièce générée se change pour tout son poste, et assemblages, calculs et plans suivent ;
-  - ajout de barres libres par accrochage (extrémités et milieux des barres) ou par coordonnées, en chaîne ; chaque barre ajoutée se règle, se duplique ou se supprime ;
-  - retouche des planches avec une ligne de commande de type DAO (ligne, polyligne, cercle, cote, décaler, ajuster, prolonger…, alias français et anglais), avec accrochage, ortho et calques ;
-  - depuis une pièce en 3D, « Voir en 2D » ouvre les planches où elle figure.
+- **Édition 3D / 2D** : tout ce que le logiciel pose s'y reprend à la main (voir [Modifier à la main](#modifier-à-la-main)), à la souris, au clavier ou au doigt.
 - **Historique** : annuler / rétablir sans limite.
-- **Raccourcis** : Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Maj+S ; Ctrl+Z / Ctrl+Maj+Z ; 1 à 4 pour les étapes, 5 à 8 pour le modèle 3D, l'édition, le catalogue et les variantes ; `/` pour la recherche ; I, F, C, D et R pour les vues 3D, P pour ôter la perspective, M pour mesurer ; F3 et F8 (accrochage, ortho) dans l'éditeur 2D. ⌘ remplace Ctrl sur Mac. Maj+? affiche la liste.
+- **Raccourcis** : Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Maj+S ; Ctrl+Z / Ctrl+Maj+Z ; 1 à 4 pour les étapes, 5 à 8 pour le modèle 3D, l'édition, le catalogue et les variantes ; `/` pour la recherche ; I, F, C, D et R pour les vues 3D, P pour ôter la perspective, M pour mesurer ; F3 et F8 (accrochage, ortho), Entrée et Échap dans l'éditeur. ⌘ remplace Ctrl sur Mac. Maj+? affiche la liste.
 - **Thème** clair, sombre ou celui du système.
 - **Sauvegarde** dans un fichier `.steelplan`, plus une sauvegarde automatique dans le navigateur ; la restauration est proposée au démarrage. Un projet glissé sur la fenêtre s'ouvre.
 - **Sans réseau** : à la première visite, l'application se copie en entier sur le poste et s'ouvre ensuite de là, à l'atelier comme sur un chantier. Une nouvelle version se télécharge en arrière-plan et attend un clic : la page se recharge et le travail reprend où il en était. Avec Chrome ou Edge, elle s'installe comme un logiciel depuis le menu ☰, et un double-clic sur un `.steelplan` l'ouvre.
@@ -249,7 +267,9 @@ src/
 │   ├── catalog/         profils européens et nuances d'acier
 │   ├── geometry/        contour de section, barres et plans de coupe, perçages, soudures, grugeages
 │   ├── build/           buildProject : portiques, fermes, secondaire (secondaire/), contreventements,
-│   │                    assemblages (connections/), boulonnerie, repérage ; pans de couverture et de bardage
+│   │                    assemblages (connections/), retouches à la main (retouches/), boulonnerie, repérage ;
+│   │                    pans de couverture et de bardage
+│   ├── edition3d/       ce que fait chaque commande d'édition 3D : déplacer, copier, ajuster, couper, percer…
 │   ├── climat/          neige et vent déduits du site (EN 1991-1-3, EN 1991-1-4 et annexes nationales)
 │   ├── analysis/        combinaisons EN 1990, modèle de portique extrait de la 3D, solveur plan, second ordre
 │   ├── checks/          vérifications EN 1993-1-1, 1-3 et 1-8 (assemblages/), descente de charges,
@@ -266,10 +286,12 @@ src/
 ├── export/              PDF (jsPDF), DXF des planches, DXF de découpe, DSTV, ZIP, IFC4 (ifc/)
 ├── render2d/            traduction d'une planche en SVG pour l'écran
 ├── render3d/            vue 3D : navigation, coupe, mesure, couleurs, habillage ; forme des pièces
-│                        (geometrie/) ; dessin par la carte graphique, avec Three.js (gpu/)
+│                        (geometrie/) ; accrochage et aperçus de l'édition (edition/) ; dessin par la carte
+│                        graphique, avec Three.js (gpu/)
 ├── state/               store zustand avec historique par patches immer, état dérivé, navigation, affichage
 ├── horsLigne/           service worker : copie de l'application sur le poste, versions gardées
-└── ui/                  panneaux des étapes, assistant, saisie, vue 3D, édition, éditeur 2D, thème CSS
+└── ui/                  panneaux des étapes, assistant, saisie, vue 3D, thème CSS ; édition du modèle (edition/)
+                         et des planches (editeur/), sur la même ligne de commande et les mêmes gestes (dao/)
 ```
 
 `vite.horsLigne.ts` et `vite.unFichier.ts`, à la racine, fabriquent les deux constructions ; `public/` porte les icônes et le manifeste de l'application installée.
@@ -292,6 +314,7 @@ Les tests (Vitest) sont rangés dans des dossiers `__tests__` à côté des modu
   - comptage des boulons ;
   - invariants géométriques : aucun perçage dans le vide, pinces minimales respectées, aucune pièce enfoncée dans une autre ;
   - gabarits, qui doivent tous sortir vérifiés du calcul ;
+- **l'édition à la main** : chaque commande rejouée comme au clavier et à la souris, retouches qui suivent les paramètres, nœuds refermés comme le générateur les aurait posés, calcul des portiques retouchés, suites de commandes tirées au hasard, fichier relu à l'identique ;
 - **les plans** : cartouche, cotation, élévations, façades, plans de fabrication, montage, repérage, dossier de fondations relu contre le modèle et le calcul, diffusion par poste, retouches, géométrie et opérations 2D, translittération des textes ;
 - **les nomenclatures** : listes, calepinage, imbrication, et conservation de la masse entre le modèle, la nomenclature et la livraison ;
 - **la couverture et le bardage** : surface des pans contre un calcul à la main, façades et versants jointifs, éléments qui recouvrent exactement chaque pan, prix par lot dont la somme est le total ;
@@ -301,7 +324,7 @@ Les tests (Vitest) sont rangés dans des dossiers `__tests__` à côté des modu
 - **la vue 3D** : chaque pièce de chaque gabarit est un solide fermé, au volume de sa section moins ses trous ; soudures et boulons contre la nomenclature ; pans et façonnés contre la liste à commander ; cadrage, files, mesure et sélection ;
 - **l'état** : historique d'annulation, état dérivé ;
 - **l'usage sans réseau** : ce qui se sert du poste et ce qui reste au réseau, versions gardées et oubliées, copie interrompue, mise à jour qui ne recharge que la fenêtre qui l'a demandée et reprend le travail sans question ;
-- **la logique de l'interface** : raccourcis, commandes de l'éditeur 2D, rubriques, aide, garde-fou. Le rendu des composants n'est pas testé.
+- **la logique de l'interface** : raccourcis, rubriques, aide, garde-fou. Le rendu des composants n'est pas testé.
 
 ## Limites
 
@@ -321,6 +344,7 @@ SteelPlan est un outil de **pré-dimensionnement indicatif**. Chaque planche por
 - Contreventements : les efforts suivent un cheminement simplifié, sans raideur relative des palées.
 - Le dimensionnement automatique est glouton : ce n'est pas un optimum global, et les variantes proposées ne le sont donc pas non plus. Les profils de pignon distincts ne sont pas dimensionnés automatiquement.
 - Les barres libres ne sont pas vérifiées, car leur rôle statique est inconnu.
+- Modifications à la main : un portique retouché est calculé pour lui-même tant qu'il reste dans son plan ; sinon, ses pièces sont nommées « non vérifiées » avec la raison. Les tôles, perçages et soudures changés à la main ne sont pas recalculés : le rapport les nomme, et ils restent à justifier.
 
 **Assemblages**
 
@@ -334,7 +358,8 @@ SteelPlan est un outil de **pré-dimensionnement indicatif**. Chaque planche por
 **Modèle**
 
 - Aucun joint de dilatation n'est modélisé : un simple avertissement apparaît au-delà de 100 m.
-- Les grugeages sont prévus dans le format mais ne sont pas encore générés.
+- Le générateur ne gruge aucune pièce : un grugeage se fait à la main, avec la commande Gruger.
+- Pas de contrainte entre deux pièces retouchées, ni d'ouverture de fichiers DWG ou DXF.
 - Ouvertures : la menuiserie n'est pas traitée, ni les percements de toiture. Le poids d'un portail n'est pas compté. Ne sont pas vérifiés le plat qui tient la tête d'un montant ni les boulons d'about des lisses.
 - Couverture et bardage : le catalogue est générique. La portée admissible d'un élément entre deux appuis, la densité de fixation sous vent et les ponts thermiques dépendent du fabricant et ne sont pas vérifiés. Les coupes de noue, de lanterneau et de raccord entre deux bâtiments ne sont pas traitées.
 

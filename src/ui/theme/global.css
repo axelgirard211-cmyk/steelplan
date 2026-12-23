@@ -1031,6 +1031,7 @@ dd.alerte {
   width: 100%;
   padding: 10px 12px;
   text-align: left;
+  white-space: normal;
   border: 1px solid var(--bord);
   border-radius: 7px;
   background: var(--fond-alt);
