@@ -45,6 +45,15 @@ const HORS_PLAN = 2;
 /** Jusqu'où un about peut se déplacer pour rejoindre son nœud : un peu plus d'une hauteur de profil. */
 const portee = (a: Member, b: Member): number => 1.25 * Math.max(getProfile(a.profileId).h, getProfile(b.profileId).h);
 
+/** Ce qui doit rester d'une pièce de l'autre côté de son nœud pour qu'on l'y assemble (mm). */
+const RESTE_MINI = 20;
+
+/** Ramené à ce point, cet about laisse-t-il à la pièce sa longueur et son sens ? ⚠ La chute d'un poteau scié au-dessus de son genou s'y retournait. */
+function atteint(m: Member, bout: 'start' | 'end', w: Vec3): boolean {
+  const { ax } = memberFrame(m);
+  return (bout === 'end' ? dot(sub(w, m.start), ax) : dot(sub(m.end, w), ax)) >= RESTE_MINI;
+}
+
 /**
  * @param aReprendre la pièce a-t-elle changé ? Un nœud dont aucune pièce n'a changé reste tel quel.
  * @param avant      paires poteau-traverse et traverse-traverse que le générateur avait assemblées
@@ -125,6 +134,7 @@ function fermerLeGenou(ctx: Contexte, idPoteau: string, idTraverse: string): boo
   const about = distance(tr.start, w) <= distance(tr.end, w) ? 'start' : 'end';
   const r = portee(po, tr);
   if (distance(tr[about], w) > r || distance(po.end, w) > r || ctx.detache(tr.id, about) || ctx.detache(po.id, 'end')) return false;
+  if (!atteint(tr, about, w) || !atteint(po, 'end', w)) return false;
   const vers = normalize(sub(about === 'start' ? tr.end : tr.start, w));
   const axePoteau = normalize(sub(w, po.start));
   const jarret = jarretAuBout(ctx, tr, about);
@@ -145,6 +155,7 @@ function fermerLaConsole(ctx: Contexte, idConsole: string, idPoteau: string): bo
   if (getProfile(po.profileId).shape !== 'I') return false;
   const w = croisement(po, co);
   if (!w || distance(co.start, w) > portee(po, co) || distance(po.end, w) > portee(po, co) || ctx.detache(co.id, 'start')) return false;
+  if (!atteint(co, 'start', w) || !atteint(po, 'end', w)) return false;
   const c = consoleDeDebord(ctx.p, w, normalize(sub(co.end, w)), po.profileId, co.profileId, {
     epaisseur: epaisseurDeTole(ctx.p, `${co.id}-PLC`, ctx.p.connections.rafterToColumn.thickness),
     axePoteau: memberFrame(po).ax,
@@ -160,7 +171,7 @@ function poserSousLEntrait(ctx: Contexte, idPoteau: string, entraits: readonly M
   for (const e of entraits) {
     // Les deux cornières de l'entrait sont de part et d'autre du plan de la ferme.
     const w = croisement(po, ctx.pieces.get(e.id) as Member, getProfile(po.profileId).b / 2);
-    if (!w || distance(po.end, w) > portee(po, e)) continue;
+    if (!w || distance(po.end, w) > portee(po, e) || !atteint(po, 'end', w)) continue;
     const axe = normalize(sub(w, po.start));
     ctx.pieces.set(po.id, abouter(ctx, po, 'end', w, squareCut(sub(w, scale(axe, sousLEntrait(ctx.p, e.profileId))), axe, 1)));
     return;
@@ -184,7 +195,7 @@ function coifferLePotelet(ctx: Contexte, avant: Member, generees: readonly Membe
   const suivantLaPente = Math.abs(dot(avant.cutEnd.normal, memberFrame(dessus0.piece).az)) > 0.99999;
   const platine = suivantLaPente ? 0 : sousLaTraverse(ctx.p, dessus1.piece) - sousLaTraverse(ctx.p, dessus0.piece);
   const tete = sub(dessus1.q, scale(axe, distance(dessus0.q, avant.end) + platine));
-  if (distance(tete, po.end) > portee(po, dessus1.piece)) return;
+  if (distance(tete, po.end) > portee(po, dessus1.piece) || !atteint(po, 'end', tete)) return;
   const n = memberFrame(dessus1.piece).az;
   const coupe = suivantLaPente ? { point: tete, normal: scale(n, dot(n, axe) >= 0 ? 1 : -1) } : squareCut(tete, axe, 1);
   ctx.pieces.set(po.id, abouter(ctx, po, 'end', tete, coupe));
@@ -245,7 +256,7 @@ function fermerLeFaitage(ctx: Contexte, idA: string, idB: string): boolean {
   const normale = normalize(sub(versB, versA)); // vers l'extérieur de a
   const surA = surLePlan(a[ba], versA, t, normale);
   const surB = surLePlan(b[bb], versB, t, normale);
-  if (!surA || !surB || distance(surA, a[ba]) > r || distance(surB, b[bb]) > r) return false;
+  if (!surA || !surB || distance(surA, a[ba]) > r || distance(surB, b[bb]) > r || !atteint(a, ba, surA) || !atteint(b, bb, surB)) return false;
   for (const [m, bout, about, vers, n] of [
     [a, ba, surA, versA, normale],
     [b, bb, surB, versB, scale(normale, -1)],

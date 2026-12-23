@@ -77,7 +77,9 @@ function finir(p: ProjectParams, m: StructuralModel, fins: readonly Fin[]): Reto
     const plan = { point: add(face.point, scale(dehors, -jeu)), normal: dehors };
     const s = equerre ? auPlusLong(b, f, plan, bout) : fibreAbscissa(f, b.start, plan, { y: 0, z: 0 });
     const autre = dot(sub(boutVisible(b, bout === 'start' ? 'end' : 'start'), b.start), f.ax);
-    if ((s - autre) * sortant(bout) < TRONCON_MINI) return 'court';
+    // ⚠ Une barre dépasse parfois son point de travail : ramenée en deçà, elle se retournerait.
+    const noeud = bout === 'start' ? longueurAxe(b) : 0;
+    if (Math.min((s - autre) * sortant(bout), (s - noeud) * sortant(bout)) < TRONCON_MINI) return 'court';
 
     const q = add(b.start, scale(f.ax, s));
     const coupe: CoupeDAbout = equerre

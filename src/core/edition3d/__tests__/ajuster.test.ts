@@ -83,6 +83,8 @@ describe('ajuster', () => {
     expect(ajuster(p, m, d, { point: v3(0, 500, 0), normale: v3(0, 1, 0) })).toBe('parallele');
     expect(ajuster(p, m, d, { point: v3(5000, 0, 9000), normale: normalize(v3(0.1, 1, 0)) })).toBe('biais');
     expect(ajuster(p, m, d, { point: v3(-10, 0, 9000), normale: v3(1, 0, 0) })).toBe('court');
+    // Le poteau 2-PG monte 181 mm au-dessus de son point de travail : son pied ne peut pas y monter aussi.
+    expect(ajuster(p, m, { piece: '2-PG', bout: 'start' }, { point: v3(0, 0, 6090), normale: v3(0, 0, 1) })).toBe('court');
   });
 });
 

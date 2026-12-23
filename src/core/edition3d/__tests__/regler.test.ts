@@ -31,6 +31,9 @@ describe('régler une barre par ses cotes', () => {
 
   it('refuse une longueur dont il ne resterait rien', () => {
     expect(mettreALongueur(DEFAULT_PROJECT, M, [panne.id], 5, 'end')).toBeNull();
+    // Un poteau dépasse son point de travail de 181 mm : ramené à 120 mm, il se retournerait.
+    expect(mettreALongueur(DEFAULT_PROJECT, M, ['2-PG'], 120, 'start')).toBeNull();
+    expect(mettreALongueur(DEFAULT_PROJECT, M, ['2-PG'], 300, 'start')).not.toBeNull();
   });
 
   it('mène un about à la coordonnée écrite, et laisse les deux autres', () => {

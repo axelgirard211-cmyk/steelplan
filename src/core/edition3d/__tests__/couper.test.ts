@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { distance, v3 } from '../../math/vec3';
+import { memberFrame, type Member } from '../../geometry/member';
+import { distance, dot, sub, v3 } from '../../math/vec3';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
 import { SANS_RETOUCHE_3D } from '../../model/retouches3d';
@@ -8,6 +9,7 @@ import { buildProject } from '../../build/buildProject';
 import { longueurAxe } from '../../build/connections/geom';
 import { avecRetouches, piece, projetsDEpreuve } from '../../build/retouches/__tests__/outils';
 import type { StructuralModel } from '../../build/types';
+import { boutVisible } from '../barres';
 import type { Retouche } from '../carnet';
 import { couper, joindre } from '../couper';
 import { effacer, rendreAuGenerateur } from '../effacer';
@@ -98,6 +100,44 @@ describe('couper', () => {
   it('refuse de couper au ras d’un bout, ou dans la longueur d’un jarret', () => {
     expect(couper(D, M, '2-PG', 5)).toBe('bout');
     expect(couper(D, M, '2-TG', 900)).toBe('jarret');
+  });
+
+  /*
+   * Un poteau monte au-dessus du croisement de son axe avec la traverse, une membrure de ferme
+   * traverse le poteau : la scie peut passer au-delà du point de travail de la barre.
+   */
+  it.each([
+    ['la tête d’un poteau', 'vierge', '2-PG', 'end'],
+    ['le bout d’une membrure de ferme', 'ferme-treillis', '0-MIa', 'start'],
+  ] as const)('coupe %s au-delà de son nœud : chacun garde son bout et son sens, et se recoud', (_quoi, nom, id, bout) => {
+    const p0 = projets.find(([n]) => n === nom)?.[1] as ProjectParams;
+    const m = buildProject(p0);
+    const b = piece(m.members, id);
+    const { ax } = memberFrame(b);
+    const s = (q: Member['start']): number => dot(sub(q, b.start), ax);
+    const [a, z] = [s(boutVisible(b, 'start')), s(boutVisible(b, 'end'))];
+    const scie = bout === 'end' ? z - 90 : a + 90;
+    expect(bout === 'end' ? scie > longueurAxe(b) : scie < 0).toBe(true);
+    const r = reussi(couper(p0, m, id, scie));
+    const p = avec(p0, r);
+    const n = buildProject(p);
+    const [un, deux] = r.crees.map((c) => piece(n.members, c)) as [Member, Member];
+    for (const [x, de, vers] of [[un, a, scie], [deux, scie, z]] as const) {
+      expect(dot(memberFrame(x).ax, ax)).toBeGreaterThan(0.999999);
+      expect([s(boutVisible(x, 'start')), s(boutVisible(x, 'end'))]).toEqual([expect.closeTo(de, 1), expect.closeTo(vers, 1)]);
+    }
+    const j = reussi(joindre(p, n, r.crees));
+    expect([j.freeMembers, j.retouches3d]).toEqual([[], SANS_RETOUCHE_3D]);
+  });
+
+  it('ne scie pas une diagonale dans la fente de son plat, et n’en ramène pas la moitié au gousset', () => {
+    const plat = M.plates.find((pl) => pl.kind === 'plat-tube') as (typeof M.plates)[number];
+    const b = piece(M.members, plat.porteur ?? '');
+    expect(couper(D, M, b.id, 60)).toBe('bout');
+    const r = reussi(couper(D, M, b.id, 180));
+    const n = buildProject(avec(D, r));
+    const longue = piece(n.members, r.crees[1] ?? '');
+    expect(dot(sub(boutVisible(longue, 'start'), b.start), memberFrame(b).ax)).toBeCloseTo(180, 0);
   });
 
   it('emmène l’échantignolle, le jarret et la diagonale restés sur la moitié que l’on déplace', () => {

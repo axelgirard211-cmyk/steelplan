@@ -1,10 +1,11 @@
-import { BOUTS, coupeDroite, type Bout, type CoupeDAbout } from '../geometry/coupeDAbout';
+import { BOUTS, coupeDroite, sortant, type Bout, type CoupeDAbout } from '../geometry/coupeDAbout';
 import { memberFrame, type Member } from '../geometry/member';
 import { add, distance, dot, length, scale, sub, type Vec3 } from '../math/vec3';
 import type { FreeMember, ProjectParams } from '../model/project';
 import { A_LA_MAIN, estAjoutee, grugeage, placeDuTrou, trouALaPlace, type Entaille } from '../model/retouches3d';
 import type { Hole } from '../geometry/holes';
 import { buildProject } from '../build/buildProject';
+import { fenteDuPlat } from '../build/connections/contreventement';
 import { longueurAxe, plateFrame } from '../build/connections/geom';
 import type { StructuralModel } from '../build/types';
 import { boutVisible, placeDe, poserLibre } from './barres';
@@ -35,18 +36,30 @@ export function couper(p: ProjectParams, m: StructuralModel, id: string, s0: num
   if (!b) return 'bout';
   const [a, z] = [abscisse(b, boutVisible(b, 'start')), abscisse(b, boutVisible(b, 'end'))];
   const [debut, fin] = [Math.min(s0, s1), Math.max(s0, s1)];
-  if (debut < a + TRONCON_MINI || fin > z - TRONCON_MINI) return 'bout';
+  if (debut < a + tenue(m, b, 'start') || fin > z - tenue(m, b, 'end')) return 'bout';
   // Un jarret est soudé d'un bout à l'autre sous sa traverse : on ne scie pas l'une sans l'autre.
   for (const h of m.haunches) {
     if (h.porteur !== id) continue;
     const [x, y] = [abscisse(b, h.root), abscisse(b, h.tip)];
     if (fin > Math.min(x, y) && debut < Math.max(x, y)) return 'jarret';
   }
+  /*
+   * ⚠ Une barre peut dépasser son point de travail : un poteau monte jusqu'au-dessus de sa
+   * traverse, une membrure de ferme traverse le poteau. Sciée au-delà, sa chute n'aurait plus
+   * d'axe, ou un axe retourné : elle repart de son bout visible.
+   */
   const [start, end] = noeudsDe(p, m, b);
+  const [duNoeud, auNoeud] = [abscisse(b, start) < debut - TRONCON_MINI, abscisse(b, end) > fin + TRONCON_MINI];
   return remplacer(p, m, [b], [
-    { de: b, start, end: aLAbscisse(b, debut), coupes: { start: 'gardee', end: 'droite' } },
-    { de: b, start: aLAbscisse(b, fin), end, coupes: { start: 'droite', end: 'gardee' } },
+    { de: b, start: duNoeud ? start : aLAbscisse(b, a), end: aLAbscisse(b, debut), coupes: { start: duNoeud ? 'gardee' : 'rase', end: 'droite' } },
+    { de: b, start: aLAbscisse(b, fin), end: auNoeud ? end : aLAbscisse(b, z), coupes: { start: 'droite', end: auNoeud ? 'gardee' : 'rase' } },
   ]);
+}
+
+/** Ce qu'un tronçon doit garder à cet about (mm) : la fente entière du plat, si c'est le tube d'une diagonale. */
+function tenue(m: StructuralModel, b: Member, bout: Bout): number {
+  const fentes = m.plates.filter((pl) => pl.kind === 'plat-tube' && pl.porteur === b.id).map((pl) => fenteDuPlat(b, pl));
+  return TRONCON_MINI + Math.max(0, ...fentes.filter((f) => (f.about === 'origine') === (bout === 'start')).map((f) => f.longueur));
 }
 
 /** D'où à où va une barre : ses points de travail, et pour une diagonale ceux de ses nœuds. */
@@ -80,8 +93,9 @@ export function joindre(p: ProjectParams, m: StructuralModel, ids: readonly stri
    * Les deux moitiés d'une barre du générateur que l'on avait coupée : c'est
    * elle que l'on retrouve, et non une barre ajoutée qui lui ressemble.
    */
+  const la = (b: Member, bout: Bout, noeud: Vec3, q: Vec3): boolean => Math.min(distance(noeud, q), distance(boutVisible(b, bout), q)) < 1;
   const rendue = effacees(p, m, premiere.role).find(
-    ({ b, noeuds }) => b.role === premiere.role && b.profileId === premiere.profileId && distance(noeuds[0], un.q) < 1 && distance(noeuds[1], autre.q) < 1,
+    ({ b, noeuds }) => b.role === premiere.role && b.profileId === premiere.profileId && la(b, 'start', noeuds[0], un.q) && la(b, 'end', noeuds[1], autre.q),
   )?.b;
   return remplacer(p, m, barres, [{ de: premiere, start: un.q, end: autre.q, coupes: { start: [un.b, un.bout], end: [autre.b, autre.bout] }, rendue }]);
 }
@@ -100,8 +114,8 @@ function effacees(p: ProjectParams, m: StructuralModel, role: Member['role']): {
   return n.members.filter((x) => absentes.has(x.id)).map((b) => ({ b, noeuds: noeudsDe(q, n, b) }));
 }
 
-/** D'où vient la coupe d'un about : de la barre d'origine, d'une autre, ou d'équerre. */
-type Provenance = 'gardee' | 'droite' | readonly [Member, Bout];
+/** D'où vient la coupe d'un about : de la barre d'origine — au ras du bout, s'il part de là —, d'une autre, ou d'équerre. */
+type Provenance = 'gardee' | 'rase' | 'droite' | readonly [Member, Bout];
 
 interface Troncon {
   readonly de: Member;
@@ -154,11 +168,18 @@ function remplacer(p: ProjectParams, m: StructuralModel, anciennes: readonly Mem
     const coupe = (bout: Bout): { readonly du: CoupeDAbout; readonly aLaMain: CoupeDAbout | undefined } => {
       const x = t.coupes[bout];
       if (x === 'droite') return { du: coupeDroite(bout), aLaMain: { ...coupeDroite(bout), franche: true } };
-      const [b, autreBout] = x === 'gardee' ? [t.de, bout] : x;
+      const [b, autreBout] = typeof x === 'string' ? [t.de, bout] : x;
       const lue = enBarreLibre(b, {})[autreBout === 'start' ? 'coupeDebut' : 'coupeFin'] ?? coupeDroite(autreBout);
       const fiche = retouches.barres[b.id]?.[autreBout === 'start' ? 'coupeDebut' : 'coupeFin'];
-      const tournee = (q: CoupeDAbout): CoupeDAbout => (autreBout === bout ? q : { ...q, normale: { x: -q.normale.x, y: -q.normale.y, z: q.normale.z } });
-      return { du: tournee(lue), aLaMain: fiche && tournee(fiche) };
+      const tournee = ({ retrait, ...q }: CoupeDAbout): CoupeDAbout => ({
+        ...q,
+        retrait: x === 'rase' ? 0 : retrait,
+        ...(autreBout === bout ? {} : { normale: { x: -q.normale.x, y: -q.normale.y, z: q.normale.z } }),
+      });
+      // Une barre rendue repart de son nœud, et non du bout visible d'où partait son tronçon.
+      const depasse = t.rendue ? sortant(bout) * dot(sub(t[bout], t.rendue[bout]), memberFrame(nue).ax) : 0;
+      const duNoeud = (q: CoupeDAbout): CoupeDAbout => (Math.abs(depasse) < 1 ? q : { ...q, retrait: q.retrait - depasse });
+      return { du: tournee(lue), aLaMain: fiche && duNoeud(tournee(fiche)) };
     };
     const [d, f] = [coupe('start'), coupe('end')];
     let id = t.rendue?.id;

@@ -2,6 +2,7 @@ import { sortant, type Bout } from '../geometry/coupeDAbout';
 import { memberFrame, type Member } from '../geometry/member';
 import { distance, scale, type Vec3 } from '../math/vec3';
 import type { ProjectParams } from '../model/project';
+import { longueurAxe } from '../build/connections/geom';
 import type { Plate, StructuralModel } from '../build/types';
 import { angleDuProfil, boutVisible } from './barres';
 import type { Retouche } from './carnet';
@@ -20,9 +21,13 @@ import { redessiner, type RefusDeContour } from './tracer';
 /** Longueur d'une barre, d'une coupe à l'autre, sur son axe. */
 export const longueurVisible = (b: Member): number => distance(boutVisible(b, 'start'), boutVisible(b, 'end'));
 
-/** Met des barres à cette longueur en déplaçant cet about ; `null` s'il n'en resterait rien. */
+/**
+ * Met des barres à cette longueur en déplaçant cet about ; `null` s'il n'en resterait rien.
+ * ⚠ Un poteau dépasse son point de travail : plus court que ce dépassement, il se retournerait.
+ */
 export function mettreALongueur(p: ProjectParams, m: StructuralModel, ids: readonly string[], l: number, bout: Bout): Retouche | null {
-  if (l < TRONCON_MINI) return null;
+  const court = (b: Member | undefined): boolean => b !== undefined && longueurAxe(b) + l - longueurVisible(b) < TRONCON_MINI;
+  if (l < TRONCON_MINI || ids.some((id) => court(lexique(m).barres.get(id)))) return null;
   return uneAUne(p, m, ids, (q, b) => {
     const ecart = l - longueurVisible(b);
     return Math.abs(ecart) < 1e-3 ? null : etirer(q, m, { pieces: [], bouts: [{ piece: b.id, bout }] }, scale(memberFrame(b).ax, sortant(bout) * ecart));

@@ -8,7 +8,7 @@ import type { RetoucheDeBarre } from '../model/retouches3d';
 import { tieLevel, tieZ } from './buildTruss';
 import { aboutDuTube, dispositionDAttache, type AttacheCV, type Disposition, type TypeDAppui } from './connections/contreventement';
 import { niveauxSurFerme } from './connections/contreventementFerme';
-import { basDuGenou, jarretsParTraverse, type JarretsParTraverse } from './connections/liaisons';
+import { aboutScie, basDuGenou, jarretsParTraverse, type JarretsParTraverse } from './connections/liaisons';
 import { reserveDeTete } from './connections/potelets';
 import { replacer } from './retouches/barres';
 import { gablePostStations } from './secondaire/facades';
@@ -261,8 +261,9 @@ export function accrocherLesDiagonales(p: ProjectParams, ajoutees: readonly Memb
     if (m.role !== 'contreventement' || getProfile(m.profileId).shape !== 'CHS') return m;
     const axe = normalize(sub(m.end, m.start));
     const diametre = getProfile(m.profileId).h;
-    const debut = attacher(ctx, m.start, axe, null, 0, diametre, SOUPLE);
-    const fin = attacher(ctx, m.end, scale(axe, -1), debut?.n ?? null, 0, diametre, SOUPLE);
+    // ⚠ Sciée près de son nœud, la grande moitié y retournait : le tronçon retiré se retrouvait en double.
+    const debut = aboutScie(p, m.id, 'start') ? null : attacher(ctx, m.start, axe, null, 0, diametre, SOUPLE);
+    const fin = aboutScie(p, m.id, 'end') ? null : attacher(ctx, m.end, scale(axe, -1), debut?.n ?? null, 0, diametre, SOUPLE);
     const n = debut?.n ?? fin?.n;
     if (!n) return m;
     // Deux goussets trop près l'un de l'autre ne laissent plus de tube entre eux.
