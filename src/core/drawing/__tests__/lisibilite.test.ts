@@ -5,10 +5,11 @@ import { runChecks } from '../../checks/index';
 import { TEMPLATES } from '../../model/templates';
 import { buildSheets } from '../buildSheets';
 import { aPeindre } from '../degagement';
+import { coinLibre, fenetreDe } from '../layout';
 import { echelleAnnoncee } from '../scale';
 import type { DrawEntity, Pt } from '../scene';
 import type { Sheet } from '../sheet';
-import { coinsDe, textesBarres, textesSuperposes } from './textesSuperposes';
+import { coinsDe, pointsDe, textesBarres, textesSuperposes } from './textesSuperposes';
 
 /**
  * LISIBILITÉ DU DOSSIER — toutes les planches des cinq gabarits, d'un bout à l'autre.
@@ -60,6 +61,23 @@ describe('lisibilité du dossier', () => {
           }
         }
         expect(vues).toBeGreaterThan(50);
+      });
+
+      it('tient tout entière dans son cadre', () => {
+        const sorties: string[] = [];
+        for (const s of planches) {
+          // La fenêtre de dessin, et le coin que le cartouche laisse à sa gauche.
+          const coin = coinLibre(s.format);
+          const zones = [fenetreDe(s.format), ...(coin ? [coin] : [])];
+          for (const e of s.scene.entities) {
+            if (e.layer === 'cadre' || e.layer === 'cartouche') continue;
+            for (const q of pointsDe(e)) {
+              const dehors = Math.min(...zones.map(({ min, max }) => Math.max(min.x - q.x, q.x - max.x, min.y - q.y, q.y - max.y)));
+              if (dehors >= 3) sorties.push(`${s.id} : ${e.kind === 'texte' ? `« ${e.texte} »` : e.kind} sort de ${dehors.toFixed(1)} mm`);
+            }
+          }
+        }
+        expect([...new Set(sorties)]).toEqual([]);
       });
 
       it('annonce au cartouche l’échelle de la planche', () => {

@@ -1,3 +1,5 @@
+import { phraseDesRives } from '../../geometry/coupe';
+import type { CutLengths } from '../../geometry/member';
 import { decimal } from '../../math/nombre';
 import { roundMm } from '../../math/tolerance';
 import { coteLineaire } from '../dimension';
@@ -17,6 +19,10 @@ import type { Vue } from './vue';
  * bout — et oblige le traceur à additionner. La cote cumulée se reporte au mètre
  * ruban depuis un seul point, et c'est aussi ainsi que le fichier de la machine
  * repère ses trous.
+ *
+ * ⚠ Ce point est la POINTE de l'about, celle où le mètre s'accroche. Il était pris
+ * là où la coupe rencontre l'axe : au milieu de l'âme, à 18 mm du bord d'une
+ * traverse, et aucun trou ne tombait à sa cote.
  */
 
 const TEXTE = 2.0;
@@ -28,6 +34,13 @@ export interface CoteCumulee {
   readonly vise: Pt;
 }
 
+/** Le zéro d'une ligne de cotes : son abscisse, sur la pièce et sur le papier, et l'ordonnée du point dont il part. */
+export interface Origine {
+  readonly s: number;
+  readonly x: number;
+  readonly depuis?: number;
+}
+
 /**
  * Ligne de cotes cumulées sous (ou sur) une vue. `yLigne` est l'ordonnée papier
  * de la ligne d'origine ; les valeurs sont écrites verticalement, et décalées
@@ -35,7 +48,7 @@ export interface CoteCumulee {
  */
 export function cotesCumulees(
   s: DrawScene,
-  origine: { s: number; x: number },
+  origine: Origine,
   points: readonly CoteCumulee[],
   yLigne: number,
   sens: 1 | -1,
@@ -44,12 +57,15 @@ export function cotesCumulees(
   const uniques = [...new Map(points.map((p) => [Math.round(p.s), p])).values()].sort((a, b) => a.s - b.s);
   if (uniques.length === 0) return yLigne;
 
-  // Origine : le petit cercle et le zéro, comme on le dessine à la main.
+  // Origine : le petit cercle et le zéro, comme on le dessine à la main, au droit
+  // de la pointe dont ils partent.
   const yO = yLigne;
-  s.cercle(pt(origine.x, yO), 0.9, 'cotation');
-  s.texte(pt(origine.x - 1.5, yO - sens * 1.2), '0', { hauteur, ancrage: 'droite', ligneDeBase: 'milieu' });
-  const xMax = Math.max(origine.x, ...uniques.map((p) => p.vise.x));
-  s.ligne(pt(origine.x, yO), pt(xMax, yO), 'cotation');
+  const x0 = origine.x;
+  if (origine.depuis !== undefined) s.ligne(pt(x0, origine.depuis), pt(x0, yO - sens * 0.9), 'cotation');
+  s.cercle(pt(x0, yO), 0.9, 'cotation');
+  s.texte(pt(x0 - 1.5, yO - sens * 1.2), '0', { hauteur, ancrage: 'droite', ligneDeBase: 'milieu' });
+  const xMax = Math.max(x0, ...uniques.map((p) => p.vise.x));
+  s.ligne(pt(x0, yO), pt(xMax, yO), 'cotation');
 
   // Deux abscisses trop proches pour deux nombres : ils s'écartent, sur un renvoi.
   const textes = etaler(uniques.map((p) => p.vise.x), ECART_LISIBLE);
@@ -115,8 +131,9 @@ export function chaineTransversale(
 }
 
 /**
- * Longueur hors-tout, au-dessus de l'élévation. Elle traverse les
- * interruptions : sa valeur est la vraie, et seul le trait est raccourci.
+ * Longueur hors tout, d'une pointe `a` à l'autre `b`, au-dessus de l'élévation.
+ * Elle traverse les interruptions : sa valeur est la vraie, et seul le trait est
+ * raccourci.
  */
 export function coteDeLongueur(
   s: DrawScene,
@@ -143,21 +160,15 @@ export function coteDeLongueur(
 }
 
 /**
- * « maxi — mini » : les fibres extrêmes d'une pièce coupée de biais, sous sa cote
- * de longueur. Contre l'attache de l'about `x`, sans la toucher ; au-delà quand la
- * pièce est plus courte que le texte.
+ * Longueur des bords d'une pièce coupée de biais, sous sa cote hors tout. Contre
+ * l'attache de l'about `x`, sans la toucher ; au-delà quand la pièce est plus
+ * courte que le texte.
  */
-export function noterExtremes(
-  s: DrawScene,
-  x: number,
-  y: number,
-  l: { readonly max: number; readonly min: number },
-  hauteur: number,
-  fenetre: Bbox,
-): void {
-  if (Math.abs(l.max - l.min) <= 1) return;
+export function noterRives(s: DrawScene, x: number, y: number, l: CutLengths, hauteur: number, fenetre: Bbox): void {
+  const texte = phraseDesRives(l);
+  if (!texte) return;
   const a = (dx: number, ancrage: 'droite' | 'gauche') => (b: DrawScene): void => {
-    b.texte(pt(x + dx, y), `maxi ${roundMm(l.max)} — mini ${roundMm(l.min)}`, { hauteur, ancrage });
+    b.texte(pt(x + dx, y), texte, { hauteur, ancrage });
   };
   // Une pièce plus courte que sa note : passé les bulles de repère, et le nombre de sa cote.
   poserAuMieux(s, [a(-1.2, 'droite'), ...[1.2, 8, 14, 20].map((dx) => a(dx, 'gauche'))], fenetre);

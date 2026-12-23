@@ -268,7 +268,7 @@ export function maquetteIfc(p: ProjectParams, model: StructuralModel, options: O
       ['Fonction', label(cl.libelle)],
       ['Profil', label(m.profileId)],
       ['Nuance', label(m.grade)],
-      ['Longueur de débit', longueur(cutLengths(m).max)],
+      ['Longueur de débit', longueur(cutLengths(m).horsTout)],
       ['Masse unitaire', masse(memberMassKg(m))],
     ], ref);
     decrire(m.profileId, PSET_COMMUN[cl.entite], [

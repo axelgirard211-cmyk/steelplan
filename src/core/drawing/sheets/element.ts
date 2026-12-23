@@ -1,4 +1,3 @@
-import { getProfile } from '../../catalog/index';
 import {
   haunchMassKg,
   haunchPaintM2,
@@ -8,7 +7,6 @@ import {
 import type { Haunch, Plate, StructuralModel } from '../../build/types';
 import {
   cutLengths,
-  fibreAbscissa,
   memberFrame,
   memberMassKg,
   memberPaintM2,
@@ -200,7 +198,8 @@ export interface Implantation {
   /** Abscisse du centre de la tôle dans le repère de la barre, pour le tracé. */
   readonly s: number;
   /**
-   * Distance depuis l'ABOUT d'origine — la cote que lit l'assembleur.
+   * Distance depuis la POINTE de l'about d'origine — la cote que lit
+   * l'assembleur, là où il accroche son mètre.
    *
    * ⚠ Ce n'est pas `s`. Sur une barre éboutée le point de travail et l'about
    * sont distants de plusieurs centimètres, et une platine posée à la mauvaise
@@ -226,8 +225,7 @@ export interface Implantation {
  */
 export function implantations(e: ElementFabrication): Implantation[] {
   const f = memberFrame(e.membre);
-  const axe = { y: 0, z: 0 };
-  const s0 = fibreAbscissa(f, e.membre.start, e.membre.cutStart, axe);
+  const { s0 } = cutLengths(e.membre);
 
   return e.toles
     .map((pl) => {
@@ -285,15 +283,4 @@ export function tolesDistinctes(e: ElementFabrication): { pl: Plate; nombre: num
     else out.push({ pl, nombre: 1 });
   }
   return out;
-}
-
-/** Longueur de coupe et angles, tels qu'ils se règlent sur la scie. */
-export function debitDe(m: Member): {
-  axe: number;
-  mini: number;
-  maxi: number;
-  profil: string;
-} {
-  const l = cutLengths(m);
-  return { axe: l.axis, mini: l.min, maxi: l.max, profil: getProfile(m.profileId).id };
 }

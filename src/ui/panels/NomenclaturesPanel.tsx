@@ -198,7 +198,7 @@ export function NomenclaturesPanel(): JSX.Element {
 
         {onglet === 'debit' && (
           <Tableau
-            entetes={['Rep.', 'Désignation', 'Profil', 'Nuance', 'Qté', 'Long.', 'Maxi', 'Coupes', 'Perç.', 'Grug.', 'kg/u', 'kg total']}
+            entetes={['Rep.', 'Désignation', 'Profil', 'Nuance', 'Qté', 'Long.', 'Coupes', 'Perç.', 'Grug.', 'kg/u', 'kg total']}
             lignes={bom.debit.map((l) => [
               l.mark,
               l.designation,
@@ -206,14 +206,13 @@ export function NomenclaturesPanel(): JSX.Element {
               l.grade,
               String(l.quantity),
               mm(l.length),
-              mm(l.lengthMax),
               `${num(l.angleStart, 1)} / ${num(l.angleEnd, 1)}`,
               l.holes > 0 ? String(l.holes) : '—',
               l.notches > 0 ? String(l.notches) : '—',
               kg(l.massUnit),
               kg(l.massTotal),
             ])}
-            total={['', '', '', '', '', '', '', '', '', '', '', kg(bom.totals.massMembers)]}
+            total={['', '', '', '', '', '', '', '', '', '', kg(bom.totals.massMembers)]}
           />
         )}
 

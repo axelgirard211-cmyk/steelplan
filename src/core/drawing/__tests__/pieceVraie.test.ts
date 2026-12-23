@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildBom } from '../../bom/index';
 import { buildProject } from '../../build/buildProject';
 import { cutAngleDeg, memberFrame, type Member } from '../../geometry/member';
+import { roundTenth } from '../../math/tolerance';
 import { cross, dot } from '../../math/vec3';
 import { TEMPLATES } from '../../model/templates';
 import { elementsAFabriquer, piecesDeDebit } from '../sheets/element';
@@ -47,7 +48,7 @@ describe('la pièce qu’on dessine', () => {
       const debit = new Map(buildBom(p, m).debit.map((l) => [l.mark, l]));
       for (const { membre } of piecesDeDebit(m)) {
         const l = debit.get(membre.mark)!;
-        expect([l.angleStart, l.angleEnd], `${t.id} ${membre.mark}`).toEqual([cutAngleDeg(membre, 'start'), cutAngleDeg(membre, 'end')]);
+        expect([l.angleStart, l.angleEnd], `${t.id} ${membre.mark}`).toEqual([90 - cutAngleDeg(membre, 'start'), 90 - cutAngleDeg(membre, 'end')].map(roundTenth));
       }
     }
   });

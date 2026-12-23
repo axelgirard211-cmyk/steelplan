@@ -7,12 +7,13 @@ import { contourDeTrou } from '../../geometry/holes';
 import { ligneDeTrace } from '../../model/trusquinage';
 import { coterBiais } from '../barre/angles';
 import { miseEnPageAxiale } from '../barre/axial';
-import { coteDeLongueur, cotesCumulees, noterExtremes, type CoteCumulee } from '../barre/cotes';
+import { coteDeLongueur, cotesCumulees, noterRives, type CoteCumulee } from '../barre/cotes';
 import { aTracer } from '../barre/trace';
 import {
   dansLaBarre,
   dessinerVue,
   encombrementSection,
+  pointe,
   transversale,
   type Accessoire,
   type Face,
@@ -30,8 +31,8 @@ import { fenteDuPlat } from '../../build/connections/contreventement';
  *
  * La barre principale en vue interrompue, avec À LEUR PLACE ses tôles, son
  * jarret et ses pièces soudées, chacun repéré et coté en implantation cumulée
- * depuis l'about d'origine — la même origine que le plan de pièce et que la
- * machine. Une vue de dessus dès qu'il y a des pièces soudées sur la semelle :
+ * depuis la pointe de l'about d'origine — la même origine que le plan de pièce et
+ * que la machine. Une vue de dessus dès qu'il y a des pièces soudées sur la semelle :
  * une échantignolle se positionne en long ET en travers.
  */
 
@@ -129,8 +130,7 @@ export function dessinerVuesAssemblage(
   });
   const k = 1 / ax.echelle;
   const l = cutLengths(m);
-  const sOrigine = fibreAbscissa(f, m.start, m.cutStart, { y: 0, z: 0 });
-  const sFin = fibreAbscissa(f, m.start, m.cutEnd, { y: 0, z: 0 });
+  const [sOrigine, sFin] = [l.s0, l.s0 + l.horsTout];
   const xOrigine = zone.min.x + MARGE_GAUCHE;
 
   let y = zone.max.y;
@@ -202,15 +202,17 @@ export function dessinerVuesAssemblage(
         xPrec = t.x;
       }
       bullesDeRepere(s, accessoires, (q) => v.P(q.s, q.z), yHaut + 15.5, zone.max.x - 4);
-      coteDeLongueur(s, v.P(sOrigine, 0), v.P(sFin, 0), yHaut + 23.5, l.axis, ax, xOrigine, '', 2.8);
-      noterExtremes(s, v.P(sFin, 0).x, yHaut + 19.9, l, 1.9, zone);
+      const [a, b] = [pointe(v, 'start', 1), pointe(v, 'end', 1)];
+      coteDeLongueur(s, a, b, yHaut + 23.5, l.horsTout, ax, xOrigine, '', 2.8);
+      noterRives(s, b.x, yHaut + 20.7, l, 1.9, zone);
     }
 
     // Cotes cumulées d'implantation, depuis l'about d'origine.
     const points = aCoter(face).map((a): CoteCumulee => ({ s: a.sCote as number, vise: v.P(a.sCote as number, transversale(face, centre(a))) }));
+    const zero = pointe(v, 'start', -1);
     const bas = cotesCumulees(
       s,
-      { s: sOrigine, x: v.P(sOrigine, 0).x },
+      { s: sOrigine, x: zero.x, depuis: zero.y },
       points.map((p) => ({ ...p, vise: pt(p.vise.x, yBas) })),
       yBas - sousLaVue(face),
       -1,
@@ -240,7 +242,7 @@ export function dessinerVuesAssemblage(
       }
     }
     for (const essais of lettres) poserAuMieux(s, essais);
-    coterBiais(s, m, v, { start: v.P(sOrigine, 0), end: v.P(sFin, 0) }, ax.echelle, zone);
+    coterBiais(s, m, v, ax.echelle, zone);
     y = Math.min(bas, v.cadre.min.y - SOUS_LA_VUE - SANS_VALEUR, basPlats) - ENTRE_VUES;
   }
   // L'abscisse « raccourcie » de la vue de face, en mm de modèle — les vides

@@ -12,7 +12,7 @@ import {
 } from '../build/signatures';
 import type { StructuralModel } from '../build/types';
 import type { SteelGradeId } from '../catalog/types';
-import { cutLengths, type Member } from '../geometry/member';
+import type { Member } from '../geometry/member';
 import { decimal } from '../math/nombre';
 
 /**
@@ -77,7 +77,6 @@ export function fiches(model: StructuralModel, bom: Bom): Fiche[] {
     const ligne = debit.get(mark);
     const m = barres[0];
     if (!ligne || !m) continue;
-    const l = cutLengths(m);
     out.push({
       genre: 'barre',
       cle: `barre|${signatureDeBarre(m)}`,
@@ -87,10 +86,10 @@ export function fiches(model: StructuralModel, bom: Bom): Fiche[] {
       quantite: ligne.quantity,
       profil: m.profileId,
       nuance: m.grade,
-      description: `${m.profileId} ${m.grade}, ${decimal(l.max, 0)} mm`,
+      description: `${m.profileId} ${m.grade}, ${decimal(ligne.length, 0)} mm`,
       masseUnitaire: ligne.massUnit,
       grandeurs: [
-        { nom: 'longueur', valeur: l.max, unite: 'mm', decimales: 0 },
+        { nom: 'longueur', valeur: ligne.length, unite: 'mm', decimales: 0 },
         { nom: 'coupe d’origine', valeur: ligne.angleStart, unite: '°', decimales: 1 },
         { nom: 'coupe d’extrémité', valeur: ligne.angleEnd, unite: '°', decimales: 1 },
       ],

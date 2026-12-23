@@ -35,10 +35,16 @@ describe('liste de débit', () => {
     for (const l of BOM.debit) {
       if (l.designation === 'Jarret') continue;
       const piece = groupByMark(M.members).get(l.mark)?.[0] as Member;
-      const attendu = cutLengths(piece);
-      expect(l.length, l.mark).toBeCloseTo(attendu.axis, 9);
-      expect(l.lengthMax, l.mark).toBeCloseTo(attendu.max, 9);
+      expect(l.length, l.mark).toBeCloseTo(cutLengths(piece).horsTout, 9);
     }
+  });
+
+  it('écrit l’angle de coupe du plan de pièce : 90° d’équerre', () => {
+    // ⚠ « 0,0 / 5,7 » dans la liste, « 84,3° » sur le plan de la même pièce : le
+    // scieur ne savait plus lequel des deux il devait régler.
+    const ligne = (mark: string) => BOM.debit.find((l) => l.mark === mark);
+    expect([ligne('PO1')?.angleStart, ligne('PO1')?.angleEnd]).toEqual([90, 84.3]);
+    expect([ligne('TR1')?.angleStart, ligne('TR1')?.angleEnd]).toEqual([84.3, 84.3]);
   });
 
   it('boucle les masses : la somme des lignes fait la masse des barres', () => {

@@ -1,3 +1,4 @@
+import { EQUERRE } from '../../geometry/coupe';
 import { inclinaisonDeCoupe, type Member } from '../../geometry/member';
 import { decimal } from '../../math/nombre';
 import { rad2deg } from '../../math/tolerance';
@@ -17,8 +18,6 @@ import type { Face, Vue } from './vue';
  */
 
 const HAUTEUR = 2.2;
-/** En deçà, la coupe est d'équerre (rad) : un vingtième de degré. */
-const EQUERRE = (0.05 * Math.PI) / 180;
 /** Rayons d'arc essayés (mm papier), du plus serré au plus large. */
 const RAYONS = [9, 12, 15, 19, 24];
 /** Où le nombre s'écrit le long de l'arc : en son milieu, ou plus près d'un côté. */
@@ -36,13 +35,13 @@ export function biaiseDansLesSemelles(m: Member): boolean {
 }
 
 /**
- * Cote les coupes biaises d'une vue. À appeler une fois la vue et ses cotes
- * tracées : le nombre s'écrit là où il reste de la place.
+ * Cote les coupes biaises d'une vue, là où l'axe les rencontre. À appeler une fois
+ * la vue et ses cotes tracées : le nombre s'écrit là où il reste de la place.
  */
-export function coterBiais(s: DrawScene, m: Member, v: Vue, sommets: Sommets, echelle: number, fenetre: Bbox): void {
+export function coterBiais(s: DrawScene, m: Member, v: Vue, echelle: number, fenetre: Bbox): void {
   for (const bout of ['start', 'end'] as const) {
     const i = inclinaisonVue(m, bout, v.face);
-    if (Math.abs(i) > EQUERRE) coterAngle(s, sommets[bout], bout, i, { bas: v.tMin / echelle, haut: v.tMax / echelle }, fenetre);
+    if (Math.abs(i) > EQUERRE) coterAngle(s, v.bouts[bout].axe, bout, i, { bas: v.tMin / echelle, haut: v.tMax / echelle }, fenetre);
   }
 }
 
@@ -53,19 +52,13 @@ export function coterBiais(s: DrawScene, m: Member, v: Vue, sommets: Sommets, ec
  * ⚠ Pour le débit seulement : à l'assemblage la barre arrive sciée, et ce qui se
  * soude au bout occupe la place.
  */
-export function noterEquerres(s: DrawScene, m: Member, v: Vue, sommets: Sommets, echelle: number): void {
+export function noterEquerres(s: DrawScene, m: Member, v: Vue, echelle: number): void {
   for (const [bout, dehors] of [['start', -1], ['end', 1]] as const) {
     const i = inclinaisonDeCoupe(m, bout);
     if (Math.abs(i.ame) > EQUERRE || Math.abs(i.semelles) > EQUERRE) continue;
-    const c = sommets[bout];
+    const c = v.bouts[bout].axe;
     s.texte(pt(c.x + dehors * 2, c.y + v.tMax / echelle + 1.2), '90°', { hauteur: HAUTEUR, ancrage: dehors < 0 ? 'droite' : 'gauche' });
   }
-}
-
-/** Point papier où l'axe de la pièce rencontre chaque coupe. */
-interface Sommets {
-  readonly start: Pt;
-  readonly end: Pt;
 }
 
 interface Essai {
