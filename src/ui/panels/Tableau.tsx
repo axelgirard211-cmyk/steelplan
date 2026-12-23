@@ -23,10 +23,17 @@ export function Tableau({
    * Les nombres s'alignent à droite, les MOTS à gauche : une désignation
    * calée à droite se lisait en zigzag, d'une longueur de mot à l'autre.
    * Une colonne est textuelle dès qu'une de ses cellules n'est pas un nombre.
+   * Une colonne de PHRASES passe à la ligne : les repères d'un colis, d'un seul
+   * tenant, repoussaient sa masse hors de l'écran. Un profil, lui, ne se coupe pas.
    */
   const premiere = enToutesLettres ? 'designation lettres' : 'designation';
-  const classe = (j: number): string | undefined =>
-    j === 0 ? premiere : lignes.some((l) => !estNombre(l[j] ?? '')) ? 'texte' : undefined;
+  const classes = entetes.map((_, j) => {
+    if (j === 0) return premiere;
+    const cellules = lignes.map((l) => l[j] ?? '');
+    if (cellules.every(estNombre)) return undefined;
+    return cellules.some((v) => v.length > PHRASE) ? 'texte long' : 'texte';
+  });
+  const classe = (j: number): string | undefined => classes[j];
   return (
     <div className="tableau-enveloppe">
       <table className="profils">
@@ -63,6 +70,9 @@ export function Tableau({
     </div>
   );
 }
+
+/** Au-delà de ce nombre de signes, une cellule est une phrase et non plus une désignation. */
+const PHRASE = 28;
 
 /** Un nombre, une plage ou une absence (« — »), avec son unité : tout ce qui s'aligne à droite. */
 export function estNombre(v: string): boolean {

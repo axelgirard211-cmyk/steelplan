@@ -401,6 +401,11 @@ button.icone-seule {
   .sous-barre .segmente span {
     display: none;
   }
+
+  /* ⚠ Le point d'« Enregistrer • » faisait passer les boutons à la ligne : tout descendait à la première retouche. */
+  .entete-droite button.primaire {
+    padding-inline: 11px;
+  }
 }
 
 /* ---- Nomenclatures : les mots à gauche, les nombres à droite ---- */
@@ -408,6 +413,12 @@ button.icone-seule {
 table.profils th.texte,
 table.profils td.texte {
   text-align: left;
+}
+
+/* Une colonne de phrases passe à la ligne, et laisse aux nombres leur place à l'écran. */
+table.profils td.long {
+  min-width: 13em;
+  white-space: normal;
 }
 
 /* Les raccourcis du menu se lisent comme une indication, pas comme des touches. */

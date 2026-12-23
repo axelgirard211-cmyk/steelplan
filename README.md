@@ -107,7 +107,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
   - synthèse : masse par nuance, m² à peindre, m² posés, ratio kg/m².
 - **Calepinage** dans les longueurs du commerce, en tenant compte du trait de scie, des tombées et des chutes réutilisables.
 - **Imbrication** des tôles dans le format du commerce choisi (3 000 × 1 500 mm par défaut).
-- **Colisage** dans l'ordre du montage ; les pièces hors gabarit sont listées à part.
+- **Colisage** dans l'ordre du montage, avec le nombre de camions à réserver au moins ; les pièces hors gabarit sont listées à part.
 - **Chiffrage par lot** (charpente, traitement de surface, chantier, couverture, bardage, fermetures) avec une grille de prix enregistrée avec le projet. Postes : acier par nuance, main-d'œuvre par pièce, soudure au mètre, peinture ou galvanisation au m², boulonnerie, transport, montage, bacs et panneaux au m² commandé, pose au m² posé, façonnés et gouttières au mètre, portails, portes et châssis, frais généraux, aléas, marge.
   - Les pannes et lisses en Z et C ont leur prix au kilo : elles se livrent galvanisées, à longueur et percées, donc sans chute de débit, temps d'atelier ni peinture.
   - La grille de l'entreprise est mémorisée sur le poste de travail et reprise par chaque nouveau projet.
@@ -159,6 +159,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 - **Historique** : annuler / rétablir sans limite.
 - **Raccourcis** : Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Maj+S ; Ctrl+Z / Ctrl+Maj+Z ; 1 à 4 pour les étapes, 5 à 8 pour le modèle 3D, l'édition, le catalogue et les variantes ; `/` pour la recherche ; I, F, C, D et R pour les vues 3D ; F3 et F8 (accrochage, ortho) dans l'éditeur 2D. ⌘ remplace Ctrl sur Mac. Maj+? affiche la liste.
 - **Thème** clair, sombre ou celui du système.
+- **Tablette et téléphone** : les menus passent au-dessus du contenu, les planches se choisissent dans une liste déroulante, et un tableau trop large garde sa colonne de repères quand il défile.
 - **Sauvegarde** dans un fichier `.steelplan`, plus une sauvegarde automatique dans le navigateur ; la restauration est proposée au démarrage. Un projet glissé sur la fenêtre s'ouvre.
 - **Sans réseau** : à la première visite, l'application se copie en entier sur le poste et s'ouvre ensuite de là, à l'atelier comme sur un chantier. Une nouvelle version se télécharge en arrière-plan et attend un clic : la page se recharge et le travail reprend où il en était. Avec Chrome ou Edge, elle s'installe comme un logiciel depuis le menu ☰, et un double-clic sur un `.steelplan` l'ouvre.
 

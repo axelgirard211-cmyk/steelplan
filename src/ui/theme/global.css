@@ -92,6 +92,18 @@ body {
   font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
+/* Un navigateur donne aux boutons et aux champs sa propre police : deux écritures sur la même page. */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+a {
+  color: var(--accent);
+}
+
 /* ---- Structure ---- */
 
 .app {
