@@ -126,3 +126,28 @@ describe('nombres hors de sens', () => {
     expect(dit(p, 'truss.heightAtRidge')[0]?.message).toMatch(/membrures/);
   });
 });
+
+describe('atelier', () => {
+  const erreurs = (cle: keyof ProjectParams['atelier'], v: number): string[] =>
+    dit({ ...DEFAULT_PROJECT, atelier: { ...DEFAULT_PROJECT.atelier, [cle]: v } }, `atelier.${cle}`)
+      .filter((i) => i.level === 'erreur')
+      .map((i) => i.message);
+
+  it('refuse à son champ une longueur, un trait de scie ou une chute qui n’ont pas de sens', () => {
+    // ⚠ Une barre d'un kilomètre et une chute réutilisable de −1 mm passaient, et faussaient tout le débit.
+    const absurdes: readonly (readonly [keyof ProjectParams['atelier'], number])[] = [
+      ['barreLaminee', 1_000_000], ['barreLaminee', -1], ['barreTube', 100_000], ['barreTube', 0],
+      ['traitDeScie', 300], ['traitDeScie', -1], ['tombee', 5000], ['tombee', -5],
+      ['chuteReutilisable', 100_000], ['chuteReutilisable', -1],
+      ['toleLongueur', 90_000], ['toleLargeur', 20_000], ['toleLargeur', 0], ['jeuDecoupe', 900], ['jeuDecoupe', -1],
+    ];
+    for (const [cle, v] of absurdes) expect(erreurs(cle, v), `${cle} = ${v}`).toHaveLength(1);
+    expect(erreurs('traitDeScie', 300)[0]).toBe('Le trait de scie se règle entre 0 et 20 mm (saisi : 300).');
+  });
+
+  it('laisse les barres de 6 à 24 m, les tôles du commerce et une scie sans trait', () => {
+    for (const [cle, v] of [['barreLaminee', 6000], ['barreLaminee', 24_000], ['traitDeScie', 0], ['tombee', 0], ['chuteReutilisable', 0], ['toleLongueur', 12_000], ['toleLargeur', 2500], ['jeuDecoupe', 0]] as const) {
+      expect(erreurs(cle, v), `${cle} = ${v}`).toEqual([]);
+    }
+  });
+});

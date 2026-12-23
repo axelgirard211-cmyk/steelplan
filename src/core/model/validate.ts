@@ -104,16 +104,9 @@ export function validateProject(p: ProjectParams): Issue[] {
 
   /* --- Atelier ----------------------------------------------------- */
   const at = p.atelier;
-  positif('atelier.barreLaminee', at.barreLaminee, 'La longueur des barres laminées');
-  positif('atelier.barreTube', at.barreTube, 'La longueur des barres de tubes');
-  if (!(at.traitDeScie >= 0)) err('atelier.traitDeScie', 'Le trait de scie ne peut pas être négatif.');
-  if (!(at.tombee >= 0)) err('atelier.tombee', 'La tombée d’about ne peut pas être négative.');
   if (!CLASSES_EXECUTION.includes(at.classeExecution)) {
     err('atelier.classeExecution', `Classe d’exécution « ${at.classeExecution} » inconnue (EXC1, EXC2 ou EXC3).`);
   }
-  positif('atelier.toleLongueur', at.toleLongueur, 'La longueur des tôles du commerce');
-  positif('atelier.toleLargeur', at.toleLargeur, 'La largeur des tôles du commerce');
-  if (!(at.jeuDecoupe >= 0)) err('atelier.jeuDecoupe', 'Le jeu de découpe ne peut pas être négatif.');
   if (!(at.chuteMaxi > 0 && at.chuteMaxi <= 1)) {
     err('atelier.chuteMaxi', `La chute maximale est une part, entre 0 et 1 (saisi : ${at.chuteMaxi}).`);
   }

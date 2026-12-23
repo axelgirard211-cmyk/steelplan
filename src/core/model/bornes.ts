@@ -96,6 +96,14 @@ const BORNES: readonly Borne[] = [
   nombre('loads.factors.psi0Vent', 'Le coefficient ψ0 du vent', 0, 1),
   nombre('loads.factors.psi0Exploitation', 'Le coefficient ψ0 de l’entretien', 0, 1),
   { ...nombre('finition.zincMicrons', 'L’épaisseur de zinc', 1, 1000), unite: 'µm' },
+  mm('atelier.barreLaminee', 'La longueur des barres laminées', 1000, 40_000),
+  mm('atelier.barreTube', 'La longueur des barres de tubes', 1000, 40_000),
+  mm('atelier.traitDeScie', 'Le trait de scie', 0, 20),
+  mm('atelier.tombee', 'La tombée d’about', 0, 1000),
+  mm('atelier.chuteReutilisable', 'La chute réutilisable', 0, 40_000),
+  mm('atelier.toleLongueur', 'La longueur des tôles du commerce', 500, 20_000),
+  mm('atelier.toleLargeur', 'La largeur des tôles du commerce', 200, 5000),
+  mm('atelier.jeuDecoupe', 'Le jeu de découpe', 0, 200),
 ];
 
 const ecrit = (v: number): string => (Number.isFinite(v) ? String(v).replace('.', ',') : 'illisible');
