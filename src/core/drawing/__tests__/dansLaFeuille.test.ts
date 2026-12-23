@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { buildBom } from '../../bom/index';
 import { buildProject } from '../../build/buildProject';
+import { getProfile } from '../../catalog/index';
 import { avecRetouches, projetsDEpreuve } from '../../build/retouches/__tests__/outils';
+import { redimensionner } from '../../edition3d/regler';
+import { tracerTole } from '../../edition3d/tracer';
+import type { Retouche } from '../../edition3d/carnet';
 import { contourJarret } from '../../geometry/jarret';
 import { v3, type Vec3 } from '../../math/vec3';
 import { DEFAULT_PROJECT as D } from '../../model/defaults';
@@ -10,6 +14,7 @@ import { buildSheets } from '../buildSheets';
 import { FORMATS } from '../layout';
 import type { DrawEntity, Pt } from '../scene';
 import type { Sheet } from '../sheet';
+import { sheetDetail, type DetailKind } from '../sheets/detail';
 import { sheetElevations } from '../sheets/elevations';
 import { sheetCoupe } from '../sheets/ensemble';
 import { sheetFacade, type Face } from '../sheets/facades';
@@ -76,6 +81,52 @@ describe('un jarret plus long que la zone détaillée', () => {
     const l = dossier(p);
     expect(dehors(l)).toEqual([]);
     expect(planche(l, 'detail-genou').echelle).toBeGreaterThan(planche(dossier(D), 'detail-genou').echelle);
+  });
+});
+
+describe('une tôle plus longue que la zone détaillée', () => {
+  const detail = (p: ProjectParams, kind: DetailKind): Sheet => sheetDetail(buildProject(p), p, kind, OPTS) as Sheet;
+  const retouche = (r: Retouche | string): ProjectParams => {
+    if (typeof r === 'string') throw new Error(`refus : ${r}`);
+    return { ...D, freeMembers: r.freeMembers, retouches3d: r.retouches3d };
+  };
+  const plat = (vers: Vec3, porteur: string, ...sommets: Vec3[]): ProjectParams =>
+    retouche(tracerTole(D, buildProject(D), { sommets, vers, epaisseur: 10, nuance: 'S235', porteur }));
+  /** Le trait brisé qui dit qu'une pièce continue. */
+  const ruptures = (s: Sheet): number => s.scene.entities.filter((e) => e.kind === 'polyligne' && !e.fermee && e.points.length === 6 && e.layer === 'contour-fin').length;
+  const marque = (p: ProjectParams): string => buildProject(p).plates.find((pl) => pl.kind === 'libre')?.mark ?? '';
+
+  it.each([
+    // Son origine est à trois mètres du nœud : jugée là, elle manquait au détail.
+    ['de face, au genou', 'genou', plat(v3(1, 0, 0), '2-PG', v3(12000, 300, 5300), v3(12000, 6300, 5300), v3(12000, 6300, 5450), v3(12000, 300, 5450))],
+    ['de chant, au pied d’une palée', 'palee', plat(v3(0, 0, 1), '1-PG', v3(5000, -100, 100), v3(11000, -100, 100), v3(11000, 100, 100), v3(5000, 100, 100))],
+  ] as const)('s’y coupe comme une barre : %s', (_, kind, p) => {
+    const [seule, s] = [detail(D, kind), detail(p, kind)];
+    expect(dehors([s])).toEqual([]);
+    expect(ruptures(s)).toBeGreaterThan(ruptures(seule));
+    expect(ecrits(s)).toContain(marque(p));
+    expect(s.echelle).toBe(seule.echelle);
+  });
+
+  it('agrandit la vue quand c’est la platine du nœud', () => {
+    const p = retouche(redimensionner(D, buildProject(D), '2-PG-PLP', { largeur: 3000, hauteur: 3000 }));
+    const s = detail(p, 'pied');
+    expect(dehors([s])).toEqual([]);
+    expect(s.echelle).toBeGreaterThan(detail(D, 'pied').echelle);
+    // Cotée d'un bord à l'autre.
+    expect(ecrits(s)).toContain('3000');
+  });
+});
+
+describe('le poteau d’un détail', () => {
+  it('garde ses deux semelles : il ne s’interrompt qu’en hauteur', () => {
+    // ⚠ Celui d'un grand auvent est plus large que son assemblage : le cadre lui rognait la semelle de dehors.
+    const [, p] = projetsDEpreuve().find(([n]) => n === 'batiment-industriel, monopente')!;
+    const m = buildProject(p);
+    const s = sheetDetail(m, p, 'faitage', OPTS) as Sheet;
+    const h = getProfile(m.members.find((x) => x.id === '2-PD')!.profileId).h / s.echelle;
+    const debout = s.scene.entities.flatMap((e) => (e.kind === 'ligne' && e.layer === 'contour' && Math.abs(e.a.x - e.b.x) < 1e-6 && Math.abs(e.a.y - e.b.y) > 40 ? [e.a.x] : []));
+    expect(Math.max(...debout) - Math.min(...debout)).toBeCloseTo(h, 2);
   });
 });
 

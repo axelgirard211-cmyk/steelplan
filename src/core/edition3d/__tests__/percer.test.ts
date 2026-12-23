@@ -170,6 +170,9 @@ describe('tracer', () => {
   it('refuse un contour ouvert, aplati ou croisé', () => {
     expect(contourImpossible([{ y: 0, z: 0 }, { y: 1, z: 1 }])).toBe('sommets');
     expect(contourImpossible([{ y: 0, z: 0 }, { y: 50, z: 0 }, { y: 100, z: 0 }])).toBe('aplati');
+    // Trente mètres de long, un demi-millimètre de large ; un plat étroit, lui, se découpe.
+    expect(contourImpossible([{ y: 0, z: 0 }, { y: 30_000, z: 0 }, { y: 30_000, z: 0.5 }])).toBe('aplati');
+    expect(contourImpossible([{ y: 0, z: 0 }, { y: 3000, z: 0 }, { y: 3000, z: 5 }, { y: 0, z: 5 }])).toBeNull();
     expect(contourImpossible([{ y: 0, z: 0 }, { y: 100, z: 90 }, { y: 100, z: 0 }, { y: 0, z: 120 }])).toBe('croise');
     expect(contourImpossible([{ y: 0, z: 0 }, { y: 100, z: 0 }, { y: 100, z: 80 }, { y: 0, z: 80 }])).toBeNull();
   });

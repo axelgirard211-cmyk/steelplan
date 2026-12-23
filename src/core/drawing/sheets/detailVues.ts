@@ -4,6 +4,7 @@ import { contourJarret } from '../../build/jarret';
 import type { Haunch, Plate } from '../../build/types';
 import { contourDeTrou } from '../../geometry/holes';
 import { fibreAbscissa, memberFrame, sectionPointAt, type Member } from '../../geometry/member';
+import { auCoeur } from '../../geometry/polygone';
 import type { Pt2 } from '../../geometry/section';
 import type { Weld } from '../../geometry/weld';
 import { add, distance, dot, scale, type Vec3 } from '../../math/vec3';
@@ -60,7 +61,7 @@ export function dessinerElevationDuNoeud(
   const large: Bbox = { min: pt(n0.x - c.rayon, n0.y - c.rayon), max: pt(n0.x + c.rayon, n0.y + c.rayon) };
   // Les tôles du NŒUD — pas les plats d'une lisse qui passe plus bas sur le poteau.
   const DU_NOEUD: readonly Plate['kind'][] = ['platine-about', 'platine-pied', 'gousset-cv', 'plat-tube', 'gousset-tete', 'eclisse', 'gousset'];
-  const toles = c.toles.filter((pl) => DU_NOEUD.includes(pl.kind));
+  const toles = c.toles.filter((pl) => DU_NOEUD.includes(pl.kind) && distance(pl.origin, c.noeud) < c.rayon);
   const ids = new Set(toles.map((pl) => pl.id));
   const assemblage = [
     n0,
@@ -74,18 +75,24 @@ export function dessinerElevationDuNoeud(
     ...c.barres.filter((m) => !estVueEnSection(m, c.v) && distance(m.start, m.end) < PIECE_COURTE).flatMap((m) => silhouette(m, c.v)),
   ].filter((q) => dans(q, large));
   const serre = boite(assemblage);
-  const [gauche, droite] = [Math.max(large.min.x, serre.min.x - 200), Math.min(large.max.x, serre.max.x + 200)];
+  const pres: Bbox = {
+    min: pt(Math.max(large.min.x, serre.min.x - 200), Math.max(large.min.y, serre.min.y - 200)),
+    max: pt(Math.min(large.max.x, serre.max.x + 200), Math.min(large.max.y, serre.max.y + 200)),
+  };
   /*
-   * ⚠ Une traverse ne s'interrompt qu'en longueur. Celle d'un grand jarret monte
-   * plus haut que son assemblage : le cadre la coupait aussi par le dessus.
+   * ⚠ Une barre ne s'interrompt qu'en longueur. La traverse d'un grand jarret monte plus
+   * haut que son assemblage, le poteau d'un grand auvent est plus large que le sien : le
+   * cadre coupait l'une par le dessus, et rognait à l'autre sa semelle de dehors.
    */
-  const enTravers = c.barres
-    .filter((m) => !estVueEnSection(m, c.v) && Math.abs(dot(memberFrame(m).ax, c.v.right)) > 0.9)
-    .flatMap((m) => decouper(silhouette(m, c.v), { min: pt(gauche, large.min.y), max: pt(droite, large.max.y) }))
-    .map((q) => q.y);
+  const enLong = (axe: Vec3, bande: Bbox): Pt[] =>
+    c.barres
+      .filter((m) => !estVueEnSection(m, c.v) && Math.abs(dot(memberFrame(m).ax, axe)) > 0.9 && decouper(silhouette(m, c.v), pres).length > 0)
+      .flatMap((m) => decouper(silhouette(m, c.v), bande));
+  const couchees = enLong(c.v.right, { min: pt(pres.min.x, large.min.y), max: pt(pres.max.x, large.max.y) }).map((q) => q.y);
+  const debout = enLong(c.v.up, { min: pt(large.min.x, pres.min.y), max: pt(large.max.x, pres.max.y) }).map((q) => q.x);
   const rect: Bbox = {
-    min: pt(gauche, Math.min(Math.max(large.min.y, serre.min.y - 200), ...enTravers.map((y) => y - 1))),
-    max: pt(droite, Math.max(Math.min(large.max.y, serre.max.y + 200), ...enTravers.map((y) => y + 1))),
+    min: pt(Math.min(pres.min.x, ...debout.map((x) => x - 1)), Math.min(pres.min.y, ...couchees.map((y) => y - 1))),
+    max: pt(Math.max(pres.max.x, ...debout.map((x) => x + 1)), Math.max(pres.max.y, ...couchees.map((y) => y + 1))),
   };
   const vues = c.barres.map((m) => ({ m, coupe: estVueEnSection(m, c.v), sil: decouper(silhouette(m, c.v), rect) }));
   // ⚠ Une barre vue en section n'a pas de silhouette : oubliée de l'emprise, la
@@ -94,9 +101,11 @@ export function dessinerElevationDuNoeud(
     .filter((x) => x.coupe && dans(project(x.m.start, c.v), rect))
     .flatMap((x) => coinsDeSection(x.m, c.v));
 
+  const vuesDesToles = c.toles.flatMap((pl) => voirLaTole(pl, c.v, rect) ?? []);
   const points = [
     ...vues.flatMap((x) => x.sil),
     ...c.toles.flatMap((pl) => pl.outline.map((q) => project(sommet(pl, q), c.v))),
+    ...vuesDesToles.flatMap((x) => (x.coupee ? x.bord : [])),
   ].filter((q) => dans(q, rect));
   const emprise = boite(points.length + sections.length > 0 ? [...points, ...sections] : [n0]);
   const interieur: Bbox = { min: pt(zone.min.x + MARGE, zone.min.y + MARGE), max: pt(zone.max.x - MARGE - 12, zone.max.y - MARGE) };
@@ -106,7 +115,7 @@ export function dessinerElevationDuNoeud(
   const debut = s.length;
 
   /* --- Barres --- */
-  // Où pointer le repère de chaque barre DESSINÉE : sur sa partie visible.
+  // Où pointer le repère de chaque pièce DESSINÉE : sur sa partie visible.
   const ancres = new Map<string, Pt>();
   for (const x of vues) {
     if (x.coupe) {
@@ -131,7 +140,10 @@ export function dessinerElevationDuNoeud(
   }
 
   /* --- Tôles --- */
-  for (const pl of c.toles) dessinerTole(s, t, pl, c.v);
+  for (const x of vuesDesToles) {
+    dessinerTole(s, t, x, c.v, rect);
+    ancres.set(x.pl.id, P(coeurVisible(x, c.v, rect)));
+  }
 
   /* --- Boulons --- */
   const bouts: Pt[] = [];
@@ -218,28 +230,67 @@ function lignesInterieures(s: DrawScene, t: Transform2D, m: Member, v: ViewDir, 
   }
 }
 
+/** Ce que le détail montre d'une tôle, dans le plan de vue et en mm du modèle. */
+interface ToleVue {
+  readonly pl: Plate;
+  readonly deChant: boolean;
+  readonly bord: readonly Pt[];
+  /** Elle continue au-delà du cadre. */
+  readonly coupee: boolean;
+}
+
+/**
+ * De face, son contour ; de chant, l'épaisseur se dessine : l'enveloppe de ses deux faces.
+ * ⚠ Coupée par le cadre, comme une barre : un plat de six mètres soudé au pied d'une palée
+ * traversait la feuille et s'en allait cinq mètres plus loin. Rien s'il est tout entier dehors.
+ */
+function voirLaTole(pl: Plate, v: ViewDir, rect: Bbox): ToleVue | null {
+  const n = normale(pl);
+  const deChant = Math.abs(dot(n, viewNormal(v))) < 0.2;
+  const face = (k: number): Pt[] => pl.outline.map((q) => project(add(sommet(pl, q), scale(n, k * pl.thickness)), v));
+  const entier = deChant ? enveloppeConvexe([...face(-0.5), ...face(0.5)]) : face(0);
+  if (entier.every((q) => dans(q, rect))) return { pl, deChant, bord: entier, coupee: false };
+  const bord = decouper(entier, rect);
+  return bord.length < 3 ? null : { pl, deChant, bord, coupee: true };
+}
+
 /** Tôle vue de chant (hachurée) ou de face (contour et perçages). */
-function dessinerTole(s: DrawScene, t: Transform2D, pl: Plate, v: ViewDir): void {
+function dessinerTole(s: DrawScene, t: Transform2D, { pl, deChant, bord, coupee }: ToleVue, v: ViewDir, rect: Bbox): void {
+  const contour = bord.map((q) => appliquer(t, q));
+  if (deChant) s.hachure(contour, [], 0.9, 135);
+  if (coupee) tracerAvecRuptures(s, contour, rect, t);
+  else s.polyligne(contour, true, 'contour');
+  if (deChant) return;
   const P = (q: Pt2): Pt => appliquer(t, project(sommet(pl, q), v));
-  const contour = pl.outline.map(P);
-  const nPl = normale(pl);
-  const deChant = Math.abs(dot(nPl, viewNormal(v))) < 0.2;
-  if (deChant) {
-    // Vue de chant : l'épaisseur se dessine — les deux faces, décalées de ±t/2.
-    const e = scale(nPl, pl.thickness / 2);
-    const faces = [-1, 1].map((k) => pl.outline.map((q) => appliquer(t, project(add(sommet(pl, q), scale(e, k)), v))));
-    const tous = [...(faces[0] as Pt[]), ...(faces[1] as Pt[])];
-    const enveloppe = enveloppeConvexe(tous);
-    s.hachure(enveloppe, [], 0.9, 135);
-    s.polyligne(enveloppe, true, 'contour');
-    return;
-  }
-  s.polyligne(contour, true, 'contour');
   for (const h of pl.holes) {
-    const c = P(h.at);
+    if (coupee && !dans(project(sommet(pl, h.at), v), rect)) continue;
     if (h.oblong) s.polyligne(contourDeTrou(h).map(P), true, 'contour-fin');
-    else s.trou(c, (h.d / 2) * t.facteur, 0.4, 'contour-fin');
+    else s.trou(P(h.at), (h.d / 2) * t.facteur, 0.4, 'contour-fin');
   }
+}
+
+/** Où pointe la bulle d'une tôle : en son cœur, ou dans ce qu'on en voit s'il est hors du cadre. */
+function coeurVisible({ pl, bord }: ToleVue, v: ViewDir, rect: Bbox): Pt {
+  const coeur = project(coeurDe(pl), v);
+  if (dans(coeur, rect)) return coeur;
+  const b = boite(bord);
+  const q = auCoeur(bord.map((x) => ({ y: x.x, z: x.y })), { y: (b.min.x + b.max.x) / 2, z: (b.min.y + b.max.y) / 2 });
+  return pt(q.y, q.z);
+}
+
+/**
+ * Le cœur d'une tôle : dans sa matière.
+ *
+ * ⚠ Pas son ORIGINE : celle d'un gousset est sur son bord soudé — au pied du
+ * poteau, pour celui de la palée. La platine de pied est visée à l'écart de son
+ * centre : la ligne de repère y barrait l'entraxe des tiges, écrit au milieu.
+ */
+function coeurDe(pl: Plate): Vec3 {
+  const ys = pl.outline.map((q) => q.y);
+  const zs = pl.outline.map((q) => q.z);
+  const [y0, y1, z0, z1] = [Math.min(...ys), Math.max(...ys), Math.min(...zs), Math.max(...zs)];
+  const ecart = pl.kind === 'platine-pied' ? 0.35 : 0;
+  return sommet(pl, auCoeur(pl.outline, { y: (y0 + y1) / 2 + ((y1 - y0) / 2) * ecart, z: (z0 + z1) / 2 + ((z1 - z0) / 2) * ecart }));
 }
 
 /**

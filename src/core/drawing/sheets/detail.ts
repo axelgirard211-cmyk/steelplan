@@ -2,7 +2,7 @@ import { getProfile } from '../../catalog/index';
 import { listerBoulons } from '../../build/bolts';
 import { LIBELLE_TOLE, type Plate, type StructuralModel } from '../../build/types';
 import type { Member } from '../../geometry/member';
-import { auCoeur } from '../../geometry/polygone';
+import { contient } from '../../geometry/polygone';
 import type { Pt2 } from '../../geometry/section';
 import { designationSoudure } from '../../geometry/weld';
 import { roundMm } from '../../math/tolerance';
@@ -16,7 +16,7 @@ import { DrawScene, pt, type Bbox, type Pt } from '../scene';
 import { libelleEchelle } from '../scale';
 import type { Sheet } from '../sheet';
 import { appliquer, project, viewNormal, VUE_LONG_PAN, VUE_TRANSVERSALE, type Transform2D, type ViewDir } from '../view';
-import { dessinerElevationDuNoeud, reperesEnMarge, rupture } from './detailVues';
+import { dessinerElevationDuNoeud, reperesEnMarge, rupture, sommet } from './detailVues';
 import { poserSoudures } from './souduresDuNoeud';
 import { contourJarret } from '../../build/jarret';
 import type { Haunch } from '../../build/types';
@@ -102,7 +102,7 @@ export function sheetDetail(
     (m) => (dansLePlan(m) || traverseLaVue(m)) && distanceAuNoeud(m, noeud) < rayon,
   );
   const enProfondeur = (q: Vec3): boolean => Math.abs(dot(sub(q, noeud), viewNormal(v))) < epaisseurDuPlan + 200;
-  const toles = model.plates.filter((pl) => distance(pl.origin, noeud) < rayon && enProfondeur(pl.origin));
+  const toles = model.plates.filter((pl) => passeAuNoeud(pl, noeud, rayon, v, epaisseurDuPlan + 200));
   const jarrets = model.haunches.filter((h) => tientAuNoeud(h, noeud, rayon));
   const cordons = model.welds.filter((w) => distance(w.at, noeud) < rayon && enProfondeur(w.at));
   const boulons = listerBoulons(model.members, model.plates).filter(
@@ -157,7 +157,7 @@ export function sheetDetail(
           .filter((m) => vue.ancres.has(m.id))
           .sort((a, b) => loin(b) - loin(a))
           .map((m) => [m.mark, { repere: m.mark, vers: vue.ancres.get(m.id) as Pt }] as const),
-        ...toles.filter((pl) => dansLeCadre(coeurDe(pl))).map((pl) => [pl.mark, { repere: pl.mark, vers: P3(coeurDe(pl)) }] as const),
+        ...toles.filter((pl) => vue.ancres.has(pl.id)).map((pl) => [pl.mark, { repere: pl.mark, vers: vue.ancres.get(pl.id) as Pt }] as const),
         ...jarrets.map((j) => [j.mark, { repere: j.mark, vers: P3(coeurDuJarret(j)) }] as const),
       ],
     ).values(),
@@ -181,7 +181,7 @@ export function sheetDetail(
   const lignes = lignesDuNoeud(p, {
     barres: barres.filter((m) => vue.ancres.has(m.id)),
     jarrets,
-    toles: toles.filter((pl) => dansLeCadre(coeurDe(pl))),
+    toles: toles.filter((pl) => vue.ancres.has(pl.id)),
     boulons: boulons.filter((b) => dansLeCadre(b.at)),
     cordons: cordons.filter((w) => dansLeCadre(w.at)),
   });
@@ -229,7 +229,7 @@ function platinePrincipale(kind: DetailKind, toles: readonly Plate[], noeud: Vec
 function coterAncrages(s: DrawScene, t: Transform2D, pl: Plate, v: ViewDir, p: ProjectParams, zone: Bbox): void {
   const cb = p.connections.columnBase;
   // Positions dans le modèle : relevées sur le papier, les pinces perdaient un demi-millimètre.
-  const dans = (q: Pt2): Pt => project(sommetDe(pl, q), v);
+  const dans = (q: Pt2): Pt => project(sommet(pl, q), v);
   const bord = pl.outline.map(dans);
   const bas = Math.min(...bord.map((q) => q.y));
   const [gauche, droite] = [Math.min(...bord.map((q) => q.x)), Math.max(...bord.map((q) => q.x))];
@@ -286,25 +286,6 @@ function coterJarret(s: DrawScene, t: Transform2D, j: Haunch, v: ViewDir): void 
   coteLineaire(s, pt(x0, bas.y), pt(x1, bas.y), -COTE_DU_JARRET, Math.round((x1 - x0) / t.facteur));
   // De bas en haut : trop courte pour son nombre, elle l'écrit dans la traverse et non sur la longueur.
   coteLineaire(s, bas, haut, -sens * COTE_DU_JARRET, Math.round(Math.abs(haut.y - bas.y) / t.facteur));
-}
-
-function sommetDe(pl: Plate, q: Pt2): Vec3 {
-  return add(pl.origin, add(scale(pl.u, q.y), scale(pl.v, q.z)));
-}
-
-/**
- * Où pointe la bulle d'une tôle : dans sa matière.
- *
- * ⚠ Pas son ORIGINE : celle d'un gousset est sur son bord soudé — au pied du
- * poteau, pour celui de la palée. La platine de pied est visée à l'écart de son
- * centre : la ligne de repère y barrait l'entraxe des tiges, écrit au milieu.
- */
-function coeurDe(pl: Plate): Vec3 {
-  const ys = pl.outline.map((q) => q.y);
-  const zs = pl.outline.map((q) => q.z);
-  const [y0, y1, z0, z1] = [Math.min(...ys), Math.max(...ys), Math.min(...zs), Math.max(...zs)];
-  const ecart = pl.kind === 'platine-pied' ? 0.35 : 0;
-  return sommetDe(pl, auCoeur(pl.outline, { y: (y0 + y1) / 2 + ((y1 - y0) / 2) * ecart, z: (z0 + z1) / 2 + ((z1 - z0) / 2) * ecart }));
 }
 
 /** Le milieu de l'âme d'un jarret. */
@@ -389,11 +370,6 @@ function zoneDePalee(model: StructuralModel, p: ProjectParams): { point: Vec3; r
   return { point, rayon: Math.max(600, loin + 250) };
 }
 
-/** Point d'une tôle donné dans son repère local. */
-function sommet(pl: Plate, q: Pt2): Vec3 {
-  return add(pl.origin, add(scale(pl.u, q.y), scale(pl.v, q.z)));
-}
-
 function pointDuNoeud(model: StructuralModel, p: ProjectParams, kind: DetailKind): Vec3 | null {
   const x = fileDesDetails(p) * p.grid.baySpacing;
   const poteau = model.members.find(
@@ -417,17 +393,31 @@ function pointDuNoeud(model: StructuralModel, p: ProjectParams, kind: DetailKind
  * Rayon du voisinage à représenter : assez large pour montrer l'assemblage en
  * entier, déduit de la hauteur des pièces assemblées et de la longueur du jarret.
  *
- * ⚠ Les jarrets sont ceux que le MODÈLE porte à ce nœud, pas la longueur des
- * paramètres : au poteau haut d'un auvent, au faîtage, ou allongé à la main, le
- * jarret dépassait la vue — et sa cote, prise à sa pointe, sortait de la feuille.
+ * ⚠ Les jarrets et la platine sont ceux que le MODÈLE porte à ce nœud, pas les
+ * longueurs des paramètres : au poteau haut d'un auvent, au faîtage, ou agrandis à la
+ * main, ils dépassaient la vue — et leurs cotes, prises à leur bout, sortaient de la feuille.
  */
 function rayonDeVoisinage(model: StructuralModel, p: ProjectParams, kind: DetailKind, noeud: Vec3): number {
   const hPoteau = getProfile(p.frame.columnProfile).h;
   const hTraverse = p.frame.enabled ? getProfile(p.frame.rafterProfile).h : hPoteau;
-  if (kind === 'pied') return Math.max(500, 3 * hPoteau);
-  const pieces = kind === 'genou' ? Math.max(900, 2 * hTraverse) : Math.max(700, 4 * hTraverse);
-  const jarrets = model.haunches.filter((h) => tientAuNoeud(h, noeud, pieces)).map((h) => distance(h.root, h.tip));
-  return Math.max(pieces, ...jarrets.map((l) => l + 2 * hTraverse));
+  const pieces = kind === 'pied' ? Math.max(500, 3 * hPoteau) : kind === 'genou' ? Math.max(900, 2 * hTraverse) : Math.max(700, 4 * hTraverse);
+  const platine = platinePrincipale(kind, model.plates.filter((pl) => distance(pl.origin, noeud) < pieces), noeud, p.grid.roofType);
+  const bout = Math.max(0, ...(platine?.outline ?? []).map((q) => distance(sommet(platine as Plate, q), noeud)));
+  const jarrets = kind === 'pied' ? [] : model.haunches.filter((h) => tientAuNoeud(h, noeud, pieces)).map((h) => distance(h.root, h.tip));
+  return Math.max(pieces, bout, ...jarrets.map((l) => l + 2 * hTraverse));
+}
+
+/**
+ * Une tôle dont une part au moins est au voisinage du nœud et dans l'épaisseur de la vue.
+ * ⚠ Pas son origine : un plat de six mètres soudé le long de la traverse a la sienne trois
+ * mètres plus loin, et le détail le passait sous silence.
+ */
+function passeAuNoeud(pl: Plate, noeud: Vec3, rayon: number, v: ViewDir, epaisseur: number): boolean {
+  const profondeurs = pl.outline.map((q) => dot(sub(sommet(pl, q), noeud), viewNormal(v)));
+  if (Math.min(...profondeurs) >= epaisseur || Math.max(...profondeurs) <= -epaisseur) return false;
+  const d = sub(noeud, pl.origin);
+  const hauteur = dot(d, normalize(cross(pl.u, pl.v)));
+  return Math.abs(hauteur) < rayon && contient(pl.outline, { y: dot(d, pl.u), z: dot(d, pl.v) }, Math.sqrt(rayon ** 2 - hauteur ** 2));
 }
 
 /** Un jarret dont la racine est dans la file et le voisinage du nœud. */

@@ -1,6 +1,6 @@
 import type { SteelGradeId } from '../catalog/types';
 import type { MemberRole } from '../geometry/member';
-import { contient } from '../geometry/polygone';
+import { contient, longueur2 } from '../geometry/polygone';
 import { polygonArea, type Pt2 } from '../geometry/section';
 import type { WeldType } from '../geometry/weld';
 import { add, cross, distance, dot, normalize, scale, sub, type Vec3 } from '../math/vec3';
@@ -54,6 +54,9 @@ export function tracerBarre(p: ProjectParams, b: BarreTracee): Creation | null {
 
 export type RefusDeContour = 'sommets' | 'aplati' | 'croise';
 
+/** Largeur en deçà de laquelle un contour ne laisse plus de tôle (mm). */
+const LARGEUR_MINI = 1;
+
 /** Un contour qui se découpe : trois sommets, une aire, et des bords qui ne se croisent pas. */
 export function contourImpossible(pts: readonly Pt2[]): RefusDeContour | null {
   if (pts.length < 3 || pts.length > 500) return 'sommets';
@@ -67,7 +70,10 @@ export function contourImpossible(pts: readonly Pt2[]): RefusDeContour | null {
     }
   }
   // En dernier : deux boucles croisées et égales ont, elles aussi, une aire nulle.
-  return Math.abs(polygonArea(pts)) < 1 ? 'aplati' : null;
+  // ⚠ Rapportée au demi-tour, l'aire dit la largeur. L'aire seule laissait passer un trait de trente
+  // mètres large d'un demi-millimètre : ni l'atelier ne le découpe, ni rien ne s'y soude.
+  const demiTour = pts.reduce((s, a, i) => s + longueur2(a, pts[(i + 1) % pts.length] as Pt2), 0) / 2;
+  return Math.abs(polygonArea(pts)) < demiTour * LARGEUR_MINI ? 'aplati' : null;
 }
 
 export interface ToleTracee {
