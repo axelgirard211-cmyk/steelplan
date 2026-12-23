@@ -1,19 +1,18 @@
 import type { Bom } from '../bom/index';
 import {
   ecrireAssemblage,
-  estDoublementSymetrique,
   piecesSoudees,
+  presentationsDeBarre,
   presentationsDeTole,
   signatureDeBarre,
   signatureDeJarret,
   signatureDeTole,
   type PieceSoudee,
-} from '../build/marks';
+  type Presentation,
+} from '../build/signatures';
 import type { StructuralModel } from '../build/types';
 import type { SteelGradeId } from '../catalog/types';
-import { holeSignature, type Hole } from '../geometry/holes';
 import { cutLengths, type Member } from '../geometry/member';
-import { notchSignature } from '../geometry/notches';
 import { decimal } from '../math/nombre';
 
 /**
@@ -44,11 +43,8 @@ export interface Fiche extends EtatDePiece {
   readonly profil: string;
   /** Grandeurs comparées une à une, avec leur libellé. */
   readonly grandeurs: readonly Grandeur[];
-  /**
-   * Façons équivalentes de présenter la pièce : une tôle se retourne, un profil
-   * en I tourne d'un demi-tour. Les trous s'y comparent un à un.
-   */
-  readonly vues: readonly { readonly contour: string; readonly trous: readonly string[] }[];
+  /** Façons équivalentes de présenter la pièce : les trous s'y comparent un à un. */
+  readonly vues: readonly Presentation[];
   /** Écritures des assemblages dont cette barre est la pièce porteuse. */
   readonly assemblages: ReadonlyMap<string, { n: number; soudees: readonly PieceSoudee[] }>;
 }
@@ -98,7 +94,7 @@ export function fiches(model: StructuralModel, bom: Bom): Fiche[] {
         { nom: 'coupe d’origine', valeur: ligne.angleStart, unite: '°', decimales: 1 },
         { nom: 'coupe d’extrémité', valeur: ligne.angleEnd, unite: '°', decimales: 1 },
       ],
-      vues: vuesDeBarre(m),
+      vues: presentationsDeBarre(m),
       assemblages: assemblagesDe(barres, soudees),
     });
   }
@@ -154,16 +150,6 @@ export function fiches(model: StructuralModel, bom: Bom): Fiche[] {
     });
   }
   return out;
-}
-
-function vuesDeBarre(m: Member): Fiche['vues'] {
-  const fentes = (m.fentes ?? []).map((f) => `${f.about}:${Math.round(f.longueur)}x${f.largeur}`).join(',');
-  const contour = `${notchSignature(m.notches)}|${fentes}`;
-  const trous = (l: readonly Hole[]): string[] => holeSignature(l).split(',').filter((x) => x !== '');
-  const tournes = m.holes.map((h) => ({ ...h, at: { y: -h.at.y, z: -h.at.z } }));
-  return estDoublementSymetrique(m.profileId)
-    ? [{ contour, trous: trous(m.holes) }, { contour, trous: trous(tournes) }]
-    : [{ contour, trous: trous(m.holes) }];
 }
 
 /** Assemblages dont ces barres sont porteuses, écrits avec des signatures et comptés. */

@@ -159,42 +159,6 @@ export function pitchFor(hauteurUtile: number, rows: number, edgeDistance: numbe
 }
 
 /**
- * Signature d'un jeu de perçages, pour le repérage.
- *
- * ⚠ Elle doit être invariante par les MOUVEMENTS RÉELS de la pièce, sinon deux
- * pièces identiques recevraient deux repères. Concrètement : sur une section
- * doublement symétrique (I, tube, plat, rond), retourner la barre d'un demi-tour
- * autour de son axe donne la même pièce, ce qui envoie (y, z) sur (−y, −z). Un
- * poteau percé sur sa semelle intérieure gauche et son symétrique percé sur sa
- * semelle intérieure droite sont donc bien une seule et même pièce.
- *
- * On ne va pas plus loin : le retournement bout pour bout n'est PAS considéré
- * comme équivalent, car il n'est licite que si les deux abouts sont identiques,
- * ce que la présence de perçages rend rarement vrai.
- */
-export function holeSignature(
-  holes: readonly Hole[],
-  options: { readonly demiTourAutourDeLAxe: boolean } = { demiTourAutourDeLAxe: false },
-): string {
-  const brut = clef(holes, 1);
-  if (!options.demiTourAutourDeLAxe) return brut;
-  const tourne = clef(holes, -1);
-  // On retient la plus petite des deux : deux orientations d'une même pièce
-  // aboutissent ainsi à la même signature.
-  return brut < tourne ? brut : tourne;
-}
-
-function clef(holes: readonly Hole[], signe: 1 | -1): string {
-  return [...holes]
-    .map(
-      (h) =>
-        `${Math.round(h.s)}:${Math.round(signe * h.at.y)}:${Math.round(signe * h.at.z)}:${h.d}${h.through}`,
-    )
-    .sort()
-    .join(',');
-}
-
-/**
  * Trou OBLONG d'une tôle : allongé selon l'un des axes de son repère.
  *
  * Il laisse coulisser le boulon — une tête de potelet suit la flèche de la

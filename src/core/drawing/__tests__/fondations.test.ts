@@ -270,9 +270,9 @@ describe('descente de charges', () => {
   it.each(CAS)('%s : les pieds de façade et les palées y sont, sans coefficient et pondérés', (_nom, d) => {
     const l = lignes(d);
     for (const a of d.checks.piedsDeFacade) {
-      const rangee = l.find((x) => x.includes(n1(a.poids)) && x.includes(`± ${n1(a.ventSeul)}`) && x.includes(n1(a.n)) && x.includes(`± ${n1(a.v)}`));
-      expect(rangee, a.mark).toBeDefined();
-      for (const m of d.model.members.filter((x) => x.role === a.role && x.mark === a.mark)) expect(rangee![0]).toContain(m.assemblage);
+      const pieces = d.model.members.filter((x) => x.role === a.role && x.mark === a.mark).map((x) => x.assemblage);
+      const rangee = l.find((x) => pieces.every((r) => x[0]?.split(', ').includes(r)));
+      for (const v of [n1(a.poids), `± ${n1(a.ventSeul)}`, n1(a.n), `± ${n1(a.v)}`]) expect(rangee, a.mark).toContain(v);
     }
     for (const x of d.checks.palees) {
       const rangee = l.find((y) => y.some((t) => t.includes(`${x.pieds[0]}–${x.pieds[1]}`)));

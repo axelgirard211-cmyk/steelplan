@@ -144,7 +144,7 @@ describe('assemblages du projet', () => {
 
   it('vérifie le genou, le faîtage, le pied, chaque diagonale et chaque tête de potelet', () => {
     expect(R.assemblages.map((a) => a.id).sort()).toEqual([
-      'cv-CV1', 'cv-CV2', 'cv-CV3', 'cv-CV4', 'faitage', 'genou', 'pied', 'tete-PT1', 'tete-PT2',
+      'cv-CV1', 'cv-CV2', 'cv-CV3', 'cv-CV4', 'faitage', 'genou', 'pied', 'tete-PT1', 'tete-PT2', 'tete-PT3',
     ]);
   });
 

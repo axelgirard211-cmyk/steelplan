@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { getProfile } from '../../catalog/index';
-import { boltGrid, holeSignature, pitchFor } from '../../geometry/holes';
+import { boltGrid, pitchFor } from '../../geometry/holes';
 import type { Member } from '../../geometry/member';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { holeDiameter, minEdgeDistance, minPitch } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import { buildProject, plateMassKg } from '../buildProject';
+import { assignMarks } from '../marks';
 import type { Plate } from '../types';
 
 /** Portique seul : les assemblages du portique sans le bruit du reste. */
@@ -343,15 +344,10 @@ describe('repérage et masses des assemblages', () => {
   });
 
   it('sépare deux pièces dont le perçage diffère vraiment', () => {
-    const a = holeSignature(
-      [{ s: 100, at: { y: 0, z: 200 }, d: 22, through: 'z', part: 'ame', from: 't' }],
-      { demiTourAutourDeLAxe: true },
-    );
-    const b = holeSignature(
-      [{ s: 150, at: { y: 0, z: 200 }, d: 22, through: 'z', part: 'ame', from: 't' }],
-      { demiTourAutourDeLAxe: true },
-    );
-    expect(a).not.toBe(b);
+    const poteau = M.members.find((m) => m.role === 'poteau') as Member;
+    const deplace = { ...poteau, holes: poteau.holes.map((h, i) => (i === 0 ? { ...h, s: h.s + 50 } : h)) };
+    const change = { ...poteau, holes: poteau.holes.map((h, i) => (i === 0 ? { ...h, d: h.d + 4 } : h)) };
+    expect(new Set(assignMarks([poteau, deplace, change, { ...poteau }]).map((m) => m.mark)).size).toBe(3);
   });
 
   it('calcule la masse d’une tôle en déduisant ses trous', () => {

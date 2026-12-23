@@ -79,8 +79,9 @@ describe('chevêtres d’ouverture', () => {
     expect(l.myEd).toBeCloseTo((VENT * 2.375 * 3.99 ** 2) / 8, 2);
     // Sur l'axe faible, son poids et la moitié du bardage qui le surmonte, haut de 250 mm.
     expect(l.mzEd).toBeCloseTo((1.35 * (POIDS_U + BARDAGE * 0.125) * 3.99 ** 2) / 8, 3);
-    // Châssis de 1 500 à 2 700, lisse de tête à 3 500.
-    expect(cas.ligne('F1-LT').myEd).toBeCloseTo((VENT * 1 * 1.99 ** 2) / 8, 2);
+    // Porte de 2 700 au pignon, lisse de tête à 3 500.
+    const porte = verifier(avec([{ ...CHASSIS, type: 'porte', hauteur: 2700, allege: 0 }]));
+    expect(porte.ligne('F1-LT').myEd).toBeCloseTo((VENT * 1.75 * 1.99 ** 2) / 8, 2);
   });
 
   it('traverse basse : le châssis pose dessus', () => {
@@ -88,6 +89,8 @@ describe('chevêtres d’ouverture', () => {
     const l = cas.ligne('F1-TB');
     expect(l.myEd).toBeCloseTo((VENT * 0.85 * 1.99 ** 2) / 8, 2);
     expect(l.mzEd).toBeCloseTo((1.35 * (POIDS_U + BARDAGE * 0.25 + 0.35 * 1.2) * 1.99 ** 2) / 8, 3);
+    // Le linteau du châssis est la même pièce, retournée : son repère garde la pire des deux.
+    expect(cas.barre('F1-LT').mark).toBe(cas.barre('F1-TB').mark);
   });
 
   it('la lisse qui tient les montants reçoit leur réaction en plus de sa bande', () => {
