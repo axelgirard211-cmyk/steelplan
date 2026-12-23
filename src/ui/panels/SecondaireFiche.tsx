@@ -4,7 +4,9 @@ import { riveDeToiture } from '../../core/build/secondaire/pannes';
 import { getProfile, ROND_DIAMETERS } from '../../core/catalog/index';
 import { maintienDeLaPeau } from '../../core/checks/semelleLibre';
 import { systemeEnveloppe, type EnveloppeParams } from '../../core/model/enveloppe';
+import type { ProjectParams } from '../../core/model/project';
 import type { SpacingMode } from '../../core/model/secondary';
+import { versantsDePannes } from '../../core/model/versants';
 import { useProjetEffectif, useStructuralModel } from '../../state/derived';
 import { useProjectStore } from '../../state/store';
 import {
@@ -33,6 +35,12 @@ const MODES: readonly (readonly [SpacingMode, string])[] = [
   ['entraxe', 'entraxe imposé'],
   ['nombre', 'nombre imposé'],
 ];
+
+/** L'entraxe posé, versant par versant quand les deux diffèrent. */
+function entraxeDesPannes(p: ProjectParams): string {
+  const [g, d] = versantsDePannes(p).map((v) => mm(v.entraxe));
+  return d === undefined || d === g ? `${g} mm` : `${g} mm à gauche, ${d} mm à droite`;
+}
 
 export function SecondaireFiche(): JSX.Element {
   const project = useProjectStore((s) => s.project);
@@ -110,7 +118,7 @@ export function SecondaireFiche(): JSX.Element {
               traverse. L'écart entre les deux se voit ici, pas à la pose.
             */}
             <dt>— entraxe réel obtenu</dt>
-            <dd className="derive">{mm(model.spacings.purlins)} mm</dd>
+            <dd className="derive">{entraxeDesPannes(effectif)}</dd>
             <MaintienParLaPeau
               profil={s.purlins.profile}
               peau={project.enveloppe.couverture}

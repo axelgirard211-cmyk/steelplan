@@ -139,7 +139,7 @@ export function chargesDesChevetres(p: ProjectParams, model: StructuralModel, q:
     const bande = bandes.get(li.id) ?? 0;
     out.set(li.id, {
       portee,
-      vent: { reparties: [{ de: 0, a: portee, q: (Math.max(q.wMur, q.wToit) * bande) / 1000 }], ponctuelles: montants },
+      vent: { reparties: [{ de: 0, a: portee, q: (q.wAngle * bande) / 1000 }], ponctuelles: montants },
       // Un montant pose au sol : il retient la lisse de se déplacer vers le haut ou vers le bas.
       maintien: plusGrandIntervalle([0, ...montants.map((x) => x.s), portee]),
       poidsEnTravers: lineique(li) + (q.gBardage * bande) / 1000,
@@ -188,14 +188,14 @@ export function zoneDAngle(p: ProjectParams, face: FaceOuverture): number {
  */
 function ventSurOuverture(p: ProjectParams, q: ActionIntensities, face: FaceOuverture, s0: number, s1: number): number {
   const angle = zoneDAngle(p, face);
-  return s0 < angle || s1 > longueurFacade(p.grid, face) - angle ? Math.max(q.wMur, q.wToit) : q.wMur;
+  return s0 < angle || s1 > longueurFacade(p.grid, face) - angle ? q.wAngle : q.wMur;
 }
 
 /** Ce que le calcul des ouvertures suppose, pour le rapport. */
 export function hypothesesDesOuvertures(p: ProjectParams, q: ActionIntensities): string[] {
   const faces = [...new Set(ouverturesValides(p).map((o) => o.face))];
   if (faces.length === 0) return [];
-  const [courant, angle] = [q.wMur, Math.max(q.wMur, q.wToit)].map((w) => decimal(w, 2));
+  const [courant, angle] = [q.wMur, q.wAngle].map((w) => decimal(w, 2));
   const largeurs = [...new Set(faces.map((f) => decimal(zoneDAngle(p, f) / 1000, 2)))].join(' ou ');
   return [
     'Ouvertures : montants articulés au sol et sur la lisse de tête, linteaux et traverses basses articulés sur les ' +

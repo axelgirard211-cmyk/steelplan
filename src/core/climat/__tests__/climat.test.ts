@@ -3,7 +3,7 @@ import { buildProject } from '../../build/buildProject';
 import { runChecks } from '../../checks/index';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
-import { chargesClimatiques, chargesEffectives } from '../index';
+import { chargesClimatiques, chargesEffectives, hypothesesClimat } from '../index';
 import { chargeNeige, coefficientForme, majorationAltitude, neigeAuSol } from '../neige';
 import {
   coefficientsParoi,
@@ -221,6 +221,44 @@ describe('pression intérieure', () => {
       Math.abs(c.vent.qp * (c.cpePannes - CPI_POSITIF)),
       2,
     );
+  });
+});
+
+describe('toitures à deux pentes différentes, ou à une seule', () => {
+  const avec = (grid: Partial<ProjectParams['grid']>): ProjectParams => ({
+    ...DEFAULT_PROJECT,
+    grid: { ...DEFAULT_PROJECT.grid, slopeUnit: 'degres', ...grid },
+    site: { ...DEFAULT_PROJECT.site, mode: 'eurocode', zoneNeige: 'C2', altitude: 400 },
+  });
+
+  it('⚠ un versant raide ne décharge pas de sa neige celui d’en face', () => {
+    // À 45° la neige glisse (µ1 = 0,40), à 6° elle reste (µ1 = 0,80). Seule la pente gauche était
+    // lue : le versant plat ne recevait que la moitié de sa neige.
+    const plat = chargesClimatiques(avec({ slope: 6, slopeRight: 6 })).valeurs.neige;
+    expect(chargesClimatiques(avec({ asymmetric: true, slope: 45, slopeRight: 6 })).valeurs.neige).toBe(plat);
+    expect(chargesClimatiques(avec({ asymmetric: true, slope: 6, slopeRight: 45 })).valeurs.neige).toBe(plat);
+    expect(chargesClimatiques(avec({ slope: 45, slopeRight: 45 })).valeurs.neige).toBeCloseTo(plat / 2, 1);
+  });
+
+  it('écrit les coefficients de chaque versant, et le vent des pannes le plus fort des deux', () => {
+    const p = avec({ asymmetric: true, slope: 30, slopeRight: 6 });
+    const h = hypothesesClimat(p);
+    expect(h.find((x) => x.includes('versant gauche'))).toContain('F −0,50 / 0,70');
+    expect(h.find((x) => x.includes('versant droit'))).toContain('F −1,62 / 0,02');
+    // À 6°, G : −1,2 + 0,4 × 1/10 = −1,16.
+    expect(chargesClimatiques(p).cpePannes).toBeCloseTo(-1.16, 6);
+  });
+
+  it('un toit symétrique n’a qu’une ligne de coefficients', () => {
+    const h = hypothesesClimat(avec({ slope: 6, slopeRight: 30 }));
+    expect(h.filter((x) => x.startsWith('Coefficients de toiture'))).toHaveLength(1);
+    expect(h.some((x) => x.includes('versant gauche'))).toBe(false);
+  });
+
+  it('toit à une pente : l’angle le plus aspiré est du côté haut', () => {
+    // Tableau 7.3a, vent sur l'égout haut, à 6° : F = −2,3 − 0,2 × 1/10 = −2,32.
+    const h = hypothesesClimat(avec({ roofType: 'monopente', slope: 6 }));
+    expect(h.find((x) => x.startsWith('Pannes'))).toContain('(−2,32)');
   });
 });
 

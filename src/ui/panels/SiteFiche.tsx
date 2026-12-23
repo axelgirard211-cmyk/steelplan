@@ -1,4 +1,4 @@
-import { chargesClimatiques } from '../../core/climat/index';
+import { chargesClimatiques, succionDAngle } from '../../core/climat/index';
 import { ZONES_NEIGE, type ZoneNeige } from '../../core/climat/neige';
 import {
   LIBELLE_TERRAIN,
@@ -118,15 +118,19 @@ export function SiteFiche(): JSX.Element {
               partie courante. C'est elle qui arrache le bac et qui décide de
               l'ancrage : elle doit être VISIBLE, pas noyée dans une moyenne.
             */}
-            <dt>— toiture, succion de rive (F)</dt>
-            <dd className="derive">{num(c.toiture.F[0], 2)}</dd>
+            <dt>— toiture, succion des angles (F)</dt>
+            <dd className="derive">{num(c.cpeAngles, 2)}</dd>
             <dt>— toiture, succion courante (H)</dt>
             <dd className="derive">{num(c.toiture.H[0], 2)}</dd>
             <dt>Pression retenue — lisses, potelets</dt>
             <dd className="derive">
               <strong>{num(c.valeurs.ventPression, 2)} kN/m²</strong>
             </dd>
-            <dt>Dépression retenue — pannes (rive G)</dt>
+            <dt>Succion retenue — lisses d’angle</dt>
+            <dd className="derive">
+              <strong>{num(succionDAngle(c.vent.qp), 2)} kN/m²</strong>
+            </dd>
+            <dt>Dépression retenue — pannes</dt>
             <dd className="derive">
               <strong>{num(c.valeurs.ventDepression, 2)} kN/m²</strong>
             </dd>
@@ -137,7 +141,7 @@ export function SiteFiche(): JSX.Element {
       {eurocode && (
         <p style={{ marginTop: 8, opacity: 0.75, fontSize: '0.9em' }}>
           Les portiques reçoivent le vent zone par zone, en huit cas (travers dans les deux
-          sens, pignon ; pression intérieure +0,2 et −0,3). Les deux valeurs ci-dessus servent
+          sens, pignon ; pression intérieure +0,2 et −0,3). Les trois valeurs ci-dessus servent
           à l’ossature secondaire.
           {project.grid.roofType === 'bipente' && ' La neige est aussi examinée réduite de moitié sur un versant.'}
         </p>

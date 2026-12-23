@@ -11,6 +11,7 @@ import { useProjectStore } from '../../state/store';
 import { AssemblagesFiche } from '../panels/AssemblagesFiche';
 import { PortiqueFiche } from '../panels/PortiqueFiche';
 import { SecondaireFiche } from '../panels/SecondaireFiche';
+import { SiteFiche } from '../panels/SiteFiche';
 import { StructureFiche } from '../panels/StructureFiche';
 import { TrameDeduite } from '../panels/TrameFiches';
 
@@ -115,6 +116,26 @@ describe('grandeurs déduites', () => {
     expect(une.get('Hauteur du côté haut')).toMatch(/^4\s960 mm$/);
     expect([...une.keys()]).toContain('Rampant');
     expect([...une.keys()].filter((l) => /faîtage|gauche|droit/.test(l))).toEqual([]);
+  });
+
+  it('l’entraxe des pannes se lit versant par versant quand il diffère', () => {
+    const entraxe = (p: ProjectParams): string => lignes(SecondaireFiche, p).get('Pannes — entraxe réel obtenu') ?? '';
+    expect(entraxe(DEFAULT_PROJECT)).toMatch(/^1\s675 mm$/);
+    const deux = { ...DEFAULT_PROJECT, grid: { ...DEFAULT_PROJECT.grid, asymmetric: true, slope: 10, slopeRight: 30 } };
+    // 15 075 mm en neuf intervalles, 5 220 en trois.
+    expect(entraxe(deux)).toMatch(/^1\s675 mm à gauche, 1\s740 mm à droite$/);
+  });
+
+  it('le site donne le vent de chaque pièce, sous une ou deux pentes', () => {
+    const site = (grid: Partial<ProjectParams['grid']>): Map<string, string> =>
+      lignes(SiteFiche, { ...DEFAULT_PROJECT, grid: { ...DEFAULT_PROJECT.grid, slopeUnit: 'degres', ...grid }, site: { ...DEFAULT_PROJECT.site, mode: 'eurocode' } });
+    // Tableaux 7.4a et 7.3a à 5° : l'égout haut d'un toit à une pente est le plus aspiré de tous.
+    expect(site({ slope: 5 }).get('Catégorie de terrain — toiture, succion des angles (F)')).toBe('−1,70');
+    expect(site({ slope: 5, roofType: 'monopente' }).get('Catégorie de terrain — toiture, succion des angles (F)')).toBe('−2,30');
+    // ⚠ La lisse d'angle prenait la succion des pannes, qui dépend de la pente du toit.
+    const cles = [...site({ slope: 30, slopeRight: 30 }).keys()];
+    expect(cles).toContain('Succion retenue — lisses d’angle');
+    expect(cles).toContain('Dépression retenue — pannes');
   });
 
   it('donnent chaque versant quand ils diffèrent, et un seul quand ils sont pareils', () => {

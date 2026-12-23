@@ -36,6 +36,20 @@ describe('pannes', () => {
     expect(purlinSpacing(P)).toBeLessThan(P.secondary.purlins.spacing);
   });
 
+  it('toit dissymétrique : chaque versant a son entraxe, et le modèle annonce le plus grand', () => {
+    // ⚠ Seul celui de gauche était lu : six intervalles sur 5 m d'un côté, sur 15 m de l'autre.
+    const d: ProjectParams = {
+      ...P,
+      grid: { ...G, asymmetric: true, slope: 30, slopeRight: 10 },
+      secondary: { ...P.secondary, purlins: { ...P.secondary.purlins, mode: 'nombre', count: 6 } },
+    };
+    const long = rafterLength(d.grid, 'droite') / 6;
+    expect(purlinSpacing(d, 'gauche')).toBeCloseTo(rafterLength(d.grid, 'gauche') / 6, 6);
+    expect(purlinSpacing(d, 'droite')).toBeCloseTo(long, 6);
+    expect(purlinSpacing(d)).toBeCloseTo(long, 6);
+    expect(buildProject(d).spacings.purlins).toBeCloseTo(long, 6);
+  });
+
   it('pose une panne à l’égout, une au faîtage et une en rive de débord', () => {
     const ys = purlinStations(P, 'gauche');
     // 6 intervalles + 1, plus la panne de rive, logée derrière le bardage.

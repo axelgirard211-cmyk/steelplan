@@ -71,7 +71,7 @@ export function hypotheses(
   if (model.spacings.purlins > 0) {
     h.push(
       `Longueur de déversement des traverses : ${milliers(model.spacings.purlins)} mm, ` +
-        'soit l’entraxe réel des pannes — cela suppose la semelle comprimée maintenue. ' +
+        `soit l’entraxe réel des pannes${p.grid.roofType === 'bipente' && p.grid.asymmetric ? ', le plus grand des deux versants' : ''} — cela suppose la semelle comprimée maintenue. ` +
         'En zone de moment négatif (jarret) et sous soulèvement, c’est la semelle inférieure ' +
         'qui est comprimée : un bracon est alors nécessaire.',
     );

@@ -1,4 +1,4 @@
-import { buildingLength, ridgeHeight, ridgeY, leftSlopeRad, type GridParams } from '../model/grid';
+import { buildingLength, ridgeHeight, ridgeY, leftSlopeRad, rightSlopeRad, type GridParams } from '../model/grid';
 import { rad2deg } from '../math/tolerance';
 import { coefficientsParoi, coefficientsToiture, CPI_NEGATIF, CPI_POSITIF } from './vent';
 
@@ -117,18 +117,8 @@ function interpoler<K extends string>(t: readonly Ligne<K>[], pente: number): Re
   return out;
 }
 
-/**
- * Succion de la bande de rive G — le long de l'égout au vent, hors angles F —,
- * la plus forte des vents de travers. C'est celle que reçoit la panne
- * sablière sur toute sa portée ; toutes les pannes ayant le même profil, c'est
- * elle qui les dimensionne. Sur un versant unique, le vent frappant l'égout
- * HAUT (θ = 180°) aspire davantage.
- */
-export function cpePannes(g: GridParams): number {
-  const pente = Math.abs(rad2deg(leftSlopeRad(g)));
-  const auVent = coefficientsToiture(pente).G[0];
-  return g.roofType === 'monopente' ? Math.min(auVent, interpoler(MONOPENTE_HAUT, pente).G) : auVent;
-}
+/** Tableau 7.3a à la pente demandée : toit à une pente, vent frappant l'égout haut. */
+export const egoutHautAuVent = (pente: number): Record<'F' | 'G' | 'H', number> => interpoler(MONOPENTE_HAUT, pente);
 
 /* ------------------------------------------------------------------ */
 /* Moyenne d'un champ de coefficients par zones rectangulaires          */
@@ -170,12 +160,17 @@ export interface VentSurPortique {
  * Coefficients nets que reçoit un portique dont la bande reprise va de x0 à x1
  * (mm, le long du bâtiment, depuis le pignon au vent quand le vent est sur
  * pignon).
+ *
+ * ⚠ Chaque versant porte les coefficients de SA pente. Les deux prenaient ceux
+ * de la pente gauche : sur un toit à 10 et 30 %, le même bâtiment vu de l'autre
+ * côté ne recevait pas le même vent.
  */
 export function ventSurPortique(g: GridParams, cas: CasVent, x0: number, x1: number): VentSurPortique {
   const L = buildingLength(g);
   const B = g.span;
   const h = ridgeHeight(g);
   const pente = Math.abs(rad2deg(leftSlopeRad(g)));
+  const penteDroite = Math.abs(rad2deg(rightSlopeRad(g)));
   const monopente = g.roofType === 'monopente';
   const yr = ridgeY(g);
   const cpi = cas.cpi;
@@ -186,7 +181,9 @@ export function ventSurPortique(g: GridParams, cas: CasVent, x0: number, x1: num
     // Repère du vent : u = distance à l'égout AU VENT.
     const u = (y: number): number => (cas.sens > 0 ? y : B - y);
     const angle = (x: number): boolean => x < e / 4 || x > L - e / 4;
-    const t74 = coefficientsToiture(pente);
+    // Versant au vent, versant sous le vent : le même quand la toiture est symétrique.
+    const frappe = coefficientsToiture(cas.sens > 0 ? pente : penteDroite);
+    const abrite = coefficientsToiture(cas.sens > 0 ? penteDroite : pente);
     const v = (z: readonly [number, number]): number => (cas.versant === 'aspiration' ? z[0] : z[1]);
     let cpe: (x: number, y: number) => number;
     if (!monopente) {
@@ -194,15 +191,15 @@ export function ventSurPortique(g: GridParams, cas: CasVent, x0: number, x1: num
       const ur = cas.sens > 0 ? yr : B - yr;
       cpe = (x, y) => {
         const w = u(y);
-        if (w <= ur) return w < e / 10 ? v(angle(x) ? t74.F : t74.G) : v(t74.H);
+        if (w <= ur) return w < e / 10 ? v(angle(x) ? frappe.F : frappe.G) : v(frappe.H);
         // Versant sous le vent : J sur e/10 au faîtage, I au-delà — valeurs négatives.
-        return w - ur < e / 10 ? t74.J[0] : t74.I[0];
+        return w - ur < e / 10 ? abrite.J[0] : abrite.I[0];
       };
     } else if (cas.sens > 0) {
       // Vent sur l'égout BAS : mêmes F, G, H que le versant au vent d'un deux-versants.
-      cpe = (x, y) => (u(y) < e / 10 ? v(angle(x) ? t74.F : t74.G) : v(t74.H));
+      cpe = (x, y) => (u(y) < e / 10 ? v(angle(x) ? frappe.F : frappe.G) : v(frappe.H));
     } else {
-      const t = interpoler(MONOPENTE_HAUT, pente);
+      const t = egoutHautAuVent(pente);
       cpe = (x, y) => (u(y) < e / 10 ? (angle(x) ? t.F : t.G) : t.H);
     }
     const xs = [e / 4, L - e / 4];
@@ -223,8 +220,12 @@ export function ventSurPortique(g: GridParams, cas: CasVent, x0: number, x1: num
   const murMoyen = moyenne((x) => mur(x), x0, x1, [e / 5, e], 0, 1, []) - cpi;
   let cpe: (x: number, y: number) => number;
   if (!monopente) {
-    const t = interpoler(PIGNON_DEUX_VERSANTS, pente);
-    cpe = (x, y) => (x < e / 10 ? (y < e / 4 || y > B - e / 4 ? t.F : t.G) : x < e / 2 ? t.H : t.I);
+    const gauche = interpoler(PIGNON_DEUX_VERSANTS, pente);
+    const droite = interpoler(PIGNON_DEUX_VERSANTS, penteDroite);
+    cpe = (x, y) => {
+      const t = y < yr ? gauche : droite;
+      return x < e / 10 ? (y < e / 4 || y > B - e / 4 ? t.F : t.G) : x < e / 2 ? t.H : t.I;
+    };
   } else {
     const t = interpoler(PIGNON_MONOPENTE, pente);
     // Égout bas en y = 0, égout haut en y = portée.
@@ -233,6 +234,6 @@ export function ventSurPortique(g: GridParams, cas: CasVent, x0: number, x1: num
   return {
     murGauche: murMoyen,
     murDroit: murMoyen,
-    toit: (ya, yb) => moyenne(cpe, x0, x1, [e / 10, e / 2], Math.min(ya, yb), Math.max(ya, yb), [e / 4, B - e / 4]) - cpi,
+    toit: (ya, yb) => moyenne(cpe, x0, x1, [e / 10, e / 2], Math.min(ya, yb), Math.max(ya, yb), [e / 4, B - e / 4, yr]) - cpi,
   };
 }

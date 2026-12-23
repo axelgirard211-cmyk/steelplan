@@ -289,3 +289,12 @@ export function zonageToiture(
  */
 export const CPI_POSITIF = 0.2;
 export const CPI_NEGATIF = -0.3;
+
+/** Deux décimales : au-delà, on afficherait une précision qu'on n'a pas. */
+export const arrondi = (v: number): number => Math.round(v * 100) / 100;
+
+/**
+ * Succion dans l'angle d'une façade que le vent longe (kN/m²) : zone A du tableau 7.1, aggravée de
+ * la surpression intérieure.
+ */
+export const succionDAngle = (qp: number): number => arrondi(qp * (CPI_POSITIF - coefficientsParoi(1, 1).A));
