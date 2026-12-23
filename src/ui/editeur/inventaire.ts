@@ -2,6 +2,7 @@ import { transformer, translation } from '../../core/drawing/geometrie2d';
 import { poigneesDe } from '../../core/drawing/operations2d';
 import { texteDe } from '../../core/drawing/proprietes2d';
 import type { EntiteDessin } from '../../core/drawing/retouches';
+import { natureDe } from './nommer';
 import type { Planche } from './planche';
 
 /**
@@ -74,7 +75,7 @@ export function inventaire(planche: Planche, generee: Planche): Inventaire {
   // Vingt lignes déplacées ensemble ne se lisent qu'une fois.
   const groupes = new Map<string, Omit<Article, 'nombre'>[]>();
   for (const a of seuls) {
-    const cle = [a.etat, a.exemple.kind, ...a.changements].join('|');
+    const cle = [a.etat, natureDe(a.exemple), ...a.changements].join('|');
     groupes.set(cle, [...(groupes.get(cle) ?? []), a]);
   }
   return {

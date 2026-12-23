@@ -2,8 +2,7 @@ import { inscription } from '../../core/drawing/annotations';
 import type { EntiteDessin } from '../../core/drawing/retouches';
 import type { Layer } from '../../core/drawing/scene';
 
-/** Ce qu'est un objet, au singulier : une liste écrit « Cote × 3 ». */
-export const NOM_DE_LA_NATURE: Readonly<Record<EntiteDessin['kind'], string>> = {
+const NOM_DE_LA_NATURE: Readonly<Record<EntiteDessin['kind'], string>> = {
   ligne: 'Ligne',
   polyligne: 'Polyligne',
   cercle: 'Cercle',
@@ -16,6 +15,9 @@ export const NOM_DE_LA_NATURE: Readonly<Record<EntiteDessin['kind'], string>> = 
   'cote-angle': 'Cote d’angle',
   repere: 'Repère',
 };
+
+/** Ce qu'est un objet, au singulier : une liste écrit « Cote × 3 ». */
+export const natureDe = (e: EntiteDessin): string => (e.kind === 'cote-rayon' && e.diametre ? 'Cote de diamètre' : NOM_DE_LA_NATURE[e.kind]);
 
 /** Chaque calque dit ce qu'il porte, et comment le trait s'imprime (mm). */
 export const NOM_DU_CALQUE: Readonly<Record<Layer, string>> = {
@@ -36,7 +38,7 @@ export const CALQUES_DE_TRACE: readonly Layer[] = ['contour', 'contour-fin', 'ca
 
 /** NOM COURT d'un objet, tel qu'il se lit dans la barre d'état : ce qu'il est, et ce qui y est écrit. */
 export function nommer(e: EntiteDessin): string {
-  const nom = NOM_DE_LA_NATURE[e.kind];
+  const nom = natureDe(e);
   switch (e.kind) {
     case 'texte':
     case 'repere':

@@ -2,7 +2,7 @@ import { combien } from '../commandes/mouvoir';
 import { Rubrique } from '../../dao/Champs';
 import { enNombre } from '../../dao/valeurs';
 import type { Article, Changement, Etat, Inventaire } from '../inventaire';
-import { NOM_DE_LA_NATURE, nommer } from '../nommer';
+import { natureDe, nommer } from '../nommer';
 import type { Planche } from '../planche';
 import type { Session } from '../session';
 
@@ -50,7 +50,7 @@ export function Retouches({ session, planche, inventaire: { articles, sansObjet 
       {l.map((a) => (
         <li key={`${a.etat}${a.exemple.kind}${a.changements.join()}`}>
           <p>
-            <strong>{a.nombre === 1 ? nommer(a.exemple) : enNombre(NOM_DE_LA_NATURE[a.exemple.kind], a.nombre)}</strong>
+            <strong>{a.nombre === 1 ? nommer(a.exemple) : enNombre(natureDe(a.exemple), a.nombre)}</strong>
             {a.changements.length > 0 && <span> {a.changements.map((c) => NOM[c]).join(', ')}</span>}
           </p>
           {a.cles.length > 0 && (

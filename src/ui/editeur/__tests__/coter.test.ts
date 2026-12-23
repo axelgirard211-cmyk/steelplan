@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { inscription, type Annotation } from '../../../core/drawing/annotations';
 import { pt } from '../../../core/drawing/scene';
+import { nommer } from '../nommer';
 import { cadre, essai, feuille, ligne, rond, type Essai } from './essai';
 
 const lu = (e: Essai): string => inscription(e.dernier() as Annotation);
@@ -146,10 +147,12 @@ describe('cote de rayon, de diamètre', () => {
     e.clic(70, 70);
     expect(e.dernier()).toMatchObject({ kind: 'cote-rayon', c: { x: 50, y: 50 }, r: 5.5, diametre: false });
     expect(lu(e)).toBe('R11');
+    expect(nommer(e.dernier() as Annotation)).toBe('Cote de rayon R11');
     e.tape('CDI');
     e.clic(55.5, 50);
     e.clic(70, 70);
     expect(lu(e)).toBe('Ø22');
+    expect(nommer(e.dernier() as Annotation)).toBe('Cote de diamètre Ø22');
   });
 
   it('refusent une ligne', () => {

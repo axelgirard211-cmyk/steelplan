@@ -9,7 +9,7 @@ import { Choix, usePartie } from '../../dao/Choix';
 import { commun, ranger } from '../../dao/valeurs';
 import { combien } from '../commandes/mouvoir';
 import { changer } from '../commandes/proprietes';
-import { CALQUES_DE_TRACE, NOM_DE_LA_NATURE, NOM_DU_CALQUE } from '../nommer';
+import { CALQUES_DE_TRACE, natureDe, NOM_DU_CALQUE } from '../nommer';
 import type { Planche } from '../planche';
 import type { Session } from '../session';
 import { FicheDeNature, Nombre, type Fiche } from './Fiches';
@@ -20,7 +20,7 @@ export function Proprietes({ session, planche }: { session: Session; planche: Pl
   const choisis = session.selection();
   const groupes = useMemo(() => {
     const parCle = new Map(choisis.flatMap((cle) => planche.objet(cle) ?? []).map((x) => [x.cle, x]));
-    return ranger([...parCle.keys()], (cle) => NOM_DE_LA_NATURE[(parCle.get(cle) as { source: EntiteDessin }).source.kind]);
+    return ranger([...parCle.keys()], (cle) => natureDe((parCle.get(cle) as { source: EntiteDessin }).source));
   }, [planche, choisis]);
   const [partie, regarder] = usePartie(groupes);
   if (groupes.length === 0) return <ReglagesDeTrace session={session} />;
