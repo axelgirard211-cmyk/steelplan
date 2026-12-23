@@ -74,6 +74,24 @@ const CONFIGURATIONS: [string, ProjectParams][] = [
     `lisses en ${profile}`,
     { ...DEFAULT_PROJECT, secondary: { ...DEFAULT_PROJECT.secondary, rails: { ...DEFAULT_PROJECT.secondary.rails, profile } } },
   ]),
+  [
+    // Un portail plus haut que l'égout au long pan haut, une porte au pignon, un châssis au long pan bas.
+    'monopente percé de trois ouvertures',
+    {
+      ...DEFAULT_PROJECT,
+      grid: { ...DEFAULT_PROJECT.grid, roofType: 'monopente' },
+      ouvertures: {
+        enabled: true,
+        profile: 'UPE 160',
+        grade: 'S235',
+        items: [
+          { id: 'P1', face: 'long-pan-droit', type: 'portail', position: 7000, largeur: 4000, hauteur: 7000, allege: 0 },
+          { id: 'P2', face: 'pignon-est', type: 'porte', position: 11_000, largeur: 3000, hauteur: 6500, allege: 0 },
+          { id: 'F1', face: 'long-pan-gauche', type: 'chassis', position: 13_000, largeur: 2000, hauteur: 1500, allege: 2000 },
+        ],
+      },
+    },
+  ],
 ];
 
 const modeles: [string, StructuralModel, ProjectParams][] = CONFIGURATIONS.map(([nom, p]) => [

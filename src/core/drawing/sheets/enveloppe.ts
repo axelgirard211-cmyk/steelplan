@@ -6,11 +6,12 @@ import { cross, dot, scale } from '../../math/vec3';
 import { LIBELLE_TYPE } from '../../model/ouvertures';
 import { coteLineaire, coteRepetee } from '../dimension';
 import { dessinerCadre, fenetreDe, type CartoucheData } from '../layout';
+import { largeurTexte } from '../metriques';
 import { choisirEchelle } from '../scale';
 import { DrawScene, pt, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
 import { appliquer, cadrer, empriseProjetee, project, type ViewDir } from '../view';
-import { Curseur, planchesDe, tableauAuFil } from './curseur';
+import { Curseur, noterAuCoin, planchesDe, tableauAuFil } from './curseur';
 import type { Colonne } from './nomenclature';
 
 /**
@@ -131,12 +132,13 @@ function dessinerElement(
   s.polyligne([at([e.s0, e.v0]), at([e.s1, e.v0]), ...bord.reverse().map(at)], true, 'contour-fin');
 
   const milieu = (e.s0 + e.s1) / 2;
-  const c = at([milieu, hauteurDuRepere(pan, e, milieu, haut(milieu))]);
   const largeur = Math.abs(at([e.s1, 0]).x - at([e.s0, 0]).x);
   // Le repère se couche le long de l'élément quand sa largeur ne le reçoit pas.
   const couche = largeur < e.repere.length * TEXTE * 0.65 + 0.8;
-  s.texte(c, e.repere, {
-    hauteur: Math.min(TEXTE, couche ? largeur * 0.8 : TEXTE),
+  const hauteur = Math.min(TEXTE, couche ? largeur * 0.8 : TEXTE);
+  const demi = (((couche ? hauteur : largeurTexte(e.repere, hauteur)) / 2 + 0.4) * (e.s1 - e.s0)) / largeur;
+  s.texte(at([milieu, hauteurDuRepere(pan, e, [milieu - demi, milieu + demi], haut(milieu))]), e.repere, {
+    hauteur,
     ancrage: 'centre',
     ligneDeBase: 'milieu',
     rotation: couche ? 90 : 0,
@@ -145,14 +147,14 @@ function dessinerElement(
 }
 
 /**
- * Où écrire le repère d'un élément : entre deux appuis, au plus près de son
- * milieu, et jamais dans une ouverture — le vide y effacerait le repère.
+ * Où écrire le repère d'un élément, large de [g, d] : entre deux appuis, au plus près de son
+ * milieu, et jamais dans une ouverture ni sur son bord — le vide y effacerait le repère.
  */
-function hauteurDuRepere(pan: PanneauEnveloppe, e: ElementEnveloppe, s: number, haut: number): number {
-  const croises = pan.appuis.filter((a) => a.s0 < s && a.s1 > s && a.v > e.v0 && a.v < haut).map((a) => a.v);
-  const bornes = [e.v0, ...croises, haut].sort((a, b) => a - b);
-  for (const t of pan.percements) if (s > t.s0 && s < t.s1) bornes.push(t.v0, t.v1);
-  bornes.sort((a, b) => a - b);
+function hauteurDuRepere(pan: PanneauEnveloppe, e: ElementEnveloppe, [g, d]: readonly [number, number], haut: number): number {
+  const auDroit = (x: { readonly s0: number; readonly s1: number }): boolean => x.s0 < d && x.s1 > g;
+  const vides = pan.percements.filter(auDroit);
+  const croises = pan.appuis.filter((a) => auDroit(a) && a.v > e.v0 && a.v < haut).map((a) => a.v);
+  const bornes = [e.v0, ...croises, ...vides.flatMap((t) => [t.v0, t.v1]), haut].sort((a, b) => a - b);
   const centre = (e.v0 + haut) / 2;
   let choix = centre;
   let ecart = Infinity;
@@ -160,7 +162,7 @@ function hauteurDuRepere(pan: PanneauEnveloppe, e: ElementEnveloppe, s: number, 
     const [a, b] = [bornes[i - 1] as number, bornes[i] as number];
     const v = (a + b) / 2;
     // Un intervalle trop court ne contient pas un repère ; un vide non plus.
-    if (b - a < 400 || pan.percements.some((t) => s > t.s0 && s < t.s1 && v > t.v0 && v < t.v1)) continue;
+    if (b - a < 400 || vides.some((t) => v > t.v0 && v < t.v1)) continue;
     if (Math.abs(v - centre) < ecart) [choix, ecart] = [v, Math.abs(v - centre)];
   }
   return choix;
@@ -316,16 +318,12 @@ function sheetsCommandeEnveloppe(e: EnveloppeBom, meta: CartoucheData['meta']): 
       : []),
     ...e.fermetures.map((f) => ['Fermetures', `${f.designation} ${f.dimensions}`, String(f.nombre)]),
   ]);
-  k.reserver(10);
-  for (const ligne of [
+  noterAuCoin(k, [
     'Fixations sans réserve : prévoir la casse et les pertes. Façonnés recouverts de 100 mm entre deux pièces.',
     `Plus grande portée entre deux rangs de vis, à comparer à celle qu’admet la fiche du fabricant : ${e.lots.map((l) => `${NOMS[l.nature].toLowerCase()} ${milliers(l.portee)} mm`).join(', ')}.`,
     'Densité de fixation en rive et section des gouttières : à valider sur la fiche du fabricant et selon le DTU 40.35.',
-  ]) {
-    k.s.texte(pt(k.fenetre.min.x, k.y), ligne, { hauteur: 2.2 });
-    k.y -= 4;
-  }
+  ]);
   return planchesDe(k, 'enveloppe-commande', 'Commande couverture et bardage', meta, 'enveloppe');
 }
 
-const m2 = (v: number): string => v.toFixed(1).replace('.', ',');
+const m2 = (v: number): string => milliers(v, 1);

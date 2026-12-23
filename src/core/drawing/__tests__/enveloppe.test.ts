@@ -5,7 +5,8 @@ import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { Ouverture } from '../../model/ouvertures';
 import type { ProjectParams } from '../../model/project';
 import { TEMPLATES } from '../../model/templates';
-import { FORMATS } from '../layout';
+import { boitesSeTouchent, coinsDuTexte } from '../geometrie2d';
+import { coinLibre, FORMATS } from '../layout';
 import { ECHELLES } from '../scale';
 import type { DrawEntity, Pt } from '../scene';
 import type { Sheet } from '../sheet';
@@ -49,17 +50,28 @@ describe('planches de couverture et de bardage', () => {
     const { sheets } = dossier(p);
     for (const s of sheets.filter((x) => x.kind === 'enveloppe')) {
       const f = FORMATS[s.format];
+      const coin = coinLibre(s.format)!;
       for (const e of s.scene.entities) {
         if (e.layer === 'cartouche' || e.layer === 'cadre') continue;
-        for (const q of points(e)) {
+        for (const q of e.kind === 'texte' ? coinsDuTexte(e) : points(e)) {
           expect(q.x, s.id).toBeGreaterThan(20);
           expect(q.x, s.id).toBeLessThan(f.largeur - 10);
           expect(q.y, s.id).toBeLessThan(f.hauteur - 10);
-          // Le cartouche monte à 50 mm : tout le dessin est au-dessus.
-          expect(q.y, s.id).toBeGreaterThan(50);
+          // Le cartouche monte à 50 mm : tout est au-dessus, ou dans le coin qu'il laisse à gauche.
+          if (q.y <= 50) {
+            expect(q.x, `${s.id} ${e.kind === 'texte' ? e.texte : e.kind}`).toBeLessThan(coin.max.x + 0.5);
+            expect(q.y, s.id).toBeGreaterThan(coin.min.y);
+          }
         }
       }
     }
+  });
+
+  it.each(CAS)('%s : les notes de la commande n’ouvrent pas une planche à elles seules', (_nom, p) => {
+    const pages = dossier(p).sheets.filter((x) => x.id.startsWith('enveloppe-commande'));
+    expect(pages.length).toBeGreaterThan(0);
+    for (const s of pages) expect(textes(s).some((t) => /^(ÉLÉMENTS À COMMANDER|FAÇONNÉS|FIXATIONS, )/.test(t)), s.id).toBe(true);
+    expect(textes(pages[pages.length - 1] as Sheet).join(' ')).toMatch(/Fixations sans réserve.*Plus grande portée.*DTU 40\.35/);
   });
 
   it('dessine le long pan droit vu de l’extérieur : le portail y est retourné', () => {
@@ -70,6 +82,30 @@ describe('planches de couverture et de bardage', () => {
     const contour = s.scene.entities.filter((e) => e.kind === 'polyligne' && e.layer === 'contour').flatMap(points);
     const milieu = (Math.min(...contour.map((q) => q.x)) + Math.max(...contour.map((q) => q.x))) / 2;
     expect(at?.kind === 'texte' && at.at.x > milieu).toBe(true);
+  });
+
+  it('n’écrit aucun repère d’élément sur le bord d’une ouverture ni dedans', () => {
+    // Vingt bords, décalés de 50 mm en 50 mm : l'élément d'un mètre est entamé partout.
+    const portails = Array.from({ length: 10 }, (_, k): Ouverture => ({
+      ...PORTAIL,
+      id: `P${k + 1}`,
+      face: k < 5 ? 'long-pan-gauche' : 'long-pan-droit',
+      position: (k % 5) * 6000 + 1500 + 50 * k,
+      largeur: 2500,
+    }));
+    const { sheets } = dossier({ ...PERCE, ouvertures: { ...PERCE.ouvertures, items: portails } });
+    const boite = (pts: readonly Pt[]) => ({
+      min: { x: Math.min(...pts.map((q) => q.x)), y: Math.min(...pts.map((q) => q.y)) },
+      max: { x: Math.max(...pts.map((q) => q.x)), y: Math.max(...pts.map((q) => q.y)) },
+    });
+    for (const id of ['enveloppe-long-pan-gauche', 'enveloppe-long-pan-droit']) {
+      const { entities } = sheets.find((x) => x.id === id)!.scene;
+      const vides = entities.flatMap((e) => (e.kind === 'remplissage' && e.contour.length === 4 ? [boite(e.contour)] : []));
+      expect(vides).toHaveLength(5);
+      const reperes = entities.flatMap((e) => (e.kind === 'texte' && e.layer === 'reperage' ? [e] : []));
+      expect(reperes.length).toBeGreaterThan(30);
+      for (const r of reperes) for (const v of vides) expect(boitesSeTouchent(boite(coinsDuTexte(r)), v), `${id} ${r.texte} en ${r.at.x}, ${r.at.y}`).toBe(false);
+    }
   });
 
   it('trace chaque lisse là où elle passe, et la cote', () => {
@@ -95,7 +131,7 @@ describe('planches de couverture et de bardage', () => {
   it('remet au poseur ses calepinages, la commande et les plans d’ensemble', () => {
     const { sheets } = dossier(DEFAULT_PROJECT);
     const ids = planchesDuPoste(sheets, 'enveloppe').map((x) => x.sheet.id);
-    for (const id of ['plan', 'enveloppe-versant-gauche', 'enveloppe-pignon-est', 'enveloppe-commande-1']) expect(ids).toContain(id);
+    for (const id of ['plan', 'enveloppe-versant-gauche', 'enveloppe-pignon-est', 'enveloppe-commande']) expect(ids).toContain(id);
     expect(ids.some((x) => x.startsWith('debit-'))).toBe(false);
   });
 

@@ -8,6 +8,8 @@ import { add, dot, scale, sub, type Vec3 } from '../../math/vec3';
 
 const dist = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 import { buildProject } from '../buildProject';
+import { ouverturesValides } from '../secondaire/ouvertures';
+import type { ProjectParams } from '../../model/project';
 
 /**
  * EMBOÎTEMENT DES PIÈCES.
@@ -244,6 +246,21 @@ describe('autres configurations', () => {
       for (const [cle, n] of defauts(buildProject(p).members)) {
         expect(n, `${nom} — ${cle}`).toBeLessThanOrEqual(SEUIL);
       }
+    }
+  });
+
+  it('une ouverture plus haute que l’égout n’enfonce rien de plus', () => {
+    for (const [nom, grid, o] of [
+      ['long pan haut', { roofType: 'monopente' as const }, { face: 'long-pan-droit' as const, position: 7000, hauteur: 7000 }],
+      ['pignon pentu', { slope: 40, slopeRight: 40 }, { face: 'pignon-ouest' as const, position: 6000, hauteur: 7000 }],
+    ] as const) {
+      const nu: ProjectParams = { ...DEFAULT_PROJECT, grid: { ...DEFAULT_PROJECT.grid, ...grid } };
+      const perce: ProjectParams = {
+        ...nu,
+        ouvertures: { enabled: true, profile: 'UPE 160', grade: 'S235', items: [{ id: 'P1', type: 'portail', largeur: 3000, allege: 0, ...o }] },
+      };
+      expect(ouverturesValides(perce), nom).toHaveLength(1);
+      expect(defauts(buildProject(perce).members), nom).toEqual(defauts(buildProject(nu).members));
     }
   });
 });

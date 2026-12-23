@@ -28,10 +28,10 @@ La barre des étapes, en haut de l'écran, résume l'avancement : erreurs de sai
 - **Ossature secondaire** :
   - pannes, réparties par entraxe ou par nombre, avec sablière, faîtière, et débord d'égout porté par une console. La panne de rive et sa console restent derrière le bardage, ou passent devant si le débord demandé le permet ;
   - liernes ;
-  - lisses de long pan et de pignon en C, Z, UPE, UPN ou IPE, percées et boulonnées par l'aile sur les poteaux, les potelets et les équerres d'angle ;
+  - lisses en C, Z, UPE, UPN ou IPE, du soubassement jusqu'en haut de chaque mur : sous le rampant au pignon, jusqu'à la rive du côté haut d'un bâtiment à une pente. Le pas est le même sur toutes les façades et ne dépasse jamais l'entraxe demandé. Elles sont percées et boulonnées par l'aile sur les poteaux, les potelets et les équerres d'angle ;
   - potelets de pignon à trous oblongs en tête.
 - **Contreventements** : poutre au vent, palées de stabilité et contreventement de pignon. Chacun peut être en croix de Saint-André, en diagonale simple ou en K, sur les travées choisies.
-- **Ouvertures de façade** (portail, porte, châssis), encadrées automatiquement par un chevêtre. Le passage a la largeur et la hauteur demandées, entre nus d'acier. La tête des montants est tenue par une lisse, ajoutée quand il n'en passe aucune au-dessus du linteau. Une ouverture impossible est refusée avec sa raison.
+- **Ouvertures de façade** (portail, porte, châssis), encadrées automatiquement par un chevêtre. Le passage a la largeur et la hauteur demandées, entre nus d'acier ; il peut dépasser l'égout là où le mur monte plus haut, au pignon ou du côté haut d'un bâtiment à une pente. La tête des montants est tenue par une lisse, ajoutée quand il n'en passe aucune au-dessus du linteau. Une ouverture impossible est refusée avec sa raison.
 - **Couverture et bardage** : bac acier, bac avec régulateur de condensation, panneau sandwich de 40 à 120 mm, double peau ou étanchéité, avec la teinte RAL et les façades à fermer. Les pans, les éléments à commander, les façonnés et les fixations se déduisent de la géométrie. Une pente trop faible pour le système, ou une couverture plus lourde que la charge permanente saisie, est signalée.
 - **Assemblages générés** : platines d'about de genou et de faîtage, raidisseurs du poteau (en tête et au pied du jarret), consoles, pieds de poteau et de potelet avec tiges d'ancrage, goussets de treillis, éclisses, attaches de contreventement par tube fendu, échantignolles, attaches de lisses et de chevêtres. Une même grille de boulons sert à la tôle, au perçage du porteur et au calcul ; elle évite les semelles.
 - **Repérage automatique** de débit (17 préfixes de barres : PO, TR, PA, LI… et 9 de tôles : PL, PP, RD…) puis d'assemblage. Le repère d'assemblage prend une lettre (TR1A, TR1B) quand les pièces soudées diffèrent.
@@ -57,7 +57,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
 - **Barres, selon l'EN 1993-1-1** : classe de section, résistance, cisaillement, flambement, déversement, interaction N + M, flèches et déplacements en tête, élancement de bonne pratique.
 - **Ossature secondaire** :
   - pannes et lisses formées à froid selon l'EN 1993-1-3 : section efficace, distorsion, semelle libre comprimée (flambement et flexion latérale), avec le maintien apporté par le bac quand sa raideur est connue ;
-  - pannes, lisses, potelets, contreventements et liernes calculés analytiquement ;
+  - pannes, lisses, potelets, contreventements et liernes calculés analytiquement ; chaque lisse porte la hauteur de bardage mesurée entre ses voisines, et un poteau n'est tenu qu'au plus grand écart que lui laissent les siennes ;
   - ouvertures : le vent descend de la fermeture et des lisses coupées aux montants, puis à la lisse qui tient leur tête, niveau par niveau.
 - **Assemblages, selon l'EN 1993-1-8** :
   - genou et faîtage par la méthode des composants (§ 6.2), dans les deux sens de flexion : platine et semelle du poteau fléchies rangée par rangée et par groupes, âmes tendues, âme du poteau écrasée et cisaillée, raidisseurs, semelle comprimée, boulons et cordons. Trois exemples publiés (JRC, IDEA StatiCa, SCI P398) sont retrouvés à moins de 1 % dans les tests ;
@@ -77,7 +77,7 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
   - implantation des tiges d'ancrage, cotée depuis les axes, avec les diagonales d'équerrage ;
   - scellement de chaque type de pied : tiges cotées depuis les axes, longueur prise dans le béton, dépassement, calage et niveau du béton ;
   - descente de charges : chaque action seule et sans coefficient, pied par pied, puis l'enveloppe ELU où les efforts d'une ligne viennent de la même combinaison ; pieds de potelets, montants d'ouverture et palées compris.
-- **Couverture et bardage** : une planche de calepinage par versant et par façade, vue de l'extérieur, avec les ouvertures, les appuis cotés et le repère de chaque élément, puis le bordereau de commande (éléments par longueur, façonnés, fixations, fermetures).
+- **Couverture et bardage** : une planche de calepinage par versant et par façade, vue de l'extérieur, avec les ouvertures, les appuis cotés, la plus grande portée laissée à la tôle et le repère de chaque élément, puis le bordereau de commande (éléments par longueur, façonnés, fixations, fermetures).
 - **Atelier**, dans l'ordre de fabrication :
   1. commande matière ;
   2. calepinage de débit, où deux jarrets sortent tête-bêche d'une même longueur de profil ;
@@ -327,8 +327,9 @@ SteelPlan est un outil de **pré-dimensionnement indicatif**. Chaque planche por
 - Aucun joint de dilatation n'est modélisé : un simple avertissement apparaît au-delà de 100 m.
 - Les grugeages sont prévus dans le format mais ne sont pas encore générés.
 - Un jarret plus haut que le profil où il se découpe est signalé, avec la hauteur à ne pas dépasser : il est alors à reconstituer en tôle, et SteelPlan n'en donne ni les tôles ni la commande.
+- Lisses : elles vont toujours d'un poteau ou d'un potelet à l'autre, jamais coupées sous le rampant. Au sommet d'un pignon pentu ou au droit d'une ferme, la tôle monte donc encore sans appui, de plus de trois mètres parfois. La cornière de rive qui tient la tête du bardage de pignon n'est pas modélisée.
 - Ouvertures : la menuiserie n'est pas traitée, ni les percements de toiture. Le poids d'un portail n'est pas compté. Ne sont pas vérifiés le plat qui tient la tête d'un montant ni les boulons d'about des lisses.
-- Couverture et bardage : le catalogue est générique. La portée admissible d'un élément entre deux appuis, la densité de fixation sous vent et les ponts thermiques dépendent du fabricant et ne sont pas vérifiés. Les coupes de noue, de lanterneau et de raccord entre deux bâtiments ne sont pas traitées.
+- Couverture et bardage : le catalogue est générique. La portée admissible d'un élément entre deux appuis, la densité de fixation sous vent et les ponts thermiques dépendent du fabricant et ne sont pas vérifiés : la plus grande portée de chaque pan est écrite sur sa planche et sur la commande, à comparer à la fiche du fabricant. Les coupes de noue, de lanterneau et de raccord entre deux bâtiments ne sont pas traitées.
 
 **Fichiers et chiffrage**
 

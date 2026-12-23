@@ -82,7 +82,7 @@ export function obstacleDOuverture(p: ProjectParams, o: Ouverture): string | nul
   }
   const trop = (lisseReclamee(p, o) ?? 0) - plafondDesLisses(p, o.face, ...traveeDe(p, o), profilDeTete(p));
   return trop > 0
-    ? `n’a pas la place de tenir ses montants en tête sous l’égout : réduire la hauteur de ${Math.ceil(trop / 10) * 10} mm`
+    ? `n’a pas la place de tenir ses montants en tête : réduire la hauteur de ${Math.ceil(trop / 10) * 10} mm`
     : null;
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decimal } from '../nombre';
+import { decimal, milliers } from '../nombre';
 import { depasse } from '../tolerance';
 
 describe('nombres écrits sur les plans', () => {
@@ -14,6 +14,14 @@ describe('nombres écrits sur les plans', () => {
     expect(decimal(-1e-14, 1)).toBe('0,0');
     expect(decimal(-0.04, 1)).toBe('0,0');
     expect(decimal(-0.06, 1)).toBe('−0,1');
+  });
+
+  it('sépare les milliers d’une espace insécable, sans toucher aux décimales', () => {
+    expect(milliers(36_056)).toBe('36\u00a0056');
+    expect(milliers(980.4)).toBe('980');
+    expect(milliers(1293.64, 1)).toBe('1\u00a0293,6');
+    expect(milliers(209.84, 1)).toBe('209,8');
+    expect(milliers(1234.56789, 4)).toBe('1\u00a0234,5679');
   });
 });
 
