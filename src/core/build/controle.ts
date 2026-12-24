@@ -1,8 +1,12 @@
+import { getProfile, profilesByFamily } from '../catalog/index';
+import { profilsDuPortique } from '../model/frame';
 import type { ProjectParams } from '../model/project';
 import { isValid, validateProject, type Issue } from '../model/validate';
 import { cotesDeVersant } from '../model/versants';
+import { teteBoulonnable } from './connections/potelets';
 import { avecPaleesPosees, passagesBarres } from './palees';
 import { placeDuRaccord } from './raccord';
+import { gablePostStations } from './secondaire/facades';
 import { ouverturesRefusees } from './secondaire/ouvertures';
 
 /**
@@ -26,6 +30,23 @@ export function controler(p: ProjectParams): Issue[] {
     ...(raccordSerre(p)
       ? [{ level: 'avertissement', path: 'connections.splice.position', message: JOINT_SERRE } satisfies Issue]
       : []),
+    ...teteDePoteletSansPlace(p),
+  ];
+}
+
+/** Un potelet trop menu entre des poteaux larges : sa tête, déportée, n'est plus assez sous la traverse. */
+function teteDePoteletSansPlace(p: ProjectParams): Issue[] {
+  const { enabled, profile } = p.secondary.gablePosts;
+  if (!enabled || gablePostStations(p).length === 0 || teteBoulonnable(p, profile)) return [];
+  const plusHaut = profilesByFamily(getProfile(profile).family).find((x) => teteBoulonnable(p, x.id));
+  return [
+    {
+      level: 'avertissement',
+      path: 'secondary.gablePosts.profile',
+      message:
+        `Potelets ${profile} trop étroits entre des poteaux ${profilsDuPortique(p.frame, true).poteau} : leur tête n’a pas la place de se boulonner sous la traverse.` +
+        (plusHaut ? ` Prendre au moins un ${plusHaut.id}.` : ''),
+    },
   ];
 }
 

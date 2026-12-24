@@ -149,6 +149,9 @@ export function dispositionDAttache(
   if (c2 < 0.2 || Math.abs(dot(a, n)) > 1e-6) return null;
 
   const t = p.connections.gusset.thickness;
+  // Le gousset se soude sur le plat de l'âme, ou sur la largeur de la semelle : ni dans un congé, ni au-delà.
+  const place = type === 'ame' ? pr.h / 2 - pr.tf - pr.r : pr.b / 2;
+  if (Math.abs(decalage) - t / 2 > place) return null;
   const bolt = p.connections.gusset.bolt;
   const d0 = holeDiameter(bolt);
   const pince = Math.max(1.5 * d0, minEdgeDistance(bolt));

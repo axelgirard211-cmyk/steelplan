@@ -10,6 +10,7 @@ import { kFlambementPlan } from './buckling';
 import { hypothesesDesOuvertures } from './chevetres';
 import { hypothesesFroid } from './froid';
 import { bandesDesLisses, longueursLibresDesPoteaux } from './lisses';
+import type { PiedDeFacade } from './types';
 
 /**
  * Hypothèses de calcul, imprimées avec le rapport.
@@ -25,6 +26,7 @@ export function hypotheses(
   poids: PoidsMort,
   q: ActionIntensities,
   sens: SensibiliteSecondOrdre | null = null,
+  facades: readonly PiedDeFacade[] = [],
 ): string[] {
   const pied = p.frame.baseFixity === 'encastre' ? 'encastrés' : 'articulés';
   const kPoteau = kFlambementPlan(p.frame.baseFixity, 'poteau', sens?.classe ?? 'instable');
@@ -135,9 +137,23 @@ export function hypotheses(
         'plan. Hors plan, cela suppose la ferme intégrée à une toiture contreventée. Sous ' +
         'SOULÈVEMENT la membrure inférieure passe en compression : une lierne de stabilité ' +
         'devient nécessaire, et SteelPlan ne la construit pas.',
+      ...tetesSousLEntrait(facades),
     );
   }
   return h;
+}
+
+/**
+ * ⚠ Sous une ferme, rien ne tient la tête des potelets : le gousset de tête se soude sous une
+ * traverse, et l'entrait ne résisterait pas de côté. Ils sont pourtant vérifiés appuyés là-haut.
+ */
+function tetesSousLEntrait(facades: readonly PiedDeFacade[]): string[] {
+  const poussees = facades.filter((x) => x.role === 'potelet').map((x) => x.v);
+  if (poussees.length === 0) return [];
+  return [
+    'Potelets vérifiés appuyés en tête, alors qu’ils s’arrêtent sous l’entrait de la ferme : leur attache et ce ' +
+      `qui reprend leur poussée à ce niveau, ${decimal(Math.max(...poussees), 1)} kN au plus par potelet, restent à prévoir au bureau d’études.`,
+  ];
 }
 
 /**

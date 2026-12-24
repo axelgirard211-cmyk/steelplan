@@ -4,7 +4,7 @@ import { memberFrame } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { listeDeReperes } from '../../checks/fondations';
 import type { ProjectParams } from '../../model/project';
-import { chaineDeCotes, coteLineaire, coteNiveau, formatNiveau } from '../dimension';
+import { chaineDeCotes, coteLineaire, coteNiveau, fleche, formatNiveau } from '../dimension';
 import { dessinerCadre, fenetreDe, type CartoucheData } from '../layout';
 import { couperEnLignes, largeurTexte } from '../metriques';
 import { ECHELLES } from '../scale';
@@ -168,12 +168,24 @@ function vueEnPlan(s: DrawScene, v: Vue, e: number, zone: Bbox): void {
     enChaine(s, ys, (y) => pt(gauche, P(pt(0, y)).y), 6 + i * PAS);
   }
 
-  if (deportEnX || deportEnY) {
-    // De quel côté tombe le pied : en face, un montant posé du mauvais côté de l'axe ne se rattrape pas.
-    const c = P(v.centre);
-    if (deportEnX) s.texte(pt(c.x, haut + 1), 'extérieur', { hauteur: 2.1, gras: true, ancrage: 'centre' });
-    else s.texte(pt(droite + 4, c.y), 'extérieur', { hauteur: 2.1, gras: true, ligneDeBase: 'milieu' });
-  }
+  // De quel côté tombe le pied : posé du mauvais côté de l'axe, il ne se rattrape pas.
+  if (deportEnX) versLeDehors(s, pt(droite + 4, Math.max(haut - 2, oy + 4)), Math.sign(v.centre.x), 0);
+  if (deportEnY) versLeDehors(s, pt(droite + 4, P(v.centre).y), 0, Math.sign(v.centre.y));
+}
+
+/**
+ * « extérieur », et la flèche qui y mène.
+ *
+ * ⚠ Le mot seul s'écrivait au-dessus du pied. À côté d'un potelet qui n'est qu'à 30 mm de
+ * l'axe de façade, il ne montrait aucun côté.
+ */
+function versLeDehors(s: DrawScene, at: Pt, ux: number, uy: number): void {
+  const l = 5;
+  const milieu = pt(at.x + (ux ? l / 2 : 1), at.y);
+  const pointe = pt(milieu.x + (ux * l) / 2, milieu.y + (uy * l) / 2);
+  s.ligne(pt(milieu.x - (ux * l) / 2, milieu.y - (uy * l) / 2), pointe, 'cotation');
+  fleche(s, pointe, -ux, -uy, 2.4);
+  s.texte(pt(at.x + (ux ? l : 2) + 1.5, at.y), 'extérieur', { hauteur: 1.9, gras: true, ligneDeBase: 'milieu' });
 }
 
 /** Cotes bout à bout entre des abscisses du modèle, à `decalage` du dessin. */

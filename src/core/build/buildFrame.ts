@@ -1,5 +1,6 @@
 import { getProfile } from '../catalog/index';
 import { miterCut, squareCut, type CutPlane, type Member } from '../geometry/member';
+import { profilsDuPortique } from '../model/frame';
 import { frameStations, leftSlopeRad, rafterLength, ridgeHeight, ridgeY } from '../model/grid';
 import type { ProjectParams } from '../model/project';
 import type { CoteDeVersant } from '../model/versants';
@@ -33,15 +34,8 @@ function appuiTreillis(p: ProjectParams): boolean {
 }
 
 /** Profils de la file `i` : les pignons peuvent être allégés. */
-function profilsFile(p: ProjectParams, i: number): { poteau: string; traverse: string } {
-  const pignon = i === 0 || i === p.grid.nBays;
-  const f = p.frame;
-  const distinct = f.distinctGableFrame && pignon;
-  return {
-    poteau: distinct ? f.gableColumnProfile : f.columnProfile,
-    traverse: distinct ? f.gableRafterProfile : f.rafterProfile,
-  };
-}
+const profilsFile = (p: ProjectParams, i: number): { readonly poteau: string; readonly traverse: string } =>
+  profilsDuPortique(p.frame, i === 0 || i === p.grid.nBays);
 
 /**
  * Relèvement du portique de la file `i` (mm, vertical).

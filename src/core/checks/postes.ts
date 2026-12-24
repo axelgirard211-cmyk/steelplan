@@ -1,3 +1,4 @@
+import { teteBoulonnable } from '../build/connections/potelets';
 import { LISSE_DE_TETE } from '../build/secondaire/facades';
 import { ouverturesValides } from '../build/secondaire/ouvertures';
 import { getProfile, PROFILES, profilesByFamily, type ProfileFamily } from '../catalog/index';
@@ -52,6 +53,11 @@ export interface Poste {
    * retenir de leur ligne du rapport.
    */
   readonly partage?: { readonly concerne: (m: Member) => boolean; readonly taux: (l: CheckLine) => number };
+  /**
+   * Ce profil s'assemble-t-il ? Ce que le rapport ne chiffre pas, et qui suffit à l'écarter :
+   * un potelet trop menu, dont la tête n'a pas la place de ses boulons.
+   */
+  readonly admis?: (p: ProjectParams) => boolean;
 }
 
 /**
@@ -200,23 +206,6 @@ export function postesActifs(p: ProjectParams): Poste[] {
     });
   }
 
-  if (p.secondary.gablePosts.enabled) {
-    out.push({
-      id: 'potelet',
-      libelle: 'Potelets',
-      familles: POTEAU,
-      profil: (x) => x.secondary.gablePosts.profile,
-      nuance: (x) => x.secondary.gablePosts.grade,
-      poser: (x, v) => ({
-        ...x,
-        secondary: { ...x.secondary, gablePosts: { ...x.secondary.gablePosts, profile: v } },
-      }),
-      concerne: (m) => m.role === 'potelet',
-      monotone: true,
-      perimetre: 'secondaire',
-    });
-  }
-
   for (const [cle, libelle, motif] of [
     ['roof', 'Poutre au vent', 'poutre au vent'],
     ['wall', 'Palées de stabilité', 'palée de stabilité'],
@@ -271,6 +260,26 @@ export function postesActifs(p: ProjectParams): Poste[] {
   // d'avoir figé ce qu'il supporte reviendrait à le dimensionner sur une charge
   // qui va encore changer. Celui du pignon après le poteau courant, dont il a la hauteur.
   out.push(...postesDePortique(p, POTEAUX));
+
+  // Les potelets ne portent rien d'autre qu'eux et leur bardage, et ce sont les semelles des
+  // poteaux d'angle qui décident de la place de leur tête : après eux, donc.
+  if (p.secondary.gablePosts.enabled) {
+    out.push({
+      id: 'potelet',
+      libelle: 'Potelets',
+      familles: POTEAU,
+      profil: (x) => x.secondary.gablePosts.profile,
+      nuance: (x) => x.secondary.gablePosts.grade,
+      poser: (x, v) => ({
+        ...x,
+        secondary: { ...x.secondary, gablePosts: { ...x.secondary.gablePosts, profile: v } },
+      }),
+      concerne: (m) => m.role === 'potelet',
+      monotone: true,
+      perimetre: 'secondaire',
+      admis: (x) => teteBoulonnable(x, x.secondary.gablePosts.profile),
+    });
+  }
 
   return out;
 }

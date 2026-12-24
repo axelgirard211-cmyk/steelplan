@@ -84,9 +84,9 @@ describe('postes dimensionnables', () => {
     }
   });
 
-  it('met les poteaux en dernier : ils portent tout le reste', () => {
+  it('met les poteaux après tout ce qu’ils portent ; les potelets, qui n’en sont pas, après eux', () => {
     const ids = postesActifs(DEFAULT_PROJECT).map((p) => p.id);
-    expect(ids[ids.length - 1]).toBe('poteau');
+    expect(ids.slice(-2)).toEqual(['poteau', 'potelet']);
   });
 });
 

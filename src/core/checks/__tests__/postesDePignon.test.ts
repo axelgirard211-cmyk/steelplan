@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildProject } from '../../build/buildProject';
+import { teteBoulonnable } from '../../build/connections/potelets';
 import { getProfile } from '../../catalog/index';
 import { DEFAULT_PROJECT as D } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
@@ -65,6 +66,40 @@ describe('postes d’un pignon qui a ses propres profils', () => {
     const pose = poste(p, 'poteau-pignon').poser(p, 'IPE 330');
     expect(isValid(validateProject({ ...pose, connections: { ...pose.connections, columnBase: { ...D.connections.columnBase, width: 300 } } }))).toBe(true);
     expect(buildProject(pose).members.filter((x) => x.role === 'poteau').every((x) => x.profileId === 'IPE 330')).toBe(true);
+  });
+});
+
+/*
+ * ⚠ Entre des poteaux à larges semelles, les potelets s'avancent jusqu'aux lisses, et leur tête
+ * s'écarte d'autant de la traverse. Trop menus, ils n'ont plus la place d'y être boulonnés :
+ * l'effort y est faible, le calcul seul les proposait.
+ */
+describe('dimensionnement des potelets entre des poteaux à larges semelles', () => {
+  // Large et bas, potelets serrés : ses poteaux restent lourds, et un IPE 100 suffit à l'effort.
+  const large = (columnProfile: string, potelets: string): ProjectParams => ({
+    ...D,
+    grid: { ...D.grid, nBays: 2, span: 24000, eaveHeight: 3000 },
+    frame: { ...D.frame, columnProfile, rafterProfile: 'IPE 400' },
+    secondary: { ...D.secondary, gablePosts: { ...D.secondary.gablePosts, profile: potelets, count: 17 } },
+  });
+  const potelets = (prop: Proposition): string => prop.projet.secondary.gablePosts.profile;
+
+  it('ne descend pas sous le profil dont la tête se boulonne', () => {
+    // Entre des IPE, l'effort décide seul.
+    expect(potelets(dimensionner(large('IPE 400', 'IPE 160')))).toBe('IPE 100');
+    // Entre des HEB, il lui faut encore la place de sa tête.
+    const prop = dimensionner(large('HEB 300', 'IPE 200'));
+    expect(teteBoulonnable(prop.projet, 'IPE 100'), detail(prop)).toBe(false);
+    expect(teteBoulonnable(prop.projet, potelets(prop)), detail(prop)).toBe(true);
+  });
+
+  it('remplace un potelet dont la tête n’a pas la place de ses boulons, et dit pourquoi', () => {
+    const prop = dimensionner(large('HEB 300', 'IPE 100'));
+    const c = prop.changements.find((x) => x.poste === 'Potelets');
+    expect(c, detail(prop)).toMatchObject({ avant: 'IPE 100', motif: 'place' });
+    // Ce n'est pas l'effort : il tenait.
+    expect(c!.tauxAvant).toBeLessThan(1);
+    expect(prop.insuffisants).toEqual([]);
   });
 });
 

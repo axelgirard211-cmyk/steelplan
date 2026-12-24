@@ -4,7 +4,9 @@ import { actionsElementaires, combinaisonsSecondaires, combinations, intensities
 import { poidsMort } from '../analysis/poidsMort';
 import { chargesClimatiques, modeleDeCharges } from '../climat/index';
 import { casDeVent } from '../climat/zonesVent';
+import { compareReperes } from '../build/marks';
 import type { StructuralModel } from '../build/types';
+import { depasse } from '../math/tolerance';
 import { frameStations } from '../model/grid';
 import type { ProjectParams } from '../model/project';
 import { longueursLibresDesPoteaux } from './lisses';
@@ -209,7 +211,7 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
   for (const ligne of secondaire.lines) retenir(ligne);
 
   const reactions = enveloppe.resultat();
-  const lines = [...meilleures.values()].sort((a, b) => b.ratio - a.ratio);
+  const lines = parTaux([...meilleures.values()], (l) => l.mark);
   const byMark = new Map(lines.map((l) => [l.mark, l.ratio]));
 
   return {
@@ -218,16 +220,19 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
     piedsDeFacade: secondaire.piedsDeFacade,
     palees: complet ? reactionsDePalees(p, q) : [],
     assemblages: complet
-      ? [
-          ...verifierAssemblages(p, effortsAssemblages, reactions),
-          ...verifierAttachesDeContreventement(p, model, secondaire.tractions),
-          ...verifierTetesDePotelets(p, model, secondaire.piedsDeFacade, courses),
-        ].sort((a, b) => b.ratio - a.ratio)
+      ? parTaux(
+          [
+            ...verifierAssemblages(p, effortsAssemblages, reactions),
+            ...verifierAttachesDeContreventement(p, model, secondaire.tractions),
+            ...verifierTetesDePotelets(p, model, secondaire.piedsDeFacade, courses),
+          ],
+          (a) => a.id,
+        )
       : [],
     nonVerifiables: secondaire.exclus,
     byMark,
     combinations: combs,
-    hypotheses: complet ? hypotheses(p, model, poids, q, pireSensibilite) : [],
+    hypotheses: complet ? hypotheses(p, model, poids, q, pireSensibilite, secondaire.piedsDeFacade) : [],
     secondOrdre: pireSensibilite,
     chargesSaisies: p.site.mode === 'manuel',
     maxRatio: lines.reduce((m, l) => Math.max(m, l.ratio), 0),
@@ -237,6 +242,19 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
 }
 
 /* ------------------------------------------------------------------ */
+
+/**
+ * Du plus chargé au moins chargé ; à taux égal, dans l'ordre des repères.
+ *
+ * ⚠ Les pièces symétriques d'un bâtiment ont le même taux à la douzième décimale près :
+ * c'est elle qui mettait le potelet PT3 devant PT1, et MS5 entre MS1 et MS3.
+ */
+function parTaux<T extends { readonly ratio: number }>(liste: readonly T[], repere: (x: T) => string): T[] {
+  return [...liste].sort((a, b) => {
+    if (depasse(b.ratio, a.ratio)) return 1;
+    return depasse(a.ratio, b.ratio) ? -1 : compareReperes(repere(a), repere(b));
+  });
+}
 
 /**
  * Sens du défaut d'aplomb à examiner. Avec du vent, il le suit ; sans vent, rien

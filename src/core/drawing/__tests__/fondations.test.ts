@@ -35,6 +35,8 @@ const LONG: ProjectParams = { ...P, grid: { ...P.grid, nBays: 16 } };
 const COURT: ProjectParams = { ...P, grid: { ...P.grid, nBays: 1 } };
 const EUROCODE: ProjectParams = { ...P, site: { ...P.site, mode: 'eurocode' } };
 const ENCASTRE: ProjectParams = { ...P, frame: { ...P.frame, baseFixity: 'encastre' } };
+/** Ses potelets sortent de la file de 30 mm, pour tenir leurs lisses. */
+const LARGES: ProjectParams = { ...P, frame: { ...P.frame, columnProfile: 'HEA 300' } };
 
 const dossier = (p: ProjectParams) => {
   const model = buildProject(p);
@@ -44,7 +46,7 @@ const dossier = (p: ProjectParams) => {
   return { p, model, checks, sheets, fondations, parId: (debut: string): Sheet[] => fondations.filter((s) => s.id.startsWith(debut)) };
 };
 const CAS = (
-  [...TEMPLATES.map((t): [string, ProjectParams] => [t.id, t.build()]), ['percé', PERCE], ['seize travées', LONG], ['une travée', COURT], ['eurocode', EUROCODE], ['encastré', ENCASTRE]] as [string, ProjectParams][]
+  [...TEMPLATES.map((t): [string, ProjectParams] => [t.id, t.build()]), ['percé', PERCE], ['seize travées', LONG], ['une travée', COURT], ['eurocode', EUROCODE], ['encastré', ENCASTRE], ['larges semelles', LARGES]] as [string, ProjectParams][]
 ).map(([nom, p]): [string, ReturnType<typeof dossier>] => [nom, dossier(p)]);
 const DEFAUT = CAS[0]![1];
 
@@ -187,6 +189,25 @@ describe('scellement des tiges', () => {
     // Deux bandes d'une même platine se distinguent par leur déport.
     const titres = t.filter((x) => /^PP\d+ — /.test(x));
     expect(new Set(titres).size).toBe(titres.length);
+  });
+
+  it('montre d’une flèche où est le dehors, même quand le pied n’en est qu’à 30 mm', () => {
+    // ⚠ « extérieur » s'écrivait au-dessus du pied : à 30 mm de l'axe, le mot ne montrait aucun côté.
+    const fleches = (nom: string): string[] =>
+      CAS.find(([n]) => n === nom)![1].parId('fondations-scellement').flatMap((s) => {
+        const pleins = s.scene.entities.flatMap((e) => (e.kind === 'remplissage' && e.contour.length === 3 ? [e.contour] : []));
+        return s.scene.entities.flatMap((e) => {
+          if (e.kind !== 'texte' || e.texte !== 'extérieur') return [];
+          const loin = (c: readonly Pt[]): number => Math.hypot(c[0]!.x - e.at.x, c[0]!.y - e.at.y);
+          const [pointe, a, b] = pleins.reduce((x, y) => (loin(y) < loin(x) ? y : x)) as [Pt, Pt, Pt];
+          const [dx, dy] = [pointe.x - (a.x + b.x) / 2, pointe.y - (a.y + b.y) / 2];
+          expect(loin([pointe])).toBeLessThan(8);
+          return [Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'droite' : 'gauche') : dy > 0 ? 'haut' : 'bas'];
+        });
+      });
+    // Le portail est sur la file A, la porte sur le pignon est ; les potelets se lisent au pignon ouest.
+    expect(fleches('percé')).toEqual(['bas', 'droite']);
+    expect(fleches('larges semelles')).toEqual(['gauche']);
   });
 
   it('n’écrit rien sur la platine ni sur ses tiges', () => {

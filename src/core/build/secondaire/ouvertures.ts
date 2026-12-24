@@ -1,6 +1,8 @@
 import { getProfile } from '../../catalog/index';
+import type { Profile } from '../../catalog/types';
 import type { Member } from '../../geometry/member';
 import { cross, dot, EX, EY, EZ, scale, v3, type Vec3 } from '../../math/vec3';
+import { profilsDuPortique } from '../../model/frame';
 import { buildingLength, frameStations } from '../../model/grid';
 import {
   longueurFacade,
@@ -65,16 +67,16 @@ function encombrement(p: ProjectParams): { dos: number; largeur: number } {
 export function obstacleDOuverture(p: ProjectParams, o: Ouverture): string | null {
   const g = p.grid;
   const m = encombrement(p).largeur + JEU + MARGE_D_ATTACHE;
-  const poteau = getProfile(p.frame.columnProfile);
+  const poteau = (pignon: boolean): Profile => getProfile(profilsDuPortique(p.frame, pignon).poteau);
   const obstacles: { s: number; demi: number; nom: string }[] = o.face.startsWith('pignon')
     ? [
-        { s: 0, demi: poteau.h / 2, nom: 'poteau d’angle' },
-        { s: g.span, demi: poteau.h / 2, nom: 'poteau d’angle' },
+        { s: 0, demi: poteau(true).h / 2, nom: 'poteau d’angle' },
+        { s: g.span, demi: poteau(true).h / 2, nom: 'poteau d’angle' },
         ...appuisDePignon(p)
           .slice(1, -1)
           .map((y) => ({ s: y, demi: getProfile(p.secondary.gablePosts.profile).b / 2, nom: 'potelet' })),
       ]
-    : frameStations(g).map((x, i) => ({ s: x, demi: poteau.b / 2, nom: `poteau de la file ${i + 1}` }));
+    : frameStations(g).map((x, i) => ({ s: x, demi: poteau(i === 0 || i === g.nBays).b / 2, nom: `poteau de la file ${i + 1}` }));
   for (const ob of obstacles) {
     if (o.position - m < ob.s + ob.demi && o.position + o.largeur + m > ob.s - ob.demi) {
       return `rencontre le ${ob.nom} à ${(ob.s / 1000).toFixed(2).replace('.', ',')} m : décaler ou réduire l’ouverture`;

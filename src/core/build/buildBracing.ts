@@ -4,12 +4,12 @@ import { EX, EY, add, cross, defaultUp, dot, normalize, scale, sub, v3, type Vec
 import { bracedBays, type BracingSet } from '../model/bracing';
 import { frameStations, ridgeHeight, ridgeY, roofNormal, roofZ } from '../model/grid';
 import type { ProjectParams } from '../model/project';
-import { basDePlatineDeGenou } from './buildFrame';
+import { basDePlatineDeGenou, releveDuPortique } from './buildFrame';
 import { tieLevel, tieZ } from './buildTruss';
 import { aboutDuTube, dispositionDAttache, type AttacheCV, type Disposition, type TypeDAppui } from './connections/contreventement';
 import { niveauxSurFerme } from './connections/contreventementFerme';
 import { reserveDeTete } from './connections/potelets';
-import { gablePostStations } from './secondaire/facades';
+import { deportDesPotelets, gablePostStations } from './secondaire/facades';
 
 /**
  * Contreventements.
@@ -86,7 +86,7 @@ export function buildBracing(
         {
           normale: v3(0, nrm.y, nrm.z),
           recul: hPorteur(p) / 2,
-          decalage: p.frame.enabled ? 0 : -degagement(hPorteur(p), b.roof.profile),
+          decalage: p.frame.enabled ? nrm.z * plusHautDesDeux(p, t) : -degagement(hPorteur(p), b.roof.profile),
           // Sur ferme : deux niveaux de part et d'autre de l'aile couchée de l'arbalétrier.
           niveaux: niveaux ? { d1: niveaux.dessus, d2: niveaux.dessous ?? niveaux.dessus } : undefined,
         },
@@ -151,9 +151,11 @@ export function buildBracing(
         : y >= g.span
           ? zTeteDroite
           : (p.truss.enabled ? tieZ(g, p.truss, y) : roofZ(g, y)) - hTete / 2;
+    // Dans l'axe des potelets, qui peuvent sortir de la file pour tenir leurs lisses.
+    const deport = potelets.length > 0 ? deportDesPotelets(p) : 0;
     for (const [k, x] of [
-      [0, 0],
-      [1, L],
+      [0, 0 - deport],
+      [1, L + deport],
     ] as const) {
       for (const [m, [ya, yb]] of mailles.entries()) {
         croix(
@@ -174,6 +176,18 @@ export function buildBracing(
   }
 
   return { members: out, attaches };
+}
+
+/**
+ * De combien monter la poutre au vent d'une travée pour qu'elle suive l'axe de la moins haute de
+ * ses deux traverses (mm, vertical).
+ *
+ * ⚠ Une traverse de pignon plus basse est relevée pour aligner son dessus. Dans le plan des
+ * traverses courantes, le tube passait sous son axe — à 150 mm d'un IPE 300 entre des IPE 600,
+ * sous sa semelle — et rien ne l'y attachait. L'âme de la plus haute, elle, le reçoit partout.
+ */
+function plusHautDesDeux(p: ProjectParams, travee: number): number {
+  return Math.max(0, releveDuPortique(p, travee), releveDuPortique(p, travee + 1));
 }
 
 /**
@@ -343,8 +357,12 @@ function attacher(
      */
     const s = dot(r, f.ax);
     const longueur = Math.hypot(m.end.x - m.start.x, m.end.y - m.start.y, m.end.z - m.start.z);
-    const marge = m.role === 'traverse' ? 1 : MARGE_DE_NOEUD;
-    if (s < -marge || s > longueur + marge) continue;
+    const [auDroit, marge] =
+      m.role === 'traverse'
+        ? // Un portique relevé l'est d'aplomb : ses nœuds se retrouvent à leur place dans la portée.
+          [r.y / f.ax.y, 1]
+        : [s, MARGE_DE_NOEUD];
+    if (auDroit < -marge || auDroit > longueur + marge) continue;
     const horsAxe = sub(r, scale(f.ax, s));
     const ecart = Math.hypot(horsAxe.x, horsAxe.y, horsAxe.z);
     let travail = w;
@@ -364,11 +382,13 @@ function attacher(
       /*
        * Traverse d'un portique de pignon RELEVÉ pour aligner son dessus : le nœud
        * de la maille est sous son axe, selon la normale de la maille. Le tube
-       * garde son plan ; l'attache se cote depuis l'axe, décalée d'autant.
+       * garde son plan ; l'attache se cote depuis l'axe, décalée d'autant. De même
+       * sur un poteau d'angle, quand les potelets sortent de sa file.
        */
       const selonN = dot(horsAxe, n);
       const reste = sub(horsAxe, scale(n, selonN));
-      if (m.role !== 'traverse' || Math.hypot(reste.x, reste.y, reste.z) > 1 || Math.abs(selonN) > 100) continue;
+      const admis = m.role === 'traverse' || (m.role === 'poteau' && Math.abs(n.x) > 0.999);
+      if (!admis || Math.hypot(reste.x, reste.y, reste.z) > 1) continue;
       travail = sub(w, horsAxe);
       decalageEffectif = decalage + selonN;
     }

@@ -1,6 +1,7 @@
 import { getProfile } from '../catalog/index';
 import { add, cross, dot, scale, v3, type Vec3 } from '../math/vec3';
 import { systemeEnveloppe, type EmploiEnveloppe } from '../model/enveloppe';
+import { profilsDuPortique } from '../model/frame';
 import { buildingLength, leftSlopeRad, rightSlopeRad, roofNormal, roofZ } from '../model/grid';
 import type { FaceOuverture, Ouverture } from '../model/ouvertures';
 import type { ProjectParams } from '../model/project';
@@ -108,7 +109,7 @@ export function facadesBardees(p: ProjectParams): FaceOuverture[] {
 export function nuDeFacade(p: ProjectParams, face: FaceOuverture): number {
   const pignon = face.startsWith('pignon');
   const r = p.secondary.rails;
-  const poteau = getProfile(p.frame.columnProfile);
+  const poteau = getProfile(profilsDuPortique(p.frame, pignon).poteau);
   if (r.enabled && (!pignon || r.onGables)) return appuiDesLisses(p, face) + getProfile(r.profile).h;
   return (pignon ? poteau.b : poteau.h) / 2;
 }

@@ -3,6 +3,7 @@ import { squareCut, type Member } from '../../geometry/member';
 import { normalize, sub, v3, EX, EY, type Vec3 } from '../../math/vec3';
 import { buildingLength, frameStations, ridgeHeight, ridgeY, roofNormal, roofZ } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
+import { profilsDuPortique } from '../../model/frame';
 import type { FaceOuverture } from '../../model/ouvertures';
 import { minEdgeDistance } from '../../model/connections';
 import { ailesBoulonnees, ligneDeTrace } from '../../model/trusquinage';
@@ -178,7 +179,7 @@ function equerreDAngle(
   appuiPignon: number,
   id: string,
 ): Member {
-  const prPoteau = getProfile(p.frame.distinctGableFrame ? p.frame.gableColumnProfile : p.frame.columnProfile);
+  const prPoteau = getProfile(profilsDuPortique(p.frame, true).poteau);
   const pr = getProfile(PROFIL_EQUERRE_ANGLE);
   const { longueur, milieu } = equerreDeLisse(p, profilLisse, xPignon === 0 ? 0 : 1);
   const sx = xPignon === 0 ? -1 : 1; // côté extérieur du pignon
@@ -249,18 +250,29 @@ export function entraxePotelets(p: ProjectParams): number {
 /** Altitude de l'axe d'un potelet à sa tête, au pignon ouest (0) ou est (1) : sous la pièce qui porte la toiture. */
 export function teteDePotelet(p: ProjectParams, y: number, pignon: 0 | 1): number {
   // Sous la traverse du PIGNON, qui peut être d'un autre profil que les courantes.
-  const hPorteur =
-    p.frame.enabled && p.frame.distinctGableFrame ? getProfile(p.frame.gableRafterProfile).h : hauteurPorteur(p);
+  const hPorteur = p.frame.enabled ? getProfile(profilsDuPortique(p.frame, true).traverse).h : hauteurPorteur(p);
   // Le portique de pignon peut être relevé pour aligner le dessus de sa traverse.
   return plafondPignon(p, y, hPorteur) + releveDuPortique(p, pignon === 0 ? 0 : p.grid.nBays);
 }
 
+/**
+ * De combien les potelets sortent de la file du pignon, pour présenter leur semelle aux lisses (mm).
+ *
+ * ⚠ Centrés sur la file, ils restaient en retrait des poteaux d'angle dès que ceux-ci ont les
+ * semelles larges : 150 mm de la file à la rive d'un HEA 300, 120 à la semelle d'un IPE 240. Les
+ * lisses passaient devant eux à 30 mm, sans un boulon pour les y tenir.
+ */
+export function deportDesPotelets(p: ProjectParams): number {
+  return Math.max(0, appuiDesLisses(p, 'pignon-ouest') - getProfile(p.secondary.gablePosts.profile).h / 2);
+}
+
 export function buildGablePosts(p: ProjectParams, out: Member[]): void {
   const L = buildingLength(p.grid);
+  const deport = deportDesPotelets(p);
 
   for (const [c, x] of [
-    [0, 0],
-    [1, L],
+    [0, 0 - deport],
+    [1, L + deport],
   ] as const) {
     for (const [k, y] of gablePostStations(p).entries()) {
       const zHaut = teteDePotelet(p, y, c);
@@ -345,7 +357,7 @@ export function appuiDesLisses(p: ProjectParams, face: FaceOuverture): number {
     p.secondary.gablePosts.enabled && gablePostStations(p).length > 0
       ? getProfile(p.secondary.gablePosts.profile).h / 2
       : 0,
-    getProfile(p.frame.columnProfile).b / 2,
+    getProfile(profilsDuPortique(p.frame, true).poteau).b / 2,
   );
 }
 
@@ -371,7 +383,7 @@ function plafondPignon(p: ProjectParams, y: number, hPorteur: number): number {
   const nrm = roofNormal(p.grid, y);
   const sousTraverse = roofZ(p.grid, y) - (hPorteur / 2) / Math.max(0.1, nrm.z) - jeuSousTraverse(p);
   if (!sousLeFaitage(p, y)) return sousTraverse;
-  const platine = dimensionsPlatineDeFaitage(p, p.frame.distinctGableFrame ? p.frame.gableRafterProfile : p.frame.rafterProfile);
+  const platine = dimensionsPlatineDeFaitage(p, profilsDuPortique(p.frame, true).traverse);
   return Math.min(sousTraverse, ridgeHeight(p.grid) - platine.dessous - jeuSousTraverse(p));
 }
 

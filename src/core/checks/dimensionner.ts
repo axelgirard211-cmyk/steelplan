@@ -128,7 +128,7 @@ export function dimensionner(
     const model = buildProject(p);
     // Seule la partie du rapport où se lisent les pièces du poste est établie.
     const rapport = runChecks(p, model, poste.perimetre);
-    return { taux: tauxDuPoste(poste, model, rapport), model, rapport };
+    return { taux: tauxOuRefus(p, poste, model, rapport), model, rapport };
   };
 
   /**
@@ -236,7 +236,7 @@ export function dimensionner(
     reglerPoste(
       poste,
       projet === depart
-        ? { taux: tauxDuPoste(poste, modeleDepart, rapportDepart), model: modeleDepart, rapport: rapportDepart }
+        ? { taux: tauxOuRefus(depart, poste, modeleDepart, rapportDepart), model: modeleDepart, rapport: rapportDepart }
         : evaluer(projet, poste),
     );
     opts.onProgres?.(i + 1, postes.length, poste.libelle);
@@ -253,7 +253,8 @@ export function dimensionner(
   let final = runChecks(projet, modeleFinal);
   for (let tour = 0; tour < REPRISES_MAX; tour++) {
     const [modele, rapport] = [modeleFinal, final];
-    const cedes = postes.filter((x) => !insuffisants.has(x.libelle) && tauxDuPoste(x, modele, rapport) > cible);
+    const actuel = projet;
+    const cedes = postes.filter((x) => !insuffisants.has(x.libelle) && tauxOuRefus(actuel, x, modele, rapport) > cible);
     if (cedes.length === 0) break;
     for (const poste of cedes) {
       const initial = evaluer(projet, poste);
@@ -264,6 +265,13 @@ export function dimensionner(
     final = runChecks(projet, modeleFinal);
     evaluations += 1;
   }
+
+  const motifDe = (poste: Poste, deltaKgParM: number, tauxAvant: number): MotifChangement => {
+    if (tauxAvant > cible) return 'renfort';
+    if (deltaKgParM < 0) return 'allegement';
+    if (poste.admis?.(depart) === false) return 'place';
+    return refuses.has(poste.id) ? 'elancement' : 'suite';
+  };
 
   let assemblages: PropositionAssemblages | null = null;
   if (opts.assemblages) {
@@ -289,9 +297,7 @@ export function dimensionner(
        */
       const tauxAvant = tauxDuPoste(poste, modeleDepart, rapportDepart);
       const tauxApres = tauxDuPoste(poste, modeleFinal, final);
-      const motif: MotifChangement =
-        tauxAvant > cible ? 'renfort' : c.deltaKgParM < 0 ? 'allegement' : refuses.has(poste.id) ? 'elancement' : 'suite';
-      return [{ ...c, tauxAvant, tauxApres, motif }];
+      return [{ ...c, tauxAvant, tauxApres, motif: motifDe(poste, c.deltaKgParM, tauxAvant) }];
     }),
     masseAvant: modeleDepart.stats.massKg,
     masseApres: modeleFinal.stats.massKg,
@@ -301,6 +307,10 @@ export function dimensionner(
     ms: performance.now() - t0,
   };
 }
+
+/** Taux d'un poste pour la recherche : infini quand son profil ne s'assemble pas, si peu chargé soit-il. */
+const tauxOuRefus = (p: ProjectParams, poste: Poste, model: StructuralModel, rapport: ChecksReport): number =>
+  poste.admis?.(p) === false ? Infinity : tauxDuPoste(poste, model, rapport);
 
 /** Ce qui change pour ce poste entre les deux projets, `null` si rien. */
 function changement(

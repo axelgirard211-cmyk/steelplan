@@ -36,6 +36,13 @@ export interface FrameParams {
   readonly gableRafterProfile: string;
 }
 
+/** Profils d'un portique : au pignon les siens, quand il en a ; partout ailleurs les courants. */
+export function profilsDuPortique(f: FrameParams, pignon: boolean): { readonly poteau: string; readonly traverse: string } {
+  return pignon && f.distinctGableFrame
+    ? { poteau: f.gableColumnProfile, traverse: f.gableRafterProfile }
+    : { poteau: f.columnProfile, traverse: f.rafterProfile };
+}
+
 /**
  * Deux poteaux ont-ils la même hauteur de section ? Un profil inconnu ne dit rien.
  *
