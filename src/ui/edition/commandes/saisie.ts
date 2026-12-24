@@ -7,9 +7,10 @@ const AXES = { x: EX, y: EY, z: EZ } as const;
 /**
  * Point désigné par une saisie (`dao/saisie.ts`), ou `null` si elle n'en désigne pas.
  *
- * Deux valeurs et un angle se lisent dans le plan de travail, trois valeurs dans le
- * bâtiment. Sans point de départ, elles partent de l'origine. `pointeur` donne la
- * direction d'une distance seule.
+ * Deux valeurs et un angle se lisent dans `plan` : le sol dès que la vue plonge un peu, la
+ * façade ou le pignon que l'on regarde de face, ou le plan de travail choisi. Trois valeurs se
+ * lisent dans le bâtiment. Sans point de départ, elles partent de l'origine. `pointeur` donne
+ * la direction d'une distance seule.
  */
 export function pointSaisi(s: Saisie, base: Vec3 | null, pointeur: Vec3 | null, plan: PlanDeTravail): Vec3 | null {
   if (s.type === 'coordonnees') {

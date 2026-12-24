@@ -3,9 +3,9 @@ import type { StructuralModel } from '../../core/build/types';
 import type { BoltPlacement } from '../../core/build/bolts';
 import { boulonsDe, estUnBoulon } from '../../core/edition3d/ensemble';
 import { lexique } from '../../core/edition3d/lexique';
-import { planDuBatiment, planQuiFaitFace, type PlanDeTravail } from '../../core/edition3d/plan';
+import { planDuBatiment, planPar, planQuiFaitFace, type PlanDeTravail } from '../../core/edition3d/plan';
 import { AXES_DU_BATIMENT, viseeLibre, type PieceVisee, type Suivi, type Visee } from '../../core/edition3d/visee';
-import { v3, type Vec3 } from '../../core/math/vec3';
+import { dot, scale, v3, type Vec3 } from '../../core/math/vec3';
 import type { Traceur } from '../../render3d/calque';
 import type { Champ } from '../../render3d/champ';
 import { enVec3, enVecteur, pieceSous, reperesDe, type Repere } from '../../render3d/edition/accrochage';
@@ -171,7 +171,7 @@ export class Atelier implements SurSouris {
         base: d.base ?? null,
         axes: d.axes ?? [],
         impose: d.plan ?? null,
-        plan: this.session.plan(),
+        plan: this.session.planDuPointeur(),
         planChoisi: this.session.planFixe() !== null,
         accrochage,
         ortho: ortho || (t.maj && !this.verrou),
@@ -185,7 +185,7 @@ export class Atelier implements SurSouris {
     const boulon = aChoisir ? boulonSous(champ, this.m, x, y) : null;
     const sous: PieceVisee | null = boulon && (!touche || boulon.t < touche.t) ? boulon.sous : touche && pieceSous(champ, touche);
     if (sous) return { p: sous.point, nature: 'face', sous, suivi: null };
-    const { p } = viserUnPoint(champ, this.m, [], x, y, { base: null, axes: [], impose: null, plan: this.session.plan(), planChoisi: true, accrochage: false, ortho: false, verrou: null });
+    const { p } = viserUnPoint(champ, this.m, [], x, y, { base: null, axes: [], impose: null, plan: this.session.planDuPointeur(), planChoisi: true, accrochage: false, ortho: false, verrou: null });
     return viseeLibre(p);
   }
 
@@ -385,7 +385,9 @@ export class Atelier implements SurSouris {
     const vers = enVec3(this.scene.champ.regard.axes().vers);
     if (par) return planQuiFaitFace(vers, par);
     if (vers.z > PLONGEE) return planDuBatiment('horizontal', v3(0, 0, 0));
-    return planQuiFaitFace(vers, this.devant(vers));
+    const face = planQuiFaitFace(vers, this.devant(vers));
+    // Ses coordonnées partent de l'origine, comme celles que lit la barre d'état.
+    return planPar(face, scale(face.n, dot(face.o, face.n)));
   }
 
   /** Bord du bâtiment le plus proche de l'œil : le portique ou le long pan de devant. */

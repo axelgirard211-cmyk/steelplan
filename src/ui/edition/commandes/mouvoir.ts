@@ -395,7 +395,8 @@ export function* decaler(poste: Poste): Commande {
     );
     if (x.type !== 'piece') return;
     const { id } = x.sous;
-    const travers = traversDe(poste.modele(), id, poste.plan().n);
+    // Un poteau, vu en bout depuis le ciel, se décale dans le plan où tombe le clic.
+    const travers = traversDe(poste.modele(), id, poste.plan().n) ?? traversDe(poste.modele(), id, poste.planDuPointeur().n);
     if (!travers) {
       poste.dire('Décaler : la barre est vue en bout. Tournez la vue, ou changez de plan de travail (SCU).');
       continue;

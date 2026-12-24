@@ -5,8 +5,8 @@ import { add, cross, dot, EX, EY, EZ, normalize, scale, sub, type Vec3 } from '.
  *
  * Un écran est plat : un point cliqué dans le vide n'a pas de profondeur. Il tombe
  * donc dans un plan : celui que l'on regarde le plus de face, ou celui que l'on a
- * choisi — le sol, un portique, un long pan, la face d'une pièce. Une saisie à deux
- * valeurs se lit dans ce plan.
+ * choisi — le sol, un portique, un long pan, la face d'une pièce. Deux valeurs tapées se
+ * lisent aussi dans un plan, qui n'est pas toujours celui-là : voir `Poste.plan`.
  */
 export type SorteDePlan = 'horizontal' | 'portique' | 'longpan' | 'face';
 

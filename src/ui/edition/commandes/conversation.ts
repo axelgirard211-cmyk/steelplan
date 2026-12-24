@@ -76,7 +76,10 @@ export interface Poste {
   dire(message: string): void;
   /** Ce que vise le pointeur à cet instant. */
   visee(): Visee | null;
+  /** Où se lisent deux valeurs tapées, et en travers de quoi l'on tourne : X et Y dès que la vue plonge un peu. */
   plan(): PlanDeTravail;
+  /** Où tombe un point montré dans le vide. */
+  planDuPointeur(): PlanDeTravail;
   /** Le plan de travail choisi, ou `null` si l'on prend celui que l'on regarde de face. */
   planFixe(): PlanDeTravail | null;
   /** Fixe le plan de travail ; `null` : celui que l'on regarde de face. */

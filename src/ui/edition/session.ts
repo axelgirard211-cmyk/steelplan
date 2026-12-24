@@ -37,7 +37,7 @@ export interface VueDeSession {
   masquer(ids: readonly string[]): void;
   toutAfficher(): void;
   cadrer(ids: readonly string[] | null): void;
-  /** Le plan que l'on regarde de face, passant par ce point s'il est donné. */
+  /** Le plan que l'on regarde de face, passant par ce point s'il est donné ; sinon celui du bâtiment : le sol, une façade, un pignon. */
   planDeFace(par: Vec3 | null): PlanDeTravail;
   /** Une commande vient de changer le modèle : ce qu'elle a tracé se voit, même parmi des pièces isolées. */
   accueillir(avant: StructuralModel, apres: StructuralModel): void;
@@ -67,7 +67,7 @@ const REGLAGES: Reglages = {
 export class Session extends SessionDeDessin<Demande, Reponse, EtatDeSession, Commande3d> implements Poste {
   private papiers: { readonly ids: readonly string[]; readonly base: Vec3 } | null = null;
   private pointeur: Visee | null = null;
-  /** Dernier point donné : là où passe le plan de travail d'un point libre. */
+  /** Dernier point cliqué : là où tombe le suivant, montré dans le vide. */
   private dernierPoint: Vec3 | null = null;
 
   constructor(
@@ -145,7 +145,17 @@ export class Session extends SessionDeDessin<Demande, Reponse, EtatDeSession, Co
     return this.pointeur;
   }
 
+  /**
+   * ⚠ Il ne dépend que de la vue. Pris au droit du point de départ, ou du dernier clic, il changeait
+   * d'une valeur à l'autre : dans la vue d'ouverture, « 0,0 » puis « 40000,15000 » levait le
+   * bâtiment de quinze mètres au lieu de l'avancer.
+   */
   plan(): PlanDeTravail {
+    return this.lire().planFixe ?? this.vue.planDeFace(null);
+  }
+
+  /** Où tombe un point montré dans le vide : au droit du point de départ, face à l'œil. */
+  planDuPointeur(): PlanDeTravail {
     return this.lire().planFixe ?? this.vue.planDeFace(this.lire().demande?.base ?? this.dernierPoint);
   }
 

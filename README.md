@@ -104,7 +104,7 @@ Vue « Édition 3D / 2D » de l'étape Concevoir, et bouton « Modifier la planc
 
 - **Choisir** : clic pour ajouter, Maj pour retirer, fenêtre de gauche à droite, capture de droite à gauche, pièces semblables, recherche d'un repère ou d'un profil.
 - **Commander** : barre d'outils, clic droit, ou ligne de commande avec les raccourcis habituels, en français et en anglais (`D` ou `M` déplace, `CO` copie, `AJ` ou `TR` ajuste). `?` les donne tous. Entrée relance la dernière commande, Échap en sort.
-- **Placer** : accrochage aux extrémités, aux milieux, aux centres des trous, aux arêtes et aux perpendiculaires (F3), ortho (F8), distance tapée dans la direction du pointeur, ou coordonnées : `0,250` depuis le dernier point, `#3000,4000` depuis l'origine, `500<30`, `z500`. L'aperçu montre le résultat avant le clic.
+- **Placer** : accrochage aux extrémités, aux milieux, aux centres des trous, aux arêtes et aux perpendiculaires (F3), ortho (F8), distance tapée dans la direction du pointeur, ou coordonnées : `0,250` depuis le dernier point, `#3000,4000` depuis l'origine, `500<30`, `z500`. Deux valeurs se lisent en X et Y, ou en longueur et en hauteur devant une façade ou un pignon vus de face. L'aperçu montre le résultat avant le clic.
 - **Tirer** les poignées, ou écrire la valeur dans la palette des propriétés, pour une pièce ou pour toute la sélection.
 
 Dans le **modèle 3D**, 39 commandes :

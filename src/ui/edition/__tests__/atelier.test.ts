@@ -291,3 +291,73 @@ describe('plan que l’on regarde de face', () => {
     expect(new Banc(DIRECTIONS.iso).atelier.planDeFace(v3(1, 2, 3)).o).toEqual(v3(1, 2, 3));
   });
 });
+
+/**
+ * ⚠ Deux valeurs tapées se lisaient dans le plan où tombe le pointeur, que le point de départ et le
+ * dernier clic font changer. Dans la vue d'ouverture, « 0,0 » puis « 40000,15000 » levait tout le
+ * bâtiment de quinze mètres au lieu de l'avancer.
+ */
+describe('deux valeurs tapées', () => {
+  /** De combien une barre a bougé, une fois ces lignes tapées. */
+  const pas = (direction: Direction, ...lignes: string[]): number[] => {
+    const b = new Banc(direction);
+    const avant = b.barre('2-PG').start;
+    b.session.choisir(['2-PG']);
+    for (const l of lignes) b.session.taper(l);
+    const { x, y, z } = b.barre('2-PG').start;
+    return [x - avant.x, y - avant.y, z - avant.z].map((v) => Math.round(v) + 0);
+  };
+
+  it('sont X et Y dans une vue d’en haut, avec ou sans point de départ', () => {
+    for (const d of [DIRECTIONS.iso, DIRECTIONS.dessus, [-0.3, 0.9, 0.4] satisfies Direction]) {
+      expect(pas(d, 'D', '0,0', '700,300')).toEqual([700, 300, 0]);
+      expect(pas(d, 'D', '@700,300')).toEqual([700, 300, 0]);
+      expect(pas(d, 'D', '#100,200,300', '500<90')).toEqual([0, 500, 0]);
+    }
+  });
+
+  it('sont dans la façade ou le pignon quand on les regarde de face', () => {
+    expect(pas(DIRECTIONS.face, 'D', '0,0', '700,300')).toEqual([700, 0, 300]);
+    expect(pas(DIRECTIONS.cote, 'D', '0,0', '700,300')).toEqual([0, 700, 300]);
+    expect(pas(DIRECTIONS.face, 'D', '0,0', '300<90')).toEqual([0, 0, 300]);
+  });
+
+  it('partent de l’origine, quoi que l’on ait cliqué avant', () => {
+    const b = new Banc(DIRECTIONS.iso);
+    b.session.lancer('mesurer');
+    b.clic(b.barre('3-PG').start);
+    b.clic(b.barre('3-PG').end);
+    b.session.echapper();
+    for (const l of ['B', '1000,-9000', '2000,500', '']) b.session.taper(l);
+    const [barre] = b.depot.projet().freeMembers;
+    expect([barre?.start, barre?.end]).toEqual([v3(1000, -9000, 0), v3(3000, -8500, 0)]);
+  });
+
+  it('tournent, retournent et décalent comme elles se lisent', () => {
+    const b = new Banc(DIRECTIONS.iso);
+    b.session.choisir(['2-PG']);
+    b.session.lancer('rotation');
+    b.clic(b.barre('0-PG').start);
+    expect(b.session.lire().demande?.invite).toContain('autour de Z');
+    b.session.echapper();
+    // Deux points au sol donnent un plan debout : le miroir ne met pas le bâtiment sur la tête.
+    for (const l of ['MI', '0,30000', '5000,0', 'N']) b.session.taper(l);
+    const [copie] = b.depot.projet().freeMembers;
+    expect(copie?.start.y).toBeCloseTo(60_000 - b.barre('2-PG').start.y, 0);
+    expect(copie?.start.z).toBeCloseTo(b.barre('2-PG').start.z, 0);
+    // Un poteau est vu en bout depuis le ciel, pas une lisse : l'un et l'autre se décalent.
+    b.session.choisir([]);
+    for (const [id, axe] of [['2-PG', 'z'], ['LI-01-1', 'x']] as const) {
+      const n = b.depot.projet().freeMembers.length;
+      b.session.taper('DEC');
+      b.session.taper('500');
+      b.clic(milieu(b.barre(id)));
+      b.clic(v3(9000, -6000, 0));
+      b.session.echapper();
+      const neuve = b.depot.projet().freeMembers[n];
+      expect(neuve, `${id} : décalée`).toBeDefined();
+      expect(distance(neuve!.start, b.barre(id).start), `${id} : de 500 mm`).toBeCloseTo(500, 0);
+      expect(neuve!.start[axe]).toBeCloseTo(b.barre(id).start[axe], 0);
+    }
+  });
+});
