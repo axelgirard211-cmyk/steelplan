@@ -149,6 +149,13 @@ function Resultat({
 
   const ass = prop.assemblages;
   if (prop.changements.length === 0 && (!ass || (ass.reglages.length === 0 && ass.insolubles.length === 0))) {
+    if (prop.postes === 0) {
+      return (
+        <p style={{ marginTop: 12 }}>
+          Rien à dimensionner : aucune pièce de la charpente ne prend son profil dans les paramètres.
+        </p>
+      );
+    }
     return (
       <p style={{ marginTop: 12, color: 'var(--ok)' }}>
         Aucun profil plus léger ne tient{ass ? ', et tous les assemblages passent' : ''} : le dimensionnement actuel est

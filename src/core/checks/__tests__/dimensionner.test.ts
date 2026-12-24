@@ -7,6 +7,7 @@ import { isValid, validateProject } from '../../model/validate';
 import { getProfile } from '../../catalog/index';
 import { cutLengths } from '../../geometry/member';
 import { inertieFaible } from '../buckling';
+import { changerTout, effacerTout } from '../../edition3d/ensemble';
 import { runChecks } from '../index';
 import { dimensionner, type OptionsDimensionnement, type Proposition } from '../dimensionner';
 import type { StructuralModel } from '../../build/types';
@@ -247,6 +248,24 @@ describe('familles et pièces liées', () => {
     expect(prop.tauxMax).toBeLessThanOrEqual(1);
     expect(getProfile(prop.projet.secondary.rails.profile).h).toBeGreaterThan(100);
   });
+});
+
+describe('après la main', () => {
+  const D = DEFAULT_PROJECT;
+  const des = (...roles: string[]): string[] => modeleParDefaut().members.filter((m) => roles.includes(m.role)).map((m) => m.id);
+
+  it('ne propose rien pour un poste dont tout est effacé, ou choisi à la main', () => {
+    const p = { ...D, ...effacerTout(D, modeleParDefaut(), des('potelet')) };
+    const sans = dimensionner({ ...p, ...changerTout(p, buildProject(p), des('lisse'), { profil: 'UPE 180' }) });
+    expect(sans.postes).toBe(postesActifs(D).length - 2);
+    expect([sans.projet.secondary.gablePosts.profile, sans.projet.secondary.rails.profile]).toEqual([D.secondary.gablePosts.profile, D.secondary.rails.profile]);
+  }, 30_000);
+
+  it('dit n’avoir rien réglé quand tout est effacé', () => {
+    const m = modeleParDefaut();
+    const vide = dimensionner({ ...D, ...effacerTout(D, m, [...m.members, ...m.plates].map((x) => x.id)) }, { assemblages: true });
+    expect([vide.postes, vide.changements, vide.insuffisants, vide.assemblages?.reglages, vide.assemblages?.insolubles]).toEqual([0, [], [], [], []]);
+  }, 30_000);
 });
 
 describe('robustesse', () => {
