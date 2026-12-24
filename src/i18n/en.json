@@ -19,6 +19,8 @@
   "pastille.tombent.titre": "Frames that do not stand up as drawn: {n}",
   "pastille.horsCalcul": "not checked",
   "pastille.horsCalcul.titre": "Edited frames the analysis cannot read: {n}",
+  "pastille.sansTaux": "not checked",
+  "pastille.sansTaux.titre": "No part of the frame has a utilisation ratio",
   "pastille.enDefaut": "{n} to rework",
   "pastille.enDefaut.titre": "{n} member(s) or connection(s) above 1.00",
   "pastille.taux": "ratio {taux}",

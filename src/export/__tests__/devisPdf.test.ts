@@ -26,6 +26,7 @@ function pages(i = 0, logo: Logo | null = null): PageDevis[] {
   const d = etablirDevis({
     projet: p,
     bom,
+    charpente: model,
     gabarit: gabaritLibre(model),
     valorisation: valoriser(bom, p.finition, p.prix),
     entreprise: { ...ENTREPRISE_VIDE, raisonSociale: 'Atelier <Essai> & Fils', logo },

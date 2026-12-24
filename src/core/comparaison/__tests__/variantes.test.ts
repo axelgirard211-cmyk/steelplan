@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { buildBom } from '../../bom/index';
 import { valoriser } from '../../bom/valorisation';
 import { buildProject } from '../../build/buildProject';
+import { effacer } from '../../edition3d/effacer';
+import { piecesDe } from '../../edition3d/lexique';
+import { changer } from '../../edition3d/proprietes';
+import { v3 } from '../../math/vec3';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { appliquerVariante, figer, mettreDeCote, passerA, SOLUTION_DE_DEPART, variantesDe } from '../../model/etats';
 import { buildingLength } from '../../model/grid';
@@ -9,6 +13,7 @@ import type { ProjectParams } from '../../model/project';
 import { TEMPLATES } from '../../model/templates';
 import { isValid, validateProject } from '../../model/validate';
 import { bilan } from '../bilan';
+import { coupDoeil } from '../coupDoeil';
 import { proposer, scenarios, type IdScenario } from '../scenarios';
 
 const D = DEFAULT_PROJECT;
@@ -39,6 +44,31 @@ describe('bilan d’un état', () => {
     expect(articule.moment).toBeCloseTo(0, 6);
     expect(encastre.moment).toBeGreaterThan(50);
     expect(articule.compression).toBeGreaterThan(articule.soulevement);
+  });
+
+  it('nomme les profils posés, ceux de la main compris', () => {
+    const nomme = (p: ProjectParams): Record<string, string> => Object.fromEntries(bilan(p).profils.map((x) => [x.nom, x.valeur]));
+    expect(nomme(D)).toEqual({ Poteaux: 'IPE 400 S235', Traverses: 'IPE 360 S235', Pannes: 'IPE 160 S235', Lisses: 'UPE 160 S235' });
+    expect(nomme(gabarit('ferme-treillis'))).toMatchObject({ Membrures: '2 L 120x120x12 / 2 L 100x100x10 S235', Treillis: '2 L 100x100x10 / 2 L 70x70x7 S235' });
+    // ⚠ Une variante dont la main avait renforcé un poteau portait les mêmes profils que l'autre.
+    const m = buildProject(D);
+    const [un, deux] = m.members.filter((b) => b.role === 'poteau').map((b) => b.id) as [string, string];
+    expect(nomme({ ...D, ...changer(D, m, [un, deux], { profil: 'HEA 300' }) }).Poteaux).toBe('IPE 400, HEA 300 S235');
+    expect(nomme({ ...D, ...changer(D, m, [un], { nuance: 'S355' }) }).Poteaux).toBe('IPE 400 S235, IPE 400 S355');
+    expect(nomme({ ...D, ...effacer(D, m, piecesDe(m)) })).toEqual({});
+  });
+
+  it('distingue un taux de zéro d’une charpente où rien n’est vérifié', () => {
+    // ⚠ Effacée, elle s'annonçait « vérifiée, taux 0,00 ».
+    const m = buildProject(D);
+    const vide = { ...D, ...effacer(D, m, piecesDe(m)) };
+    const libre: ProjectParams = { ...vide, freeMembers: [{ id: 'L1', profile: 'HEA 200', grade: 'S235', start: v3(0, 0, 0), end: v3(0, 0, 4000), rotation: 0, label: '' }] };
+    expect(bilan(D).sansTaux).toBe(false);
+    expect(coupDoeil(D).sansTaux).toBe(false);
+    for (const [p, pieces] of [[vide, 0], [libre, 1]] as const) {
+      expect(bilan(p)).toMatchObject({ sansTaux: true, enDefaut: 0, pieces, erreurs: [] });
+      expect(coupDoeil(p)).toMatchObject({ sansTaux: true, tauxMax: 0, tombent: 0 });
+    }
   });
 
   it('dit pourquoi un état ne se construit pas, au lieu d’échouer', () => {

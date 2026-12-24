@@ -2,20 +2,20 @@ import * as THREE from 'three';
 import type { StructuralModel } from '../core/build/types';
 import type { TauxDUnePiece } from '../core/checks/types';
 import { etatDePiece, etatQuiSuit, TOUT_VOIR, type Affichage } from './affichage';
-import { cadrer, changeDEchelle } from './cadrage';
+import { cadrer, changeDEchelle, horsDeVue } from './cadrage';
 import { Calque, type Traceur } from './calque';
 import { Champ } from './champ';
 import type { ColorMode } from './colorMaps';
 import { planDe, type ClipConfig } from './coupe';
 import { DIRECTIONS, vueDEnsemble, type Direction, type StandardView } from './ensemble';
-import { TraceDesFiles, type Files } from './files';
+import { poserFiles, solDesFiles, TraceDesFiles, type Files } from './files';
 import { fixationsDe } from './geometrie/boulon';
-import { emprise, Moteur, type Theme } from './gpu/moteur';
+import { Moteur, type Theme } from './gpu/moteur';
 import { Metre, type Mesure } from './metre';
 import type { Geste } from '../render2d/gestes';
 import { Navigation } from './navigation';
 import { photographier } from './photo';
-import { piecesDuModele, type PieceVue } from './pieces';
+import { emprise, piecesDuModele, type PieceVue } from './pieces';
 import { Pointeur } from './pointeur';
 import { Regard, type Axes } from './regard';
 import { Rythme } from './rythme';
@@ -54,7 +54,7 @@ export class SteelScene {
   readonly champ: Champ;
   private readonly calque = new Calque();
   private readonly metre = new Metre();
-  private readonly files = new TraceDesFiles(this.moteur.boite);
+  private readonly files = new TraceDesFiles();
   private readonly traceurs: Traceur[] = [this.files, this.metre];
   private readonly rythme: Rythme;
   private readonly pointeur: Pointeur | null;
@@ -75,6 +75,8 @@ export class SteelScene {
   /** Le cadrage initial appartient à la scène, pas au composant qui l'affiche :
    *  React peut la monter, la démonter et la remonter sans qu'on perde la vue. */
   private cadre = false;
+  /** Ce que les files du modèle affiché occupent au sol, là où les paramètres les placent. */
+  private trame = new THREE.Box3();
   /**
    * Direction de la vue d'ensemble affichée, tant que l'utilisateur n'a pas bougé
    * la caméra. Elle est REFAITE quand la case change de forme : sans cela, un
@@ -194,10 +196,11 @@ export class SteelScene {
    * `habillage` : sa couverture et son bardage, quand on les montre.
    */
   setModel(model: StructuralModel, files: Files | null = null, habillage: readonly PieceVue[] = []): void {
-    this.files.files = files;
     const pieces = [...piecesDuModele(model), ...habillage];
-    const avant = this.moteur.boite.clone();
-    this.moteur.poser(pieces, fixationsDe(model));
+    const [avant, trameAvant, perdu] = [this.moteur.boite.clone(), this.trame, this.perdu()];
+    this.trame = solDesFiles(files && { x: files.x, y: files.y });
+    this.moteur.poser(pieces, fixationsDe(model), solDesFiles(files));
+    this.files.posees = files && poserFiles(files, pieces, this.moteur.boite);
     this.champ.poser(pieces);
     this.survol = [];
     this.reteindre();
@@ -207,11 +210,22 @@ export class SteelScene {
     if (!this.cadre && !boite.isEmpty()) {
       this.setView('iso', true);
       this.cadre = true;
-    } else if (changeDEchelle(avant, boite)) {
-      // Recadré sur le nouvel ouvrage, sous le même angle de vue.
+    } else if (this.options.outil ? changeDEchelle(trameAvant, this.trame) || (!perdu && this.perdu()) : changeDEchelle(avant, boite)) {
+      /*
+       * Recadré sur le nouvel ouvrage, sous le même angle de vue. ⚠ À l'édition, seule la trame
+       * saisie recadre : effacer un pignon, tracer une barre au loin ou déplacer le bâtiment
+       * emportait la vue loin du nœud où l'on travaillait. Sauf s'il en sort tout entier : poussé de
+       * quarante mètres, il laissait un écran vide.
+       */
       const { x, y, z } = this.nav.regard.axes().vers;
       this.vuDepuis(this.ensemble ?? [x, y, z]);
     }
+  }
+
+  /** Rien du bâtiment ne paraît dans la vue. */
+  private perdu(): boolean {
+    this.regler();
+    return horsDeVue(this.moteur.boite, this.camera);
   }
 
   /* ---------------- Affichage ---------------- */
@@ -315,7 +329,7 @@ export class SteelScene {
   vuDepuis(direction: Direction, saut = false): void {
     const r = vueDEnsemble(this.nav.regard, direction, this.sansFuite, {
       boite: this.moteur.boite,
-      files: this.files.utile ? this.files.files : null,
+      files: this.files.utile ? this.files.posees : null,
       taille: this.champ.taille,
       coin: this.options.coin,
     });

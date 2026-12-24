@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { enveloppeBom, type EnveloppeBom } from '../../core/bom/enveloppe';
+import { buildProject } from '../../core/build/buildProject';
 import type { IdPan } from '../../core/build/enveloppe';
+import { piecesDe } from '../../core/edition3d/lexique';
+import { rotation, translation, type Mouvement } from '../../core/edition3d/mouvement';
+import { deplacer } from '../../core/edition3d/mouvoir';
+import { distance, v3 } from '../../core/math/vec3';
 import { couleurDeTeinte } from '../../core/model/enveloppe';
 import { DEFAULT_PROJECT } from '../../core/model/defaults';
 import type { Ouverture } from '../../core/model/ouvertures';
@@ -108,6 +113,27 @@ describe('habillage', () => {
     expect(Math.abs(l.angles / 1000 - metres(bom, 'Angle sortant'))).toBeLessThan(0.1);
     const percements = [...pieds.values()].flatMap((f) => f.percements);
     expect(l.cadres).toBe(somme(percements.map((t) => (t.v0 > 1 ? 4 : 3))));
+  });
+
+  it('suit la charpente déplacée d’un bloc, et reste sur ses files sinon', () => {
+    const habiller = (t: Mouvement, garder: (id: string) => boolean = () => true): PieceVue[] => {
+      const m = buildProject(PERCE);
+      const p = { ...PERCE, ...deplacer(PERCE, m, piecesDe(m).filter(garder), t) };
+      return piecesDHabillage(p, buildProject(p));
+    };
+    const ici = piecesDHabillage(PERCE, buildProject(PERCE));
+    expect(ici.map((x) => x.pose)).toEqual(piecesDHabillage(PERCE).map((x) => x.pose));
+    for (const t of [translation(v3(0, 40_000, 250)), rotation(v3(1000, 2000, 0), v3(0, 0, 1), 30)]) {
+      const la = habiller(t);
+      expect(la).toHaveLength(ici.length);
+      for (const [i, { pose }] of la.entries()) {
+        const avant = (ici[i] as PieceVue).pose;
+        expect(distance(pose.o, t.point(avant.o))).toBeLessThan(0.01);
+        for (const a of ['x', 'y', 'z'] as const) expect(distance(pose[a], t.direction(avant[a]))).toBeLessThan(1e-6);
+      }
+    }
+    // Des pannes levées seules ne sont pas une charpente déplacée : la toiture se pose où elle doit être.
+    expect(habiller(translation(v3(0, 0, 900)), (id) => id.startsWith('PA-')).map((x) => x.pose.o)).toEqual(ici.map((x) => x.pose.o));
   });
 
   it('ne pose que ce que le projet demande', () => {

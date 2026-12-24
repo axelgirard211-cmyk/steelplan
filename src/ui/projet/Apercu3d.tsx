@@ -43,7 +43,7 @@ export function Apercu3d(): JSX.Element {
 
   useThemeDeScene(scene);
   const sansPan = useMemo(() => buildEnveloppe(projet).length === 0, [projet]);
-  const habillage = useMemo(() => (habille ? piecesDHabillage(projet) : SANS_HABILLAGE), [projet, habille]);
+  const habillage = useMemo(() => (habille ? piecesDHabillage(projet, model) : SANS_HABILLAGE), [projet, model, habille]);
   useEffect(() => scene.current?.setModel(model, null, habillage), [model, habillage]);
 
   return (

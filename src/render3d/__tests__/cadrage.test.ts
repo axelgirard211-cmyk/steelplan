@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { cadrer, changeDEchelle } from '../cadrage';
+import { cadrer, changeDEchelle, horsDeVue } from '../cadrage';
 import { projection } from '../calque';
 import { vueDEnsemble, type Direction, type Lieu } from '../ensemble';
 import { coinsDe } from '../gpu/ombres';
@@ -75,7 +75,7 @@ describe('cadrage', () => {
 });
 
 describe('vue d’ensemble', () => {
-  const lieu = (o: Partial<Lieu> = {}): Lieu => ({ boite: HANGAR, files: FILES, taille: { l: 1100, h: 640 }, coin: { l: 136, h: 166 }, ...o });
+  const lieu = (o: Partial<Lieu> = {}): Lieu => ({ boite: HANGAR, files: { files: FILES, boite: HANGAR }, taille: { l: 1100, h: 640 }, coin: { l: 136, h: 166 }, ...o });
   const vue = (d: Direction, l: Lieu, sansFuite = false): Regard => vueDEnsemble(new Regard(), d, sansFuite, l);
 
   it('montre de face, de côté et de dessus une élévation, sans fuite', () => {
@@ -129,5 +129,26 @@ describe('recadrage après modification', () => {
 
   it('ne décide rien sur un modèle vide', () => {
     expect(changeDEchelle(new THREE.Box3(), HANGAR)).toBe(false);
+  });
+
+  it('sait dire que l’ouvrage est sorti de la vue, de loin comme de près', () => {
+    for (const fuite of [1, 0]) {
+      const r = new Regard();
+      r.orienter(new THREE.Vector3(...VUES.iso!));
+      r.fuite = fuite;
+      cadrer(r, coinsDe(HANGAR), CASES[2]!, { gauche: 20, droite: 20, haut: 20, bas: 20 });
+      const sorti = (b: THREE.Box3): boolean => {
+        const camera = fuite ? new THREE.PerspectiveCamera() : new THREE.OrthographicCamera();
+        r.regler(camera, 1100 / 640, b, 100_000);
+        return horsDeVue(b, camera);
+      };
+      expect([0, 3_000, 15_000, 60_000, -200_000].map((d) => sorti(boite(30_000, 20_000, 7_000, d)))).toEqual([false, false, false, true, true]);
+      expect(sorti(new THREE.Box3())).toBe(false);
+      // Le nez sur un nœud : dix mètres suffisent.
+      r.cible.set(0, 0, 6_000);
+      r.distance = 1_600;
+      expect(sorti(HANGAR)).toBe(false);
+      expect(sorti(boite(30_000, 20_000, 7_000, 10_000))).toBe(true);
+    }
   });
 });

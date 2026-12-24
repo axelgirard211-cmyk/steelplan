@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { gabaritLibre } from '../../core/build/gabarit';
+import { surSesFiles } from '../../core/edition3d/bloc';
 import { rad2deg } from '../../core/math/tolerance';
 import {
   buildingLength,
@@ -11,7 +12,7 @@ import {
   rightSlopeRad,
   roofArea,
 } from '../../core/model/grid';
-import { useEtatModele, useStructuralModel } from '../../state/derived';
+import { useEtatModele, useProjetEffectif, useStructuralModel } from '../../state/derived';
 import { useProjectStore } from '../../state/store';
 import { ChampLongueur, ChampNombre } from '../champs';
 import { mm, num } from '../format';
@@ -125,7 +126,8 @@ export function TrameDeduite(): JSX.Element {
 function PassageLibre(): JSX.Element {
   const model = useStructuralModel();
   const { aJour } = useEtatModele();
-  const libre = useMemo(() => gabaritLibre(model), [model]);
+  const projet = useProjetEffectif();
+  const libre = useMemo(() => gabaritLibre(surSesFiles(projet, model).modele), [projet, model]);
   if (!aJour) return <Passage largeur="—" hauteur="—" />;
   // Poteaux ou toiture effacés à la main : ce côté-là n'arrête plus rien.
   const cote = (v: number): string => (v > 0 ? `${mm(v)} mm` : '—');

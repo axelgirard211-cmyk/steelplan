@@ -3,12 +3,14 @@ import type { SteelGradeId } from '../catalog/types';
 import { donneUnJarret } from '../geometry/jarret';
 import { memberFrame, type Member, type MemberRole } from '../geometry/member';
 import type { WeldType } from '../geometry/weld';
-import { add, dot, normalize, scale, sub } from '../math/vec3';
+import { add, dot, normalize, scale, sub, v3 } from '../math/vec3';
 import type { FreeMember, ProjectParams } from '../model/project';
+import type { Face } from '../model/retouches3d';
 import { longueurAxe, plateFrame } from '../build/connections/geom';
 import { deportDeProfil, faceDAppui } from '../build/retouches/barres';
 import type { Haunch, Plate, StructuralModel } from '../build/types';
 import { demi } from './ajuster';
+import { blocDeplace } from './bloc';
 import { auMicron, Carnet, type Retouche } from './carnet';
 import { lexique } from './lexique';
 
@@ -50,13 +52,21 @@ export function changer(p: ProjectParams, m: StructuralModel, pieces: Iterable<s
   return c.rendre();
 }
 
+/** La face par laquelle une barre tient aux autres, lue sur ses files : le bâtiment déplacé d'un bloc a emporté ses façades. */
+function faceTenue(p: ProjectParams, m: StructuralModel, b: Member, role = b.role): Face {
+  const bloc = blocDeplace(p, m);
+  return faceDAppui(p, { ...((bloc && lexique(bloc.modele).barres.get(b.id)) ?? b), role });
+}
+
 function changerBarre(p: ProjectParams, m: StructuralModel, c: Carnet, b: Member, x: Proprietes): void {
   const libre = c.barres.lire(b.id);
   if (!libre) {
+    const deja = c.lire('barres', b.id);
     // Ce qu'en fait le générateur : l'écrire dans la retouche la ferait survivre à un réglage qui la change.
-    const o = m.origines.get(b.id) ?? (c.lire('barres', b.id) ? null : b);
+    const o = m.origines.get(b.id) ?? (deja ? null : b);
+    const rendu = x.profil === o?.profileId;
     c.completer('barres', b.id, {
-      ...(x.profil === undefined ? {} : { profil: x.profil === o?.profileId ? undefined : x.profil }),
+      ...(x.profil === undefined ? {} : { profil: rendu ? undefined : x.profil, face: rendu ? undefined : (deja?.face ?? faceTenue(p, m, b)) }),
       ...(x.nuance === undefined ? {} : { nuance: x.nuance === o?.grade ? undefined : x.nuance }),
     });
     return;
@@ -65,7 +75,7 @@ function changerBarre(p: ProjectParams, m: StructuralModel, c: Carnet, b: Member
   const role = x.role ?? ancien ?? 'libre';
   const profil = x.profil ?? libre.profile;
   // Comme une barre du générateur, elle garde la face par laquelle elle tient aux autres.
-  const pas = scale(memberFrame(b).az, deportDeProfil(libre.profile, profil, faceDAppui(p, { ...b, role })));
+  const pas = profil === libre.profile ? v3(0, 0, 0) : scale(memberFrame(b).az, deportDeProfil(libre.profile, profil, faceTenue(p, m, b, role)));
   const neuve: FreeMember = {
     ...sansRole,
     profile: profil,

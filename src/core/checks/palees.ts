@@ -19,13 +19,15 @@ export type Famille = 'toiture' | 'long-pan' | 'pignon';
 export function palee(p: ProjectParams, m: Pick<Member, 'start' | 'end'>): { readonly famille: Famille; readonly cote: string; readonly palee: string } {
   const y = (m.start.y + m.end.y) / 2;
   const x = (m.start.x + m.end.x) / 2;
-  const cote = String(Number(y > (p.grid.roofType === 'monopente' ? p.grid.span / 2 : ridgeY(p.grid))));
+  const monopente = p.grid.roofType === 'monopente';
+  const cote = String(Number(y > (monopente ? p.grid.span / 2 : ridgeY(p.grid))));
   const travee = String(Math.floor(x / p.grid.baySpacing + 1e-6));
   if (Math.abs(m.end.x - m.start.x) < 0.05 * Math.hypot(m.end.x - m.start.x, m.end.y - m.start.y, m.end.z - m.start.z)) {
     return { famille: 'pignon', cote: String(Math.round(x / 1000)), palee: `${Math.round(y / 1000)}` };
   }
   const sousLeToit = [m.start, m.end].every((q) => Math.abs(q.z - roofZ(p.grid, q.y)) < 0.15 * p.grid.eaveHeight);
-  return { famille: sousLeToit ? 'toiture' : 'long-pan', cote, palee: travee };
+  // ⚠ Un seul versant, une seule poutre au vent : à mi-portée, ses deux diagonales se partageaient entre deux côtés.
+  return sousLeToit ? { famille: 'toiture', cote: monopente ? '0' : cote, palee: travee } : { famille: 'long-pan', cote, palee: travee };
 }
 
 const PREFIXES: Record<string, Famille> = { CVT: 'toiture', CVP: 'long-pan', CVG: 'pignon' };

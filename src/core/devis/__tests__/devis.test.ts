@@ -3,6 +3,7 @@ import { buildBom } from '../../bom/index';
 import { valoriser } from '../../bom/valorisation';
 import { buildProject } from '../../build/buildProject';
 import { gabaritLibre } from '../../build/gabarit';
+import type { ResumeDesVerifications } from '../../checks/types';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { DevisParams, Lot, StatutLot } from '../../model/devis';
 import { ENTREPRISE_VIDE, type Entreprise } from '../../model/entreprise';
@@ -31,7 +32,7 @@ const lots = (l: Partial<Record<Lot, StatutLot>>): Partial<DevisParams> => ({ lo
 function sources(p: ProjectParams = DEFAULT_PROJECT, entreprise: Entreprise = MAISON, extra: Partial<SourcesDevis> = {}): SourcesDevis {
   const model = buildProject(p);
   const bom = buildBom(p, model);
-  return { projet: p, bom, gabarit: gabaritLibre(model), valorisation: valoriser(bom, p.finition, p.prix), entreprise, aujourdhui: '2026-12-21', ...extra };
+  return { projet: p, bom, charpente: model, gabarit: gabaritLibre(model), valorisation: valoriser(bom, p.finition, p.prix), entreprise, aujourdhui: '2026-12-21', ...extra };
 }
 
 const COMPLET: ProjectParams = {
@@ -217,7 +218,15 @@ describe('contrôle avant envoi', () => {
   });
 
   it('prévient d’un prix donné sur une charpente qui ne tient pas, ou vendue à prix coûtant', () => {
-    expect(etablirDevis(sources(COMPLET, MAISON, { tauxMax: 1.32 })).controle.alertes.join()).toContain('1,32');
+    const sain: ResumeDesVerifications = { tauxMax: 0.96, enDefaut: 0, horsDomaine: false, tombent: 0, horsCalcul: 0, sansTaux: false };
+    const alertes = (v: Partial<ResumeDesVerifications>): string => etablirDevis(sources(COMPLET, MAISON, { verification: { ...sain, ...v } })).controle.alertes.join(' ');
+    expect(alertes({})).toBe('');
+    expect(alertes({ tauxMax: 1.32 })).toContain('1,32');
+    // Une charpente redessinée à la main n'a pas toujours de taux : son silence n'est pas un accord.
+    expect(alertes({ tombent: 1 })).toContain('Un portique ne tient pas tel qu’il est dessiné');
+    expect(alertes({ horsCalcul: 2 })).toContain('2 portiques retouchés à la main ne sont pas vérifiés');
+    expect(alertes({ horsDomaine: true })).toContain('hors du domaine de calcul');
+    expect(alertes({ tauxMax: 0, sansTaux: true })).toBe('Aucune pièce de la charpente n’est vérifiée.');
     // Un portail refusé par l'ossature (il coupe un potelet) n'est pas dans le prix : le dire.
     const portail = { id: 'P7', face: 'pignon-ouest' as const, type: 'portail' as const, position: 7000, largeur: 4000, hauteur: 4000, allege: 0 };
     const perce = { ...COMPLET, ouvertures: { ...COMPLET.ouvertures, enabled: true, items: [portail] } };

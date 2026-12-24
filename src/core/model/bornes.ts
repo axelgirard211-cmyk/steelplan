@@ -1,5 +1,5 @@
 import { ROND_DIAMETERS } from '../catalog/index';
-import { BOLT_DIAMETERS } from './connections';
+import { BOLT_DIAMETERS, DIAMETRES_DE_TIGE } from './connections';
 import type { ProjectParams } from './project';
 
 /** Un réglage chiffré, et ce entre quoi il a un sens. */
@@ -68,7 +68,6 @@ const BORNES: readonly Borne[] = [
   mm('connections.columnBase.thickness', 'L’épaisseur de la platine de pied', 5, 250),
   mm('connections.columnBase.width', 'La largeur de la platine de pied', 50, 3000),
   mm('connections.columnBase.length', 'La longueur de la platine de pied', 50, 3000),
-  mm('connections.columnBase.anchorDiameter', 'Le diamètre des tiges d’ancrage', 8, 100),
   mm('connections.columnBase.anchorEmbedment', 'Le scellement des tiges', 50, 5000),
   mm('connections.columnBase.groutThickness', 'L’épaisseur du calage', 0, 300),
   mm('connections.gusset.thickness', 'L’épaisseur des goussets', 3, 100),
@@ -134,6 +133,11 @@ export function horsBornes(p: ProjectParams): { path: string; message: string }[
     if (!BOLT_DIAMETERS.includes(b.d)) {
       out.push({ path: `connections.${cle}.d`, message: `Pas de boulon M${ecrit(b.d)} : choisir parmi ${BOLT_DIAMETERS.join(', ')} mm.` });
     }
+  }
+  const tige = c.columnBase.anchorDiameter;
+  if (!DIAMETRES_DE_TIGE.includes(tige)) {
+    const voisines = [DIAMETRES_DE_TIGE.filter((d) => d < tige).at(-1), DIAMETRES_DE_TIGE.find((d) => d > tige)].flatMap((d) => (d === undefined ? [] : [`M${d}`]));
+    out.push({ path: 'connections.columnBase.anchorDiameter', message: `Pas de tige d’ancrage de ${ecrit(tige)} mm${voisines.length > 0 ? ` : prendre ${voisines.join(' ou ')}` : ''}.` });
   }
   return out;
 }

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildEnveloppe } from '../../core/build/enveloppe';
 import { tauxParPiece } from '../../core/checks/types';
+import { blocDeplace, surSesFiles } from '../../core/edition3d/bloc';
 import { useChecksReport, useEtatModele, useProjetEffectif, useStructuralModel } from '../../state/derived';
 import { maquetteIfc } from '../../export/ifc/index';
 import type { ColorMode } from '../../render3d/colorMaps';
@@ -9,7 +10,7 @@ import { Legende, LegendeTaux } from './Vue3dLegendes';
 import { FicheBarre, FicheJarret, FichePan, FicheTole } from './Vue3dFiches';
 import { idDePan } from '../../render3d/affichage';
 import { piecesDHabillage, SANS_HABILLAGE } from '../../render3d/habillage';
-import { filesDe } from '../../render3d/files';
+import { filesDe, portiquesDe } from '../../render3d/files';
 import { trouverRaccourci } from '../raccourcis';
 import { useThemeDeScene } from '../useThemeDeScene';
 import type { Mesure } from '../../render3d/metre';
@@ -85,10 +86,14 @@ export function Vue3dPanel(): JSX.Element {
     };
   }, []);
 
-  const files = useMemo(() => filesDe(projet.grid), [projet.grid]);
-  const pans = useMemo(() => new Map(buildEnveloppe(projet, model).map((x) => [idDePan(x.id), x])), [projet, model]);
+  const bloc = blocDeplace(projet, model);
+  const files = useMemo(() => filesDe(projet.grid, bloc), [projet.grid, bloc]);
+  const pans = useMemo(() => {
+    const pose = surSesFiles(projet, model);
+    return new Map(buildEnveloppe(pose.projet, pose.modele).map((x) => [idDePan(x.id), x]));
+  }, [projet, model]);
   const habille = enveloppe !== 'masquee';
-  const habillage = useMemo(() => (habille ? piecesDHabillage(projet) : SANS_HABILLAGE), [projet, habille]);
+  const habillage = useMemo(() => (habille ? piecesDHabillage(projet, model) : SANS_HABILLAGE), [projet, model, habille]);
 
   // L'état d'affichage — pièces masquées, coupe, sélection — survit au nouveau modèle.
   useEffect(() => scene.current?.setModel(model, files, habillage), [model, files, habillage]);
@@ -278,7 +283,7 @@ export function Vue3dPanel(): JSX.Element {
             <div className="bandeaux-3d">
               <BandeauFiltre isole={isole} masquees={masques.size} toutAfficher={toutAfficher} />
               {modeMesure && <BandeauMesure scene={scene} mesure={mesure} quitter={() => setModeMesure(false)} />}
-              {clip && <BandeauCoupe scene={scene} clip={clip} setClip={setClip} files={files.x} />}
+              {clip && <BandeauCoupe scene={scene} clip={clip} setClip={setClip} portiques={portiquesDe(files)} />}
             </div>
           </div>
           <p className="statut-3d">

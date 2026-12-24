@@ -2,6 +2,7 @@ import type { RefObject } from 'react';
 import { enMm } from '../../core/math/nombre';
 import type { Mesure } from '../../render3d/metre';
 import type { ClipConfig } from '../../render3d/coupe';
+import type { Portiques } from '../../render3d/files';
 import type { SteelScene } from '../../render3d/scene';
 import { mm } from '../format';
 
@@ -14,11 +15,13 @@ import { mm } from '../format';
  * apparaissent sans rien déplacer.
  */
 
-const COUPES = [
-  ['x', 'Transversale', 'Coupe à travers le bâtiment, parallèle aux portiques'],
-  ['y', 'Longitudinale', 'Coupe dans la longueur, parallèle aux longs pans'],
-  ['z', 'Horizontale', 'Vue en plan, à la hauteur voulue'],
-] as const;
+/** `travers` : l'axe en travers duquel sont les portiques, qui n'est plus X dans un bâtiment tourné d'équerre. */
+const coupes = (travers: 'x' | 'y') =>
+  [
+    [travers, 'Transversale', 'Coupe à travers le bâtiment, parallèle aux portiques'],
+    [travers === 'x' ? 'y' : 'x', 'Longitudinale', 'Coupe dans la longueur, parallèle aux longs pans'],
+    ['z', 'Horizontale', 'Vue en plan, à la hauteur voulue'],
+  ] as const;
 
 /** Recul de la coupe devant un portique (mm) : il reste entier, on le voit de face. */
 const DEVANT = 300;
@@ -27,20 +30,20 @@ export function BandeauCoupe({
   scene,
   clip,
   setClip,
-  files,
+  portiques,
 }: {
   scene: RefObject<SteelScene | null>;
   clip: ClipConfig;
   setClip(c: ClipConfig | null): void;
-  /** Abscisses des portiques (mm). */
-  files: readonly number[];
+  portiques: Portiques;
 }): JSX.Element {
   const { min, max } = scene.current?.extent(clip.axis) ?? { min: 0, max: 1 };
   // La matière gardée est du côté opposé au regard : on recule d'autant.
   const recul = clip.flipped ? -DEVANT : DEVANT;
-  const portique = files.findIndex((x) => Math.abs(x + recul - clip.position) < 1);
+  const places = clip.axis === portiques.axe ? portiques.places : [];
+  const ici = places.find(({ q }) => Math.abs(q + recul - clip.position) < 1);
   const suivant = (sens: 1 | -1): number | undefined =>
-    (sens > 0 ? files : [...files].reverse()).find((x) => sens * (x + recul - clip.position) > 1);
+    places.map(({ q }) => q).filter((q) => sens * (q + recul - clip.position) > 1).sort((a, b) => sens * (a - b))[0];
   const aller = (sens: 1 | -1): void => {
     const x = suivant(sens);
     if (x !== undefined) setClip({ ...clip, position: x + recul });
@@ -60,7 +63,7 @@ export function BandeauCoupe({
   return (
     <div className="bandeau-3d" role="group" aria-label="Coupe">
       <div className="segment">
-        {COUPES.map(([axe, nom, titre]) => (
+        {coupes(portiques.axe).map(([axe, nom, titre]) => (
           <button
             key={axe}
             type="button"
@@ -73,7 +76,7 @@ export function BandeauCoupe({
         ))}
       </div>
       <span className="d-un-tenant">
-        {clip.axis === 'x' && fleche(-1)}
+        {places.length > 0 && fleche(-1)}
         <input
           type="range"
           aria-label="Position de la coupe"
@@ -83,10 +86,10 @@ export function BandeauCoupe({
           value={clip.position}
           onChange={(e) => setClip({ ...clip, position: Number(e.target.value) })}
         />
-        {clip.axis === 'x' && fleche(1)}
+        {places.length > 0 && fleche(1)}
       </span>
       <output className="chiffres position-de-coupe">
-        {mm(clip.position)} mm{clip.axis === 'x' && portique >= 0 ? ` · portique ${portique + 1}` : ''}
+        {mm(clip.position)} mm{ici ? ` · portique ${ici.nom}` : ''}
       </output>
       <span className="d-un-tenant">
         <button type="button" className="plat" onClick={() => setClip({ ...clip, flipped: !clip.flipped })} title="Garder l’autre côté">

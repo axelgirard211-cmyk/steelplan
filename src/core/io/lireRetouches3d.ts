@@ -12,6 +12,7 @@ import { PLAFONDS } from '../model/plafonds';
 import { SANS_RETOUCHE_3D } from '../model/retouches3d';
 import type {
   Entaille,
+  Face,
   JarretLibre,
   RetoucheDeBarre,
   RetoucheDeJarret,
@@ -141,13 +142,15 @@ const percages =
     };
   };
 
+const face = (v: unknown, path: string): Face => parmi(v, ['haut', 'bas', 'axe'], path);
+
 function barre(v: unknown, path: string): RetoucheDeBarre {
   const o = objet(v, path);
   return {
     ...facultatif(o, 'efface', path, vrai),
     ...facultatif(o, 'profil', path, texte),
     ...facultatif(o, 'nuance', path, nuance),
-    ...facultatif(o, 'axe', path, vrai),
+    ...facultatif(o, 'face', path, face),
     ...facultatif(o, 'debut', path, vecteur),
     ...facultatif(o, 'fin', path, vecteur),
     ...facultatif(o, 'haut', path, direction),

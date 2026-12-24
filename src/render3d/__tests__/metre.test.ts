@@ -4,9 +4,8 @@ import { buildProject } from '../../core/build/buildProject';
 import { enMm } from '../../core/math/nombre';
 import { DEFAULT_PROJECT } from '../../core/model/defaults';
 import { projection } from '../calque';
-import { emprise } from '../gpu/moteur';
 import { accrocher, Metre, placeDeLaCote, type PointMesure } from '../metre';
-import { piecesDuModele, type PieceVue } from '../pieces';
+import { emprise, piecesDuModele, type PieceVue } from '../pieces';
 
 const model = buildProject(DEFAULT_PROJECT);
 const pieces = new Map(piecesDuModele(model).map((p) => [p.id, p]));

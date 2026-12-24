@@ -236,18 +236,30 @@ export function horsDomaineSecondOrdre(rapport: Pick<ChecksReport, 'secondOrdre'
 }
 
 /** Ce qu'on retient d'un rapport quand il n'y a la place que d'un chiffre. */
-export function resumerVerifications(rapport: ChecksReport): {
+export interface ResumeDesVerifications {
   /** Taux maximal des barres et des assemblages. */
   readonly tauxMax: number;
   /** Repères et assemblages au-delà de 1,00. */
   readonly enDefaut: number;
-  /** Ossature sous αcr = 3 : aucun de ses taux n'est une vérification. */
+  /**
+   * Ossature sous αcr = 3 : aucun de ses taux n'est une vérification.
+   *
+   * ⚠ Distinct de `enDefaut`, et prioritaire sur lui à l'affichage : sans ce drapeau, une
+   * ossature hors domaine dont les taux au premier ordre restent sous 1,00 passait au vert.
+   */
   readonly horsDomaine: boolean;
   /** Portiques qui ne tiennent pas, tels qu'ils sont dessinés. */
   readonly tombent: number;
   /** Portiques que le calcul ne sait pas lire : leurs pièces ne sont pas vérifiées. */
   readonly horsCalcul: number;
-} {
+  /**
+   * Ni barre ni assemblage n'a de taux. ⚠ Une charpente effacée, ou redessinée en barres libres,
+   * s'annonçait « vérifiée, taux 0,00 » : zéro n'est pas ici un taux, c'est une absence.
+   */
+  readonly sansTaux: boolean;
+}
+
+export function resumerVerifications(rapport: ChecksReport): ResumeDesVerifications {
   const assemblages = rapport.assemblages.map((a) => a.ratio);
   const tombent = rapport.horsCalcul.filter((x) => x.tombe).length;
   return {
@@ -256,6 +268,7 @@ export function resumerVerifications(rapport: ChecksReport): {
     tauxMax: Math.max(rapport.maxRatio, ...assemblages, 0),
     enDefaut: rapport.nonVerifies + assemblages.filter((r) => r > 1).length,
     horsDomaine: horsDomaineSecondOrdre(rapport) !== null,
+    sansTaux: rapport.lines.length + assemblages.length === 0,
   };
 }
 

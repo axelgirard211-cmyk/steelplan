@@ -22,6 +22,7 @@ import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
 import { TEMPLATES } from '../../model/templates';
 import { dimensionner } from '../dimensionner';
+import { partsDesDiagonales } from '../palees';
 import { runChecks } from '../index';
 import type { CheckLine, ChecksReport } from '../types';
 
@@ -299,6 +300,26 @@ describe('ossature secondaire retouchée', () => {
     expect(x.r.hypotheses.some((t) => t.includes('palée de long-pan sur 2'))).toBe(true);
     const plus = lire(avec(D, effacer(D, M, M.members.filter((m) => /^CVP-\d-0/.test(m.id)).map((m) => m.id))));
     expect(plus.r.hypotheses.some((t) => t.includes('Plus aucune palée de long-pan'))).toBe(true);
+  });
+});
+
+describe('poutre au vent d’un toit à un seul versant', () => {
+  const p = projetsDEpreuve().find(([n]) => n === 'auvent-monopente')![1];
+  const m = buildProject(p);
+  const parts = (q: ProjectParams): Map<string, number> => new Map(partsDesDiagonales(q, buildProject(q)));
+  const poutres = [...new Set(m.members.filter((b) => b.id.startsWith('CVT-')).map((b) => b.id.replace(/-[^-]+$/, '')))];
+
+  it('garde son effort tant qu’on n’y touche pas, où que tombe le milieu de ses diagonales', () => {
+    const ailleurs = avec(p, changer(p, m, [m.members.find((b) => b.role === 'poteau')?.id ?? ''], { nuance: 'S355' }));
+    expect(poutres.length).toBeGreaterThan(1);
+    expect(parts(ailleurs)).toEqual(new Map());
+  });
+
+  it('en reprend le double quand l’autre est effacée', () => {
+    const [une, autre] = [poutres[0] as string, poutres.at(-1) as string];
+    const seule = parts(avec(p, effacer(p, m, m.members.filter((b) => b.id.startsWith(`${une}-`)).map((b) => b.id))));
+    const restent = m.members.filter((b) => b.id.startsWith(`${autre}-`)).map((b) => b.id);
+    expect(restent.map((id) => seule.get(id))).toEqual(restent.map(() => poutres.length / (poutres.length - 1)));
   });
 });
 

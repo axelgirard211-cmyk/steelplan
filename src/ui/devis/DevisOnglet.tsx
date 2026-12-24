@@ -3,10 +3,12 @@ import type { Bom } from '../../core/bom/index';
 import type { Valorisation } from '../../core/bom/valorisation';
 import { gabaritLibre } from '../../core/build/gabarit';
 import type { StructuralModel } from '../../core/build/types';
+import { resumerVerifications } from '../../core/checks/types';
 import type { Manque } from '../../core/devis/controle';
 import { etablirDevis, lotsDuDevis, type Devis, type SourcesDevis } from '../../core/devis/devis';
 import { pagesDevis } from '../../core/devis/miseEnPage';
 import { dessinerVolume } from '../../core/drawing/volume';
+import { surSesFiles } from '../../core/edition3d/bloc';
 import { lireEntreprise, memoriserEntreprise } from '../../core/io/entreprise';
 import type { Entreprise } from '../../core/model/entreprise';
 import { pageDevisToSvg } from '../../render2d/svgString';
@@ -39,18 +41,20 @@ export function DevisOnglet({ bom, val, model, enregistrer, ouvrirChiffrage }: P
   const [enCours, setEnCours] = useState(false);
   const [echec, setEchec] = useState<string | null>(null);
 
-  const gabarit = useMemo(() => gabaritLibre(model), [model]);
+  const { modele: charpente } = useMemo(() => surSesFiles(projet, model), [projet, model]);
+  const gabarit = useMemo(() => gabaritLibre(charpente), [charpente]);
   const sources = useMemo<SourcesDevis>(
     () => ({
       projet,
       bom,
+      charpente,
       gabarit,
       valorisation: val,
       entreprise,
       aujourdhui: jourLocal(),
-      tauxMax: Math.max(rapport.maxRatio, ...rapport.assemblages.map((a) => a.ratio)),
+      verification: resumerVerifications(rapport),
     }),
-    [projet, bom, gabarit, val, entreprise, rapport],
+    [projet, bom, charpente, gabarit, val, entreprise, rapport],
   );
   const devis = useMemo(() => etablirDevis(sources), [sources]);
   const pages = useMemo(

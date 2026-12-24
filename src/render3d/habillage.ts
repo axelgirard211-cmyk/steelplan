@@ -1,4 +1,6 @@
 import { buildEnveloppe, hauteurDuPan, nuDeFacade, type IdPan, type PanneauEnveloppe } from '../core/build/enveloppe';
+import type { StructuralModel } from '../core/build/types';
+import { blocDeplace } from '../core/edition3d/bloc';
 import type { Pt2 } from '../core/geometry/section';
 import { add, cross, dot, scale, v3, type Vec3 } from '../core/math/vec3';
 import { couleurDeTeinte, systemeEnveloppe, type EmploiEnveloppe, type SystemeEnveloppe } from '../core/model/enveloppe';
@@ -7,7 +9,7 @@ import type { ProjectParams } from '../core/model/project';
 import { idDePan } from './affichage';
 import { creteDe, formeDePan } from './geometrie/enveloppe';
 import { formeDeTuyau, formePliee } from './geometrie/faconne';
-import type { Forme, Pose } from './geometrie/forme';
+import { mener, type Forme, type Pose } from './geometrie/forme';
 import { droit, type Bout } from './geometrie/prisme';
 import { MOTIF, type Surface } from './gpu/table';
 import { mate, piece, type PieceVue } from './pieces';
@@ -29,7 +31,14 @@ const JEU = 3;
 /** Enveloppe masquée. ⚠ Toujours la MÊME liste : une vue ne se refait que si on lui en donne une autre. */
 export const SANS_HABILLAGE: readonly PieceVue[] = [];
 
-export function piecesDHabillage(p: ProjectParams): PieceVue[] {
+/** @param model la charpente : celle que la main a déplacée d'un bloc emporte sa couverture et son bardage. */
+export function piecesDHabillage(p: ProjectParams, model: StructuralModel | null = null): PieceVue[] {
+  const t = model && blocDeplace(p, model)?.mouvement;
+  const l = surLesFiles(p);
+  return t ? l.map((x) => ({ ...x, pose: mener(x.pose, t) })) : l;
+}
+
+function surLesFiles(p: ProjectParams): PieceVue[] {
   const pans = buildEnveloppe(p);
   const e = p.enveloppe;
   const systeme = (n: EmploiEnveloppe): SystemeEnveloppe => systemeEnveloppe(e[n].systeme);

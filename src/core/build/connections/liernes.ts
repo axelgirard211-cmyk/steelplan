@@ -21,13 +21,13 @@ export function passagesDeLiernes(
   members: readonly Member[],
   ajouter: (memberId: string, h: Hole[]) => void,
 ): void {
-  const sb = p.secondary.purlins.sagBars;
-  if (!p.secondary.purlins.enabled || !sb.enabled) return;
-  const d = sb.diameter + 2; // jeu de passage
   const pannes = members.filter((m) => m.role === 'panne');
 
   for (const ln of members.filter((m) => m.role === 'lierne')) {
     const u = sub(ln.end, ln.start);
+    // ⚠ Le diamètre du rond POSÉ : grossi à la main, il ne passait plus dans le trou du réglage.
+    const rond = getProfile(ln.profileId);
+    const d = (rond.shape === 'ROND' ? rond.h : p.secondary.purlins.sagBars.diameter) + 2; // jeu de passage
     for (const pa of pannes) {
       const f = memberFrame(pa);
       const pr = getProfile(pa.profileId);

@@ -40,7 +40,7 @@ const SENS: Readonly<Record<string, Changement>> = {
   u: 'place',
   v: 'place',
   profil: 'profil',
-  axe: 'profil',
+  face: 'profil',
   nuance: 'nuance',
   coupeDebut: 'coupe',
   coupeFin: 'coupe',

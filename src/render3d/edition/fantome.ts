@@ -3,7 +3,7 @@ import type { BarreDApercu } from '../../core/edition3d/apercu';
 import type { Mouvement } from '../../core/edition3d/mouvement';
 import { sectionOutline, type Pt2 } from '../../core/geometry/section';
 import { add, cross, defaultUp, dot, length, normalize, scale, sub, type Vec3 } from '../../core/math/vec3';
-import type { Pose } from '../geometrie/forme';
+import { mener } from '../geometrie/forme';
 import type { PieceVue } from '../pieces';
 import { enVecteur } from './accrochage';
 import { aretesDe, coteDeBoite, type Segment } from './traits';
@@ -18,8 +18,6 @@ import { aretesDe, coteDeBoite, type Segment } from './traits';
 const TRAITS_MAXI = 6000;
 const COTES_DE_BOITE = 12;
 
-const menee = ({ x, y, z, o }: Pose, m: Mouvement): Pose => ({ x: m.direction(x), y: m.direction(y), z: m.direction(z), o: m.point(o) });
-
 export function* piecesMenees(pieces: readonly PieceVue[], mouvements: readonly Mouvement[]): Generator<Segment> {
   const aretes = pieces.reduce((n, p) => n + p.solide.aretes.length / 6, 0) * mouvements.length;
   const enBoites = aretes > TRAITS_MAXI;
@@ -28,7 +26,7 @@ export function* piecesMenees(pieces: readonly PieceVue[], mouvements: readonly 
     for (const p of pieces) {
       reste -= enBoites ? COTES_DE_BOITE : 0;
       if (reste < 0) return;
-      const ici = { solide: p.solide, pose: menee(p.pose, m) };
+      const ici = { solide: p.solide, pose: mener(p.pose, m) };
       yield* enBoites ? coteDeBoite(ici) : aretesDe(ici);
     }
   }

@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import type { StructuralModel } from '../core/build/types';
 import type { TauxDUnePiece } from '../core/checks/types';
 import {
@@ -75,6 +76,20 @@ export function piece(id: string, famille: Famille, f: Forme, aspect: Aspect, su
   // x est l'axe d'une barre et l'épaisseur d'une tôle : la largeur est en travers.
   const finesse = Math.min(solide.max[1] - solide.min[1], solide.max[2] - solide.min[2]);
   return { id, famille, solide, pose: f.pose, aspect, finesse, suit, vaut };
+}
+
+/** Boîte d'une pièce dans l'espace, à partir de celle de sa forme. */
+export function emprise({ solide: s, pose: { x, y, z, o } }: Pick<PieceVue, 'solide' | 'pose'>): THREE.Box3 {
+  const milieu = new THREE.Vector3(o.x, o.y, o.z);
+  const demi = new THREE.Vector3();
+  [x, y, z].forEach((axe, c) => {
+    const [a, b] = [s.min[c] as number, s.max[c] as number];
+    milieu.addScaledVector(axe as THREE.Vector3, (a + b) / 2);
+    demi.x += (Math.abs(axe.x) * (b - a)) / 2;
+    demi.y += (Math.abs(axe.y) * (b - a)) / 2;
+    demi.z += (Math.abs(axe.z) * (b - a)) / 2;
+  });
+  return new THREE.Box3(milieu.clone().sub(demi), milieu.clone().add(demi));
 }
 
 /** Barres, jarrets, tôles et cordons du modèle, prêts à dessiner. */

@@ -90,3 +90,9 @@ export function changeDEchelle(avant: THREE.Box3, apres: THREE.Box3, seuil = 0.2
   const deplacement = avant.getCenter(new THREE.Vector3()).distanceTo(apres.getCenter(new THREE.Vector3()));
   return Math.abs(tb - ta) > seuil * ta || deplacement > seuil * ta;
 }
+
+/** Rien de cette boîte ne paraît-il à la caméra ? */
+export function horsDeVue(boite: THREE.Box3, camera: THREE.Camera): boolean {
+  const vers = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  return !boite.isEmpty() && !new THREE.Frustum().setFromProjectionMatrix(vers).intersectsBox(boite);
+}

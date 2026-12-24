@@ -19,6 +19,8 @@
   "pastille.tombent.titre": "Portiques qui ne tiennent pas, tels qu’ils sont dessinés : {n}",
   "pastille.horsCalcul": "non vérifié",
   "pastille.horsCalcul.titre": "Portiques retouchés que le calcul ne sait pas lire : {n}",
+  "pastille.sansTaux": "non vérifié",
+  "pastille.sansTaux.titre": "Aucune pièce de la charpente n’a de taux de travail",
   "pastille.enDefaut": "{n} à reprendre",
   "pastille.enDefaut.titre": "{n} repère(s) ou assemblage(s) au-delà de 1,00",
   "pastille.taux": "taux {taux}",

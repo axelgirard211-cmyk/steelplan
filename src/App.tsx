@@ -75,7 +75,7 @@ const VUES_CONCEVOIR: readonly { readonly id: Onglet; readonly libelle: Cle; rea
 function etapeFaite(e: Etape, etat: EtatDuProjet | null): boolean {
   if (!etat) return false;
   if (e === 'concevoir') return etat.erreurs === 0;
-  if (e === 'verifier') return !etat.horsDomaine && etat.enDefaut + etat.tombent + etat.horsCalcul === 0;
+  if (e === 'verifier') return !etat.horsDomaine && !etat.sansTaux && etat.enDefaut + etat.tombent + etat.horsCalcul === 0;
   return false;
 }
 
@@ -119,6 +119,10 @@ function Pastille({ onglet, etat }: { onglet: Onglet; etat: EtatDuProjet | null 
     ) : etat.horsCalcul > 0 ? (
       <span className="pastille-onglet erreur" title={t('pastille.horsCalcul.titre', { n: etat.horsCalcul })}>
         {t('pastille.horsCalcul')}
+      </span>
+    ) : etat.sansTaux ? (
+      <span className="pastille-onglet neutre" title={t('pastille.sansTaux.titre')}>
+        {t('pastille.sansTaux')}
       </span>
     ) : (
       <span className="pastille-onglet ok" title={t('pastille.taux.titre')}>

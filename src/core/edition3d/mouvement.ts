@@ -79,7 +79,7 @@ export function alignement(paires: readonly (readonly [Vec3, Vec3])[]): Mouvemen
     const n = cross(u, v);
     const cos = dot(u, v);
     const axe = Math.hypot(n.x, n.y, n.z) > 1e-9 ? n : de[1];
-    const m = rotation(a[0], axe, propre((Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI));
+    const m = rotation(a[0], axe, enQuarts((Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI));
     return composer(m, translation(sub(a[1], a[0])));
   }
   const dir = (d: Vec3): Vec3 => add(scale(vers[0], dot(d, de[0])), add(scale(vers[1], dot(d, de[1])), scale(vers[2], dot(d, de[2]))));
@@ -87,7 +87,7 @@ export function alignement(paires: readonly (readonly [Vec3, Vec3])[]): Mouvemen
 }
 
 /** Un angle à un dix-milliardième près d'un quart de tour EST ce quart de tour. */
-const propre = (deg: number): number => (Math.abs(deg - Math.round(deg / 90) * 90) < 1e-7 ? Math.round(deg / 90) * 90 : deg);
+export const enQuarts = (deg: number): number => (Math.abs(deg - Math.round(deg / 90) * 90) < 1e-7 ? Math.round(deg / 90) * 90 : deg);
 
 function repere(a: Vec3, b: Vec3, c: Vec3 | null): [Vec3, Vec3, Vec3] | null {
   const u = normalize(sub(b, a));

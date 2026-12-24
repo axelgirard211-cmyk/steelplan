@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { blocDeplace } from '../../core/edition3d/bloc';
 import { filesDe } from '../../render3d/files';
 import { ouvrirScene } from '../../render3d/ouverture';
 import type { SteelScene } from '../../render3d/scene';
@@ -32,8 +33,9 @@ import '../theme/edition3d.css';
  */
 export function Edition3d({ actif }: { actif: boolean }): JSX.Element {
   const model = useStructuralModel();
-  const grille = useProjetEffectif().grid;
-  const files = useMemo(() => filesDe(grille), [grille]);
+  const projet = useProjetEffectif();
+  const bloc = blocDeplace(projet, model);
+  const files = useMemo(() => filesDe(projet.grid, bloc), [projet.grid, bloc]);
   const { masques, isole, couleurs } = useSyncExternalStore(vueDuProjet.ecouter, vueDuProjet.lire);
   const suivi = useTaux(actif);
   const { taux } = suivi;

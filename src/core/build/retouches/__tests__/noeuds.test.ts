@@ -36,7 +36,7 @@ describe('nœuds refermés après une retouche', () => {
     for (const m of buildProject(p).members) {
       if (!m.id.startsWith('0-') && !m.id.startsWith(`${n}-`)) continue;
       // Le réglage garde l'axe des poteaux et le dessus des traverses.
-      if (m.role === 'poteau') barres[m.id] = { profil: poteau, axe: true };
+      if (m.role === 'poteau') barres[m.id] = { profil: poteau, face: 'axe' };
       if (m.role === 'traverse' || m.role === 'console') barres[m.id] = { profil: traverse };
     }
     const obtenu = retoucher(p, { barres });
@@ -91,6 +91,22 @@ describe('nœuds refermés après une retouche', () => {
     expect(po.cutEnd.normal).toEqual({ x: 0, y: 0, z: 1 });
     // Le nœud, lui, n'a pas bougé : la traverse et sa platine non plus.
     expect(ecarts(piece(m.plates, '2-PG-PLA').origin, piece(buildProject(D).plates, '2-PG-PLA').origin)).toEqual([]);
+  });
+
+  it('percent les pannes au diamètre de la lierne posée', () => {
+    // ⚠ Passée en Ø27, elle devait traverser des trous de 18.
+    const passages = (m: ReturnType<typeof buildProject>, id: string): number[] => m.members.flatMap((b) => b.holes.filter((h) => h.from === id).map((h) => h.d));
+    const [une, deux] = buildProject(D).members.filter((m) => m.role === 'lierne').map((m) => m.id) as [string, string];
+    const m = retoucher(D, { barres: { [une]: { profil: 'Rond Ø27' } } });
+    expect(passages(m, une)).toEqual([29, 29]);
+    expect(passages(m, deux)).toEqual([18, 18]);
+    // Sans liernes au réglage, celle que la main pose traverse encore ses pannes.
+    const sans: ProjectParams = { ...D, secondary: { ...D.secondary, purlins: { ...D.secondary.purlins, sagBars: { ...D.secondary.purlins.sagBars, enabled: false } } } };
+    const modele = piece(buildProject(D).members, une);
+    const libre = { id: 'L1', profile: 'Rond Ø20', grade: 'S235', start: modele.start, end: modele.end, rotation: 0, label: '', role: 'lierne' } as const;
+    const seule = buildProject({ ...sans, freeMembers: [libre] });
+    const posee = seule.members.find((b) => b.role === 'lierne');
+    expect(passages(seule, posee?.id ?? '')).toEqual([22, 22]);
   });
 
   it('gardent le jeu des potelets sous une traverse de pignon plus haute', () => {

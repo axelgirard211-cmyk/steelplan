@@ -2,10 +2,14 @@ import { decimal } from '../math/nombre';
 import { buildBom } from '../bom/index';
 import { valoriser, type Lot } from '../bom/valorisation';
 import { buildProject } from '../build/buildProject';
+import { abreger, employes, PORTEUSES } from '../build/employes';
 import { gabaritLibre } from '../build/gabarit';
+import type { StructuralModel } from '../build/types';
 import { getProfile } from '../catalog/index';
 import { runChecks } from '../checks/index';
+import { surSesFiles } from '../edition3d/bloc';
 import { resumerVerifications, type ChecksReport } from '../checks/types';
+import type { Member } from '../geometry/member';
 import type { ProjectParams } from '../model/project';
 import { validateProject } from '../model/validate';
 
@@ -39,6 +43,7 @@ export interface Bilan {
   readonly horsDomaine: boolean;
   readonly tombent: number;
   readonly horsCalcul: number;
+  readonly sansTaux: boolean;
   readonly appuis: Appuis;
   readonly prix: number;
   readonly prixParM2: number;
@@ -62,14 +67,14 @@ export function bilan(p: ProjectParams): Bilan {
   const bom = buildBom(p, model);
   const rapport = runChecks(p, model);
   const v = valoriser(bom, p.finition, p.prix);
-  const { enDefaut, horsDomaine, tombent, horsCalcul } = resumerVerifications(rapport);
+  const { enDefaut, horsDomaine, tombent, horsCalcul, sansTaux } = resumerVerifications(rapport);
   const t = bom.totals;
   return {
     erreurs: [],
     ossature: ossature(p),
     trame: trame(p),
-    profils: profils(p),
-    hauteurLibre: gabaritLibre(model).hauteur,
+    profils: profils(p, model),
+    hauteurLibre: gabaritLibre(surSesFiles(p, model).modele).hauteur,
     masseKg: t.massSteel,
     kgParM2: t.kgPerM2,
     pieces: t.pieceCount,
@@ -83,6 +88,7 @@ export function bilan(p: ProjectParams): Bilan {
     horsDomaine,
     tombent,
     horsCalcul,
+    sansTaux,
     appuis: appuis(rapport),
     prix: v.total,
     prixParM2: v.parM2,
@@ -110,6 +116,7 @@ const VIDE: Bilan = {
   horsDomaine: false,
   tombent: 0,
   horsCalcul: 0,
+  sansTaux: false,
   appuis: { compression: 0, soulevement: 0, horizontal: 0, moment: 0 },
   prix: 0,
   prixParM2: 0,
@@ -136,17 +143,16 @@ export function trame(p: ProjectParams): string {
   return `${n} travée${n > 1 ? 's' : ''} de ${decimal(p.grid.baySpacing / 1000, 2)} m`;
 }
 
-function profils(p: ProjectParams): Bilan['profils'] {
-  const { frame: f, truss: t, secondary: s } = p;
-  const out = [{ nom: 'Poteaux', valeur: `${f.columnProfile} ${f.grade}` }];
-  if (t.enabled) {
-    const x = t.doubleAngles && getProfile(t.topChordProfile).shape === 'L' ? '2 ' : '';
-    out.push({ nom: 'Membrures', valeur: `${x}${t.topChordProfile} / ${x}${t.bottomChordProfile} ${t.grade}` });
-    out.push({ nom: 'Treillis', valeur: `${x}${t.diagonalProfile} / ${x}${t.postProfile}` });
-  } else out.push({ nom: 'Traverses', valeur: `${f.rafterProfile} ${f.grade}` });
-  if (s.purlins.enabled) out.push({ nom: 'Pannes', valeur: `${s.purlins.profile} ${s.purlins.grade}` });
-  if (s.rails.enabled) out.push({ nom: 'Lisses', valeur: `${s.rails.profile} ${s.rails.grade}` });
-  return out;
+function profils(p: ProjectParams, { members }: StructuralModel): Bilan['profils'] {
+  const treillis = new Set(['membrure-sup', 'membrure-inf', 'diagonale', 'montant']);
+  const jumelees = p.truss.enabled && p.truss.doubleAngles;
+  const nommer = (m: Member): string => `${jumelees && treillis.has(m.role) && getProfile(m.profileId).shape === 'L' ? '2 ' : ''}${m.profileId}`;
+  return [...PORTEUSES, ['Pannes', [['panne']]] as const, ['Lisses', [['lisse']]] as const].flatMap(([nom, groupes]) => {
+    const nuances = employes(members, groupes.flat(), (m) => m.grade);
+    // Une seule nuance se dit une fois, à la fin.
+    const l = groupes.map((roles) => abreger(employes(members, roles, (m) => (nuances.length > 1 ? `${nommer(m)} ${m.grade}` : nommer(m)))).join(', '));
+    return nuances.length === 0 ? [] : [{ nom, valeur: `${[...new Set(l)].filter((x) => x !== '').join(' / ')}${nuances.length === 1 ? ` ${nuances[0]}` : ''}` }];
+  });
 }
 
 function appuis(r: ChecksReport): Appuis {

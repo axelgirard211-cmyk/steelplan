@@ -25,12 +25,13 @@ export function VerificationsPanel(): JSX.Element {
   const [detail, setDetail] = useState<string | null>(null);
 
   const conforme = rapport.nonVerifies === 0;
+  const taux = rapport.lines.length > 0 ? num(rapport.maxRatio, 2) : '—';
   const tauxAssemblages = Math.max(0, ...rapport.assemblages.map((a) => a.ratio));
   const assemblagesKo = rapport.assemblages.filter((a) => a.ratio > 1).length;
   const aReprendre = rapport.nonVerifies + assemblagesKo;
   // Ossature sous αcr = 3 : aucun taux n'y vaut vérification, le verdict le dit d'abord.
   const horsDomaine = horsDomaineSecondOrdre(rapport);
-  const { tombent, horsCalcul } = resumerVerifications(rapport);
+  const { tombent, horsCalcul, sansTaux } = resumerVerifications(rapport);
   // Pièces posées à la main que rien ne vérifie : le verdict des autres ne les couvre pas.
   const aLaMain = rapport.nonVerifiables.filter((x) => x.retouche).length;
   const l = project.loads.loads;
@@ -43,7 +44,7 @@ export function VerificationsPanel(): JSX.Element {
         * mêmes que ceux du projet — et la réponse à la seule question qu'on vient
         * poser ici, « ça tient ? », attendait trois fiches plus bas.
         */}
-      <div className={`verdict ${aReprendre + rapport.horsCalcul.length === 0 && !horsDomaine ? 'ok' : 'ko'}`} role="status">
+      <div className={`verdict ${aReprendre + rapport.horsCalcul.length > 0 || horsDomaine ? 'ko' : sansTaux ? '' : 'ok'}`} role="status">
         <div>
           <div className="verdict-titre">
             {tombent > 0
@@ -54,9 +55,13 @@ export function VerificationsPanel(): JSX.Element {
                 ? 'Ossature hors domaine — non vérifiée'
                 : aReprendre > 0
                   ? `${aReprendre} élément${aReprendre > 1 ? 's' : ''} à reprendre`
-                  : horsCalcul > 0
-                    ? 'Bâtiment vérifié en partie'
-                    : 'Bâtiment vérifié'}
+                  : sansTaux
+                    ? rapport.nonVerifiables.length > 0
+                      ? 'Aucune pièce n’est vérifiée'
+                      : 'Rien à vérifier : la charpente n’a pas de pièce'
+                    : horsCalcul > 0
+                      ? 'Bâtiment vérifié en partie'
+                      : 'Bâtiment vérifié'}
           </div>
           {rapport.horsCalcul.map((x) => (
             <div key={x.raison} className="verdict-detail">
@@ -64,12 +69,14 @@ export function VerificationsPanel(): JSX.Element {
             </div>
           ))}
           {horsDomaine ? <div className="verdict-detail">{horsDomaine}</div> : null}
-          <div className="verdict-detail">
-            Barres : taux maximal {num(rapport.maxRatio, 2)}
-            {rapport.nonVerifies > 0 ? ` — ${rapport.nonVerifies} au-delà de 1,00` : ''} · Assemblages :{' '}
-            {num(tauxAssemblages, 2)}
-            {assemblagesKo > 0 ? ` — ${assemblagesKo} au-delà de 1,00` : ''} · {rapport.combinations.length} combinaisons
-          </div>
+          {!sansTaux && (
+            <div className="verdict-detail">
+              Barres : taux maximal {taux}
+              {rapport.nonVerifies > 0 ? ` — ${rapport.nonVerifies} au-delà de 1,00` : ''} · Assemblages :{' '}
+              {num(tauxAssemblages, 2)}
+              {assemblagesKo > 0 ? ` — ${assemblagesKo} au-delà de 1,00` : ''} · {rapport.combinations.length} combinaisons
+            </div>
+          )}
           {aLaMain > 0 && (
             <div className="verdict-detail">
               {aLaMain === 1 ? 'Un repère modifié à la main n’est pas vérifié' : `${aLaMain} repères modifiés à la main ne sont pas vérifiés`} : <a href="#pieces-non-verifiees">voir pourquoi</a>.
@@ -89,7 +96,7 @@ export function VerificationsPanel(): JSX.Element {
           <h3>Synthèse</h3>
           <dl className="paires">
             <dt>Taux de travail maximal</dt>
-            <dd className={conforme ? '' : 'alerte'}>{num(rapport.maxRatio, 2)}</dd>
+            <dd className={conforme ? '' : 'alerte'}>{taux}</dd>
             <dt>Repères dépassant 1,00</dt>
             <dd className={conforme ? '' : 'alerte'}>{rapport.nonVerifies}</dd>
             <dt>Repères vérifiés</dt>

@@ -8,11 +8,12 @@ import { lettresDesPieds } from '../analysis/pieds';
 import { plansDePortique, rassembler } from '../analysis/plans';
 import { barresAssemblees, enMorceaux, supposeesSolidaires } from '../analysis/retouches';
 import type { StructuralModel } from '../build/types';
+import { blocDeplace } from '../edition3d/bloc';
 import type { ProjectParams } from '../model/project';
 import { aLaMain } from '../model/retouches3d';
 import { maintiensDesPortiques } from './maintiens';
 import { reprises } from './reprises';
-import { homologues, retouchesAuRapport, SANS_ASSEMBLAGE, SuiviDesPieces, type Semblable } from './retouches';
+import { DEPLACEE_D_UN_BLOC, homologues, retouchesAuRapport, SANS_ASSEMBLAGE, SuiviDesPieces, type Semblable } from './retouches';
 import { lignesDuPortique, releverReactions } from './portique';
 import { effortsAuxNoeuds, verifierAssemblages, type EffortsDuPortique } from './assemblages/index';
 import { sensibilite, type SensibiliteSecondOrdre } from '../analysis/secondOrdre';
@@ -49,6 +50,13 @@ export type Perimetre = 'tout' | 'portique' | 'secondaire';
 const SANS_PIECE: ReadonlyMap<string, TauxDePiece> = new Map();
 
 export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: Perimetre = 'tout'): ChecksReport {
+  const bloc = blocDeplace(p, model);
+  if (!bloc) return verifier(p, model, perimetre);
+  const rapport = verifier(bloc.projet, bloc.modele, perimetre);
+  return perimetre === 'tout' ? { ...rapport, hypotheses: [DEPLACEE_D_UN_BLOC, ...rapport.hypotheses] } : rapport;
+}
+
+function verifier(p: ProjectParams, model: StructuralModel, perimetre: Perimetre): ChecksReport {
   const t0 = performance.now();
   const complet = perimetre === 'tout';
   /*

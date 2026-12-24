@@ -1,5 +1,6 @@
 import { plateMassKg } from '../build/buildProject';
 import type { StructuralModel } from '../build/types';
+import { surSesFiles } from '../edition3d/bloc';
 import type { ProjectParams } from '../model/project';
 import { boltList, type BoltLine } from './boulonnerie';
 import { debitList, toleList, type DebitLine, type ToleLine } from './debit';
@@ -28,12 +29,13 @@ export function buildBom(p: ProjectParams, model: StructuralModel): Bom {
   const toles = toleList(model, plateMassKg);
   const bolts = boltList(p, model);
   const welds = weldList(model);
+  const pose = surSesFiles(p, model);
   return {
     debit,
     toles,
     bolts,
     welds,
-    enveloppe: enveloppeBom(p, model),
+    enveloppe: enveloppeBom(pose.projet, pose.modele),
     totals: projectTotals(p, model, debit, toles, bolts),
   };
 }

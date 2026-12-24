@@ -3,6 +3,7 @@ import { EN_ATTENTE, type Hole } from '../geometry/holes';
 import { memberFrame, sectionPointAt, type Member } from '../geometry/member';
 import { auMilieuDeSaParoi } from '../geometry/parois';
 import { add, cross, dot, normalize, scale, sub, type Vec3 } from '../math/vec3';
+import { holeClearance, JEU_DE_SCELLEMENT, METRIQUES } from '../model/connections';
 import type { Plate } from './types';
 
 /**
@@ -182,12 +183,14 @@ function occurrencesDe(members: readonly Member[], plates: readonly Plate[]): Oc
 }
 
 /**
- * Diamètre NOMINAL d'un boulon posé, retrouvé depuis son perçage : le jeu
- * normalisé (1, 2 ou 3 mm), plus la marge des trous d'ancrage.
+ * Diamètre NOMINAL d'un boulon posé, retrouvé depuis son perçage : le plus gros de la
+ * série qui y passe avec son jeu normalisé, et la marge des trous d'ancrage.
+ *
+ * ⚠ Le jeu simplement retranché, un trou de 23 percé à la main commandait des « M21 ».
  */
 export function diametreNominal(b: Pick<BoltPlacement, 'd' | 'kind'>): number {
-  const d0 = b.kind === 'ancrage' ? b.d - 4 : b.d;
-  return d0 <= 15 ? d0 - 1 : d0 <= 26 ? d0 - 2 : d0 - 3;
+  const d0 = b.kind === 'ancrage' ? b.d - JEU_DE_SCELLEMENT : b.d;
+  return METRIQUES.filter((d) => d + holeClearance(d) <= d0 + 1e-6).at(-1) ?? (METRIQUES[0] as number);
 }
 
 /** Perçage d'une barre, situé dans l'espace : pour le montrer en 3D. */

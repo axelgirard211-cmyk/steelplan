@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { getProfile } from '../../catalog/index';
 import { memberFrame, sectionPointAt } from '../../geometry/member';
+import { BOLT_DIAMETERS, holeDiameter, tigeDAncrage } from '../../model/connections';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { TEMPLATES } from '../../model/templates';
-import { listerBoulons, trousSeuls } from '../bolts';
+import { diametreNominal, listerBoulons, trousSeuls } from '../bolts';
 import { buildProject } from '../buildProject';
 import { projetsDEpreuve } from '../retouches/__tests__/outils';
 
@@ -111,6 +112,24 @@ describe('tiges d’ancrage', () => {
     const poteaux = model.members.filter((m) => m.role === 'poteau').length;
     expect(ancrages.length % poteaux).toBe(0);
     for (const a of ancrages) expect(a.at.z).toBeLessThan(200);
+  });
+});
+
+describe('diamètre lu sur le trou', () => {
+  it('retrouve le boulon pour lequel le trou a été percé', () => {
+    for (const d of BOLT_DIAMETERS) expect(diametreNominal({ d: holeDiameter({ d, cls: '8.8' }), kind: 'boulon' })).toBe(d);
+  });
+
+  it('ne commande que des boulons qui se vendent, quel que soit le trou percé à la main', () => {
+    // ⚠ Un trou de 23 commandait des « M21 ».
+    const dans = (d: number): number => diametreNominal({ d, kind: 'boulon' });
+    expect([4, 9, 21, 23, 25, 28, 32, 40].map(dans)).toEqual([3, 8, 18, 20, 22, 24, 27, 36]);
+    // La même tige passe dans un trou de platine de pied plus large de 4 mm.
+    expect([30, 35, 37, 40].map((d) => diametreNominal({ d, kind: 'ancrage' }))).toEqual([24, 27, 30, 33]);
+  });
+
+  it('laisse passer les grosses tiges : le trou d’une M42 n’est pas celui d’une M30', () => {
+    for (const d of [30, 36, 42, 64]) expect(tigeDAncrage({ ...P.connections.columnBase, anchorDiameter: d }).dTrou).toBe(d + 3 + 4);
   });
 });
 

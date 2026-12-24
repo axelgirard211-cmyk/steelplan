@@ -320,7 +320,7 @@ describe('retouches et fichier', () => {
     const p = avecRetouches(
       { ...D, freeMembers: [{ id: 'B1', label: 'lisse haute', profile: 'IPE 200', grade: 'S275', start: v3(0, 0, 0), end: v3(0, 0, 3000), rotation: 15, role: 'lisse', miroir: true, coupeFin: { retrait: 12, normale: v3(1, 0, 0) } }] },
       {
-        barres: { '0-PG': { profil: 'IPE 450', axe: true, debut: v3(0, 10, 0), fin: v3(1, 2, 3), nuance: 'S355', miroir: true, haut: v3(0, 0, 1), coupeDebut: { retrait: 5, normale: v3(-1, 0, 0) } }, '1-PG': { efface: true } },
+        barres: { '0-PG': { profil: 'IPE 450', face: 'axe', debut: v3(0, 10, 0), fin: v3(1, 2, 3), nuance: 'S355', miroir: true, haut: v3(0, 0, 1), coupeDebut: { retrait: 5, normale: v3(-1, 0, 0) } }, '1-PG': { efface: true } },
         jarrets: { '0-JG': { longueur: 1200, hauteur: 300 } },
         toles: { '0-PG-PLA': { epaisseur: 25, deplacement: v3(1, 2, 3), u: v3(0, 1, 0), v: v3(0, 0, 1), contour: [{ y: 0, z: 0 }, { y: 100, z: 0 }, { y: 0, z: 100 }] } },
         trousDeBarre: { '0-PG': { rebouches: ['z:10:0:0'], ajoutes: [{ s: 100, at: { y: 0, z: 0 }, d: 18, through: 'y', depuis: 'fin' }] } },

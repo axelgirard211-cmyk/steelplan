@@ -4,8 +4,7 @@ import { buildProject } from '../../core/build/buildProject';
 import { DEFAULT_PROJECT } from '../../core/model/defaults';
 import { Cueillette } from '../cueillette';
 import type { Plan } from '../geometrie/tranche';
-import { emprise } from '../gpu/moteur';
-import { piecesDuModele, type PieceVue } from '../pieces';
+import { emprise, piecesDuModele, type PieceVue } from '../pieces';
 
 /**
  * Le rayon doit trouver ce que trouve une recherche bête : tous les triangles de

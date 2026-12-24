@@ -114,6 +114,10 @@ const HORS_PLAN = 'posée hors d’un plan de portique : rien ne dit ce qu’ell
 /* En tête du rapport                                                  */
 /* ------------------------------------------------------------------ */
 
+export const DEPLACEE_D_UN_BLOC =
+  'Charpente déplacée d’un bloc à la main : elle est calculée sur ses files, son sol, sa toiture et ses façades l’ayant suivie. ' +
+  'Son orientation au vent et son altitude restent celles du site.';
+
 const FAMILLES: Record<Famille, string> = { toiture: 'poutre au vent', 'long-pan': 'palée de long-pan', pignon: 'palée de pignon' };
 
 /** Ce que le lecteur du rapport doit savoir des retouches, avant les hypothèses ordinaires. */

@@ -32,6 +32,9 @@ export function mener(q: Place, t: Mouvement, bouts: ReadonlySet<Bout>): Place {
   };
 }
 
+/** Écart qu'aucune main n'a voulu (mm). */
+const POUSSIERE = 0.005;
+
 /** Écrit la place d'une barre ; ce qui n'a pas bougé n'est pas réécrit. */
 export function ecrireBarre(c: Carnet, p: ProjectParams, m: StructuralModel, id: string, vers: Place, bouts: ReadonlySet<Bout>): void {
   const libre = c.barres.lire(id);
@@ -50,15 +53,19 @@ export function ecrireBarre(c: Carnet, p: ProjectParams, m: StructuralModel, id:
   const noeud = b.role === 'contreventement';
   const tourne = bouts.size === 2 && dot(vers.up, memberFrame(b).az) < 1 - 1e-12;
   const deport = noeud ? v3(0, 0, 0) : deportALaMain(p, o.profileId, { ...o, ...vers, profileId: o.profileId }, r);
+  // Emmenée puis ramenée, une barre n'a plus d'écart : ce que laissent deux arrondis n'en est pas un.
+  const net = (d: Vec3): Vec3 => (length(d) < POUSSIERE ? v3(0, 0, 0) : auMicron(d));
   const ecart = (bout: Bout, deja: Vec3 | undefined): Vec3 | undefined => {
     if (!bouts.has(bout)) return deja;
-    if (noeud) return auMicron(add(deja ?? v3(0, 0, 0), sub(vers[bout], b[bout])));
-    return auMicron(sub(sub(vers[bout], deport), o[bout]));
+    if (noeud) return net(add(deja ?? v3(0, 0, 0), sub(vers[bout], b[bout])));
+    return net(sub(sub(vers[bout], deport), o[bout]));
   };
+  const nee = memberFrame(o);
+  const commeNee = dot(normalize(sub(vers.end, vers.start)), nee.ax) > 1 - 1e-9 && dot(normalize(vers.up), nee.az) > 1 - 1e-9;
   c.completer('barres', id, {
     debut: ecart('start', r.debut),
     fin: ecart('end', r.fin),
-    haut: tourne || r.haut ? normalize(vers.up) : undefined,
+    haut: (tourne || r.haut) && !commeNee ? normalize(vers.up) : undefined,
     miroir: vers.mirrored !== b.mirrored ? (r.miroir ? undefined : true) : r.miroir,
   });
 }

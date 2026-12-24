@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { cadrer, type Marges } from './cadrage';
-import { boutsDesFiles, type Files } from './files';
+import { boutsDesFiles, type FilesPosees } from './files';
 import { coinsDe } from './gpu/ombres';
 import { Regard } from './regard';
 
@@ -22,7 +22,7 @@ export const DIRECTIONS: Readonly<Record<StandardView, Direction>> = {
 export interface Lieu {
   readonly boite: THREE.Box3;
   /** Files tracées au sol, à cadrer avec le bâtiment. */
-  readonly files: Files | null;
+  readonly files: FilesPosees | null;
   /** La vue (px). */
   readonly taille: { readonly l: number; readonly h: number };
   /** Coin supérieur droit que prennent les commandes (px). */
@@ -47,7 +47,7 @@ export function vueDEnsemble(depuis: Regard, direction: Direction, sansFuite: bo
   cadrer(r, points, taille, marges);
   if (files) {
     // La place des files dépend d'où l'on est : on les pose, puis on recadre avec elles.
-    points.push(...boutsDesFiles(files, boite, { oeil: r.oeil(), vers: r.axes().vers, parallele: r.parallele }));
+    points.push(...boutsDesFiles(files, { oeil: r.oeil(), vers: r.axes().vers, parallele: r.parallele }));
     marges = { gauche: 30, droite: 30, haut: 24, bas: 44 };
     cadrer(r, points, taille, marges);
   }

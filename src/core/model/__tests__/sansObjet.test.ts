@@ -117,6 +117,7 @@ function autresValeurs(chemin: string, v: unknown): unknown[] {
   if (chemin.endsWith('.eaveOverhang')) return [0, 1500];
   if (chemin.endsWith('sagBars.diameter')) return [12, 20];
   if (/olt\.d$/.test(chemin)) return [12, 14, 20, 22, 24];
+  if (chemin.endsWith('anchorDiameter')) return [16, 20, 27];
   if (chemin.endsWith('anchorCount')) return [2, 4, 6, 8];
   if (chemin.endsWith('.mode') && chemin.startsWith('secondary.')) return [v === 'nombre' ? 'entraxe' : 'nombre'];
   if (typeof v === 'number') return v < 20 && Number.isInteger(v) ? [v + 1, v + 2, v - 1] : [v * 1.3, v * 0.7, v * 1.1];

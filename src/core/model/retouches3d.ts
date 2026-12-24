@@ -22,17 +22,23 @@ import type { PlateKind } from '../build/types';
  * Les barres AJOUTÉES vivent dans `freeMembers`, où elles étaient déjà.
  */
 
+/** Face de la section qui ne bouge pas quand le profil change : celle du haut, du bas, ou l'axe. */
+export type Face = 'haut' | 'bas' | 'axe';
+
 /** Retouche d'une barre du générateur. */
 export interface RetoucheDeBarre {
   readonly efface?: true;
   readonly profil?: string;
   readonly nuance?: SteelGradeId;
   /**
-   * Un profil changé garde la FACE D'APPUI de la pièce : le dessous d'une panne,
-   * le dessus d'une traverse, le nu extérieur d'un poteau. `axe` demande de
-   * garder l'axe à la place.
+   * La face d'appui que garde le profil changé : le dessous d'une panne, le dessus d'une
+   * traverse, le nu extérieur d'un poteau.
+   *
+   * ⚠ Elle se choisit au changement, et y reste. Relue à chaque construction dans la place de la
+   * barre, elle changeait de côté quand le bâtiment était déplacé d'un bloc : ce qui était dehors
+   * se trouvait dedans, et le poteau quittait ses lisses.
    */
-  readonly axe?: true;
+  readonly face?: Face;
   /** Déplacements des deux abouts, dans le repère du bâtiment (mm). */
   readonly debut?: Vec3;
   readonly fin?: Vec3;

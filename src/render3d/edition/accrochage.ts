@@ -7,7 +7,7 @@ import { add, distance, dot, normalize, scale, sub, v3, type Vec3 } from '../../
 import type { Projeter } from '../calque';
 import type { Champ } from '../champ';
 import type { Touche } from '../cueillette';
-import type { Files } from '../files';
+import { croisements, type Files } from '../files';
 import { accrocher, type Accroche } from '../metre';
 
 /**
@@ -57,7 +57,7 @@ export function reperesDe(m: Pick<StructuralModel, 'members'>, files: Files): Re
     poser(b.end, 'extremite', b.id);
   }
   for (const b of m.members) poser(scale(add(b.start, b.end), 0.5), 'milieu', b.id);
-  for (const x of files.x) for (const y of files.y) poser(v3(x, y, 0), 'file', null);
+  for (const q of croisements(files)) poser(q, 'file', null);
   return out;
 }
 

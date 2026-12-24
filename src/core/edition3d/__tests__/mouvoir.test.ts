@@ -41,6 +41,18 @@ const compte = (m: StructuralModel): object => ({
   masse: Math.round(m.stats.massKg * 10) / 10,
 });
 
+describe('emmener, puis ramener', () => {
+  it.each([
+    ['glissé', translation(v3(1234.567, -321.1, 87.25)), translation(v3(-1234.567, 321.1, -87.25))],
+    ['tourné', rotation(v3(1000, 2000, 0), v3(0, 0, 1), 30), rotation(v3(1000, 2000, 0), v3(0, 0, 1), -30)],
+  ] as const)('ne laisse aucune retouche derrière soi : %s', (_, aller, retour) => {
+    const p = { ...D, ...deplacer(D, M, piecesDe(M), aller) };
+    expect(Object.keys(p.retouches3d.barres).length).toBeGreaterThan(100);
+    // ⚠ Deux arrondis au micron laissaient un écart de 0,000 001 mm, et « Retouches » en listait deux cents.
+    expect(deplacer(p, buildProject(p), piecesDe(M), retour).retouches3d).toEqual(D.retouches3d);
+  });
+});
+
 describe('tout le modèle, déplacé à la main', () => {
   const mouvements: readonly (readonly [string, Mouvement])[] = [
     ['glissé', translation(v3(1234.5, -321, 87.25))],

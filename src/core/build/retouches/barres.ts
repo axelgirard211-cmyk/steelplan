@@ -5,7 +5,7 @@ import { sectionOutline } from '../../geometry/section';
 import { add, defaultUp, dot, EX, EY, length, normalize, scale, sub, v3, type Vec3 } from '../../math/vec3';
 import { frameStations } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
-import type { RetoucheDeBarre } from '../../model/retouches3d';
+import type { Face, RetoucheDeBarre } from '../../model/retouches3d';
 
 /**
  * UNE BARRE CHANGÉE À LA MAIN : déplacée, tournée, d'un autre profil.
@@ -59,9 +59,6 @@ export function tourner(avant: Member, apres: Member, d: Vec3): Vec3 {
 /* ------------------------------------------------------------------ */
 /* Face d'appui                                                        */
 /* ------------------------------------------------------------------ */
-
-/** Face de la section qui ne bouge pas quand le profil change : celle du haut, du bas, ou l'axe. */
-export type Face = 'haut' | 'bas' | 'axe';
 
 /**
  * La face par laquelle une barre TIENT AUX AUTRES : on change une panne en
@@ -123,10 +120,10 @@ export function deportDeProfil(avant: string, apres: string, face: Face): number
 }
 
 /** Le même, dans l'espace, pour une barre `nue` du profil `avant` que la main change. */
-export function deportALaMain(p: ProjectParams, avant: string, nue: Member, r: Pick<RetoucheDeBarre, 'profil' | 'axe'>): Vec3 {
+export function deportALaMain(p: ProjectParams, avant: string, nue: Member, r: Pick<RetoucheDeBarre, 'profil' | 'face'>): Vec3 {
   const apres = r.profil;
-  if (apres === undefined || apres === avant || r.axe || !findProfile(apres)) return NUL;
-  return scale(memberFrame(nue).az, deportDeProfil(avant, apres, faceDAppui(p, nue)));
+  if (apres === undefined || apres === avant || !findProfile(apres)) return NUL;
+  return scale(memberFrame(nue).az, deportDeProfil(avant, apres, r.face ?? faceDAppui(p, nue)));
 }
 
 const NUL: Vec3 = v3(0, 0, 0);

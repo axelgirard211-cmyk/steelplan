@@ -1,3 +1,4 @@
+import type { Mouvement } from '../../core/edition3d/mouvement';
 import type { Vec3 } from '../../core/math/vec3';
 import type { Solide } from './solide';
 
@@ -8,6 +9,9 @@ export interface Pose {
   readonly z: Vec3;
   readonly o: Vec3;
 }
+
+/** La même place, emmenée par un mouvement. */
+export const mener = ({ x, y, z, o }: Pose, m: Mouvement): Pose => ({ x: m.direction(x), y: m.direction(y), z: m.direction(z), o: m.point(o) });
 
 /**
  * Une pièce à dessiner : une forme et son placement.

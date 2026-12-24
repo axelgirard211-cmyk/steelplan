@@ -1,4 +1,5 @@
 import { reperesDesPieds } from '../analysis/pieds';
+import { diametreNominal } from '../build/bolts';
 import type { Plate, StructuralModel } from '../build/types';
 import type { Member } from '../geometry/member';
 import type { ClasseTige } from '../model/connections';
@@ -23,13 +24,22 @@ export interface Pied {
   readonly porteur: Member;
 }
 
+/** Une tige, depuis le croisement des axes, et le trou de platine où elle passe (mm). */
+export interface TigeDAncrage {
+  readonly x: number;
+  readonly y: number;
+  readonly d: number;
+  readonly trou: number;
+}
+
 /** Pieds qui se scellent de la même façon : même platine, même position sur les axes. */
 export interface Scellement {
   /** Repère de la platine. */
   readonly mark: string;
   readonly pieds: readonly Pied[];
-  /** Position des tiges depuis le croisement des axes, telles qu'au premier pied du groupe (mm). */
-  readonly tiges: readonly { readonly x: number; readonly y: number }[];
+  /** Les tiges du premier pied du groupe ; il y en a au moins une. */
+  readonly tiges: readonly TigeDAncrage[];
+  /** La plus forte : c'est elle qui dépasse le plus. */
   readonly tige: { readonly d: number; readonly classe: ClasseTige; readonly longueur: number };
   /** Longueur prise dans le béton (mm). */
   readonly scellement: number;
@@ -65,16 +75,22 @@ export function piedsDuBatiment(model: StructuralModel, p: ProjectParams): Pied[
   );
 }
 
-/** Les façons différentes de sceller un pied, dans l'ordre où elles apparaissent. */
+/**
+ * Les façons différentes de sceller un pied, dans l'ordre où elles apparaissent.
+ *
+ * ⚠ Chaque tige a le diamètre qu'appelle son trou, et un pied dont la main a ôté toutes les
+ * tiges ne se scelle pas : la planche en annonçait zéro, avec un jeu infini dans la platine.
+ */
 export function scellements(model: StructuralModel, p: ProjectParams): Scellement[] {
   const cb = p.connections.columnBase;
   const groupes = new Map<string, Scellement & { pieds: Pied[] }>();
   for (const pied of piedsDuBatiment(model, p)) {
     const { platine } = pied;
+    if (platine.holes.length === 0) continue;
     const { axe, dehors, leLong } = facadeDe(platine, p);
-    const depuisLAxe = platine.holes.map(({ at }) => {
+    const depuisLAxe = platine.holes.map(({ at, d }): TigeDAncrage => {
       const q = surLeSol(platine, at.y, at.z);
-      return { x: q.x - axe.x, y: q.y - axe.y };
+      return { x: q.x - axe.x, y: q.y - axe.y, d: diametreNominal({ d, kind: 'ancrage' }), trou: d };
     });
     const deport = (platine.origin.x - axe.x) * dehors.x + (platine.origin.y - axe.y) * dehors.y;
     // Vu depuis sa façade, un pied de la file B se scelle comme celui de la file A.
@@ -87,12 +103,13 @@ export function scellements(model: StructuralModel, p: ProjectParams): Scellemen
       deja.pieds.push(pied);
       continue;
     }
-    const longueur = longueurDAncrage(cb, platine.thickness);
+    const d = Math.max(...depuisLAxe.map((t) => t.d));
+    const longueur = longueurDAncrage(cb, platine.thickness, d);
     groupes.set(cle, {
       mark: platine.mark,
       pieds: [pied],
       tiges: depuisLAxe.sort((a, b) => a.y - b.y || a.x - b.x),
-      tige: { d: cb.anchorDiameter, classe: cb.anchorClass, longueur },
+      tige: { d, classe: cb.anchorClass, longueur },
       scellement: cb.anchorEmbedment,
       depassement: longueur - cb.anchorEmbedment,
       calage: cb.groutThickness,
@@ -101,6 +118,13 @@ export function scellements(model: StructuralModel, p: ProjectParams): Scellemen
     });
   }
   return [...groupes.values()];
+}
+
+/** Les tiges d'un pied, diamètre par diamètre : ce qu'il faut de chacune, et sa longueur. */
+export function lotsDeTiges(t: Scellement): { readonly d: number; readonly nombre: number; readonly longueur: number }[] {
+  return [...new Set(t.tiges.map((q) => q.d))]
+    .sort((a, b) => a - b)
+    .map((d) => ({ d, nombre: t.tiges.filter((q) => q.d === d).length, longueur: t.tige.longueur - 2 * (t.tige.d - d) }));
 }
 
 /** L'axe de façade dont dépend un pied, et de quel côté est le dehors. */

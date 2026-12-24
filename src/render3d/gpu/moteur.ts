@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import type { Fixation } from '../geometrie/boulon';
 import { trancher, type Plan } from '../geometrie/tranche';
-import type { PieceVue } from '../pieces';
-import { SURFACE_BOULON } from '../pieces';
+import { emprise, SURFACE_BOULON, type PieceVue } from '../pieces';
 import { Affinage, decalageDe, gainDuCiel, lumieresDe } from './affinage';
 import { Contour } from './contour';
 import { Boulonnerie } from './fixations';
@@ -134,11 +133,16 @@ export class Moteur {
 
   /* ---------------- Contenu ---------------- */
 
-  /** Pose les pièces et leur boulonnerie. Leur teinte et leur état restent à donner. */
-  poser(pieces: readonly PieceVue[], fixations: readonly Fixation[]): void {
+  /**
+   * Pose les pièces et leur boulonnerie. Leur teinte et leur état restent à donner.
+   *
+   * `trame` : ce que les files occupent au sol. ⚠ Sans elle, tout effacer laissait un fond nu, et
+   * la première barre tracée tirait à elle le sol et les bulles des files.
+   */
+  poser(pieces: readonly PieceVue[], fixations: readonly Fixation[], trame: THREE.Box3): void {
     this.pieces = pieces;
     if (this.table.reserver(pieces.length)) this.u.uTable.value = this.table.texture;
-    this.boite.makeEmpty();
+    this.boite.copy(trame);
     pieces.forEach((p, k) => {
       this.table.poser(k, p.pose);
       this.table.affiner(k, p.finesse);
@@ -395,20 +399,6 @@ export class Moteur {
     // poignée, et aperçu, vue 3D et édition en ouvrent chacun un.
     this.renderer.forceContextLoss();
   }
-}
-
-/** Boîte d'une pièce dans l'espace, à partir de celle de sa forme. */
-export function emprise({ solide: s, pose: { x, y, z, o } }: Pick<PieceVue, 'solide' | 'pose'>): THREE.Box3 {
-  const milieu = new THREE.Vector3(o.x, o.y, o.z);
-  const demi = new THREE.Vector3();
-  [x, y, z].forEach((axe, c) => {
-    const [a, b] = [s.min[c] as number, s.max[c] as number];
-    milieu.addScaledVector(axe as THREE.Vector3, (a + b) / 2);
-    demi.x += (Math.abs(axe.x) * (b - a)) / 2;
-    demi.y += (Math.abs(axe.y) * (b - a)) / 2;
-    demi.z += (Math.abs(axe.z) * (b - a)) / 2;
-  });
-  return new THREE.Box3(milieu.clone().sub(demi), milieu.clone().add(demi));
 }
 
 function ouvrirCarte(): THREE.WebGLRenderer {
