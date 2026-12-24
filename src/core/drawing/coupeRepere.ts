@@ -1,3 +1,5 @@
+import { chevauche, segmentCoupeBoite, textesDeLaScene, traitsDeLaScene, type Boite, type Segment } from './encombrement';
+import { largeurTexte } from './metriques';
 import { pt, type DrawScene, type Pt } from './scene';
 
 /**
@@ -102,59 +104,93 @@ export function lettreDeCoupe(rang: number): string {
  *
  * Le symbole est celui des planches de bureau d'études : un cercle fin autour de
  * la zone détaillée, une ligne de rappel vers l'extérieur, et une bulle portant
- * la lettre, suivie du mot « Détail ». La ligne part VERS L'EXTÉRIEUR de
- * l'ouvrage (`dehors`), là où il y a de la place, plutôt que de traverser la
- * charpente qu'elle désigne.
- *
- * Renvoie l'emprise occupée par la bulle et son libellé, pour que le repérage
- * des pièces ne vienne pas écrire par-dessus.
+ * la lettre, suivie du mot « Détail ».
  */
-export function renvoiDeDetail(
-  s: DrawScene,
-  centre: Pt,
-  rayonZone: number,
-  lettre: string,
-  dehors: { x: number; y: number },
-): { x0: number; y0: number; x1: number; y1: number } {
-  const n = Math.hypot(dehors.x, dehors.y) || 1;
-  const ux = dehors.x / n;
-  const uy = dehors.y / n;
-
-  // Cercle de zone, fin et en trait mixte : il désigne, il ne dessine pas.
-  s.cercle(centre, rayonZone, 'axe');
-
-  const depart = pt(centre.x + ux * rayonZone, centre.y + uy * rayonZone);
-  const bulle = pt(centre.x + ux * (rayonZone + RAPPEL), centre.y + uy * (rayonZone + RAPPEL));
-  s.ligne(depart, pt(bulle.x - ux * RAYON_BULLE, bulle.y - uy * RAYON_BULLE), 'reperage');
-  s.cercle(bulle, RAYON_BULLE, 'reperage');
-  s.texte(bulle, lettre, {
-    hauteur: 3.4,
-    gras: true,
-    ancrage: 'centre',
-    ligneDeBase: 'milieu',
-    layer: 'reperage',
-  });
-
-  // Le mot « Détail » se pose du côté libre de la bulle.
-  const aDroite = ux >= 0;
-  const libelle = pt(bulle.x + (aDroite ? 1 : -1) * (RAYON_BULLE + 1.5), bulle.y);
-  s.texte(libelle, 'Détail', {
-    hauteur: 2.4,
-    ancrage: aDroite ? 'gauche' : 'droite',
-    ligneDeBase: 'milieu',
-    layer: 'reperage',
-  });
-
-  const largeurLibelle = 11;
-  return {
-    x0: Math.min(bulle.x - RAYON_BULLE, aDroite ? bulle.x : libelle.x - largeurLibelle),
-    y0: bulle.y - RAYON_BULLE,
-    x1: Math.max(bulle.x + RAYON_BULLE, aDroite ? libelle.x + largeurLibelle : bulle.x),
-    y1: bulle.y + RAYON_BULLE,
-  };
+export interface Renvoi {
+  readonly centre: Pt;
+  /** Rayon de la zone détaillée (mm papier). */
+  readonly rayon: number;
+  readonly lettre: string;
+  /** Vers l'EXTÉRIEUR de l'ouvrage : là où il y a de la place, plutôt qu'en travers de la charpente qu'il désigne. */
+  readonly dehors: { readonly x: number; readonly y: number };
 }
 
 /** Rayon de la bulle de renvoi (mm papier). */
 const RAYON_BULLE = 4;
 /** Longueur de la ligne de rappel, du cercle de zone au centre de la bulle (mm papier). */
 const RAPPEL = 14;
+/** Le mot « Détail » : sa hauteur, et son écart à la bulle (mm papier). */
+const MOT = { texte: 'Détail', hauteur: 2.4, ecart: 1.5 } as const;
+/** De combien la ligne de rappel tourne quand sa première place est prise (degrés). */
+const DETOURS = [0, 15, -15, 30, -30, 45, -45, 60, -60];
+/** Blanc gardé autour de la bulle et de son mot (mm papier). */
+const BLANC = 0.6;
+
+/**
+ * Trace les renvois d'une vue, et rend l'emprise de chaque bulle et de son mot,
+ * pour que ni les cotes ni le repérage des pièces ne viennent écrire par-dessus.
+ *
+ * ⚠ Tous les cercles d'abord : la bulle du joint se posait sur celui du genou.
+ */
+export function renvoisDeDetail(s: DrawScene, renvois: readonly Renvoi[]): Boite[] {
+  // Fin et en trait mixte : le cercle désigne, il ne dessine pas.
+  for (const r of renvois) s.cercle(r.centre, r.rayon, 'axe');
+  return renvois.map((r) => bulleDeDetail(s, r));
+}
+
+interface Place {
+  readonly bulle: Pt;
+  readonly rappel: Segment;
+  /** Le mot « Détail » : à droite de la bulle, ou à gauche. */
+  readonly cote: 1 | -1;
+}
+
+/** La bulle d'un renvoi, au plus près de sa direction : là où elle ne touche ni trait ni texte. */
+function bulleDeDetail(s: DrawScene, { centre, rayon, lettre, dehors }: Renvoi): Boite {
+  const cap = Math.atan2(dehors.y, dehors.x);
+  const places = DETOURS.flatMap((d): Place[] => {
+    const [ux, uy] = [Math.cos(cap + (d * Math.PI) / 180), Math.sin(cap + (d * Math.PI) / 180)];
+    const vers = (l: number): Pt => pt(centre.x + ux * l, centre.y + uy * l);
+    const rappel: Segment = [vers(rayon), vers(rayon + RAPPEL - RAYON_BULLE)];
+    // Du côté libre de la bulle d'abord.
+    const cotes = ux >= -1e-9 ? ([1, -1] as const) : ([-1, 1] as const);
+    return cotes.map((cote) => ({ bulle: vers(rayon + RAPPEL), rappel, cote }));
+  });
+  const [textes, traits] = [textesDeLaScene(s), traitsDeLaScene(s)];
+  const gene = ({ bulle, rappel, cote }: Place): number => {
+    const mot = boiteDuMot(bulle, cote, BLANC);
+    const boites = [autourDeLaBulle(bulle, BLANC), mot];
+    return (
+      boites.reduce((n, b) => n + traits.filter(([a, c]) => segmentCoupeBoite(a, c, b)).length + textes.filter((t) => chevauche(t, b, 0)).length, 0) +
+      textes.filter((t) => segmentCoupeBoite(rappel[0], rappel[1], t)).length +
+      (segmentCoupeBoite(rappel[0], rappel[1], mot) ? 1 : 0)
+    );
+  };
+  const genes = places.map(gene);
+  const { bulle, rappel, cote } = places[genes.indexOf(Math.min(...genes))] as Place;
+
+  s.ligne(rappel[0], rappel[1], 'reperage');
+  s.cercle(bulle, RAYON_BULLE, 'reperage');
+  s.texte(bulle, lettre, { hauteur: 3.4, gras: true, ancrage: 'centre', ligneDeBase: 'milieu', layer: 'reperage' });
+  s.texte(pt(bulle.x + cote * (RAYON_BULLE + MOT.ecart), bulle.y), MOT.texte, {
+    hauteur: MOT.hauteur,
+    ancrage: cote > 0 ? 'gauche' : 'droite',
+    ligneDeBase: 'milieu',
+    layer: 'reperage',
+  });
+  const [a, b] = [autourDeLaBulle(bulle, 0), boiteDuMot(bulle, cote, 1.5)];
+  return { x0: Math.min(a.x0, b.x0), y0: a.y0, x1: Math.max(a.x1, b.x1), y1: a.y1 };
+}
+
+const autourDeLaBulle = (c: Pt, blanc: number): Boite => ({
+  x0: c.x - RAYON_BULLE - blanc,
+  y0: c.y - RAYON_BULLE - blanc,
+  x1: c.x + RAYON_BULLE + blanc,
+  y1: c.y + RAYON_BULLE + blanc,
+});
+
+function boiteDuMot(bulle: Pt, cote: 1 | -1, blanc: number): Boite {
+  const pres = bulle.x + cote * (RAYON_BULLE + MOT.ecart);
+  const loin = pres + cote * largeurTexte(MOT.texte, MOT.hauteur, false);
+  return { x0: Math.min(pres, loin) - blanc, y0: bulle.y - MOT.hauteur / 2 - blanc, x1: Math.max(pres, loin) + blanc, y1: bulle.y + MOT.hauteur / 2 + blanc };
+}

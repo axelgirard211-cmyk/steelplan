@@ -4,14 +4,19 @@ import { buildBom } from '../../bom/index';
 import { buildProject } from '../../build/buildProject';
 import type { StructuralModel } from '../../build/types';
 import { runChecks } from '../../checks/index';
+import { contourJarret } from '../../geometry/jarret';
+import { distance } from '../../math/vec3';
+import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
 import { TEMPLATES } from '../../model/templates';
+import { validateProject } from '../../model/validate';
 import { buildSheets } from '../buildSheets';
 import { distanceAuSegment, emprise } from '../geometrie2d';
 import { fenetreDe } from '../layout';
 import { chevauche, segmentCoupeBoite, textesDeLaScene } from '../encombrement';
 import type { DrawEntity } from '../scene';
 import type { Sheet } from '../sheet';
+import { zoneDeDetail } from '../sheets/detail';
 
 /**
  * DÉTAILS D'ASSEMBLAGE — ce que l'atelier regarde pour préfabriquer un nœud.
@@ -141,6 +146,35 @@ describe('détails d’assemblage', () => {
         }
       }
     }
+  });
+
+  it('montre en entier les jarrets du nœud', () => {
+    /*
+     * ⚠ Le voisinage du faîtage ne comptait pas les jarrets : au poteau haut d'un toit à une
+     * pente, la pointe du jarret restait hors du dessin, et sa cote sortait de la feuille.
+     */
+    const jarret = { enabled: true, length: 1800, depth: 600 };
+    const { frame, grid } = DEFAULT_PROJECT;
+    const projets: [string, ProjectParams][] = [
+      ...CAS.map((c): [string, ProjectParams] => [c.id, c.p]),
+      ['toit à une pente', { ...DEFAULT_PROJECT, grid: { ...grid, roofType: 'monopente' } }],
+      ['long jarret de faîtage', { ...DEFAULT_PROJECT, frame: { ...frame, ridgeHaunch: jarret } }],
+    ];
+    let vus = 0;
+    for (const [id, p] of projets) {
+      expect(validateProject(p).filter((i) => i.level === 'erreur'), id).toEqual([]);
+      const M = buildProject(p);
+      for (const kind of ['genou', 'faitage'] as const) {
+        const zone = zoneDeDetail(M, p, kind);
+        if (!zone) continue;
+        for (const j of M.haunches.filter((h) => distance(h.root, zone.point) < 1000)) {
+          vus += 1;
+          const { haut, bas, pointe } = contourJarret(j);
+          for (const q of [haut, bas, pointe]) expect(distance(q, zone.point), `${id}, ${kind}, ${j.mark}`).toBeLessThan(zone.rayon);
+        }
+      }
+    }
+    expect(vus).toBeGreaterThan(10);
   });
 
   it('nomme et compte le jarret du genou', () => {

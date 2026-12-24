@@ -7,7 +7,6 @@ import { buildingLength, frameStations, ridgeHeight } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import type { FaceOuverture } from '../../model/ouvertures';
 import { cadrerSurFeuille, type Marges } from '../cadrage';
-import { renvoiDeDetail } from '../coupeRepere';
 import { dessinerCadre } from '../layout';
 import { dessinerOuvertures } from '../ouvertures';
 import { etiqueterPieces } from '../reperage';
@@ -24,7 +23,7 @@ import {
   type Transform2D,
   type ViewDir,
 } from '../view';
-import type { EnsembleOptions, RenvoiDetail } from './ensemble';
+import { tracerRenvois, type EnsembleOptions, type RenvoiDetail } from './ensemble';
 import { HAUTEUR_TRAME, LARGEUR_NIVEAUX, niveauxACote, solSous, trameSousLaVue, type Repere } from './habillage';
 import { tracerJarrets } from './reperageVues';
 
@@ -139,11 +138,7 @@ export function sheetFacade(
 
   // Renvois de détail avant les cotes et le repérage : les unes passent dessous,
   // les étiquettes les contournent.
-  const centreVue = P(L / 2, g.span / 2, g.eaveHeight / 2);
-  const bulles = renvois.map((r) => {
-    const c = appliquer(t, project(r.point, v));
-    return renvoiDeDetail(s, c, r.rayon * t.facteur, r.lettre, { x: c.x - centreVue.x, y: c.y - centreVue.y });
-  });
+  const bulles = tracerRenvois(s, t, v, renvois, P(L / 2, g.span / 2, g.eaveHeight / 2));
 
   /*
    * La trame dans le sens de la façade, les niveaux à côté. Sur un long pan c'est

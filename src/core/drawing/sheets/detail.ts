@@ -6,6 +6,7 @@ import type { Pt2 } from '../../geometry/section';
 import { designationSoudure } from '../../geometry/weld';
 import { roundMm } from '../../math/tolerance';
 import { add, cross, dot, normalize, scale, sub, type Vec3 } from '../../math/vec3';
+import type { HaunchParams } from '../../model/frame';
 import { buildingLength, type RoofType } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { chaineDeCotes, coteLineaire } from '../dimension';
@@ -219,8 +220,7 @@ const LARGEUR_COLONNE = 140;
 /** La tôle qui fait l'objet du détail : platine d'about, de faîtage, de pied, gousset. */
 function platinePrincipale(kind: DetailKind, toles: readonly Plate[], noeud: Vec3, toit: RoofType): Plate | undefined {
   const sorte: Plate['kind'] = kind === 'pied' ? 'platine-pied' : kind === 'palee' ? 'gousset-cv' : 'platine-about';
-  // Au sommet d'un toit à une pente, la traverse s'attache au poteau haut comme au genou.
-  const about = kind === 'raccord' ? '-PLR' : kind === 'faitage' && toit !== 'monopente' ? '-PLF' : '-PLA';
+  const about = kind === 'raccord' ? '-PLR' : auPoteau(kind, toit) ? '-PLA' : '-PLF';
   return toles
     .filter((pl) => pl.kind === sorte && (sorte !== 'platine-about' || pl.id.endsWith(about)))
     .sort((a, b) => distance(a.origin, noeud) - distance(b.origin, noeud))[0];
@@ -427,11 +427,14 @@ function rayonDeVoisinage(p: ProjectParams, kind: DetailKind): number {
   const hPoteau = getProfile(p.frame.columnProfile).h;
   const hTraverse = p.frame.enabled ? getProfile(p.frame.rafterProfile).h : hPoteau;
   if (kind === 'pied') return Math.max(500, 3 * hPoteau);
-  if (kind === 'genou') {
-    const jarret = p.frame.haunch.enabled ? p.frame.haunch.length : 0;
-    return Math.max(900, jarret + 2 * hTraverse);
-  }
-  return Math.max(700, 4 * hTraverse);
+  const avec = (j: HaunchParams): number => (j.enabled ? j.length : 0) + 2 * hTraverse;
+  if (auPoteau(kind, p.grid.roofType)) return Math.max(900, avec(p.frame.haunch));
+  return Math.max(700, 4 * hTraverse, kind === 'faitage' ? avec(p.frame.ridgeHaunch) : 0);
+}
+
+/** La traverse s'attache-t-elle ici à un poteau ? Au genou, et au sommet d'un toit à une pente : le poteau haut. */
+function auPoteau(kind: DetailKind, toit: RoofType): boolean {
+  return kind === 'genou' || (kind === 'faitage' && toit === 'monopente');
 }
 
 function distance(a: Vec3, b: Vec3): number {

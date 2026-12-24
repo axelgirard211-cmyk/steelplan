@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { buildProject } from '../../build/buildProject';
 import { contourJarret } from '../../geometry/jarret';
 import { memberFrame } from '../../geometry/member';
+import { DEFAULT_PROJECT } from '../../model/defaults';
+import type { ProjectParams } from '../../model/project';
 import { TEMPLATES } from '../../model/templates';
 import { dansLaBarre } from '../barre/vue';
 import { seCroisent } from '../encombrement';
@@ -167,13 +169,14 @@ describe('vues de bout', () => {
    * ⚠ Le bas de planche avait une hauteur fixe : une platine d'un mètre sortait au 1:50,
    * deux centimètres de papier pour quatorze boulons, sous cinq centimètres de blanc.
    */
-  const PLANCHES = TEMPLATES.flatMap((t) => {
-    const p = t.build();
-    return elementsAFabriquer(buildProject(p)).map((e) => {
+  const sousPoteaux = (columnProfile: string): ProjectParams => ({ ...DEFAULT_PROJECT, frame: { ...DEFAULT_PROJECT.frame, columnProfile } });
+  const PROJETS: [string, ProjectParams][] = [...TEMPLATES.map((t): [string, ProjectParams] => [t.id, t.build()]), ...['HEA 300', 'HEB 300', 'HEA 340'].map((x): [string, ProjectParams] => [x, sousPoteaux(x)])];
+  const PLANCHES = PROJETS.flatMap(([id, p]) =>
+    elementsAFabriquer(buildProject(p)).map((e) => {
       const { scene } = sheetFabrication(e, { page: 1, total: 1, meta: p.meta, finition: p.finition });
-      return { nom: `${t.id} ${e.repere}`, entites: scene.entities };
-    });
-  });
+      return { nom: `${id} ${e.repere}`, entites: scene.entities };
+    }),
+  );
   const echelles = (nom: string): string[] =>
     (PLANCHES.find((x) => x.nom === nom)?.entites ?? []).flatMap((e) => (e.kind === 'texte' ? [/^(?:VUE|COUPE) [A-Z](?:-[A-Z])? — .* — (1:\d+)$/.exec(e.texte)?.[1] ?? []].flat() : []));
 
@@ -187,6 +190,21 @@ describe('vues de bout', () => {
     // Quatre cases de front : la platine de pied, plus large, prend sur ses voisines au lieu de tomber au 1:50.
     expect(echelles('batiment-industriel PO1C')).toEqual(['1:20', '1:20', '1:20', '1:20']);
     expect(echelles('vierge PO1C')).toEqual(['1:20', '1:20', '1:10', '1:10']);
+  });
+
+  /*
+   * ⚠ Entre les larges semelles d'un HEA, le gousset de palée ne se voit plus d'en haut : une
+   * coupe de plus. Leurs cinq titres ne tenaient pas de front, et réduire les dessins n'y
+   * changeait rien : tout tombait au 1:100, platine de pied comprise.
+   */
+  it('ne se dessinent jamais sous le 1:20 : cinq vues prennent toute la largeur de la feuille', () => {
+    for (const { nom } of PLANCHES) for (const x of echelles(nom)) expect(Number(x.slice(2)), `${nom} : ${x}`).toBeLessThanOrEqual(20);
+    expect(echelles('HEA 300 PO1C')).toHaveLength(5);
+  });
+
+  it('laissent sa place à la vue 3D de l’élément', () => {
+    const vues3D = (nom: string): DrawEntity[] => (PLANCHES.find((x) => x.nom === nom)?.entites ?? []).filter((e) => e.kind === 'texte' && e.texte.startsWith('VUE 3D'));
+    for (const nom of ['vierge PO1C', 'HEA 300 PO1C', 'HEB 300 PO1C', 'HEA 340 PO1C']) expect(vues3D(nom), nom).toHaveLength(1);
   });
 
   it('gardent leur titre dans leur case, même quand une coupe vaut pour plusieurs repères', () => {
