@@ -7,7 +7,7 @@ import { teteBoulonnable } from './connections/potelets';
 import { avecPaleesPosees, passagesBarres } from './palees';
 import { placeDuRaccord } from './raccord';
 import { gablePostStations } from './secondaire/facades';
-import { ouverturesRefusees } from './secondaire/ouvertures';
+import { ouverturesRefusees } from './secondaire/refusDesOuvertures';
 
 /**
  * CONTRÔLE DU MODÈLE — ce que la saisie a de faux, et ce que le bâtiment n'a pas pu

@@ -5,11 +5,8 @@ import { sectionOutline } from '../../geometry/section';
 import { add, scale, v3, type Vec3 } from '../../math/vec3';
 import { plateFrame } from '../connections/geom';
 import { railLevels } from '../secondaire/niveaux';
-import {
-  ouverturesRefusees,
-  ouverturesValides,
-  soustraire,
-} from '../secondaire/ouvertures';
+import { ouverturesValides, soustraire } from '../secondaire/ouvertures';
+import { ouverturesRefusees } from '../secondaire/refusDesOuvertures';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { roofZ } from '../../model/grid';
 import type { Ouverture } from '../../model/ouvertures';

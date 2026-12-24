@@ -1,5 +1,5 @@
 import { passagesBarres } from '../../core/build/palees';
-import { ouverturesRefusees } from '../../core/build/secondaire/ouvertures';
+import { ouverturesRefusees } from '../../core/build/secondaire/refusDesOuvertures';
 import {
   FACES_OUVERTURE,
   LIBELLE_FACE,

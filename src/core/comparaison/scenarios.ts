@@ -1,5 +1,5 @@
 import { decimal } from '../math/nombre';
-import { ouverturesRefusees } from '../build/secondaire/ouvertures';
+import { ouverturesRefusees } from '../build/secondaire/refusDesOuvertures';
 import { getProfile } from '../catalog/index';
 import { dimensionner, type OptionsDimensionnement } from '../checks/dimensionner';
 import { accorderPignon } from '../model/frame';
