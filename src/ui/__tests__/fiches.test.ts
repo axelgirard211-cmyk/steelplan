@@ -9,6 +9,7 @@ import { getTemplate } from '../../core/model/templates';
 import { useAffichage } from '../../state/affichage';
 import { useProjectStore } from '../../state/store';
 import { AssemblagesFiche } from '../panels/AssemblagesFiche';
+import { OuverturesFiche } from '../panels/OuverturesFiche';
 import { PortiqueFiche } from '../panels/PortiqueFiche';
 import { SecondaireFiche } from '../panels/SecondaireFiche';
 import { SiteFiche } from '../panels/SiteFiche';
@@ -229,6 +230,15 @@ describe('ce qui ne se règle pas sur ce bâtiment ne se montre pas', () => {
     const pignon = (p: ProjectParams): string[] => [...lignes(PortiqueFiche, p).keys()].filter((l) => /pignon/i.test(l));
     expect(pignon(distinct)).toEqual(['Portique de pignon distinct', 'Portique de pignon distinct — poteaux de pignon', 'Portique de pignon distinct — traverses de pignon']);
     expect(pignon({ ...distinct, grid: { ...distinct.grid, nBays: 1 } })).toEqual([]);
+  });
+
+  it('sans ouverture posée : ni profil ni nuance de chevêtre', () => {
+    const items = [{ id: 'P1', face: 'long-pan-gauche', type: 'porte', position: 1500, largeur: 1200, hauteur: 2100, allege: 0 } as const];
+    const reglages = (o: Partial<ProjectParams['ouvertures']>): string[] => [...lignes(OuverturesFiche, { ...DEFAULT_PROJECT, ouvertures: { ...DEFAULT_PROJECT.ouvertures, ...o } }).keys()];
+    expect(reglages({ enabled: true, items })).toEqual(['Poser les ouvertures', 'Profil du chevêtre', 'Nuance']);
+    expect(reglages({ enabled: false, items })).toEqual(['Poser les ouvertures']);
+    // Rien à poser : même l'interrupteur n'y ferait rien.
+    expect(reglages({ enabled: true, items: [] })).toEqual([]);
   });
 
   it('la marge de tôle ne sert qu’aux goussets d’une ferme', () => {

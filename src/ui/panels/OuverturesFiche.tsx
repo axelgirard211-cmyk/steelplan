@@ -12,6 +12,7 @@ import {
 import { useProjectStore } from '../../state/store';
 import { Bascule, ChampNombre, ChampNuance, ChampProfil } from '../champs';
 import { num } from '../format';
+import { useMontre } from '../useMontre';
 
 /** Ce qui se change sur une ouverture, nommé dans l'annulation et aux lecteurs d'écran. */
 const NOMS = {
@@ -40,6 +41,7 @@ const NOMS = {
 export function OuverturesFiche(): JSX.Element {
   const project = useProjectStore((s) => s.project);
   const edit = useProjectStore((s) => s.edit);
+  const montre = useMontre();
   const o = project.ouvertures;
   const refus = new Map(
     ouverturesRefusees(project).map((r) => [r.ouverture.id, r.raison] as const),
@@ -72,29 +74,35 @@ export function OuverturesFiche(): JSX.Element {
     <div className="fiche">
       <h3>Ouvertures — portails, portes et châssis</h3>
 
-      <dl className="paires">
-        <dt>Poser les ouvertures</dt>
-        <dd>
-          <Bascule
-            valeur={o.enabled}
-            onChange={(v) => edit('Ouvertures', (d) => void (d.ouvertures.enabled = v))}
-          />
-        </dd>
-        <dt>Profil du chevêtre</dt>
-        <dd>
-          <ChampProfil
-            valeur={o.profile}
-            onChange={(v) => edit('Profil de chevêtre', (d) => void (d.ouvertures.profile = v))}
-          />
-        </dd>
-        <dt>Nuance</dt>
-        <dd>
-          <ChampNuance
-            valeur={o.grade}
-            onChange={(v) => edit('Nuance de chevêtre', (d) => void (d.ouvertures.grade = v))}
-          />
-        </dd>
-      </dl>
+      {montre('ouvertures.enabled') && (
+        <dl className="paires">
+          <dt>Poser les ouvertures</dt>
+          <dd>
+            <Bascule
+              valeur={o.enabled}
+              onChange={(v) => edit('Ouvertures', (d) => void (d.ouvertures.enabled = v))}
+            />
+          </dd>
+          {montre('ouvertures.profile') && (
+            <>
+              <dt>Profil du chevêtre</dt>
+              <dd>
+                <ChampProfil
+                  valeur={o.profile}
+                  onChange={(v) => edit('Profil de chevêtre', (d) => void (d.ouvertures.profile = v))}
+                />
+              </dd>
+              <dt>Nuance</dt>
+              <dd>
+                <ChampNuance
+                  valeur={o.grade}
+                  onChange={(v) => edit('Nuance de chevêtre', (d) => void (d.ouvertures.grade = v))}
+                />
+              </dd>
+            </>
+          )}
+        </dl>
+      )}
 
       {o.items.length > 0 && (
         <div className="tableau-enveloppe">
