@@ -219,6 +219,8 @@ export function dessinerVuesAssemblage(
       points,
       yBas - sousLaVue(face),
       -1,
+      undefined,
+      { de: zone.min.x + 1, a: zone.max.x - 3 },
     );
     if (face === 'o') {
       /*

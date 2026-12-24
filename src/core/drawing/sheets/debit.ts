@@ -139,7 +139,9 @@ export function sheetDebit(m: Member, opts: DebitOptions): Sheet {
     ];
     const points = abscisses.map((x): CoteCumulee => ({ s: x, vise: pt(v.P(x, 0).x, yAxe + tMin * k) }));
     const zero = pointe(v, 'start', -1);
-    const bas = cotesCumulees(s, { s: l.s0, x: zero.x, depuis: zero.y }, points, yCotes, -1);
+    // Jusqu'à la section percée, dessinée à droite des vues.
+    const place = { de: fenetre.min.x + 1, a: Math.min(fenetre.max.x - 3, xOrigine + ax.longueur + 20) };
+    const bas = cotesCumulees(s, { s: l.s0, x: zero.x, depuis: zero.y }, points, yCotes, -1, undefined, place);
     if (trous.length > 0) {
       const sPremier = Math.min(...trous.map((h) => h.s));
       const groupe = trous.filter((h) => Math.abs(h.s - sPremier) < 1);

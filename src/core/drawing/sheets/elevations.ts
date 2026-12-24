@@ -9,7 +9,7 @@ import { bulleDeFile, etiqueterPieces } from '../reperage';
 import { ECHELLES } from '../scale';
 import { DrawScene, pt, unionBbox, type Bbox, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
-import { embrasser, emprise, silhouette, tracer } from '../silhouette';
+import { coinsDeSection, embrasser, emprise, silhouette, tracer } from '../silhouette';
 import {
   appliquer,
   cadrer,
@@ -22,7 +22,8 @@ import {
   type ViewDir,
 } from '../view';
 import type { EnsembleOptions } from './ensemble';
-import { contoursDesJarrets, tracerJarrets } from './reperageVues';
+import { axesDansLaVue } from './habillage';
+import { contoursDesJarrets, tracerJarrets, tracerSection, vuesEnBout, type EnBout } from './reperageVues';
 
 /**
  * PLANCHE D'ÉLÉVATIONS — toutes les faces du bâtiment sur UNE feuille.
@@ -51,6 +52,8 @@ interface Vue {
   /** Façade correspondante : c'est par elle qu'on retrouve ses ouvertures. */
   readonly face: FaceOuverture;
   readonly membres: readonly Member[];
+  /** Celles qu'elle voit en bout, et n'a que leur section à montrer. */
+  readonly enBout: readonly EnBout[];
   /** Les jarrets du portique qu'on voit de face, sur un pignon. */
   readonly jarrets: readonly (readonly Pt[])[];
   /** Positions des bulles de file, en coordonnées du modèle projetées. */
@@ -66,13 +69,13 @@ export function sheetElevations(
   const vues = vuesDe(model, p);
 
   // ⚠ L'échelle se choisit AVANT le cadre : le cartouche annonçait « 1:0 ».
-  const { echelle, cases } = mettreEnPage(fenetreDe(format), vues);
+  const { echelle, cases } = mettreEnPage(fenetreDe(format), vues, p);
   const s = new DrawScene();
   dessinerCadre(s, format, { meta: opts.meta, titre: 'Plan d’élévation', echelle, page: opts.page, total: opts.total });
 
   for (const [i, vue] of vues.entries()) {
     const cellule = cases[i] as Bbox;
-    const t = cadrer(empriseAvecMarge(vue), cellule, echelle);
+    const t = cadrer(empriseAvecMarge(vue, p), cellule, echelle);
     tracerJarrets(s, t, vue.jarrets, false);
     tracerVue(s, t, vue, cellule, echelle, p, fenetreDe(format));
   }
@@ -96,8 +99,8 @@ export function sheetElevations(
  * le modèle et non sur le papier, elle suit l'échelle : sur un petit bâtiment
  * dessiné plus grand, la marge de papier reste la même.
  */
-function empriseAvecMarge(vue: Vue): Bbox {
-  const e = embrasser(emprise(vue.membres, vue.v), vue.jarrets.flat());
+function empriseAvecMarge(vue: Vue, p: ProjectParams): Bbox {
+  const e = embrasser(emprise(vue.membres, vue.v), [...vue.enBout.flatMap(({ m, ou }) => coinsDeSection(m, vue.v, ou)), ...vue.jarrets.flat(), ...axesDansLaVue(p.grid, vue.v)]);
   return {
     min: pt(e.min.x - 1200, e.min.y - 2600),
     max: pt(e.max.x + 1200, e.max.y + 900),
@@ -120,10 +123,10 @@ function empriseAvecMarge(vue: Vue): Bbox {
  * grossière et l'on garde la première qui rentre. C'est le même piège que celui
  * des marges de cotation exprimées en millimètres papier, et la même issue.
  */
-function mettreEnPage(f: Bbox, vues: readonly Vue[]): { echelle: number; cases: Bbox[] } {
+function mettreEnPage(f: Bbox, vues: readonly Vue[], p: ProjectParams): { echelle: number; cases: Bbox[] } {
   const L = f.max.x - f.min.x;
   const H = f.max.y - f.min.y;
-  const emprises = vues.map(empriseAvecMarge);
+  const emprises = vues.map((vue) => empriseAvecMarge(vue, p));
 
   /*
    * Rangées : les deux pignons CÔTE À CÔTE en haut, un long pan par rangée en
@@ -131,7 +134,8 @@ function mettreEnPage(f: Bbox, vues: readonly Vue[]): { echelle: number; cases: 
    * 20 m y tient bien — c'est la disposition qu'adoptent les planches du métier,
    * et pour cette raison-là.
    */
-  const rangees: number[][] = vues.length >= 4 ? [[0, 1], [2], [3]] : vues.map((_, i) => [i]);
+  const rangs = (pignon: boolean): number[] => vues.flatMap((x, i) => (x.face.startsWith('pignon') === pignon ? [i] : []));
+  const rangees: number[][] = [rangs(true), ...rangs(false).map((i) => [i])].filter((r) => r.length > 0);
 
   const largeurDe = (i: number, e: number): number =>
     (emprises[i] as Bbox).max.x - (emprises[i] as Bbox).min.x === 0
@@ -203,6 +207,7 @@ function tracerVue(
     const fort = m.role === 'poteau' || m.role === 'potelet';
     tracer(s, t, silhouette(m, vue.v), fort ? 'contour' : 'contour-fin');
   }
+  for (const { m, ou } of vue.enBout) tracerSection(s, t, m, vue.v, ou, 'contour-fin');
 
   // Les ouvertures par-dessus l'ossature : leur rectangle doit rester lisible.
   dessinerOuvertures(s, t, vue.v, p, vue.face);
@@ -258,6 +263,9 @@ function pointDeFile(v: ViewDir, x: number): Pt & { z: number } {
  * garder superposerait les deux faces opposées ; ne garder que le plan de la
  * façade ferait disparaître la toiture, qui fait pourtant partie de ce qu'on
  * voit depuis l'extérieur.
+ *
+ * ⚠ Une face dont la main a tout effacé, ou tout emporté, ne se dessine pas : faute
+ * de pièce, ses bulles et son titre partaient à l'infini, et l'écran s'y figeait.
  */
 function vuesDe(model: StructuralModel, p: ProjectParams): Vue[] {
   const g = p.grid;
@@ -271,7 +279,7 @@ function vuesDe(model: StructuralModel, p: ProjectParams): Vue[] {
   ];
   const filesLongitudinales = stations.map((x, i) => ({ x, libelle: `${i + 1}` }));
 
-  return [
+  const vues: Omit<Vue, 'enBout'>[] = [
     {
       titre: `Élévation file 1`,
       v: VUE_PIGNON_OUEST,
@@ -305,6 +313,7 @@ function vuesDe(model: StructuralModel, p: ProjectParams): Vue[] {
       files: filesLongitudinales,
     },
   ];
+  return vues.filter((x) => x.membres.length > 0).map((x) => ({ ...x, enBout: vuesEnBout(x.membres, x.v) }));
 }
 
 /** Emprise totale des vues, exposée pour les contrôles de mise en page. */

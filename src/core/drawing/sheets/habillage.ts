@@ -1,6 +1,8 @@
+import { buildingLength, type GridParams } from '../../model/grid';
 import { chaineDeCotes, coteLineaire, coteNiveau } from '../dimension';
 import { bulleDeFile } from '../reperage';
-import { pt, type Bbox, type DrawScene } from '../scene';
+import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
+import { project, type ViewDir } from '../view';
 
 /**
  * HABILLAGE D'UNE ÉLÉVATION — ce qui situe un dessin sans jamais passer dessus :
@@ -16,6 +18,17 @@ export const HAUTEUR_TRAME = SOUS.bulles + RAYON_BULLE + 1;
 export const LARGEUR_NIVEAUX = 25;
 /** D'un niveau écrit à celui du dessus (mm papier). */
 const ENTRE_NIVEAUX = 5;
+
+/**
+ * Les axes du bâtiment dans une vue : ses files, du sol à l'égout. Ils comptent dans ce
+ * que la feuille doit contenir.
+ *
+ * ⚠ Ils se tracent même quand la main a effacé ou emporté les pièces qui les tenaient :
+ * un bâtiment déplacé d'un bloc envoyait ses bulles et ses cotes à trente mètres du cadre.
+ */
+export function axesDansLaVue(g: GridParams, v: ViewDir, haut = g.eaveHeight): Pt[] {
+  return [0, buildingLength(g)].flatMap((x) => [0, g.span].flatMap((y) => [0, haut].map((z) => project({ x, y, z }, v))));
+}
 
 export interface Repere {
   /** Abscisse sur la feuille. */

@@ -48,7 +48,7 @@ export function sheetsTolesAPlat(model: StructuralModel, opts: FabricationOption
   const cases = [...parRepere.values()]
     .sort((a, b) => a.pl.mark.localeCompare(b.pl.mark, 'fr', { numeric: true }))
     .map(({ pl, nombre }): Case => {
-      const vue = vueDeTole(pl, nombre, PLACE.largeur, PLACE.hauteur);
+      const vue = vueDeTole(pl, nombre, PLACE);
       return { pl, nombre, vue, largeur: vue.place.max.x - vue.place.min.x, hauteur: vue.place.max.y - vue.place.min.y };
     });
 
@@ -69,7 +69,7 @@ export function sheetsTolesAPlat(model: StructuralModel, opts: FabricationOption
       let x = fenetre.min.x + (libre - ecart * (rangee.length - 1)) / 2;
       // Les légendes d'une rangée sur la même ligne.
       for (const c of rangee) {
-        tracerTole(s, c.pl, c.nombre, c.vue.echelle, pt(x - c.vue.place.min.x, y - hauteur - c.vue.place.min.y));
+        tracerTole(s, c.pl, c.nombre, c.vue.echelle, pt(x - c.vue.place.min.x, y - hauteur - c.vue.place.min.y), PLACE);
         x += c.largeur + ecart;
       }
       y -= hauteur + ECART + jeu;

@@ -1,5 +1,6 @@
 import { decimal } from '../../math/nombre';
 import { getProfile } from '../../catalog/index';
+import { abreger, employes, PORTEUSES } from '../../build/employes';
 import { gabaritLibre, type GabaritLibre } from '../../build/gabarit';
 import type { StructuralModel } from '../../build/types';
 import { memberFrame, sectionPointAt, type Member } from '../../geometry/member';
@@ -18,7 +19,7 @@ import { etiqueterPieces } from '../reperage';
 import type { Sheet } from '../sheet';
 import { coinsDeSection, embrasser, emprise, silhouette, tracer } from '../silhouette';
 import { appliquer, project, VUE_TRANSVERSALE, type Transform2D, type ViewDir } from '../view';
-import { HAUTEUR_TRAME, LARGEUR_NIVEAUX, niveauxACote, solSous, trameSousLaVue } from './habillage';
+import { axesDansLaVue, HAUTEUR_TRAME, LARGEUR_NIVEAUX, niveauxACote, solSous, trameSousLaVue } from './habillage';
 import { contoursDesJarrets, tracerJarrets } from './reperageVues';
 
 /**
@@ -68,16 +69,18 @@ export function sheetCoupe(
 
   const dansLePlan = model.members.filter((m) => estDansLePlan(m, x0));
   // Barres traversant le plan : elles se voient en section, là où il les tranche.
-  const traversantes = model.members
-    .filter((m) => (m.start.x - x0) * (m.end.x - x0) < -1 || (Math.abs(m.start.x - x0) < 1) !== (Math.abs(m.end.x - x0) < 1))
-    .map((m) => ({ m, ou: percee(m, x0) }));
+  const traversantes = model.members.filter((m) => traverse(m, x0)).map((m) => ({ m, ou: percee(m, x0) }));
   const jarrets = contoursDesJarrets(model, x0, v);
 
   /*
    * Le cercle d'un renvoi se mesure sur le bâtiment, sa bulle sur le papier : le
    * premier compte dans l'emprise, la seconde dans les marges.
    */
-  const bati = embrasser(emprise(dansLePlan, v), [...traversantes.flatMap(({ m, ou }) => coinsDeSection(m, v, ou)), ...jarrets.flat()]);
+  const bati = embrasser(emprise(dansLePlan, v), [
+    ...traversantes.flatMap(({ m, ou }) => coinsDeSection(m, v, ou)),
+    ...jarrets.flat(),
+    ...axesDansLaVue(g, v, ridgeHeight(g)),
+  ]);
   const cercles = renvois.map((r) => ({ c: project(r.point, v), r: r.rayon }));
   const objet = cercles.reduce((e, { c, r }) => unionBbox(e, { min: pt(c.x - r, c.y - r), max: pt(c.x + r, c.y + r) }), bati);
   const { format, echelle, t, fenetre } = cadrerSurFeuille(objet, renvois.length > 0 ? MARGES_AVEC_RENVOIS : MARGES, opts.format);
@@ -107,11 +110,7 @@ export function sheetCoupe(
     coterPassage(s, t, g, gabaritLibre(model, x0), cercles.map(({ c, r }) => ({ c: appliquer(t, c), r: r * t.facteur })));
   }
 
-  // Rappel des profils employés.
-  const profils = p.frame.enabled
-    ? [`Poteaux ${p.frame.columnProfile}`, `Traverses ${p.frame.rafterProfile}`]
-    : [`Poteaux ${p.frame.columnProfile}`, `Membrures ${p.truss.topChordProfile} / ${p.truss.bottomChordProfile}`, `Treillis ${p.truss.diagonalProfile}`];
-  for (const [i, l] of profils.entries()) s.texte(pt(fenetre.min.x, fenetre.max.y - 5 - 4 * i), l, { hauteur: 2.5 });
+  for (const [i, l] of rappelDesProfils(dansLePlan).entries()) s.texte(pt(fenetre.min.x, fenetre.max.y - 5 - 4 * i), l, { hauteur: 2.5 });
 
   /*
    * ⚠ Repérage AVEC LE PROFIL, et pas seulement une bulle portant le repère.
@@ -126,6 +125,24 @@ export function sheetCoupe(
   etiqueterPieces(s, t, v, [...dansLePlan, ...traversantes.map(({ m, ou }) => tranche(m, ou))], { fenetre, occupe: [...bulles, cotes, trame], cachent: dansLePlan });
   return { id: `coupe-${lettre}`, kind: 'coupe', titre, format, echelle, scene: s };
 }
+
+/** Rappel des profils de CE portique : celui du pignon, ou celui que la main a changé, n'a pas ceux des autres. */
+function rappelDesProfils(membres: readonly Member[]): string[] {
+  return PORTEUSES.flatMap(([nom, groupes]) => {
+    const l = [...new Set(groupes.flatMap((roles) => employes(membres, roles)))];
+    return l.length > 0 ? [`${nom} ${abreger(l).join(' / ')}`] : [];
+  });
+}
+
+/** Reste-t-il une pièce à couper à cette file ? La main peut avoir effacé son portique, ou emporté le bâtiment ailleurs. */
+export function coupeQuelqueChose(model: StructuralModel, p: ProjectParams, station: number): boolean {
+  const x0 = frameStations(p.grid)[station] ?? 0;
+  return model.members.some((m) => estDansLePlan(m, x0) || traverse(m, x0));
+}
+
+/** La barre passe-t-elle d'un côté à l'autre du plan de coupe, ou s'y arrête-t-elle ? */
+const traverse = (m: Member, x0: number): boolean =>
+  (m.start.x - x0) * (m.end.x - x0) < -1 || (Math.abs(m.start.x - x0) < 1) !== (Math.abs(m.end.x - x0) < 1);
 
 /** Demi-gousset que deux cornières jumelées peuvent enserrer (mm). */
 const DEMI_GOUSSET = 15;

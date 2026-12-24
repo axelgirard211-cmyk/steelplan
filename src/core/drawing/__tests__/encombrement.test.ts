@@ -71,5 +71,7 @@ describe('étaler une file de nombres', () => {
 
   it('ne descend pas sous la borne donnée', () => {
     expect(etaler([1, 2, 30], 3, 2.6)).toEqual([2.6, 5.6, 30]);
+    // Et ne monte pas au-delà du plafond : la file recule, dans l'ordre.
+    expect(etaler([1, 28, 29, 30], 3, 0, 30)).toEqual([1, 24, 27, 30]);
   });
 });

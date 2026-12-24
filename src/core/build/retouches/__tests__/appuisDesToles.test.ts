@@ -95,6 +95,13 @@ describe('pannes et lisses qui portent les tôles', () => {
     expect(rangs(commande(changer(D, M, rang('LI-02-'), { profil: 'UPE 100' })))).toBe(4);
   });
 
+  it('menée au-delà du bardage — sous le sol, passé l’angle, au-dessus de l’égout —, une lisse ne le porte pas', () => {
+    const appuis = (d: ReturnType<typeof v3>): number[] =>
+      commande(deplacer(D, M, rang('LI-02-'), translation(d))).pans.find((x) => x.id === 'long-pan-gauche')?.appuis.map((x) => Math.round(x.v)) ?? [];
+    expect(appuis(v3(0, 0, 0))).toEqual([100, 1440, 2780, 4120]);
+    for (const d of [v3(0, 0, -4000), v3(0, 0, 9000), v3(45_000, 0, 0), v3(-45_000, 0, 0)]) expect(appuis(d), JSON.stringify(d)).toEqual([100, 1440, 4120]);
+  });
+
   it('plus aucune panne : le bac porte sur toute sa longueur', () => {
     const e = commande(effacer(D, M, M.members.filter((m) => m.role === 'panne').map((m) => m.id)));
     expect(portee(e, 'couverture')).toBeGreaterThan(9000);

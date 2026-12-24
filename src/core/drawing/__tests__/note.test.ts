@@ -40,6 +40,15 @@ describe('note de pré-dimensionnement', () => {
     expect(planches.flatMap(textes).some((t) => t.includes('sans aucun taux'))).toBe(false);
   });
 
+  it('dit d’une charpente effacée qu’elle ne vérifie rien, au lieu d’un taux de zéro', () => {
+    const r = effacerTout(P, model, [...model.members, ...model.plates].map((x) => x.id));
+    const p = { ...P, freeMembers: r.freeMembers, retouches3d: r.retouches3d };
+    const l = sheetsNote(runChecks(p, buildProject(p)), { page: 1, total: 99, meta: P.meta }).flatMap(textes).join(' ');
+    expect(l).toContain('Aucun repère n’a de taux de travail');
+    expect(l).not.toContain('Taux de travail maximal');
+    expect(planches.flatMap(textes).join(' ')).toContain('Taux de travail maximal');
+  });
+
   it('imprime CHAQUE assemblage, toutes ses vérifications et ce qui n’est pas couvert', () => {
     /*
      * ⚠ La planche s'arrêtait au bas de la feuille sans le dire : le genou et le

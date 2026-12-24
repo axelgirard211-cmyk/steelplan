@@ -1,4 +1,5 @@
 import type { StructuralModel } from '../build/types';
+import { surSesFiles } from '../edition3d/bloc';
 import { frameStations } from '../model/grid';
 import { piecesALaMain } from '../model/retouches3d';
 import { lettreDeCoupe } from './coupeRepere';
@@ -23,10 +24,10 @@ import { sheetsGammes } from './sheets/gammes';
 import { fileDesDetails, sheetDetail, zoneDeDetail, type DetailKind } from './sheets/detail';
 import { sheetsFondations } from './sheets/fondations';
 import { sheetsMontage } from './sheets/montage';
-import { sheetCoupe } from './sheets/ensemble';
+import { coupeQuelqueChose, sheetCoupe } from './sheets/ensemble';
 import { sheetElevations } from './sheets/elevations';
 import { sheetsEnveloppe } from './sheets/enveloppe';
-import { sheetFacade, type Face } from './sheets/facades';
+import { facadeHabitee, sheetFacade, type Face } from './sheets/facades';
 import { sheetsNomenclature } from './sheets/nomenclature';
 import { sheetsNote } from './sheets/note';
 import { sheetPlan, type CoupeRepere } from './sheets/plan';
@@ -43,13 +44,22 @@ import type { Sheet } from './sheet';
  *
  * Ordre du dossier, celui d'un dossier d'exécution : les plans d'ensemble
  * d'abord pour situer, les plans de débit ensuite pour fabriquer.
+ *
+ * ⚠ Une vue où la main n'a rien laissé ne se sort pas : façade dont tout un côté est
+ * effacé, coupe à une file qui n'a plus de portique.
  */
 export function buildSheets(
-  model: StructuralModel,
-  p: ProjectParams,
+  pose: StructuralModel,
+  saisi: ProjectParams,
   bom?: Bom,
   checks?: ChecksReport,
 ): Sheet[] {
+  /*
+   * ⚠ Une charpente déplacée d'un bloc se dessine sur ses files, qui la suivent. Restées à leur
+   * place, elles ne trouvaient plus un portique : avancé de trois mètres, le bâtiment perdait la
+   * coupe de son pignon et les détails de tous ses nœuds.
+   */
+  const { modele: model, projet: p } = surSesFiles(saisi, pose);
   /*
    * Deux coupes transversales : une file COURANTE, qui est le cas général de
    * fabrication, et le PIGNON, qui porte les potelets et son contreventement.
@@ -59,22 +69,19 @@ export function buildSheets(
    * de coupe tracé sur la vue en plan au titre de la planche. Les attribuer des
    * deux côtés séparément, c'est se donner l'occasion de les faire diverger.
    */
-  const fileCourante = fileDesDetails(p);
+  const fileCourante = fileDesDetails(p, model);
   const avecPignon = p.grid.nBays >= 2;
   const stations = frameStations(p.grid);
-  const coupes: { station: number; repere: CoupeRepere }[] = [
-    { station: fileCourante, repere: { lettre: lettreDeCoupe(0), x: stations[fileCourante] ?? 0 } },
-    ...(avecPignon
-      ? [{ station: 0, repere: { lettre: lettreDeCoupe(1), x: stations[0] ?? 0 } }]
-      : []),
-  ];
+  const coupes: { station: number; repere: CoupeRepere }[] = [...new Set([fileCourante, ...(avecPignon ? [0] : [])])]
+    .filter((station) => coupeQuelqueChose(model, p, station))
+    .map((station, i) => ({ station, repere: { lettre: lettreDeCoupe(i), x: stations[station] ?? 0 } }));
 
   /*
    * LES QUATRE FAÇADES. Le dossier n'en portait qu'une, et la « coupe de
    * pignon » n'en tenait pas lieu : une coupe montre ce qu'il y a dedans, une
    * façade ce qu'on voit du dehors.
    */
-  const faces: Face[] = ['avant', 'arriere', 'ouest', 'est'];
+  const faces = (['avant', 'arriere', 'ouest', 'est'] satisfies Face[]).filter((face) => facadeHabitee(model, p, face));
 
   /*
    * Détails d'assemblage : ceux qui existent RÉELLEMENT dans ce modèle, chacun
@@ -93,7 +100,8 @@ export function buildSheets(
   const candidats: DetailKind[] = [
     ...(p.frame.enabled ? (['genou', 'faitage'] as const) : []),
     'pied',
-    ...(p.bracing.wall.enabled ? (['palee'] as const) : []),
+    // Réglage ou main : une palée dessinée dans un bâtiment qui n'en avait pas a son détail.
+    'palee',
   ];
   const details = candidats
     .map((kind) => ({ kind, zone: zoneDeDetail(model, p, kind) }))
@@ -119,7 +127,7 @@ export function buildSheets(
   // numéroter », puis reçoit son rang une fois le dossier entier connu.
   const sansNumero = { page: 0, total: 0, meta: p.meta };
 
-  const sheets: Sheet[] = [sheetPlan(model, p, coupes.map((c) => c.repere), sansNumero)];
+  const sheets: Sheet[] = model.members.length > 0 ? [sheetPlan(model, p, coupes.map((c) => c.repere), sansNumero)] : [];
   /*
    * ⚠ La PLANCHE D'ÉLÉVATION vient avant les façades détaillées, et ne les
    * remplace pas. Elle porte les quatre faces côte à côte à la même échelle :
@@ -127,7 +135,7 @@ export function buildSheets(
    * comment les faces se répondent. Les planches par façade restent le document
    * de travail du bardeur, avec leurs cotes et leurs niveaux.
    */
-  sheets.push(sheetElevations(model, p, sansNumero));
+  if (faces.length > 0) sheets.push(sheetElevations(model, p, sansNumero));
   // Le renvoi de l'attache de palée va sur la façade où elle se voit.
   const renvoisDeFacade = (face: Face) =>
     face === 'avant'

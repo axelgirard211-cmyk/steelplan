@@ -64,7 +64,7 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
   const { aJour } = useEtatModele();
   const horsExport = aJour ? undefined : SAISIE_INVALIDE;
   const [erreurExport, setErreurExport] = useState<string | null>(null);
-  const [choisie, setChoisie] = useState(0);
+  const [demandee, setChoisie] = useState(0);
   const [fondClair, setFondClair] = useState(true);
 
   const { dossier, retouches: parPlanche } = useDossier();
@@ -89,9 +89,10 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
    */
   const generees = useMemo(() => vues.map((v) => v.sheet), [vues]);
   const sheets = useMemo(() => generees.map((s) => appliquerRetouches(s, parPlanche.get(s.id)).sheet), [generees, parPlanche]);
-  const indexChoisi = Math.min(choisie, sheets.length - 1);
-  const sheet = (sheets[indexChoisi] ?? sheets[0]) as Sheet;
-  const generee = (generees[indexChoisi] ?? generees[0]) as Sheet;
+  // Un dossier qui raccourcit (Ctrl+Z, bâtiment effacé) laisse voir sa dernière planche, sous son vrai numéro.
+  const choisie = Math.max(0, Math.min(demandee, sheets.length - 1));
+  const sheet = sheets[choisie] as Sheet;
+  const generee = generees[choisie] as Sheet;
   const [edition, setEdition] = useState(false);
   const svg = useMemo(
     () =>
@@ -192,7 +193,9 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
         <div className="poste-courant">
           <span className="titre-groupe">Dossier</span>
           <strong>{poste === 'tous' ? 'Dossier complet' : (POSTES.find((x) => x.id === poste)?.libelle ?? poste)}</strong>
-          <span className="compte">{sheets.length} planches</span>
+          <span className="compte">
+            {sheets.length} planche{sheets.length > 1 ? 's' : ''}
+          </span>
           <button type="button" className="plat" onClick={() => choisirPoste(null)}>
             Changer de poste
           </button>
@@ -262,7 +265,7 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
           <button
             type="button"
             className="plat"
-            onClick={() => setChoisie((c) => Math.max(0, c - 1))}
+            onClick={() => setChoisie(Math.max(0, choisie - 1))}
             disabled={choisie === 0}
           >
             Précédente
@@ -270,7 +273,7 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
           <button
             type="button"
             className="plat"
-            onClick={() => setChoisie((c) => Math.min(sheets.length - 1, c + 1))}
+            onClick={() => setChoisie(Math.min(sheets.length - 1, choisie + 1))}
             disabled={choisie >= sheets.length - 1}
           >
             Suivante

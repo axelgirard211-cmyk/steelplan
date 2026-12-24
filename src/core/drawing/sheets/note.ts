@@ -214,10 +214,13 @@ function planchesHypotheses(rapport: ChecksReport, opts: NoteOptions): Sheet[] {
   }
 
   section('Synthèse');
-  paragraphe(
-    `Taux de travail maximal ${taux2(rapport.maxRatio)} sur ` +
-      `${rapport.lines.length} repères vérifiés ; ${rapport.nonVerifies} repère(s) au-delà de 1,00.`,
-  );
+  if (rapport.lines.length === 0) paragraphe('Aucun repère n’a de taux de travail : cette note ne vérifie aucune barre.', '⚠');
+  else {
+    paragraphe(
+      `Taux de travail maximal ${taux2(rapport.maxRatio)} sur ` +
+        `${rapport.lines.length} repères vérifiés ; ${rapport.nonVerifies} repère(s) au-delà de 1,00.`,
+    );
+  }
   // ⚠ Juste sous les taux, qu'il invalide : plus bas, dans les hypothèses, il passait inaperçu.
   const horsDomaine = horsDomaineSecondOrdre(rapport);
   if (horsDomaine) paragraphe(horsDomaine, '⚠');

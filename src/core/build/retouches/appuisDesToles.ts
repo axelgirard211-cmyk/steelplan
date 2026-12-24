@@ -19,8 +19,11 @@ import type { AppuiDePan, PanneauEnveloppe } from '../enveloppe';
  */
 const PRES_DE_LA_TOLE = 100;
 
-export function appuisDesToles(p: ProjectParams, pan: Pick<PanneauEnveloppe, 'nature' | 'origine' | 'pose' | 'ondes' | 'normale' | 'largeur'>, members: readonly Member[]): AppuiDePan[] {
+type Pan = Pick<PanneauEnveloppe, 'nature' | 'origine' | 'pose' | 'ondes' | 'normale' | 'largeur' | 'haut'>;
+
+export function appuisDesToles(p: ProjectParams, pan: Pan, members: readonly Member[]): AppuiDePan[] {
   const role = pan.nature === 'couverture' ? 'panne' : 'lisse';
+  const sommet = Math.max(...pan.haut.map(([, v]) => v));
   const dansLePan = (q: Vec3): { s: number; v: number; n: number } => {
     const d = sub(q, pan.origine);
     return { s: dot(d, pan.pose), v: dot(d, pan.ondes), n: dot(d, pan.normale) };
@@ -36,7 +39,10 @@ export function appuisDesToles(p: ProjectParams, pan: Pick<PanneauEnveloppe, 'na
       const nu = getProfile(m.profileId).h / 2;
       if (Math.max(Math.abs(a.n + nu), Math.abs(b.n + nu)) > PRES_DE_LA_TOLE) return [];
       const [s0, s1] = [Math.min(a.s, b.s), Math.max(a.s, b.s)];
-      return [{ v: (a.v + b.v) / 2, s0: s0 < premiere + 1 ? 0 : s0, s1: s1 > derniere - 1 ? pan.largeur : s1 }];
+      const v = (a.v + b.v) / 2;
+      // ⚠ Au-delà de ses rives, le pan n'a pas de tôle à poser : la lisse descendue sous le sol sortait de la planche.
+      if (v < -1 || v > sommet + 1 || s1 < 1 || s0 > pan.largeur - 1) return [];
+      return [{ v, s0: s0 < premiere + 1 ? 0 : s0, s1: s1 > derniere - 1 ? pan.largeur : s1 }];
     })
     .filter((x) => x.s1 - x.s0 > 1)
     .sort((x, y) => x.s0 - y.s0);

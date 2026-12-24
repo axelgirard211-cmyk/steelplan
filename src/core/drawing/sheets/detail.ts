@@ -7,7 +7,7 @@ import type { Pt2 } from '../../geometry/section';
 import { designationSoudure } from '../../geometry/weld';
 import { roundMm } from '../../math/tolerance';
 import { add, cross, dot, normalize, scale, sub, type Vec3 } from '../../math/vec3';
-import { buildingLength, type RoofType } from '../../model/grid';
+import { buildingLength, frameStations, type RoofType } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { chaineDeCotes, coteLineaire } from '../dimension';
 import { poserAuMieux } from '../encombrement';
@@ -266,6 +266,7 @@ function coterAncrages(s: DrawScene, t: Transform2D, pl: Plate, v: ViewDir, p: P
     [ecrire(d + 27, arase, niveau, 'gauche', 'milieu'), ecrire(d + 3, arase - 1.2, niveau, 'gauche', 'haut'), ecrire(g - 3, arase - 1.2, niveau, 'droite', 'haut')],
     zone,
   );
+  if (tiges.length === 0) return; // ôtées à la main : rien à sceller
   const [x0, x1] = [P(tiges[0] as number, 0).x, P(tiges[tiges.length - 1] as number, 0).x];
   const scellement = `scellement ${cb.anchorEmbedment} mm`;
   poserAuMieux(s, [ecrire(x1 + 5, fond, scellement, 'gauche', 'milieu'), ecrire(x0 - 5, fond, scellement, 'droite', 'milieu')], zone);
@@ -304,9 +305,20 @@ function coeurDuJarret(j: Haunch): Vec3 {
  * les bulles de renvoi. La formule était recopiée de part et d'autre : le jour
  * où l'une aurait changé seule, les bulles auraient désigné des nœuds dessinés
  * sur une autre file que celle détaillée.
+ *
+ * ⚠ Son portique effacé ou déplacé à la main, le dossier perdait d'un coup le détail du genou,
+ * du faîtage et du pied, et coupait le bâtiment dans le vide : on prend le portique voisin.
  */
-export function fileDesDetails(p: ProjectParams): number {
-  return Math.max(1, Math.floor(p.grid.nBays / 2));
+export function fileDesDetails(p: ProjectParams, model: StructuralModel): number {
+  const milieu = Math.max(1, Math.floor(p.grid.nBays / 2));
+  const debout = (x: number): boolean => {
+    const l = model.members.filter((m) => Math.abs(m.start.x - x) < 1);
+    return l.some((m) => m.role === 'poteau' && m.start.y === 0) && l.some((m) => m.role === 'traverse' || m.role === 'membrure-sup');
+  };
+  const files = frameStations(p.grid).map((x, i) => ({ x, i }));
+  const pignon = (i: number): boolean => i === 0 || i === files.length - 1;
+  files.sort((a, b) => Number(pignon(a.i)) - Number(pignon(b.i)) || Math.abs(a.i - milieu) - Math.abs(b.i - milieu) || a.i - b.i);
+  return files.find((f) => debout(f.x))?.i ?? milieu;
 }
 
 /**
@@ -371,7 +383,7 @@ function zoneDePalee(model: StructuralModel, p: ProjectParams): { point: Vec3; r
 }
 
 function pointDuNoeud(model: StructuralModel, p: ProjectParams, kind: DetailKind): Vec3 | null {
-  const x = fileDesDetails(p) * p.grid.baySpacing;
+  const x = fileDesDetails(p, model) * p.grid.baySpacing;
   const poteau = model.members.find(
     (m) => m.role === 'poteau' && Math.abs(m.start.x - x) < 1 && m.start.y === 0,
   );

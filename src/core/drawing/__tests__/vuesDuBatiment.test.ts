@@ -4,6 +4,7 @@ import { buildProject } from '../../build/buildProject';
 import { gabaritLibre } from '../../build/gabarit';
 import type { StructuralModel } from '../../build/types';
 import { runChecks } from '../../checks/index';
+import { changer } from '../../edition3d/proprietes';
 import { contourJarret } from '../../geometry/jarret';
 import type { Member } from '../../geometry/member';
 import type { Vec3 } from '../../math/vec3';
@@ -129,6 +130,21 @@ describe('coupe', () => {
     // ⚠ « 10 » saisi en degrés s'écrivait « pente 10 % » : 17,6 % en réalité.
     expect(pente({ slopeUnit: 'degres' })).toEqual(['pente 10° (17,6 %)']);
     expect(pente({ asymmetric: true, slope: 5, slopeRight: 25 })).toEqual(['pente 5 % (2,9°)', 'pente 25 % (14,0°)']);
+  });
+
+  it('rappelle les profils du portique coupé, et non ceux des réglages', () => {
+    const rappel = (p: ProjectParams, file: number): string[] => ecrits(coupe(p, file)).filter((x) => /^(Poteaux|Traverses|Membrures|Treillis) /.test(x));
+    expect(rappel(P, 2)).toEqual(['Poteaux IPE 400', 'Traverses IPE 360']);
+    expect(rappel(gabarit('ferme-treillis'), 2)).toEqual(['Poteaux HEA 300', 'Membrures L 120x120x12 / L 100x100x10', 'Treillis L 100x100x10 / L 70x70x7']);
+    // ⚠ Le pignon distinct s'annonçait aux profils des portiques courants, la retouche à ceux d'avant.
+    const distinct = { ...P, frame: { ...P.frame, distinctGableFrame: true, gableColumnProfile: 'HEA 260', gableRafterProfile: 'IPE 300' } };
+    expect(rappel(distinct, 0)).toEqual(['Poteaux HEA 260', 'Traverses IPE 300']);
+    expect(rappel(distinct, 2)).toEqual(['Poteaux IPE 400', 'Traverses IPE 360']);
+    const m = buildProject(P);
+    const un = m.members.find((b) => b.role === 'poteau' && Math.abs(b.start.x - 12_000) < 1)!;
+    const renforce = { ...P, ...changer(P, m, [un.id], { profil: 'HEA 300' }) };
+    expect(rappel(renforce, 2)).toEqual(['Poteaux HEA 300 / IPE 400', 'Traverses IPE 360']);
+    expect(rappel(renforce, 1)).toEqual(['Poteaux IPE 400', 'Traverses IPE 360']);
   });
 
   it('écrit la pente dans un blanc, au-dessus des pannes', () => {

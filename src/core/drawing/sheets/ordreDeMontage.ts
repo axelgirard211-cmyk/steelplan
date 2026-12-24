@@ -55,6 +55,7 @@ interface ALever {
 
 export function sheetsOrdreDeMontage(model: StructuralModel, p: ProjectParams, meta: CartoucheData['meta']): Sheet[] {
   const pieces = aLever(model);
+  if (pieces.length === 0) return [];
   const fenetre = fenetreDe('A3');
   const k = new Curseur(fenetre);
   for (const [texte, gras] of consignes(pieces, p.grid)) {

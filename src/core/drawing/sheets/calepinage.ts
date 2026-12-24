@@ -38,14 +38,15 @@ export interface OptionsCalepinage {
   readonly meta: CartoucheData['meta'];
 }
 
-/** Une ou plusieurs planches A3, selon le nombre de schémas. */
+/** Une ou plusieurs planches A3, selon le nombre de schémas ; aucune quand il n'y a rien à couper. */
 export function sheetsCalepinage(calepinage: readonly CalepinageProfil[], opts: OptionsCalepinage): Sheet[] {
+  const aCouper = calepinage.filter((c) => c.schemas.length + c.aLongueur.length > 0);
+  if (aCouper.length === 0) return [];
   const format = 'A3' as const;
   const fenetre = fenetreDe(format);
   const k = new Curseur(fenetre);
 
-  for (const c of calepinage) {
-    if (c.schemas.length === 0 && c.aLongueur.length === 0) continue;
+  for (const c of aCouper) {
     // Le titre du profil ne reste jamais seul en bas de planche.
     k.reserver(ENTETE_PROFIL + PAS_SCHEMA);
     enteteProfil(k, c, '');

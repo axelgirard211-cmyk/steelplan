@@ -205,9 +205,14 @@ export function coteRepetee(
   opts: CoteOptions = {},
 ): void {
   const total = nombre * entraxe;
-  const juste = nombre * roundMm(entraxe) === roundMm(total);
-  const texte = `${nombre} × ${juste ? roundMm(entraxe) : decimal(entraxe, 1)} = ${roundMm(total)}`;
+  const texte = `${foisLePas(nombre, entraxe)} = ${roundMm(total)}`;
   coteLineaire(s, a, b, decalage, total, nombre > 1 ? { ...opts, texte } : opts);
+}
+
+/** « 5 × 6000 » ; au dixième quand le millimètre rond n'y retomberait pas sur le total. */
+export function foisLePas(nombre: number, entraxe: number): string {
+  const juste = nombre * roundMm(entraxe) === roundMm(nombre * entraxe);
+  return `${nombre} × ${juste ? roundMm(entraxe) : decimal(entraxe, 1)}`;
 }
 
 /**

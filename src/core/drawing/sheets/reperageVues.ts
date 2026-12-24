@@ -5,9 +5,10 @@ import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { add, scale, type Vec3 } from '../../math/vec3';
 import { largeurTexte } from '../metriques';
-import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
+import { pt, type Bbox, type DrawScene, type Layer, type Pt } from '../scene';
 import { appliquer, project, type Transform2D, type ViewDir } from '../view';
-import { silhouette } from '../silhouette';
+import { coinsDeSection, silhouette } from '../silhouette';
+import { Visibilite } from '../visibilite';
 
 /**
  * TRACÉ ET ÉTIQUETAGE DES VUES DE REPÉRAGE.
@@ -94,13 +95,13 @@ export function tracerBarre(s: DrawScene, t: Transform2D, m: Member, v: ViewDir,
   if (sil.length >= 3) s.polyligne(sil.map((q) => appliquer(t, q)), true, fort ? 'contour' : 'contour-fin');
 }
 
-/** Une barre vue en bout : le contour de sa section. */
-export function tracerSection(s: DrawScene, t: Transform2D, m: Member, v: ViewDir, ou: Vec3 = m.start): void {
+/** Une barre vue en bout : le contour de sa section. ⚠ Sans hachures : elles diraient une matière tranchée. */
+export function tracerSection(s: DrawScene, t: Transform2D, m: Member, v: ViewDir, ou: Vec3 = m.start, layer: Layer = 'contour'): void {
   const f = memberFrame(m);
   const contour = sectionOutline(getProfile(m.profileId), 4).outer.map((q) =>
     appliquer(t, project(add(ou, add(scale(f.ay, q.y), scale(f.az, q.z))), v)),
   );
-  s.polyligne(contour, true, 'contour');
+  s.polyligne(contour, true, layer);
 }
 
 /**
@@ -120,6 +121,33 @@ export function contoursDesJarrets(model: StructuralModel, x: number, v: ViewDir
 
 export function tracerJarrets(s: DrawScene, t: Transform2D, jarrets: readonly (readonly Pt[])[], fort: boolean): void {
   for (const contour of jarrets) s.polyligne(contour.map((q) => appliquer(t, q)), true, fort ? 'contour' : 'contour-fin');
+}
+
+/** Une barre et celui de ses bouts qu'on voit. */
+export interface EnBout {
+  readonly m: Member;
+  readonly ou: Vec3;
+}
+
+/**
+ * Ce qu'une élévation voit en bout, `dessines` compris : la lisse de pignon depuis le long
+ * pan, la panne depuis le pignon. Une par place : les pannes d'une ligne se cachent l'une
+ * l'autre.
+ *
+ * ⚠ Ces pièces portaient leur repère sans être dessinées : au coin de chaque long pan, il
+ * désignait du blanc, et celui d'une attache copiée à quatre mètres du bâtiment sortait de la
+ * feuille. Une pièce soudée sur une autre n'a pas de repère, et reste avec sa porteuse.
+ */
+export function vuesEnBout(membres: readonly Member[], v: ViewDir, dessines: readonly EnBout[] = []): readonly EnBout[] {
+  const place = ({ m, ou }: EnBout): string => [m.profileId, m.mirrored, ...coinsDeSection(m, v, ou).flatMap((q) => [Math.round(q.x), Math.round(q.y)])].join(' ');
+  const places = new Map(dessines.map((x) => [place(x), x]));
+  const visibilite = new Visibilite(membres, v);
+  for (const m of membres) {
+    if (m.assemblage === '' || m.porteur !== null || !vueEnBout(m, v)) continue;
+    const x = { m, ou: m.start };
+    if (!places.has(place(x)) && visibilite.accroches(m).length > 0) places.set(place(x), x);
+  }
+  return [...places.values()];
 }
 
 /** La barre est-elle vue en bout dans cette vue ? */

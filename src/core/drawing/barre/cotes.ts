@@ -1,12 +1,12 @@
 import { phraseDesRives } from '../../geometry/coupe';
 import type { CutLengths } from '../../geometry/member';
-import { decimal } from '../../math/nombre';
 import { roundMm } from '../../math/tolerance';
 import { coteLineaire } from '../dimension';
 import { etaler, poserAuMieux } from '../encombrement';
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import type { Axial } from './axial';
 import { ECART_LISIBLE } from './axial';
+import { inscrire } from './suites';
 import { nombreDeTrace } from './trace';
 import type { Vue } from './vue';
 
@@ -41,10 +41,18 @@ export interface Origine {
   readonly depuis?: number;
 }
 
+/** Ce qu'une ligne de cotes peut occuper de la feuille (mm papier). */
+export interface Largeur {
+  readonly de: number;
+  readonly a: number;
+}
+
 /**
  * Ligne de cotes cumulées sous (ou sur) une vue. `yLigne` est l'ordonnée papier
  * de la ligne d'origine ; les valeurs sont écrites verticalement, et décalées
  * sur un petit renvoi quand deux abscisses sont trop proches pour deux textes.
+ * Elles restent dans la `place` qu'on leur donne, et des points serrés au même
+ * pas se disent d'un nombre.
  */
 export function cotesCumulees(
   s: DrawScene,
@@ -53,6 +61,7 @@ export function cotesCumulees(
   yLigne: number,
   sens: 1 | -1,
   hauteur = TEXTE,
+  place: Largeur = { de: -Infinity, a: Infinity },
 ): number {
   const uniques = [...new Map(points.map((p) => [Math.round(p.s), p])).values()].sort((a, b) => a.s - b.s);
   if (uniques.length === 0) return yLigne;
@@ -67,17 +76,17 @@ export function cotesCumulees(
   const xMax = Math.max(x0, ...uniques.map((p) => p.vise.x));
   s.ligne(pt(x0, yO), pt(xMax, yO), 'cotation');
 
+  const ecrits = inscrire(uniques, (p) => p.s - origine.s, (p) => p.vise.x, ECART_LISIBLE, place.a - place.de);
   // Deux abscisses trop proches pour deux nombres : ils s'écartent, sur un renvoi.
-  const textes = etaler(uniques.map((p) => p.vise.x), ECART_LISIBLE);
-  for (const [i, p] of uniques.entries()) {
-    const x = p.vise.x;
+  const textes = etaler(ecrits.map((q) => q.u), ECART_LISIBLE, place.de, place.a);
+  for (const [i, { point: p, u: x, texte }] of ecrits.entries()) {
     const xt = textes[i] as number;
-    // Ligne d'attache, de la vue jusqu'à la ligne de cote.
-    s.ligne(pt(x, p.vise.y - sens * 1.5), pt(x, yO + sens * 0.8), 'cotation');
-    if (Math.abs(xt - x) > 0.05) {
-      s.ligne(pt(x, yO + sens * 0.8), pt(xt, yO + sens * 2.4), 'cotation');
+    if (p) {
+      // Ligne d'attache, de la vue jusqu'à la ligne de cote.
+      s.ligne(pt(x, p.vise.y - sens * 1.5), pt(x, yO + sens * 0.8), 'cotation');
+      if (Math.abs(xt - x) > 0.05) s.ligne(pt(x, yO + sens * 0.8), pt(xt, yO + sens * 2.4), 'cotation');
     }
-    s.texte(pt(xt + 0.7, yO + sens * 2.4), decimal(p.s - origine.s, 0), {
+    s.texte(pt(xt + 0.7, yO + sens * 2.4), texte, {
       hauteur,
       rotation: 90,
       ancrage: sens > 0 ? 'gauche' : 'droite',
@@ -85,7 +94,7 @@ export function cotesCumulees(
     });
   }
   // Encombrement de la cotation : la ligne, plus la hauteur du plus long texte.
-  const long = Math.max(...uniques.map((p) => decimal(p.s - origine.s, 0).length));
+  const long = Math.max(...ecrits.map((q) => q.texte.length));
   return yO + sens * (2.4 + long * hauteur * 0.62 + 1);
 }
 

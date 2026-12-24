@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { buildProject } from '../../build/buildProject';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { TEMPLATES } from '../../model/templates';
-import { coinsDuTexte } from '../geometrie2d';
-import { fenetreDe } from '../layout';
-import type { DrawEntity } from '../scene';
+import { copier } from '../../edition3d/copier';
+import { translation } from '../../edition3d/mouvement';
+import { v3 } from '../../math/vec3';
+import { coinsDuTexte, dansLePolygone, distanceA, emprise } from '../geometrie2d';
+import { fenetreDe, FORMATS } from '../layout';
+import type { DrawEntity, Pt } from '../scene';
 import type { Sheet } from '../sheet';
 import { sheetFacade, type Face } from '../sheets/facades';
 import { buildSheets } from '../buildSheets';
@@ -42,6 +45,13 @@ function boites(s: Sheet): Boite[] {
       const ys = coins.map((c) => c.y);
       return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys), texte: e.texte };
     });
+}
+
+/** Lignes de rappel qui ne partent d'aucune pièce dessinée. */
+function enBlanc(s: Sheet): string[] {
+  const traits = s.scene.entities.filter((e) => e.layer === 'contour' || e.layer === 'contour-fin');
+  const matiere = (q: Pt): boolean => traits.some((e) => distanceA(q, e) < 0.35 || (e.kind === 'polyligne' && e.fermee && dansLePolygone(q, e.points)));
+  return s.scene.entities.flatMap((e) => (e.kind === 'cercle' && e.layer === 'reperage' && e.r === 0.5 && !matiere(e.c) ? [`${s.titre} (${e.c.x.toFixed(0)} ; ${e.c.y.toFixed(0)})`] : []));
 }
 
 describe('repérage des pièces', () => {
@@ -142,6 +152,27 @@ describe('repérage des pièces', () => {
     const xs = boites(facade).map((b) => (b.x0 + b.x1) / 2);
     const etendue = Math.max(...xs) - Math.min(...xs);
     expect(etendue).toBeGreaterThan(150); // mm papier, sur une A3 de 420
+  });
+
+  it('fait partir chaque ligne de rappel d’une pièce DESSINÉE', () => {
+    // ⚠ Au coin des longs pans, le repère d'une lisse de pignon, vue en bout, désignait du blanc.
+    for (const p of [DEFAULT_PROJECT, ...TEMPLATES.map((t) => t.build())]) {
+      const l = [...planches(p), sheetElevations(buildProject(p), p, { ...OPTS, meta: p.meta })];
+      expect(l.flatMap(enBlanc)).toEqual([]);
+    }
+  });
+
+  it('dessine et garde dans la feuille une attache copiée loin du pignon, vue en bout', () => {
+    const m = buildProject(DEFAULT_PROJECT);
+    const r = copier(DEFAULT_PROJECT, m, ['AT-g1-3'], [translation(v3(0, -15_000, 0))]);
+    if (r === null || typeof r === 'string') throw new Error(`refus : ${r}`);
+    const p = { ...DEFAULT_PROJECT, ...r };
+    const s = sheetFacade(buildProject(p), p, 'est', { ...OPTS, meta: p.meta });
+    const { min, max } = emprise(s.scene.entities);
+    const f = FORMATS[s.format];
+    expect(boites(s).filter((b) => /^AT\d/.test(b.texte))).toHaveLength(1);
+    expect(enBlanc(s)).toEqual([]);
+    expect([min.x > 0, min.y > 0, max.x < f.largeur, max.y < f.hauteur]).toEqual([true, true, true, true]);
   });
 
   it('tient sur tous les gabarits, sans chevauchement ni planche muette', () => {

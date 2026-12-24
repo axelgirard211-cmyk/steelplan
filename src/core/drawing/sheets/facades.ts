@@ -1,8 +1,6 @@
-import { getProfile } from '../../catalog/index';
 import type { StructuralModel } from '../../build/types';
-import { memberFrame, type Member } from '../../geometry/member';
-import { sectionOutline } from '../../geometry/section';
-import { v3, type Vec3 } from '../../math/vec3';
+import type { Member } from '../../geometry/member';
+import { v3 } from '../../math/vec3';
 import { buildingLength, frameStations, ridgeHeight } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import type { FaceOuverture } from '../../model/ouvertures';
@@ -21,12 +19,11 @@ import {
   VUE_LONG_PAN_ARRIERE,
   VUE_PIGNON_OUEST,
   VUE_TRANSVERSALE,
-  type Transform2D,
   type ViewDir,
 } from '../view';
 import type { EnsembleOptions, RenvoiDetail } from './ensemble';
-import { HAUTEUR_TRAME, LARGEUR_NIVEAUX, niveauxACote, solSous, trameSousLaVue, type Repere } from './habillage';
-import { contoursDesJarrets, tracerJarrets } from './reperageVues';
+import { axesDansLaVue, HAUTEUR_TRAME, LARGEUR_NIVEAUX, niveauxACote, solSous, trameSousLaVue, type Repere } from './habillage';
+import { contoursDesJarrets, tracerJarrets, tracerSection, vuesEnBout, type EnBout } from './reperageVues';
 
 /**
  * LES QUATRE FAÇADES.
@@ -106,9 +103,9 @@ export function sheetFacade(
    * un pignon — se voient par leur section, mais SANS hachures : on ne les coupe
    * pas, on les regarde. Hachurer ferait de cette façade une coupe.
    */
-  const enBout = pignon === null ? [] : model.members.flatMap((m) => boutSur(m, pignon));
+  const enBout = vuesEnBout(visibles, v, pignon === null ? [] : model.members.flatMap((m) => boutSur(m, pignon)));
   const jarrets = pignon === null ? [] : contoursDesJarrets(model, pignon, v);
-  const bati = embrasser(emprise(visibles, v), [...enBout.flatMap(({ m, ou }) => coinsDeSection(m, v, ou)), ...jarrets.flat()]);
+  const bati = embrasser(emprise(visibles, v), [...enBout.flatMap(({ m, ou }) => coinsDeSection(m, v, ou)), ...jarrets.flat(), ...axesDansLaVue(g, v)]);
   const cercles = renvois.map((r) => ({ c: project(r.point, v), r: r.rayon }));
   const objet = cercles.reduce((e, { c, r }) => unionBbox(e, { min: pt(c.x - r, c.y - r), max: pt(c.x + r, c.y + r) }), bati);
   const { format, echelle, t, fenetre } = cadrerSurFeuille(objet, renvois.length > 0 ? { ...MARGES, bas: HAUTEUR_TRAME + 6 } : MARGES, opts.format);
@@ -123,7 +120,7 @@ export function sheetFacade(
     tracer(s, t, silhouette(m, v), fort ? 'contour' : 'contour-fin');
   }
   tracerJarrets(s, t, jarrets, false);
-  for (const { m, ou } of enBout) sectionVue(s, t, m, v, ou);
+  for (const { m, ou } of enBout) tracerSection(s, t, m, v, ou, 'contour-fin');
 
   const P = (x: number, y: number, z: number): Pt => appliquer(t, project(v3(x, y, z), v));
   const ySol = P(0, 0, 0).y;
@@ -179,6 +176,10 @@ export function sheetFacade(
 
 /* ------------------------------------------------------------------ */
 
+/** Reste-t-il quelque chose à voir de ce côté ? La main peut l'avoir effacé, ou avoir emporté le bâtiment ailleurs. */
+export const facadeHabitee = (model: StructuralModel, p: ProjectParams, face: Face): boolean =>
+  model.members.some((m) => duCote(m, face, p.grid.span, buildingLength(p.grid)));
+
 /** La pièce est-elle du côté de cette façade ? */
 function duCote(m: Member, face: Face, span: number, longueur: number): boolean {
   switch (face) {
@@ -194,31 +195,9 @@ function duCote(m: Member, face: Face, span: number, longueur: number): boolean 
 }
 
 /** Une pièce qui s'arrête dans le plan d'un pignon, et le bout qu'on y voit. */
-function boutSur(m: Member, plan: number): { m: Member; ou: Vec3 }[] {
+function boutSur(m: Member, plan: number): EnBout[] {
   const a = Math.abs(m.start.x - plan) < 1;
   const b = Math.abs(m.end.x - plan) < 1;
   // Une seule extrémité dans le plan : la pièce s'y arrête et se voit en bout.
   return a === b ? [] : [{ m, ou: a ? m.start : m.end }];
-}
-
-/**
- * Section d'une pièce vue en bout, contour seul.
- *
- * ⚠ Sans hachures, contrairement à `sectionCoupee`. La hachure signifie « matière
- * tranchée par le plan de coupe » ; sur une façade, rien n'est tranché.
- */
-function sectionVue(s: DrawScene, t: Transform2D, m: Member, v: ViewDir, centre: Vec3): void {
-  const profil = getProfile(m.profileId);
-  const contour = sectionOutline(profil, 6);
-  const f = memberFrame(m);
-
-  const versVue = (q: { y: number; z: number }): Pt => {
-    const global = {
-      x: centre.x + f.ay.x * q.y + f.az.x * q.z,
-      y: centre.y + f.ay.y * q.y + f.az.y * q.z,
-      z: centre.z + f.ay.z * q.y + f.az.z * q.z,
-    };
-    return appliquer(t, project(global, v));
-  };
-  s.polyligne(contour.outer.map(versVue), true, 'contour-fin');
 }
