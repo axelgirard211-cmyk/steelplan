@@ -224,6 +224,13 @@ describe('ce qui ne se règle pas sur ce bâtiment ne se montre pas', () => {
     expect([...lignes(AssemblagesFiche, DEFAULT_PROJECT).keys()]).toContain('Platine de faîtage');
   });
 
+  it('d’une seule travée : pas de portique de pignon à distinguer des autres', () => {
+    const distinct = { ...DEFAULT_PROJECT, frame: { ...DEFAULT_PROJECT.frame, distinctGableFrame: true } };
+    const pignon = (p: ProjectParams): string[] => [...lignes(PortiqueFiche, p).keys()].filter((l) => /pignon/i.test(l));
+    expect(pignon(distinct)).toEqual(['Portique de pignon distinct', 'Portique de pignon distinct — poteaux de pignon', 'Portique de pignon distinct — traverses de pignon']);
+    expect(pignon({ ...distinct, grid: { ...distinct.grid, nBays: 1 } })).toEqual([]);
+  });
+
   it('la marge de tôle ne sert qu’aux goussets d’une ferme', () => {
     expect([...lignes(AssemblagesFiche, DEFAULT_PROJECT).keys()]).not.toContain('Goussets — marge de tôle');
   });

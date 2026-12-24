@@ -67,7 +67,7 @@ function encombrement(p: ProjectParams): { dos: number; largeur: number } {
 export function obstacleDOuverture(p: ProjectParams, o: Ouverture): string | null {
   const g = p.grid;
   const m = encombrement(p).largeur + JEU + MARGE_D_ATTACHE;
-  const poteau = (pignon: boolean): Profile => getProfile(profilsDuPortique(p.frame, pignon).poteau);
+  const poteau = (pignon: boolean): Profile => getProfile(profilsDuPortique(p, pignon).poteau);
   const obstacles: { s: number; demi: number; nom: string }[] = o.face.startsWith('pignon')
     ? [
         { s: 0, demi: poteau(true).h / 2, nom: 'poteau d’angle' },

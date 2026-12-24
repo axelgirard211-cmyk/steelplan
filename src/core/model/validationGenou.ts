@@ -1,5 +1,6 @@
 import { findProfile } from '../catalog/index';
 import { entraxeSurSemelle, holeDiameter, minEdgeDistance } from './connections';
+import { profilsEmployes } from './frame';
 import type { ProjectParams } from './project';
 
 /** Au-delà, ce n'est plus un raidisseur : aucun plat courant ne s'y prête (mm). */
@@ -23,8 +24,7 @@ export function verifierGenou(
     err('connections.raidisseurs.epaisseur', `Épaisseur de raidisseur attendue entre 1 et ${RAIDISSEUR_MAXI} mm.`);
   }
 
-  const poteaux = new Set([p.frame.columnProfile, ...(p.frame.distinctGableFrame ? [p.frame.gableColumnProfile] : [])]);
-  for (const id of poteaux) {
+  for (const id of profilsEmployes(p, 'poteau')) {
     const po = findProfile(id);
     if (po?.shape !== 'I') continue;
     const bord = po.b / 2 - ((e.cols - 1) * e.gauge) / 2;

@@ -251,7 +251,7 @@ function ferme(out: Member[], p: ProjectParams, x: number, i: number, file: stri
    * d'appui jusqu'au nu extérieur du poteau. Arrêté sur l'axe, il ne couvrait
    * que la moitié de la tête, et rien ne s'y boulonnait.
    */
-  const appui = getProfile(profilsDuPortique(p.frame, i === 0 || i === g.nBays).poteau).h / 2;
+  const appui = getProfile(profilsDuPortique(p, i === 0 || i === g.nBays).poteau).h / 2;
   if (t.straightTie || g.roofType === 'monopente') {
     emettre(`${i}-MI`, 'membrure-inf', t.bottomChordProfile, B[0] as Vec3, noeud(B, N), `${file} — entrait`, {
       ebout: { debut: -appui, fin: -appui },

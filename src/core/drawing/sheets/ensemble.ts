@@ -6,6 +6,7 @@ import { memberFrame, sectionPointAt, type Member } from '../../geometry/member'
 import { sectionOutline } from '../../geometry/section';
 import { dot, type Vec3 } from '../../math/vec3';
 import { rad2deg } from '../../math/tolerance';
+import { profilsDuPortique } from '../../model/frame';
 import { frameStations, leftSlopeRad, ridgeHeight, ridgeY, rightSlopeRad, type GridParams } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { cadrerSurFeuille, type Marges } from '../cadrage';
@@ -106,10 +107,11 @@ export function sheetCoupe(
     coterPassage(s, t, g, gabaritLibre(model, x0), cercles.map(({ c, r }) => ({ c: appliquer(t, c), r: r * t.facteur })));
   }
 
-  // Rappel des profils employés.
+  // Rappel des profils employés, ceux de cette file.
+  const { poteau, traverse } = profilsDuPortique(p, pignon);
   const profils = p.frame.enabled
-    ? [`Poteaux ${p.frame.columnProfile}`, `Traverses ${p.frame.rafterProfile}`]
-    : [`Poteaux ${p.frame.columnProfile}`, `Membrures ${p.truss.topChordProfile} / ${p.truss.bottomChordProfile}`, `Treillis ${p.truss.diagonalProfile}`];
+    ? [`Poteaux ${poteau}`, `Traverses ${traverse}`]
+    : [`Poteaux ${poteau}`, `Membrures ${p.truss.topChordProfile} / ${p.truss.bottomChordProfile}`, `Treillis ${p.truss.diagonalProfile}`];
   for (const [i, l] of profils.entries()) s.texte(pt(fenetre.min.x, fenetre.max.y - 5 - 4 * i), l, { hauteur: 2.5 });
 
   /*

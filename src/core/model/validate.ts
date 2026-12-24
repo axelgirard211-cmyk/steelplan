@@ -5,7 +5,7 @@ import { minEdgeDistance, minGauge, minPitch, positionsDesAncrages, tigeDAncrage
 import { grilleDePlatine, semellesDerrierePlatine } from '../geometry/holes';
 import { horsBornes } from './bornes';
 import { defautsDesTravees, dilatation } from './bracing';
-import { memeHauteurDePoteau } from './frame';
+import { memeHauteurDePoteau, profilsEmployes } from './frame';
 import { leftSlopeRad, rafterLength, ridgeHeight, rightSlopeRad } from './grid';
 import { ETATS_MAX } from './etats';
 import { longueursTropCourtes } from './longueurs';
@@ -276,7 +276,7 @@ export function validateProject(p: ProjectParams): Issue[] {
    * l'une de l'autre au moins, et hors des semelles de la traverse. Six rangées
    * de M20 sur un IPE 240 se touchaient, et rien ne le disait.
    */
-  const traverses = [...new Set([p.frame.rafterProfile, ...(p.frame.distinctGableFrame ? [p.frame.gableRafterProfile] : [])])].map(findProfile);
+  const traverses = profilsEmployes(p, 'traverse').map(findProfile);
   const pente = Math.cos(leftSlopeRad(p.grid));
   for (const [path, e, cosA, jarret] of [
     ['connections.rafterToColumn', p.connections.rafterToColumn, pente, p.frame.haunch],
@@ -313,25 +313,27 @@ export function validateProject(p: ProjectParams): Issue[] {
 
   const cb = p.connections.columnBase;
   if (cb.anchorCount <= PLAFONDS.ancrages && !insense('connections.columnBase')) {
-    const col = findProfile(p.frame.columnProfile);
-    if (col && cb.length < col.h) {
-      err('connections.columnBase.length', `Platine de pied (${cb.length} mm) plus courte que la hauteur du poteau ${col.id} (${col.h} mm).`);
+    // Une seule platine pour tous les pieds : c'est le poteau le plus large, courant ou de pignon, qui la juge.
+    const poteaux = profilsEmployes(p, 'poteau').flatMap((id) => findProfile(id) ?? []).sort((a, b) => b.b - a.b);
+    const tropHaut = poteaux.find((col) => cb.length < col.h);
+    if (tropHaut) {
+      err('connections.columnBase.length', `Platine de pied (${cb.length} mm) plus courte que la hauteur du poteau ${tropHaut.id} (${tropHaut.h} mm).`);
     }
-    if (col && cb.width < col.b) {
-      err('connections.columnBase.width', `Platine de pied (${cb.width} mm) plus étroite que la semelle du poteau ${col.id} (${col.b} mm).`);
+    const tropLarge = poteaux.find((col) => cb.width < col.b);
+    if (tropLarge) {
+      err('connections.columnBase.width', `Platine de pied (${cb.width} mm) plus étroite que la semelle du poteau ${tropLarge.id} (${tropLarge.b} mm).`);
     }
     /*
      * Chaque écrou d'ancrage doit tomber HORS du poteau : une tige implantée sous
      * la semelle traverse le profil — on ne la serre pas, on ne la monte même pas.
      */
     const cle = 0.87 * tigeDAncrage(cb).bolt.d;
-    const dessous = col
-      ? positionsDesAncrages(cb).some((a) => Math.abs(a.z) < col.h / 2 + cle && Math.abs(a.y) < col.b / 2 + cle)
-      : false;
-    if (col && dessous) {
+    const tiges = positionsDesAncrages(cb);
+    const dessus = poteaux.find((col) => tiges.some((a) => Math.abs(a.z) < col.h / 2 + cle && Math.abs(a.y) < col.b / 2 + cle));
+    if (dessus) {
       err(
         'connections.columnBase.length',
-        `Tiges d'ancrage sous le poteau ${col.id} : allongez la platine de pied (${cb.length} mm) — il faut au moins ${Math.ceil(col.h / 2 + cle)} mm de l'axe à chaque tige.`,
+        `Tiges d'ancrage sous le poteau ${dessus.id} : allongez la platine de pied (${cb.length} mm) — il faut au moins ${Math.ceil(dessus.h / 2 + cle)} mm de l'axe à chaque tige.`,
       );
     }
   }

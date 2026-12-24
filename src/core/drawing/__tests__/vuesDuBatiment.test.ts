@@ -218,6 +218,18 @@ describe('coupe', () => {
     }
   });
 
+  it('rappelle les profils de la file qu’elle coupe', () => {
+    // ⚠ La coupe du pignon portait « Traverses IPE 360 » au-dessus d'une « TR1 · IPE 270 ».
+    const frame = { ...P.frame, columnProfile: 'HEB 300', rafterProfile: 'IPE 360', distinctGableFrame: true, gableColumnProfile: 'IPE 300', gableRafterProfile: 'IPE 270' };
+    const rappel = (p: ProjectParams, file: number): string[] => ecrits(coupe(p, file)).filter((x) => /^(Poteaux|Traverses) /.test(x));
+    for (const file of [0, P.grid.nBays]) expect(rappel({ ...P, frame }, file), `file ${file + 1}`).toEqual(['Poteaux IPE 300', 'Traverses IPE 270']);
+    expect(rappel({ ...P, frame }, 1)).toEqual(['Poteaux HEB 300', 'Traverses IPE 360']);
+    const ferme = gabarit('ferme-treillis');
+    const surFerme = { ...ferme, frame: { ...ferme.frame, columnProfile: 'HEB 300', distinctGableFrame: true, gableColumnProfile: 'IPE 300' } };
+    expect(rappel(surFerme, 0)).toEqual(['Poteaux IPE 300']);
+    expect(rappel(surFerme, 1)).toEqual(['Poteaux HEB 300']);
+  });
+
   it('porte ses files et son sol', () => {
     const s = coupe(P);
     expect(bulles(s).map((b) => b.texte).sort()).toEqual(['A', 'B']);

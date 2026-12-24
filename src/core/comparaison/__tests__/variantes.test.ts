@@ -41,6 +41,17 @@ describe('bilan d’un état', () => {
     expect(articule.compression).toBeGreaterThan(articule.soulevement);
   });
 
+  it('nomme les profils des pignons quand ils ont les leurs', () => {
+    const profils = (p: ProjectParams): string[] => bilan(p).profils.filter((x) => ['Poteaux', 'Traverses'].includes(x.nom)).map((x) => x.valeur);
+    const frame = { ...D.frame, columnProfile: 'HEB 300', rafterProfile: 'IPE 360', gableColumnProfile: 'IPE 300', gableRafterProfile: 'IPE 270' };
+    expect(profils({ ...D, frame })).toEqual(['HEB 300 S235', 'IPE 360 S235']);
+    const distinct = { ...D, frame: { ...frame, distinctGableFrame: true } };
+    expect(profils(distinct)).toEqual(['HEB 300 S235, pignons IPE 300', 'IPE 360 S235, pignons IPE 270']);
+    // Des poteaux de même profil partout ne se répètent pas.
+    expect(profils({ ...distinct, frame: { ...distinct.frame, gableColumnProfile: 'HEB 300' } })).toEqual(['HEB 300 S235', 'IPE 360 S235, pignons IPE 270']);
+    expect(profils({ ...distinct, grid: { ...distinct.grid, nBays: 1 } })).toEqual(['HEB 300 S235', 'IPE 360 S235']);
+  });
+
   it('dit pourquoi un état ne se construit pas, au lieu d’échouer', () => {
     const b = bilan({ ...D, grid: { ...D.grid, span: 0 } });
     expect(b.erreurs.length).toBeGreaterThan(0);
@@ -71,6 +82,20 @@ describe('variantes proposées', () => {
         expect(s.empechement, `${t.id} — ${s.nom}`).toBe('');
         expect(isValid(validateProject(s.depart)), `${t.id} — ${s.nom}`).toBe(true);
       }
+    }
+  });
+
+  it('part aussi d’un projet constructible quand les pignons ont leurs profils', () => {
+    // ⚠ La ferme se posait sur des HEA 200 entre des pignons restés en IPE 400 : « Poteau de pignon
+    // de hauteur différente », et la variante ne se proposait plus.
+    for (const t of TEMPLATES) {
+      const p = t.build();
+      const distinct: ProjectParams = {
+        ...p,
+        frame: { ...p.frame, distinctGableFrame: true, gableColumnProfile: p.frame.columnProfile, gableRafterProfile: p.frame.rafterProfile },
+      };
+      expect(isValid(validateProject(distinct)), t.id).toBe(true);
+      for (const s of scenarios(distinct)) expect(s.empechement, `${t.id} — ${s.nom}`).toBe('');
     }
   });
 

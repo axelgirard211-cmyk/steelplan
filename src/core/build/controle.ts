@@ -44,7 +44,7 @@ function teteDePoteletSansPlace(p: ProjectParams): Issue[] {
       level: 'avertissement',
       path: 'secondary.gablePosts.profile',
       message:
-        `Potelets ${profile} trop étroits entre des poteaux ${profilsDuPortique(p.frame, true).poteau} : leur tête n’a pas la place de se boulonner sous la traverse.` +
+        `Potelets ${profile} trop étroits entre des poteaux ${profilsDuPortique(p, true).poteau} : leur tête n’a pas la place de se boulonner sous la traverse.` +
         (plusHaut ? ` Prendre au moins un ${plusHaut.id}.` : ''),
     },
   ];

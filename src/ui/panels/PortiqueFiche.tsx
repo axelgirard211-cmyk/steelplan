@@ -167,18 +167,22 @@ export function PortiqueFiche(): JSX.Element {
             charge de toiture réduite de moitié mais une charge de vent entière.
             C'est le seul cas où un profil distinct se justifie.
           */}
-          <dt>{aTraverse ? 'Portique de pignon distinct' : 'Poteaux de pignon distincts'}</dt>
-          <dd>
-            <Bascule
-              valeur={f.distinctGableFrame}
-              onChange={(v) =>
-                edit('Portique de pignon distinct', (d) => {
-                  d.frame.distinctGableFrame = v;
-                  d.frame = accorderPignon(d.frame);
-                })
-              }
-            />
-          </dd>
+          {montre('frame.distinctGableFrame') && (
+            <>
+              <dt>{aTraverse ? 'Portique de pignon distinct' : 'Poteaux de pignon distincts'}</dt>
+              <dd>
+                <Bascule
+                  valeur={f.distinctGableFrame}
+                  onChange={(v) =>
+                    edit('Portique de pignon distinct', (d) => {
+                      d.frame.distinctGableFrame = v;
+                      d.frame = accorderPignon(d.frame);
+                    })
+                  }
+                />
+              </dd>
+            </>
+          )}
           {montre('frame.gableColumnProfile') && (
             <>
               <dt>— poteaux de pignon</dt>

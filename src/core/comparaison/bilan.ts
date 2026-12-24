@@ -6,6 +6,7 @@ import { gabaritLibre } from '../build/gabarit';
 import { getProfile } from '../catalog/index';
 import { runChecks } from '../checks/index';
 import { resumerVerifications, type ChecksReport } from '../checks/types';
+import { portiquesDuBatiment, type ProfilsDePortique } from '../model/frame';
 import type { ProjectParams } from '../model/project';
 import { validateProject } from '../model/validate';
 
@@ -132,12 +133,15 @@ export function trame(p: ProjectParams): string {
 
 function profils(p: ProjectParams): Bilan['profils'] {
   const { frame: f, truss: t, secondary: s } = p;
-  const out = [{ nom: 'Poteaux', valeur: `${f.columnProfile} ${f.grade}` }];
+  const { courant, pignon } = portiquesDuBatiment(p);
+  const citer = (piece: keyof ProfilsDePortique): string =>
+    `${courant[piece]} ${f.grade}${pignon && pignon[piece] !== courant[piece] ? `, pignons ${pignon[piece]}` : ''}`;
+  const out = [{ nom: 'Poteaux', valeur: citer('poteau') }];
   if (t.enabled) {
     const x = t.doubleAngles && getProfile(t.topChordProfile).shape === 'L' ? '2 ' : '';
     out.push({ nom: 'Membrures', valeur: `${x}${t.topChordProfile} / ${x}${t.bottomChordProfile} ${t.grade}` });
     out.push({ nom: 'Treillis', valeur: `${x}${t.diagonalProfile} / ${x}${t.postProfile}` });
-  } else out.push({ nom: 'Traverses', valeur: `${f.rafterProfile} ${f.grade}` });
+  } else out.push({ nom: 'Traverses', valeur: citer('traverse') });
   if (s.purlins.enabled) out.push({ nom: 'Pannes', valeur: `${s.purlins.profile} ${s.purlins.grade}` });
   if (s.rails.enabled) out.push({ nom: 'Lisses', valeur: `${s.rails.profile} ${s.rails.grade}` });
   return out;

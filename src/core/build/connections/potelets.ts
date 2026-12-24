@@ -85,7 +85,7 @@ export function teteBoulonnable(p: ProjectParams, profil: string): boolean {
   const pr = getProfile(profil);
   if (!p.frame.enabled || p.truss.enabled || pr.shape !== 'I') return true;
   const deport = deportDesPotelets({ ...p, secondary: { ...p.secondary, gablePosts: { ...p.secondary.gablePosts, profile: profil } } });
-  const demi = getProfile(profilsDuPortique(p.frame, true).traverse).b / 2;
+  const demi = getProfile(profilsDuPortique(p, true).traverse).b / 2;
   return gousset(pr, [deport - demi, deport + demi], p.connections.gusset.bolt) !== null;
 }
 

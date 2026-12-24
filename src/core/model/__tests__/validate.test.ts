@@ -28,6 +28,35 @@ describe('une ferme a des poteaux, elle aussi', () => {
   });
 });
 
+describe('platine de pied et poteaux de pignon', () => {
+  // ⚠ Un poteau de pignon garde la hauteur des autres, pas leur largeur : sous un HEB 300 qui en
+  // borde, la platine réglée pour des IPE 300 s'arrêtait à mi-semelle, sans un mot.
+  const avec = (frame: Partial<ProjectParams['frame']>, columnBase: Partial<ProjectParams['connections']['columnBase']>, nBays = 5): ProjectParams => ({
+    ...DEFAULT_PROJECT,
+    grid: { ...DEFAULT_PROJECT.grid, nBays },
+    frame: { ...DEFAULT_PROJECT.frame, columnProfile: 'IPE 300', distinctGableFrame: true, gableColumnProfile: 'HEB 300', ...frame },
+    connections: { ...DEFAULT_PROJECT.connections, columnBase: { ...DEFAULT_PROJECT.connections.columnBase, ...columnBase } },
+  });
+
+  it('refuse une platine plus étroite que la semelle du plus large des deux', () => {
+    const [i] = dit(avec({}, { width: 220 }), 'connections.columnBase.width');
+    expect(i?.message).toContain('HEB 300 (300 mm)');
+    expect(dit(avec({}, { width: 300 }), 'connections.columnBase.width')).toEqual([]);
+    expect(dit(avec({ distinctGableFrame: false }, { width: 220 }), 'connections.columnBase.width')).toEqual([]);
+  });
+
+  it('refuse une tige sous la semelle du poteau de pignon', () => {
+    // Quatre tiges à 125 mm de l'axe, en long et en travers : dehors sous un IPE 300, dessous sous un HEB 300.
+    const serrees = { width: 350, length: 350 };
+    expect(dit(avec({ distinctGableFrame: false }, serrees), 'connections.columnBase.length').map((x) => x.message)).toEqual([]);
+    expect(dit(avec({}, serrees), 'connections.columnBase.length')[0]?.message).toContain('sous le poteau HEB 300');
+  });
+
+  it('ne juge pas un poteau que le bâtiment n’a pas : d’une seule travée, ses portiques sont courants', () => {
+    expect(dit(avec({}, { width: 220 }, 1), 'connections.columnBase.width')).toEqual([]);
+  });
+});
+
 describe('entrait retroussé', () => {
   const retroussee = (heightAtRidge: number): ProjectParams => ({ ...ferme, truss: { ...ferme.truss, straightTie: false, heightAtRidge } });
 

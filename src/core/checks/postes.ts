@@ -4,7 +4,7 @@ import { ouverturesValides } from '../build/secondaire/ouvertures';
 import { getProfile, PROFILES, profilesByFamily, type ProfileFamily } from '../catalog/index';
 import type { Profile, SteelGradeId } from '../catalog/types';
 import type { Member } from '../geometry/member';
-import { accorderPignon, type FrameParams } from '../model/frame';
+import { accorderPignon, pignonsDistincts, type FrameParams } from '../model/frame';
 import type { ProjectParams } from '../model/project';
 import type { CheckLine } from './types';
 
@@ -115,13 +115,10 @@ const TRAVERSES: PosteDePortique = { role: 'traverse', libelle: 'Traverses', fam
  * traverse de pignon dans la vue 3D changeait le profil des autres.
  */
 function postesDePortique(p: ProjectParams, x: PosteDePortique): Poste[] {
-  const { nBays } = p.grid;
-  const distinct = p.frame.distinctGableFrame;
-  // Les deux files d'un bâtiment d'une travée sont de pignon : les profils courants n'y commandent plus rien.
-  const sansCourant = distinct && nBays < 2;
+  const distinct = pignonsDistincts(p);
   const auPignon = (m: Member): boolean => {
     const file = Number.parseInt(m.id, 10);
-    return distinct && (file === 0 || file === nBays);
+    return distinct && (file === 0 || file === p.grid.nBays);
   };
   const poste = (suffixe: string, libelle: string, cle: keyof FrameParams & (typeof x.courant | typeof x.pignon), concerne: (m: Member) => boolean): Poste => ({
     id: `${x.role}${suffixe}`,
@@ -130,8 +127,8 @@ function postesDePortique(p: ProjectParams, x: PosteDePortique): Poste[] {
     profil: (q) => q.frame[cle],
     nuance: (q) => q.frame.grade,
     poser: (q, v) => {
-      if (cle === x.pignon) return { ...q, frame: { ...q.frame, [cle]: v, ...(sansCourant && x.role === 'poteau' ? { columnProfile: v } : {}) } };
-      return { ...q, frame: accorderPignon({ ...q.frame, [cle]: v }) };
+      const frame = { ...q.frame, [cle]: v };
+      return { ...q, frame: cle === x.pignon ? frame : accorderPignon(frame) };
     },
     concerne: (m) => m.role === x.role && concerne(m),
     monotone: true,
@@ -146,7 +143,7 @@ function postesDePortique(p: ProjectParams, x: PosteDePortique): Poste[] {
     ...(x.role === 'traverse' ? { partage: { concerne: (m: Member) => m.role === 'poteau' && concerne(m), taux: (l: CheckLine) => l.ratios.fleche } } : {}),
   });
   return [
-    ...(sansCourant ? [] : [poste('', x.libelle, x.courant, (m) => !auPignon(m))]),
+    poste('', x.libelle, x.courant, (m) => !auPignon(m)),
     ...(distinct ? [poste('-pignon', `${x.libelle} de pignon`, x.pignon, auPignon)] : []),
   ];
 }

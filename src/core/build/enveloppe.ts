@@ -109,7 +109,7 @@ export function facadesBardees(p: ProjectParams): FaceOuverture[] {
 export function nuDeFacade(p: ProjectParams, face: FaceOuverture): number {
   const pignon = face.startsWith('pignon');
   const r = p.secondary.rails;
-  const poteau = getProfile(profilsDuPortique(p.frame, pignon).poteau);
+  const poteau = getProfile(profilsDuPortique(p, pignon).poteau);
   if (r.enabled && (!pignon || r.onGables)) return appuiDesLisses(p, face) + getProfile(r.profile).h;
   return (pignon ? poteau.b : poteau.h) / 2;
 }

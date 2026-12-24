@@ -2,6 +2,7 @@ import { buildProject } from '../build/buildProject';
 import type { StructuralModel } from '../build/types';
 import { findProfile, getProfile } from '../catalog/index';
 import { BOLT_DIAMETERS, CLASSES_TIGE, entraxeSurSemelle, type BoltSpec, type EndPlateParams } from '../model/connections';
+import { profilsEmployes } from '../model/frame';
 import type { ProjectParams } from '../model/project';
 import { isValid, validateProject } from '../model/validate';
 import type { AssemblageCheck } from './assemblages/types';
@@ -67,8 +68,7 @@ const TIGES = [16, 20, 24, 27, 30];
 
 /** Entraxe de files le plus serré que les poteaux du projet laissent à ce boulon. */
 function entraxeMiniAuGenou(p: ProjectParams, bolt: BoltSpec): number {
-  const ids = [p.frame.columnProfile, ...(p.frame.distinctGableFrame ? [p.frame.gableColumnProfile] : [])];
-  const poteaux = ids.map(findProfile).filter((x) => x?.shape === 'I');
+  const poteaux = profilsEmployes(p, 'poteau').map(findProfile).filter((x) => x?.shape === 'I');
   return Math.max(0, ...poteaux.map((po) => entraxeSurSemelle(po as { tw: number; r: number }, bolt)));
 }
 

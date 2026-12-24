@@ -1,6 +1,7 @@
 import type { GabaritLibre } from '../build/gabarit';
 import { chargesEffectives } from '../climat/index';
 import { LIBELLE_TERRAIN } from '../climat/vent';
+import { portiquesDuBatiment } from '../model/frame';
 import { buildingLength, footprintArea, frameStations, ridgeHeight } from '../model/grid';
 import type { ProjectParams } from '../model/project';
 import { entier, liste, metres, nombre } from './ecriture';
@@ -25,9 +26,10 @@ export function descriptif(p: ProjectParams, libre: GabaritLibre): [string, stri
 
   const n = frameStations(g).length;
   const pied = p.frame.baseFixity === 'encastre' ? 'encastrés' : 'articulés';
+  const { courant, pignon } = portiquesDuBatiment(p);
   const porteurs = p.truss.enabled
-    ? `${entier(n)} fermes treillis sur poteaux ${p.frame.columnProfile}`
-    : `${entier(n)} portiques, poteaux ${p.frame.columnProfile} et traverses ${p.frame.rafterProfile}`;
+    ? `${entier(n)} fermes treillis sur poteaux ${courant.poteau}${pignon ? ` (${pignon.poteau} aux deux pignons)` : ''}`
+    : `${entier(n)} portiques, poteaux ${courant.poteau} et traverses ${courant.traverse}${pignon ? ` (${pignon.poteau} et ${pignon.traverse} aux deux pignons)` : ''}`;
   const secondaire = [
     s.purlins.enabled ? `pannes ${s.purlins.profile}` : '',
     s.rails.enabled ? `lisses ${s.rails.profile}` : '',

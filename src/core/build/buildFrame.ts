@@ -35,7 +35,7 @@ function appuiTreillis(p: ProjectParams): boolean {
 
 /** Profils de la file `i` : les pignons peuvent être allégés. */
 const profilsFile = (p: ProjectParams, i: number): { readonly poteau: string; readonly traverse: string } =>
-  profilsDuPortique(p.frame, i === 0 || i === p.grid.nBays);
+  profilsDuPortique(p, i === 0 || i === p.grid.nBays);
 
 /**
  * Relèvement du portique de la file `i` (mm, vertical).

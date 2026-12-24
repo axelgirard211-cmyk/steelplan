@@ -58,14 +58,14 @@ describe('postes d’un pignon qui a ses propres profils', () => {
     expect(poste(q, 'poteau').poser(q, 'HEB 300').frame).toMatchObject({ columnProfile: 'HEB 300', gableColumnProfile: 'IPE 300' });
   });
 
-  it('une seule travée : ses deux portiques sont de pignon, et les poteaux courants ne commandent rien', () => {
-    const p = avec({}, { nBays: 1 });
-    expect(postesActifs(p).map((x) => x.id)).not.toContain('traverse');
-    for (const m of buildProject(p).members.filter((x) => x.role === 'poteau')) expect(postesActifs(p).filter((x) => x.concerne(m)), m.id).toHaveLength(1);
-    // Leur hauteur est libre : aucun poteau courant ne la leur impose.
-    const pose = poste(p, 'poteau-pignon').poser(p, 'IPE 330');
-    expect(isValid(validateProject({ ...pose, connections: { ...pose.connections, columnBase: { ...D.connections.columnBase, width: 300 } } }))).toBe(true);
-    expect(buildProject(pose).members.filter((x) => x.role === 'poteau').every((x) => x.profileId === 'IPE 330')).toBe(true);
+  it('une seule travée : ses deux portiques sont ceux du bâtiment, un seul poste chacun', () => {
+    const p = avec({ gableRafterProfile: 'IPE 270' }, { nBays: 1 });
+    expect(postesActifs(p).map((x) => x.id).filter((x) => x.includes('pignon'))).toEqual([]);
+    for (const m of buildProject(p).members.filter((x) => x.role === 'poteau' || x.role === 'traverse')) {
+      const siens = postesActifs(p).filter((x) => x.concerne(m));
+      expect(siens, m.id).toHaveLength(1);
+      expect(siens[0]?.profil(p), m.id).toBe(m.profileId);
+    }
   });
 });
 

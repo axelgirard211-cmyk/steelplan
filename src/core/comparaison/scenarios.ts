@@ -2,6 +2,7 @@ import { decimal } from '../math/nombre';
 import { ouverturesRefusees } from '../build/secondaire/ouvertures';
 import { getProfile } from '../catalog/index';
 import { dimensionner, type OptionsDimensionnement } from '../checks/dimensionner';
+import { accorderPignon } from '../model/frame';
 import { buildingLength, ridgeY, leftSlopeRad } from '../model/grid';
 import { LIBELLE_TYPE } from '../model/ouvertures';
 import { PLAFONDS } from '../model/plafonds';
@@ -134,7 +135,7 @@ function enFerme(p: ProjectParams): Ebauche {
       'Ferme Warren en doubles cornières sur poteaux encastrés. Moins d’acier, plus de pièces, moins de hauteur libre, et un moment à reprendre par les massifs.',
     depart: {
       ...p,
-      frame: { ...p.frame, enabled: false, baseFixity: 'encastre', columnProfile: 'HEA 200' },
+      frame: accorderPignon({ ...p.frame, enabled: false, baseFixity: 'encastre', columnProfile: 'HEA 200' }),
       truss: {
         ...p.truss,
         enabled: true,
@@ -176,6 +177,8 @@ function enPortique(p: ProjectParams): Ebauche {
         baseFixity: 'articule',
         columnProfile: rafter,
         rafterProfile: rafter,
+        gableColumnProfile: rafter,
+        gableRafterProfile: rafter,
         haunch: { enabled: true, length: Math.round((span * 0.08) / 100) * 100, depth: Math.round((h * 1.95) / 50) * 50 },
       },
     },

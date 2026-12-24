@@ -481,6 +481,26 @@ describe('migrations du format', () => {
     expect(() => lire({ ...eclisses, enabled: 'oui' })).toThrow(/connections\.splice\.enabled/);
   });
 
+  it('un bâtiment d’une seule travée garde les profils que lui donnait « Portique de pignon distinct »', () => {
+    /*
+     * ⚠ Ses deux portiques sont des pignons : la case leur donnait les profils de pignon, et elle
+     * n'a plus d'objet. Sans ce report, l'ouvrage se rouvrirait avec les profils courants.
+     */
+    const lire = (version: number, nBays: number, distinctGableFrame = true) =>
+      deserializeProject(
+        ancien(version, (o) => {
+          Object.assign(o['grid'] as object, { nBays });
+          Object.assign(o['frame'] as object, { distinctGableFrame, columnProfile: 'IPE 400', rafterProfile: 'IPE 360', gableColumnProfile: 'IPE 300', gableRafterProfile: 'IPE 270' });
+        }),
+      ).project.frame;
+    expect(lire(5, 1)).toMatchObject({ distinctGableFrame: false, columnProfile: 'IPE 300', rafterProfile: 'IPE 270' });
+    // Plus d'une travée, ou case décochée : rien ne bouge.
+    expect(lire(5, 2)).toMatchObject({ distinctGableFrame: true, columnProfile: 'IPE 400', rafterProfile: 'IPE 360', gableColumnProfile: 'IPE 300' });
+    expect(lire(5, 1, false)).toMatchObject({ distinctGableFrame: false, columnProfile: 'IPE 400', rafterProfile: 'IPE 360' });
+    // Au format courant, la case ne compte déjà plus : ce sont les profils courants que l'on voit à l'écran.
+    expect(lire(CURRENT_VERSION, 1)).toMatchObject({ columnProfile: 'IPE 400', rafterProfile: 'IPE 360' });
+  });
+
   it('garde les platines d’un joint, telles qu’elles sont réglées', () => {
     const splice = { ...DEFAULT_PROJECT.connections.splice, enabled: true, position: 35, thickness: 25, cols: 4, soudureSemelles: 'pleine-penetration' as const };
     const p = { ...DEFAULT_PROJECT, connections: { ...DEFAULT_PROJECT.connections, splice } };

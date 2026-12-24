@@ -1,6 +1,7 @@
 import { findProfile } from '../catalog/index';
 import { hauteurOfferte, jarretCouche } from '../geometry/jarret';
 import { v3 } from '../math/vec3';
+import { profilsEmployes } from './frame';
 import { leftSlopeRad, rafterLength, rightSlopeRad } from './grid';
 import type { ProjectParams } from './project';
 
@@ -21,12 +22,12 @@ export function verifierJarrets(
   err: (path: string, message: string) => void,
   warn: (path: string, message: string) => void,
 ): void {
-  const { haunch, ridgeHaunch, distinctGableFrame, rafterProfile, gableRafterProfile, columnProfile } = p.frame;
+  const { haunch, ridgeHaunch, columnProfile } = p.frame;
   const g = p.grid;
   const bipente = g.roofType !== 'monopente';
   const faitage = bipente && ridgeHaunch.enabled;
   const [gauche, droite] = [leftSlopeRad(g), rightSlopeRad(g)];
-  const traverses = [...new Set([rafterProfile, ...(distinctGableFrame ? [gableRafterProfile] : [])])].flatMap((id) => findProfile(id) ?? []);
+  const traverses = profilsEmployes(p, 'traverse').flatMap((id) => findProfile(id) ?? []);
 
   /* --- Longueurs, entre les platines où la traverse s'arrête --------- */
   if (trameValide) {
