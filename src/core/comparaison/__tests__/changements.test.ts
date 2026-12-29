@@ -50,7 +50,7 @@ describe('changements entre deux états', () => {
     // Dessinée sur un autre modèle, elle est à revoir avant de partir.
     const feuille = { format: 'A3', echelle: 20, postes: ['montage'], modele: 'un autre' } as const;
     const trait = { kind: 'ligne', a: pt(20, 20), b: pt(60, 20), layer: 'contour' } as const;
-    expect(changements(D, { ...D, retouches: [{ ...ajoutee, feuille, ajouts: [{ id: 'x', entite: trait }] }] }).aRevoir).toEqual([ajoutee.planche]);
+    expect(changements(D, { ...D, retouches: [{ ...ajoutee, feuille, ajouts: [{ id: 'x', entite: trait, origine: '' }] }] }).aRevoir).toEqual([ajoutee.planche]);
   }, 30_000);
 
   it('dit lequel des deux états ne se construit pas', () => {
