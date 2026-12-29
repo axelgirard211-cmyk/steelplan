@@ -21,6 +21,8 @@ interface Releve {
   lues: number;
   readonly textes: Boite[];
   readonly traits: Segment[];
+  /** Ceux du contour des pièces : une cote peut barrer le bord de la barre qu'elle mesure, pas la tôle voisine. */
+  readonly contours: Segment[];
 }
 
 /**
@@ -31,14 +33,18 @@ const RELEVES = new WeakMap<DrawScene, Releve>();
 
 function releveDe(s: DrawScene): Releve {
   let r = RELEVES.get(s);
-  if (!r) RELEVES.set(s, (r = { lues: 0, textes: [], traits: [] }));
+  if (!r) RELEVES.set(s, (r = { lues: 0, textes: [], traits: [], contours: [] }));
   for (const { entities } = s; r.lues < entities.length; r.lues++) {
     const e = entities[r.lues] as DrawEntity;
     // Le cartouche et le cadre vivent hors de la fenêtre de dessin : les compter
     // rognerait inutilement la place sur les bords de la planche.
     if (e.layer === 'cartouche' || e.layer === 'cadre') continue;
     if (e.kind === 'texte') r.textes.push(boiteDuTexte(e));
-    else for (const l of lignesDe(e, PAS_DES_OBSTACLES)) for (let i = 1; i < l.length; i++) r.traits.push([l[i - 1] as Pt, l[i] as Pt]);
+    else {
+      const traits = lignesDe(e, PAS_DES_OBSTACLES).flatMap((l) => l.slice(1).map((q, i): Segment => [l[i] as Pt, q]));
+      r.traits.push(...traits);
+      if (e.layer === 'contour' && e.kind === 'polyligne' && e.fermee) r.contours.push(...traits);
+    }
   }
   return r;
 }
@@ -94,19 +100,18 @@ export function segmentCoupeBoite(a: Pt, b: Pt, r: Boite): boolean {
   return rogner(-dx, a.x - r.x0) && rogner(dx, r.x1 - a.x) && rogner(-dy, a.y - r.y0) && rogner(dy, r.y1 - a.y);
 }
 
-/** Ce qu'on paie, dans l'ordre où cela gêne : sortir du cadre, deux textes l'un sur l'autre, un trait sur un texte. */
-const GENE = { dehors: 1000, surUnTexte: 100, barre: 10 };
+/** Ce qu'on paie, dans l'ordre où cela gêne : sortir du cadre, deux textes l'un sur l'autre, un trait sur un texte, un trait en travers d'une pièce. */
+const GENE = { dehors: 1000, surUnTexte: 100, barre: 10, traverse: 3 };
 
 /**
  * Trace dans la planche le premier des `essais` qui n'y gêne rien : aucun de ses
- * textes sur un autre ni sous un trait, aucun de ses traits sur un texte. À
- * défaut, le moins gênant — l'ordre des essais dit la préférence.
+ * textes sur un autre ni sous un trait, aucun de ses traits sur un texte ni en travers
+ * d'une pièce. À défaut, le moins gênant — l'ordre des essais dit la préférence.
  *
  * `blanc` : ce qu'un trait doit laisser de libre autour des textes posés (mm papier).
  */
 export function poserAuMieux(s: DrawScene, essais: readonly ((brouillon: DrawScene) => void)[], fenetre?: Bbox, blanc = 0): void {
-  const textes = textesDeLaScene(s);
-  const traits = traitsDeLaScene(s);
+  const { textes, traits, contours } = releveDe(s);
   let choisi: DrawScene | null = null;
   let moindre = Infinity;
   for (const tracer of essais) {
@@ -121,6 +126,7 @@ export function poserAuMieux(s: DrawScene, essais: readonly ((brouillon: DrawSce
     }
     const miens = traitsDeLaScene(brouillon);
     gene += GENE.barre * textes.filter((t) => miens.some((x) => segmentCoupeBoite(x[0], x[1], t))).length;
+    gene += GENE.traverse * miens.reduce((n, x) => n + contours.filter((c) => seCroisent(x[0], x[1], c[0], c[1])).length, 0);
     if (gene >= moindre) continue;
     [choisi, moindre] = [brouillon, gene];
     if (gene === 0) break;

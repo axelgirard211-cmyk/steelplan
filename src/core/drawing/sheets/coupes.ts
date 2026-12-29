@@ -148,7 +148,8 @@ export function coupesDe(e: ElementFabrication): Coupe[] {
  *  - ce qui dépasse du profil se voit et se cote sur la VUE DE DESSUS ;
  *  - il ne reste en COUPE que ce qu'aucune de ces vues ne montre — une équerre
  *    entre les semelles, un gousset sous la traverse —, et UNE coupe par type
- *    de pièce : les autres du même type se posent pareil.
+ *    de pièce : les autres du même type se posent pareil. Sauf sur une cornière :
+ *    aucune vue ne dit contre quelle aile, ni de quel côté, se soude une tôle.
  */
 export interface PlanDeVues {
   readonly gauche: Coupe | null;
@@ -195,9 +196,10 @@ export function planDeVues(e: ElementFabrication): PlanDeVues {
     coins(e, c.objet).some((q) => Math.abs(q.y) > yMax + 1 || q.z > zMax - 1);
   const dessus = restantes.some(visibleDuDessus);
   // Une coupe par TYPE de pièce cachée ; la première rencontrée vaut pour les autres.
+  const surUneAile = (c: Coupe): boolean => c.objet.kind === 'tole' && getProfile(m.profileId).shape === 'L';
   const parType = new Map<string, Coupe>();
-  for (const c of restantes.filter((x) => !visibleDuDessus(x))) {
-    const type = c.objet.kind === 'tole' ? `tole:${c.objet.pl.kind}:${c.mode}` : `piece:${c.objet.m.role}`;
+  for (const c of restantes.filter((x) => surUneAile(x) || !visibleDuDessus(x))) {
+    const type = surUneAile(c) ? c.repere : c.objet.kind === 'tole' ? `tole:${c.objet.pl.kind}:${c.mode}` : `piece:${c.objet.m.role}`;
     const deja = parType.get(type);
     if (!deja) parType.set(type, { ...c, abscisses: [c.abscisses[0] as number], idem: [] });
     else parType.set(type, { ...deja, idem: [...deja.idem, c.repere] });
@@ -423,7 +425,8 @@ const ECART_DES_NOMBRES = 2.6;
 /**
  * Cotes en ordonnées depuis la ligne de trace : une ligne d'attache par valeur,
  * la valeur ABSOLUE écrite près de la ligne de cote — le traceur pointe de part
- * et d'autre de l'axe —, les textes écartés quand ils se toucheraient.
+ * et d'autre de l'axe —, les textes écartés quand ils se toucheraient, chacun
+ * du côté de ce qu'il cote : aucun sur la ligne de trace.
  */
 export function ordonnees(
   s: DrawScene,
@@ -448,12 +451,13 @@ export function ordonnees(
     s.ligne(pt(ligne, extremes[0] as number), pt(ligne, extremes[1] as number), 'cotation');
     s.cercle(pt(ligne, o), 0.8, 'cotation');
   }
-  const rangees = [...vals].sort((a, b) => pos(a) - pos(b));
-  const textes = etaler(rangees.map(pos), ECART_DES_NOMBRES);
-  for (const [i, v] of rangees.entries()) {
+  const nombres = ([1, -1] as const).flatMap((c) => {
+    const l = vals.filter((v) => c * (pos(v) - o) > 0).sort((a, b) => c * (pos(a) - pos(b)));
+    return etaler(l.map((v) => c * (pos(v) - o)), ECART_DES_NOMBRES, ECART_DES_NOMBRES / 2).map((e, i) => [l[i] as number, o + c * e] as const);
+  });
+  for (const [v, t] of nombres) {
     const p = papierDe(v);
     const q = pos(v);
-    const t = textes[i] as number;
     const ecarte = Math.abs(t - q) > 0.05;
     if (sens === 'h') {
       s.ligne(pt(q, p.y + cote), pt(q, ligne - cote * 0.8), 'cotation');
