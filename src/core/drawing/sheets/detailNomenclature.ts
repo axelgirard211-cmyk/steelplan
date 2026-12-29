@@ -80,7 +80,12 @@ export function hauteurDeLaNomenclature(lignes: readonly (readonly string[])[]):
   return HAUTEUR_TETE + lignes.length * HAUTEUR_LIGNE + 6;
 }
 
+/**
+ * ⚠ Une planche de détail n'a pas de suite : trente-six lignes, au genou d'un
+ * bâtiment d'une seule travée, couvraient le cartouche. Elles se resserrent.
+ */
 export function dessinerNomenclatureDuNoeud(s: DrawScene, zone: Bbox, lignes: readonly (readonly string[])[]): void {
+  const pas = Math.min(HAUTEUR_LIGNE, (zone.max.y - zone.min.y - HAUTEUR_TETE) / lignes.length);
   s.texte(pt(zone.min.x, zone.max.y + 2), 'NOMENCLATURE DU NŒUD', { hauteur: 2.6, gras: true });
   dessinerTableau(
     s,
@@ -92,5 +97,7 @@ export function dessinerNomenclatureDuNoeud(s: DrawScene, zone: Bbox, lignes: re
     ],
     lignes,
     zone,
+    new Set(),
+    pas,
   );
 }

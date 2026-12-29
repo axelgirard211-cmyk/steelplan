@@ -193,13 +193,17 @@ export function bordsDesColonnes(colonnes: readonly Colonne[], x0: number, x1: n
   return bords;
 }
 
-/** @param suites rangs des lignes qui se poursuivent sur la suivante : aucun filet ne les sépare. */
+/**
+ * @param suites rangs des lignes qui se poursuivent sur la suivante : aucun filet ne les sépare.
+ * @param pas hauteur d'une ligne (mm), pour un tableau qui ne peut pas se poursuivre ailleurs.
+ */
 export function dessinerTableau(
   s: DrawScene,
   colonnes: readonly Colonne[],
   lignes: readonly (readonly string[])[],
   fenetre: { min: { x: number; y: number }; max: { x: number; y: number } },
   suites: ReadonlySet<number> = new Set(),
+  pas: number = HAUTEUR_LIGNE,
 ): void {
   const bords = bordsDesColonnes(colonnes, fenetre.min.x, fenetre.max.x);
 
@@ -220,13 +224,13 @@ export function dessinerTableau(
 
   // Lignes.
   for (const [rang, ligne] of lignes.entries()) {
-    y -= HAUTEUR_LIGNE;
+    y -= pas;
     for (const [i, valeur] of ligne.entries()) {
       const c = colonnes[i];
       if (!c) continue;
       const x0 = bords[i] as number;
       const x1 = bords[i + 1] as number;
-      s.texte(pt(c.aDroite ? x1 - 1.5 : x0 + 1.5, y + 1.4), valeur, {
+      s.texte(pt(c.aDroite ? x1 - 1.5 : x0 + 1.5, y + (pas - 1.8) / 2), valeur, {
         hauteur: TEXTE,
         ancrage: c.aDroite ? 'droite' : 'gauche',
       });

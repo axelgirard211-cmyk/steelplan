@@ -11,12 +11,14 @@ import type { ProjectParams } from '../../model/project';
 import { TEMPLATES } from '../../model/templates';
 import { validateProject } from '../../model/validate';
 import { buildSheets } from '../buildSheets';
+import { aPeindre } from '../degagement';
 import { distanceAuSegment, emprise } from '../geometrie2d';
 import { fenetreDe } from '../layout';
 import { chevauche, segmentCoupeBoite, textesDeLaScene } from '../encombrement';
 import type { DrawEntity } from '../scene';
 import type { Sheet } from '../sheet';
 import { zoneDeDetail } from '../sheets/detail';
+import { textesBarres, textesSuperposes } from './textesSuperposes';
 
 /**
  * DÉTAILS D'ASSEMBLAGE — ce que l'atelier regarde pour préfabriquer un nœud.
@@ -112,6 +114,29 @@ describe('détails d’assemblage', () => {
         expect(lignes.length, `${c.id} ${s.id}`).toBeGreaterThan(0);
         for (const e of lignes) if (e.kind === 'texte') expect(e.at.y, `${c.id} ${s.id} : ${e.texte}`).toBeGreaterThanOrEqual(bas);
       }
+    }
+  });
+
+  it('la garde aussi quand tout se rejoint au même nœud : un bâtiment d’une travée', () => {
+    /*
+     * ⚠ Sans travée courante, le nœud détaillé porte les deux contreventements et la
+     * console du pignon : trente-six lignes, dont six sur le cartouche.
+     */
+    const { frame, grid } = DEFAULT_PROJECT;
+    const projets: [string, ProjectParams][] = [
+      ['une travée, HEA 300', { ...DEFAULT_PROJECT, frame: { ...frame, columnProfile: 'HEA 300' }, grid: { ...grid, nBays: 1 } }],
+      ['petit, HEA 300', { ...DEFAULT_PROJECT, frame: { ...frame, columnProfile: 'HEA 300' }, grid: { ...grid, nBays: 1, span: 8000, eaveHeight: 3000, baySpacing: 4000 } }],
+    ];
+    for (const [id, p] of projets) {
+      expect(validateProject(p).filter((i) => i.level === 'erreur'), id).toEqual([]);
+      const M = buildProject(p);
+      const s = buildSheets(M, p, buildBom(p, M), runChecks(p, M)).find((x) => x.id === 'detail-genou') as Sheet;
+      const { min, max } = fenetreDe(s.format);
+      const filets = s.scene.entities.flatMap((e) => (e.kind === 'ligne' && e.layer === 'contour-fin' && e.a.y === e.b.y && e.b.x === max.x ? [e.a.y] : []));
+      expect(filets.length, id).toBeGreaterThan(28);
+      expect(Math.min(...filets), id).toBeGreaterThan(min.y - 1e-6);
+      expect(textesBarres(aPeindre(s.scene.entities)), id).toEqual([]);
+      expect(textesSuperposes(s), id).toEqual([]);
     }
   });
 
