@@ -146,6 +146,23 @@ describe('références orphelines', () => {
     }
   });
 
+  it('relit la vue qu’un trait a emportée ; refuse un saut sans largeur, une place ou des coins illisibles', () => {
+    const vue = { id: 'v1', echelle: 20, sauts: [{ x0: 70, x1: 76, reel: 3000 }], zone: { min: { x: 0, y: 0 }, max: { x: 160, y: 10 } }, coins: [{ x: 50, y: 50 }, { x: 40, y: 210 }] };
+    const autre = { ...vue, id: 'v2', retournee: true };
+    const avec = (...vues: unknown[]) => lireRetouches([{ planche: 'plan', ajouts: [{ id: 'r1', origine: '', entite: { ...ligne, vue: 'v1' } }], masques: [], vues }], 'retouches');
+    expect(avec(vue, autre)[0]).toMatchObject({ ajouts: [{ entite: { ...ligne, vue: 'v1' } }], vues: [vue, autre] });
+    for (const [faux, ou] of [
+      // ⚠ On divise par la largeur d'un saut : nulle, la cote qui l'enjambe ne serait plus un nombre.
+      [{ ...vue, sauts: [{ x0: 70, x1: 70, reel: 3000 }] }, 'sauts[0].x1'],
+      [{ ...vue, sauts: [{ x0: 70, x1: 76, reel: -1 }] }, 'sauts[0].reel'],
+      [{ ...vue, echelle: 0 }, 'echelle'],
+      [{ ...vue, zone: { min: { x: 0, y: null }, max: { x: 1, y: 1 } } }, 'zone.min.y'],
+      // Confondus, ses deux coins ne diraient plus où elle est.
+      [{ ...vue, coins: [{ x: 5, y: 5 }, { x: 5, y: 5 }] }, 'coins'],
+      [{ ...vue, coins: [{ x: 5, y: 5 }] }, 'coins[1]'],
+    ] as const) expect(erreurDe(() => avec(vue, faux)).message).toContain(`« retouches[0].vues[1].${ou} »`);
+  });
+
   it('prend une origine absente pour une retouche sans origine', () => {
     expect(lireRetouches([{ planche: 'plan', ajouts: [{ id: 'r1', entite: ligne }] }], 'retouches')[0]?.ajouts[0]?.origine).toBe('');
   });

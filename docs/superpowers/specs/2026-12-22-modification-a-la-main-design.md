@@ -60,8 +60,13 @@ ne vaut que pour la vue principale : s'y fier donnait Ø44 à un trou de 22 dans
 
 - Chaque vue générée enregistre son échelle, l'emprise de ce qu'elle dessine et ce qu'elle saute (`DrawScene.vue`).
 - `core/drawing/regle.ts` est seul à passer du papier au millimètre vrai : distances, cotes, rayons, valeurs tapées. Un
-  point appartient à la vue qui l'entoure, sinon à la plus proche.
-- Un objet sorti de sa vue garde son échelle ; collé dans une autre, il prend la sienne, à taille réelle égale.
+  point pris sur un trait se mesure comme lui, même là où deux vues se recouvrent ; ailleurs, il appartient à la vue qui
+  l'entoure, sinon à la plus proche.
+- `core/drawing/poser.ts` tient cette règle après chaque geste : ce que l'on a mené ou copié garde sa taille en vrai et ses
+  écarts, et ce que l'on n'a pas touché aussi. Un objet sorti de sa vue en retient l'échelle ; collé dans une autre, il
+  prend la sienne, à taille réelle égale.
+- Une barre dessinée interrompue emporte ce que sa vue saute : copiée sur une autre feuille, tournée, réduite, elle fait
+  toujours ses douze mètres. La vue emportée s'enregistre avec les retouches, et s'en va avec son dernier trait.
 - Une perspective ou un tableau n'ont pas d'échelle : une cote y compte des millimètres de papier, et la ligne de commande
   prévient. Autour d'eux, on mesure comme la vue la plus proche qui en a une.
 - `chaqueCote.test.ts` relit avec cette règle toutes les cotes et tous les trous des plans types. Une vue nouvelle qui

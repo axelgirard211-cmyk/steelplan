@@ -1,3 +1,4 @@
+import { inscription, type Annotation } from '../../../core/drawing/annotations';
 import type { EntiteDessin, RetouchesDePlanche } from '../../../core/drawing/retouches';
 import { DrawScene, pt, type Bbox, type DrawEntity, type Layer, type Pt } from '../../../core/drawing/scene';
 import type { Sheet } from '../../../core/drawing/sheet';
@@ -119,6 +120,15 @@ export function essai(...feuilles: readonly (Sheet | readonly DrawEntity[])[]): 
     choisir: (...rangs) => s.choisir(rangs.map((k) => (planche().objets[k] as { cle: string }).cle)),
     journal: () => s.lire().journal.join('\n'),
   };
+}
+
+/** Ce que lit une cote prise de là à là (mm papier) ; elle ne reste pas. */
+export function coteLue(e: Essai, x0: number, y0: number, x1: number, y1: number): number {
+  e.tape('COT', `#${x0},${y0}`, `#${x1},${y1}`);
+  e.clic((x0 + x1) / 2 + 9, (y0 + y1) / 2 + 9);
+  const lu = Number(inscription(e.dernier() as Annotation));
+  e.s.annuler();
+  return lu;
 }
 
 /** Deux points au millième de millimètre près. */

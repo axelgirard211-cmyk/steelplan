@@ -185,7 +185,8 @@ export function* coller(poste: Poste): Commande {
       surLePapier = !surLePapier;
       continue;
     }
-    const r = poste.ecrire(`Coller ${combien(l.copies)}`, [], poses(x.type === 'point' ? x.p : l.base));
+    const copies = [{ modeles: l.modeles, copies: poses(x.type === 'point' ? x.p : l.base), regle: l.regle, papier: null, vrai: 1 }];
+    const r = poste.ecrire(`Coller ${combien(l.copies)}`, [], [], { copies });
     if (r) poste.choisir(r.neuves);
     return;
   }

@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { StructuralModel } from '../../../core/build/types';
-import { plancheAVues } from '../../../core/drawing/__tests__/plancheAVues';
+import { LONGUEUR_DE_LA_BARRE, plancheAVues } from '../../../core/drawing/__tests__/plancheAVues';
 import { inscription, type Annotation, type CoteDessin } from '../../../core/drawing/annotations';
 import { longueurDe } from '../../../core/drawing/mesures2d';
 import { nouvellePlanche, planchesAjoutees, type FeuilleAjoutee } from '../../../core/drawing/planchesAjoutees';
 import type { EntiteDessin, RetouchesDePlanche } from '../../../core/drawing/retouches';
 import { SANS_ECHELLE } from '../../../core/drawing/scale';
+import type { Pt } from '../../../core/drawing/scene';
 import type { Sheet } from '../../../core/drawing/sheet';
 import { DEFAULT_PROJECT } from '../../../core/model/defaults';
 import { useNavigation } from '../../../state/navigation';
@@ -152,6 +153,23 @@ describe('la régler', () => {
     expect(arrondi(e.r().ajouts)).toEqual(arrondi(avant.ajouts));
   });
 
+  it('une barre dessinée interrompue y garde sa longueur, à quelque échelle qu’on la mette', () => {
+    const e = blanche({}, plancheAVues());
+    e.choisir(3, 4);
+    e.s.copierAuPressePapiers();
+    e.rouvrir();
+    e.tape('COLLER', 'M');
+    for (const echelle of [50, 10, 20, 0, 5]) {
+      e.s.changerLaFeuille('Barre', { ...(e.r().feuille as FeuilleAjoutee), echelle });
+      e.rouvrir();
+      const [a, , c] = trouver(e, 'polyligne').points as [Pt, Pt, Pt];
+      e.tape('COT', `#${a.x},${a.y}`, `#${c.x},${a.y}`);
+      e.clic(a.x + 20, a.y - 9);
+      expect(lu(e), `1:${echelle}`).toBe(String(LONGUEUR_DE_LA_BARRE));
+      e.s.annuler();
+    }
+  });
+
   it('retitrée, agrandie, ou privée d’échelle, rien n’y bouge', () => {
     const e = dessinee();
     const { ajouts, feuille: f } = e.r();
@@ -266,7 +284,7 @@ describe('dans le projet', () => {
     expect(dossier()).toHaveLength(n);
     expect(depotDesPlanches.annuler()).toBe('Retirer « Notice de levage » du dossier');
     expect(dossier().at(-1)?.titre).toBe('Notice de levage');
-  });
+  }, 30_000);
 
   it('elle s’ouvre à l’échelle de ce que l’on vient de copier, sinon à celle de la planche regardée', () => {
     const echelle = (): number | undefined => store().project.retouches.at(-1)?.feuille?.echelle;

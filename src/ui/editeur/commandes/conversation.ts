@@ -1,5 +1,7 @@
 import type { Copie } from '../../../core/drawing/autreEchelle';
 import type { Affine } from '../../../core/drawing/geometrie2d';
+import type { Geste, Lot } from '../../../core/drawing/poser';
+import type { Regle } from '../../../core/drawing/regle';
 import type { EntiteDessin } from '../../../core/drawing/retouches';
 import type { Bbox, DrawEntity, Layer, Pt } from '../../../core/drawing/scene';
 import type { Sheet } from '../../../core/drawing/sheet';
@@ -94,6 +96,17 @@ export interface Changement {
   readonly par: readonly EntiteDessin[];
 }
 
+/** Des objets recopiés d'après d'autres, d'un seul tenant : une copie par modèle, dans le même ordre. */
+export interface Recopie extends Omit<Lot, 'modeles'> {
+  readonly modeles: readonly EntiteDessin[];
+  readonly copies: readonly EntiteDessin[];
+}
+
+/** De combien une modification agrandit les objets qu'elle change, si elle le fait ; et ce qu'elle recopie (`poser.ts`). */
+export interface Maniere extends Omit<Geste, 'copies'> {
+  readonly copies?: readonly Recopie[];
+}
+
 /** Ce qu'une modification a laissé derrière elle. */
 export interface Ecrit {
   /** Clés des objets nouveaux. */
@@ -105,6 +118,9 @@ export interface Ecrit {
 /** Ce que Ctrl+C a retenu : les objets eux-mêmes, qui se collent sur une autre planche. */
 export interface Papiers {
   readonly copies: readonly Copie[];
+  /** Les mêmes, fonds compris, tels qu'ils étaient sur leur planche ; et ce qui les y mesurait. */
+  readonly modeles: readonly EntiteDessin[];
+  readonly regle: Regle;
   /** Le point par lequel on les tient. */
   readonly base: Pt;
   /** Échelle de la vue d'où ils viennent, si elle en a une. Chacun porte la sienne : on peut en prendre dans plusieurs. */
@@ -121,10 +137,10 @@ export interface Poste {
   /** La sélection d'avant. */
   precedente(): readonly string[];
   /**
-   * Change des objets et en ajoute, et l'inscrit dans l'historique. La sélection suit
+   * Change des objets, en ajoute et en recopie, et l'inscrit dans l'historique. La sélection suit
    * ce qu'ils deviennent. `null` si rien ne change.
    */
-  ecrire(libelle: string, changements: readonly Changement[], nouvelles?: readonly EntiteDessin[]): Ecrit | null;
+  ecrire(libelle: string, changements: readonly Changement[], nouvelles?: readonly EntiteDessin[], maniere?: Maniere): Ecrit | null;
   /** Rend ces objets tels que la planche les dessinait ; combien l'ont été. */
   rendre(cles: readonly string[]): number;
   /** Écrit une ligne dans le journal. */

@@ -8,7 +8,7 @@ import type { DrawEntity, Pt } from '../../../core/drawing/scene';
 import type { Option } from '../../dao/conversation';
 import { lireNombre, lireNombres } from '../../dao/saisie';
 import type { Objet } from '../planche';
-import type { Apercu, Changement, Commande, Dialogue, Poste } from './conversation';
+import type { Apercu, Changement, Commande, Dialogue, Poste, Recopie } from './conversation';
 import { choisis, ecrire, nombre, objet, point, texte, type Choisie, type Designe, type Fin } from './demandes';
 import { combien } from './mouvoir';
 import { changer } from './proprietes';
@@ -141,7 +141,8 @@ function* auxCoins(poste: Poste, o: OutilDeCoin): Commande {
       if (c === 'fermee') premier = null;
       continue;
     }
-    poste.ecrire(o.nom, [{ cle: un.objet.cle, par: [c.premier] }, ...(c.second ? [{ cle: x.objet.cle, par: [c.second] }] : [])], c.entre ? [poste.planche().regle.copie(un.objet.source, c.entre)] : []);
+    const entre: Recopie[] = c.entre ? [{ modeles: [un.objet.source], copies: [c.entre], regle: poste.planche().regle, papier: 1, vrai: 1 }] : [];
+    poste.ecrire(o.nom, [{ cle: un.objet.cle, par: [c.premier] }, ...(c.second ? [{ cle: x.objet.cle, par: [c.second] }] : [])], [], { copies: entre });
     return;
   }
 }

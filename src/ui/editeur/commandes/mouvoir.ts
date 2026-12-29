@@ -4,7 +4,7 @@ import { decaler as decalerUnTrait } from '../../../core/drawing/operations2d';
 import type { EntiteDessin } from '../../../core/drawing/retouches';
 import { pt, type Bbox, type Pt } from '../../../core/drawing/scene';
 import { directionAu, type Suivi } from '../../../core/drawing/viseur2d';
-import type { Apercu, Changement, Commande, Dialogue, Poste, Reponse, Visee2d } from './conversation';
+import type { Apercu, Changement, Commande, Dialogue, Poste, Recopie, Reponse, Visee2d } from './conversation';
 import { auPapier, base, choisis, choix, distance, ecart, ecrire, lieuDe, mm, nombre, objet, point, pointOuNombre, type Choisie, type Fin, type Nombre, type Point } from './demandes';
 
 /**
@@ -15,15 +15,18 @@ import { auPapier, base, choisis, choix, distance, ecart, ecrire, lieuDe, mm, no
 export const combien = (l: readonly unknown[]): string => (l.length === 1 ? '1 objet' : `${l.length} objets`);
 const par = (a: Pt, b: Pt): Affine => translation(b.x - a.x, b.y - a.y);
 
-/** Des objets menés ailleurs, et leurs fonds avec eux. */
+/** Des objets menés ailleurs, et leurs fonds avec eux. Agrandis, ils font ce que dit la vue où ils sont. */
 export function mener(poste: Poste, nom: string, cles: readonly string[], t: Affine): void {
-  poste.ecrire(`${nom} ${combien(cles)}`, poste.planche().avecLeurFond(cles).map((x) => ({ cle: x.cle, par: [transformer(x.source, t)] })));
+  const changes = poste.planche().avecLeurFond(cles).map((x) => ({ cle: x.cle, par: [transformer(x.source, t)] }));
+  poste.ecrire(`${nom} ${combien(cles)}`, changes, [], Math.abs(t.facteur - 1) < 1e-9 ? {} : { papier: t.facteur, vrai: null });
 }
 
+/** ⚠ Une copie agrandie l'est en vrai aussi : on a voulu un trou deux fois plus gros, et non une autre échelle. */
 export function recopier(poste: Poste, nom: string, cles: readonly string[], ts: readonly Affine[]): void {
   const planche = poste.planche();
   const modeles = planche.avecLeurFond(cles).map((x) => x.source);
-  poste.ecrire(`${nom} ${combien(cles)}`, [], ts.flatMap((t) => modeles.map((e) => planche.regle.copie(e, transformer(e, t)))));
+  const copies = ts.map((t): Recopie => ({ modeles, copies: modeles.map((e) => transformer(e, t)), regle: planche.regle, papier: t.facteur, vrai: t.facteur }));
+  poste.ecrire(`${nom} ${combien(cles)}`, [], [], { copies });
 }
 
 /** Direction propre à la sélection, si elle n'a qu'un trait, que le pointeur peut suivre. */
@@ -351,10 +354,7 @@ export function* decaler(poste: Poste): Commande {
     if (x.type !== 'objet') return;
     const { source } = x.objet;
     const { regle } = poste.planche();
-    const parallele = (vers: Pt): EntiteDessin | null => {
-      const copie = decalerUnTrait(source, d / regle.de(source), vers);
-      return copie && regle.copie(source, copie);
-    };
+    const parallele = (vers: Pt): EntiteDessin | null => decalerUnTrait(source, d / regle.de(source), vers);
     for (;;) {
       const cote = yield* point(poste, {
         invite: 'Décaler — de quel côté ?',
@@ -367,7 +367,7 @@ export function* decaler(poste: Poste): Commande {
       if (cote.type !== 'point') return;
       const copie = parallele(cote.p);
       if (copie) {
-        poste.ecrire('Décaler', [], [copie]);
+        poste.ecrire('Décaler', [], [], { copies: [{ modeles: [source], copies: [copie], regle, papier: 1, vrai: 1 }] });
         break;
       }
       poste.dire(`Décaler : à ${mm(d)} mm vers le dedans, il ne reste rien de ce cercle.`);

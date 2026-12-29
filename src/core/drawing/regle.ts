@@ -1,10 +1,9 @@
 import { estAnnotation, type CoteDessin } from './annotations';
-import { attacher } from './attaches';
-import { distanceA, emprise, transformer, type Affine } from './geometrie2d';
+import { dansLePolygone, distanceA, emprise, transformer, type Affine } from './geometrie2d';
 import type { EntiteDessin, RetouchesDePlanche } from './retouches';
 import { pt, type Bbox, type Mesurage, type Pt } from './scene';
 import type { Sheet } from './sheet';
-import { SUR_PLACE, vuesDe, type VueSituee } from './vues2d';
+import { SUR_PLACE, vueDuTrait, vuesDe, vuesDesTraits, type VueSituee } from './vues2d';
 
 /**
  * LA RÈGLE — ce que vaut en vrai une longueur prise sur la planche, et le chemin inverse.
@@ -15,21 +14,28 @@ import { SUR_PLACE, vuesDe, type VueSituee } from './vues2d';
  * la moitié de sa longueur. On mesure donc dans la vue où l'on est ; dans la marge, dans la
  * plus proche : le trait qui dépasse d'une platine se compte encore comme elle. Un tableau, lui,
  * n'a pas d'échelle, et n'en prive pas ce qui est autour.
+ *
+ * ⚠ Un trait sorti de sa vue retient comment il s'y mesurait (`poser.ts`) : son échelle, ou le
+ * nom de celle qu'il a emportée. Il le dit alors mieux que l'endroit où il est.
  */
 
-type Trait = Exclude<EntiteDessin, { readonly kind: 'cote' | 'cote-rayon' | 'cote-angle' | 'repere' }>;
-type Ligne = Extract<Trait, { readonly kind: 'ligne' }>;
+export type Trait = Exclude<EntiteDessin, { readonly kind: 'cote' | 'cote-rayon' | 'cote-angle' | 'repere' }>;
+export type Ligne = Extract<Trait, { readonly kind: 'ligne' }>;
+
+/** Un texte n'a pas de taille en vrai, ni l'aplat blanc qui le détache du dessin. */
+export const aUneTaille = (e: EntiteDessin | undefined): e is Trait => e !== undefined && !estAnnotation(e) && e.kind !== 'texte' && !(e.kind === 'remplissage' && e.gris >= 1);
 
 /** Sur le bord d'une vue, on est encore dedans (mm papier). */
-const BORD = 0.05;
-const PARTOUT: Bbox = { min: pt(-Infinity, -Infinity), max: pt(Infinity, Infinity) };
-const dansLa = ({ min, max }: Bbox, { x, y }: Pt): boolean => x >= min.x - BORD && x <= max.x + BORD && y >= min.y - BORD && y <= max.y + BORD;
+export const BORD = 0.05;
+/** Celle d'une feuille, ou d'un objet qui a gardé son échelle. */
+export const PARTOUT: Bbox = { min: pt(-Infinity, -Infinity), max: pt(Infinity, Infinity) };
+export const dansLa = ({ min, max }: Bbox, { x, y }: Pt): boolean => x >= min.x - BORD && x <= max.x + BORD && y >= min.y - BORD && y <= max.y + BORD;
 /** Ce qui sépare ce point de la vue (mm papier) ; dedans, rien. */
 function loinDe({ zone: { min, max }, retour }: VueSituee, p: Pt): number {
   const { x, y } = retour.point(p);
   return Math.hypot(Math.max(min.x - x, 0, x - max.x), Math.max(min.y - y, 0, y - max.y)) / retour.facteur;
 }
-const contient = (v: VueSituee, p: Pt): boolean => loinDe(v, p) <= BORD;
+export const contient = (v: VueSituee, p: Pt): boolean => loinDe(v, p) <= BORD;
 
 /* ---------------- Le long d'une vue interrompue ---------------- */
 
@@ -68,10 +74,10 @@ function rendue({ rotation, miroir }: Affine, { x, y }: Pt): Pt {
 /* ---------------- Mesurer dans une vue ---------------- */
 
 /** Ce que vaut en vrai 1 mm de papier, là où est cette vue. */
-const facteurDe = (v: VueSituee): number => v.echelle * v.retour.facteur;
+export const facteurDe = (v: VueSituee): number => v.echelle * v.retour.facteur;
 
 /** De `a` à `b` en vrai (mm), mesuré dans cette vue. */
-function cheminDans(v: VueSituee, a: Pt, b: Pt): Pt {
+export function cheminDans(v: VueSituee, a: Pt, b: Pt): Pt {
   const [A, B] = [v.retour.point(a), v.retour.point(b)];
   return rendue(v.retour, pt(parcouru(v, A.x, B.x - A.x), (B.y - A.y) * v.echelle));
 }
@@ -94,49 +100,82 @@ function allerDans(v: VueSituee, a: Pt, u: Pt, l: number): Pt {
   return pt(a.x + t * u.x, a.y + t * u.y);
 }
 
-/* ---------------- Les objets sortis de leur vue ---------------- */
+/* ---------------- Les objets, et ce qui est dessus ---------------- */
 
-/** Un objet qui a gardé l'échelle de la vue d'où il vient : il mesure ce qui est sur lui et, s'il est fermé, ce qu'il entoure. */
-interface Sorti extends VueSituee {
+/** Un trait, et la vue où il se mesure. ⚠ Elle mesure aussi ce qui est sur lui : des vues que la main a menées se recouvrent, et l'endroit ne dit plus laquelle. */
+interface Trace {
   readonly e: Trait;
+  readonly zone: Bbox;
+  readonly vue: VueSituee;
+  /** Il a emporté la sienne : elle mesure ce qu'il entoure, s'il est fermé. */
+  readonly seul: boolean;
 }
 
-const aSonEchelle = (echelle: number): VueSituee => ({ echelle, zone: PARTOUT, retour: SUR_PLACE });
-const entoure = (e: Trait): boolean => (e.kind === 'polyligne' ? e.fermee : e.kind === 'cercle' || e.kind === 'hachure' || e.kind === 'remplissage');
-const passePar = (e: Trait, p: Pt): boolean => distanceA(p, e) <= BORD || (e.kind === 'arc' && Math.hypot(p.x - e.c.x, p.y - e.c.y) <= BORD);
+/** ⚠ Un geste ne change que quelques traits sur des milliers : la place des autres ne se recalcule pas. */
+const zones = new WeakMap<Trait, Bbox>();
+function zoneDe(e: Trait): Bbox {
+  let z = zones.get(e);
+  if (!z) zones.set(e, (z = emprise([e])));
+  return z;
+}
 
-const aire = ({ zone: { min, max } }: VueSituee): number => (max.x - min.x) * (max.y - min.y);
+/** Une vue sans bords, à cette échelle. */
+export const aSonEchelle = (echelle: number): VueSituee => ({ echelle, zone: PARTOUT, retour: SUR_PLACE });
+/** Ce point est sur ce trait ; ou au centre d'un rond, par où l'on cote un trou. */
+export const passePar = (e: Trait, p: Pt): boolean => distanceA(p, e) <= BORD || ((e.kind === 'arc' || e.kind === 'cercle') && Math.hypot(p.x - e.c.x, p.y - e.c.y) <= BORD);
+function entoure(e: Trait, p: Pt): boolean {
+  if (e.kind === 'cercle') return Math.hypot(p.x - e.c.x, p.y - e.c.y) <= e.r;
+  if (e.kind === 'polyligne') return e.fermee && dansLePolygone(p, e.points);
+  return (e.kind === 'hachure' || e.kind === 'remplissage') && dansLePolygone(p, e.contour);
+}
+const aireDe = ({ zone: { min, max } }: Trace): number => (max.x - min.x) * (max.y - min.y);
+const parTaille = (l: Trace[]): Trace[] => (l.length < 2 ? l : l.sort((a, b) => aireDe(a) - aireDe(b)));
+/** Rien n'y est sauté, et elles sont à la même échelle : ce qui est dans l'une se mesure à ce qui est dans l'autre. */
+const pareilles = (v: VueSituee, w: VueSituee): boolean => !v.sauts && !w.sauts && Math.abs(facteurDe(v) / facteurDe(w) - 1) < 1e-9;
+/** La plus petite de ces vues où sont tous ces points. */
+const ou = (l: readonly VueSituee[], ...points: readonly Pt[]): VueSituee | undefined => l.find((v) => points.every((p) => contient(v, p)));
 
 export class Regle {
   private readonly feuille: VueSituee;
-  private readonly sortis: readonly Sorti[];
-  /** Les vues qui ont une échelle. */
+  private readonly traces: readonly Trace[];
+  /** Celles de la planche elle-même, et celles d'entre elles qui ont une échelle. */
+  private readonly tracees: readonly VueSituee[];
   private readonly mesurees: readonly VueSituee[];
+  /** Une par échelle : deux objets qui ont gardé la même se mesurent l'un par rapport à l'autre. */
+  private readonly echellesGardees = new Map<number, VueSituee>();
 
   constructor(
     /** Une planche qui n'annonce pas ses vues n'en a qu'une, à cette échelle. */
     { echelle, sansEchelle }: Mesurage,
     /** De la plus petite à la plus grande. */
-    private readonly vues: readonly VueSituee[] = [],
-    /** Ceux de ces objets qui ont une échelle à eux la gardent. */
+    readonly vues: readonly VueSituee[] = [],
+    /** Ce que l'on y voit : ce que la main y a dessiné, et ce que la planche a tracé dans une vue. */
     objets: readonly EntiteDessin[] = [],
+    /** La vue où elle a tracé chacun de ses traits. */
+    private readonly origines: ReadonlyMap<EntiteDessin, VueSituee> = new Map(),
   ) {
     this.feuille = { ...aSonEchelle(echelle), ...(sansEchelle ? { sansEchelle } : {}) };
-    this.mesurees = vues.filter((v) => !v.sansEchelle);
-    this.sortis = objets.flatMap((e): Sorti[] => (estAnnotation(e) || !e.echelle ? [] : [{ ...aSonEchelle(e.echelle), zone: emprise([e]), e }])).sort((a, b) => aire(a) - aire(b));
+    this.tracees = vues.filter((v) => v.id === undefined);
+    this.mesurees = this.tracees.filter((v) => !v.sansEchelle);
+    this.traces = objets.flatMap((e) => (aUneTaille(e) ? [{ e, zone: zoneDe(e), vue: this.vueDe(e), seul: this.sienne(e) !== undefined }] : []));
   }
 
-  private sorti(p: Pt): VueSituee | undefined {
-    return this.sortis.find(({ e, zone }) => passePar(e, p) || (entoure(e) && dansLa(zone, p)));
+  /** Celle que ce trait dit être la sienne, s'il en dit une. */
+  private sienne(e: Trait): VueSituee | undefined {
+    if (e.echelle) {
+      const v = this.echellesGardees.get(e.echelle) ?? aSonEchelle(e.echelle);
+      this.echellesGardees.set(e.echelle, v);
+      return v;
+    }
+    const nom = vueDuTrait(e);
+    return nom === undefined ? undefined : this.vues.find((v) => v.id === nom);
   }
 
-  private autour(p: Pt): VueSituee | undefined {
-    return this.vues.find((v) => contient(v, p));
-  }
-
-  /** La vue où sont ces deux points. */
-  private commune(a: Pt, b: Pt): VueSituee | undefined {
-    return this.vues.find((v) => contient(v, a) && contient(v, b));
+  /** Les objets qui passent par ce point, et ceux-ci suivis de ceux qui l'entourent ; les plus petits d'abord. */
+  private en(p: Pt): { readonly sur: readonly Trace[]; readonly tous: readonly Trace[] } {
+    const la = this.traces.filter(({ e, zone }) => dansLa(zone, p) || e.kind === 'arc');
+    const sur = parTaille(la.filter(({ e }) => passePar(e, p)));
+    return { sur, tous: [...sur, ...parTaille(la.filter((x) => x.seul && !sur.includes(x) && entoure(x.e, p)))] };
   }
 
   private laPlusProche(a: Pt, b: Pt): VueSituee {
@@ -148,23 +187,32 @@ export class Regle {
     return mieux;
   }
 
-  /** Ce qui mesure de `a` à `b` : l'objet qui les porte, ou la vue où ils sont tous les deux ; sinon, ce qui mesure l'un, puis l'autre. */
-  private entre(a: Pt, b: Pt): VueSituee {
-    const [sa, sb] = [this.sorti(a), this.sorti(b)];
-    if (sa && sa.echelle === sb?.echelle) return sa;
-    return this.commune(a, b) ?? sa ?? this.autour(a) ?? sb ?? this.autour(b) ?? this.laPlusProche(a, b);
+  /**
+   * Ce qui mesure de `a` à `b` : ce qui mesure les objets où ils sont, celle de ces vues qui les
+   * contient tous les deux, ou la plus petite ; sinon, ce qui mesure l'un, puis l'autre.
+   */
+  entre(a: Pt, b: Pt): VueSituee {
+    const [A, B] = [this.en(a), this.en(b)];
+    const commune = (la: readonly Trace[], lb: readonly Trace[]): VueSituee | undefined => {
+      const aussi = (l: readonly Trace[], p: Pt): Trace | undefined => l.find(({ vue }) => vue.zone !== PARTOUT && contient(vue, p));
+      return (la.find((x) => lb.some((y) => x.vue === y.vue)) ?? la.find((x) => lb.some((y) => pareilles(x.vue, y.vue))) ?? aussi(la, b) ?? aussi(lb, a))?.vue;
+    };
+    // ⚠ Une platine collée au 1:10 entoure ce qui passe dessous : ce qui passe par là le dit mieux qu'elle.
+    const surDeuxTraits = A.sur.length > 0 && B.sur.length > 0 ? commune(A.sur, B.sur) : undefined;
+    return surDeuxTraits ?? commune(A.tous, B.tous) ?? ou(this.vues, a, b) ?? A.tous[0]?.vue ?? ou(this.vues, a) ?? B.tous[0]?.vue ?? ou(this.vues, b) ?? this.laPlusProche(a, b);
   }
 
-  /** Ce qui mesure un objet de la planche : l'échelle qu'il a gardée, ou la vue où il est. */
-  private celle(e: EntiteDessin): VueSituee {
-    if ('echelle' in e && e.echelle) return aSonEchelle(e.echelle);
+  /** Ce qui mesure un objet de la planche : ce qu'il en dit lui-même, la vue où elle l'a tracé, ou celle où il est. */
+  vueDe(e: EntiteDessin): VueSituee {
     const [a, b] = boutsDe(e);
-    return this.commune(a, b) ?? this.autour(a) ?? this.autour(b) ?? this.laPlusProche(a, b);
+    if (estAnnotation(e)) return this.entre(a, b);
+    return this.sienne(e) ?? this.origines.get(e) ?? ou(this.tracees, a, b) ?? ou(this.tracees, a) ?? ou(this.tracees, b) ?? this.laPlusProche(a, b);
   }
 
   /** Toutes les échelles que montre cette planche ; aucune, sur un tableau. */
   get echelles(): readonly number[] {
-    return [...(this.mesurees.length > 0 || this.feuille.sansEchelle ? this.mesurees : [this.feuille]), ...this.sortis].map(facteurDe);
+    const vues = [...(this.mesurees.length > 0 || this.feuille.sansEchelle ? this.mesurees : [this.feuille]), ...this.traces.map((x) => x.vue)];
+    return [...new Set(vues)].flatMap((v) => (v.sansEchelle ? [] : [facteurDe(v)]));
   }
 
   /** L'échelle à cet endroit, telle qu'on l'annonce. */
@@ -178,9 +226,9 @@ export class Regle {
     return facteurDe(this.entre(p, p));
   }
 
-  /** Ce point est dans une vue, ou sur un objet qui a son échelle ; et non dans les marges. */
+  /** Ce point est dans une vue, ou sur un objet qui a la sienne ; et non dans les marges. */
   situe(p: Pt): boolean {
-    return (this.sorti(p) ?? this.autour(p)) !== undefined;
+    return ou(this.vues, p) !== undefined || this.en(p).tous.some((x) => x.seul);
   }
 
   /*
@@ -215,24 +263,19 @@ export class Regle {
 
   /** Échelle d'un objet : celle qu'il a gardée de sa vue, ou celle de la vue où il est. */
   de(e: EntiteDessin): number {
-    return facteurDe(this.celle(e));
+    return facteurDe(this.vueDe(e));
   }
 
   /** Le même objet en millimètres réels, comptés depuis l'un de ses points. */
   enVrai<E extends Trait>(e: E): E {
-    const [v, [o]] = [this.celle(e), boutsDe(e)];
+    const [v, [o]] = [this.vueDe(e), boutsDe(e)];
     return transformer(e, { point: (p) => cheminDans(v, o, p), rotation: 0, facteur: facteurDe(v), miroir: false }) as E;
   }
 
   /** Cette ligne, de `l` mm réels : son départ reste où il est, et sa direction aussi. */
   deLongueur(e: Ligne, l: number): Ligne {
     const d = Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y);
-    return { ...e, b: allerDans(this.celle(e), e.a, d < 1e-9 ? pt(1, 0) : pt((e.b.x - e.a.x) / d, (e.b.y - e.a.y) / d), l) };
-  }
-
-  /** Une copie vaut en vrai ce que vaut son modèle, où qu'on la pose. */
-  copie(modele: EntiteDessin, copie: EntiteDessin): EntiteDessin {
-    return estAnnotation(copie) ? copie : { ...copie, echelle: this.de(modele) };
+    return { ...e, b: allerDans(this.vueDe(e), e.a, d < 1e-9 ? pt(1, 0) : pt((e.b.x - e.a.x) / d, (e.b.y - e.a.y) / d), l) };
   }
 
   /** Une cote relit ce qu'elle mesure, là où elle est. ⚠ Poussée dans la marge, elle n'y mesure plus rien : elle garde ce qu'elle disait. */
@@ -242,34 +285,16 @@ export class Regle {
     if (e.echelle !== 0 && !this.situe(a) && !this.situe(b)) return e;
     const v = this.entre(a, b);
     const echelle = facteurDe(v);
-    // ⚠ Sorti d'une vue interrompue, un objet ne sait plus ce qu'elle sautait : la cote, si.
-    if (e.kind === 'cote-rayon' || (this.sorti(a) && this.sorti(b))) return { ...e, echelle };
+    if (e.kind === 'cote-rayon') return { ...e, echelle };
     const { saut: _, ...cote } = e as CoteDessin;
     const d = cheminDans(v, a, b);
     const saut = pt(d.x - (b.x - a.x) * echelle, d.y - (b.y - a.y) * echelle);
     return { ...cote, echelle, ...(Math.hypot(saut.x, saut.y) > 1e-6 ? { saut } : {}) } as unknown as E;
   }
-
-  /**
-   * Un trait que la main vient d'écrire, à l'échelle qu'il lui faut. ⚠ Un trou de 22 sorti d'une
-   * vue au 1:10 reste un trou de 22 : il en emporte l'échelle. Resté dans sa vue, parti avec elle
-   * ou rentré dans une autre à la même, il n'en a pas besoin. `modele` : ce qu'il était avant ce
-   * geste ; `avant` : la règle d'alors.
-   */
-  pose(e: Trait, modele: EntiteDessin | null, avant: Regle): Trait {
-    const { echelle, ...nu } = e as Ligne;
-    // Un texte n'a pas de taille en vrai, ni l'aplat blanc qui le détache du dessin.
-    if (e.kind === 'texte' || (e.kind === 'remplissage' && e.gris >= 1)) return nu;
-    const gardee = echelle ?? (modele && 'echelle' in modele ? modele.echelle : undefined);
-    const [ici, la] = [this.celle(nu), modele && avant.celle(modele)];
-    if (gardee === undefined && la?.zone === ici.zone) return nu;
-    const k = gardee ?? facteurDe(la ?? avant.entre(...boutsDe(e)));
-    return Math.abs(facteurDe(ici) - k) < 1e-9 * k ? nu : { ...nu, echelle: k };
-  }
 }
 
 /** Les deux points qui situent un objet. ⚠ Un arc se situe par son milieu, et la cote d'un rayon par son bord : leur centre peut être loin de la vue. */
-function boutsDe(e: EntiteDessin): readonly [Pt, Pt] {
+export function boutsDe(e: EntiteDessin): readonly [Pt, Pt] {
   switch (e.kind) {
     case 'ligne':
     case 'cote':
@@ -300,21 +325,7 @@ const deux = ([a = pt(0, 0), b = a]: readonly Pt[]): readonly [Pt, Pt] => [a, b]
 
 /** Comment se mesure cette planche. `cles` : les empreintes de ses entités. */
 export function regleDe(sheet: Sheet, r: RetouchesDePlanche | undefined, cles: readonly string[]): Regle {
-  return new Regle(sheet, vuesDe(sheet, r, cles), (r?.ajouts ?? []).map((a) => a.entite));
-}
-
-/**
- * Ces ajouts, que la main vient d'écrire, là où ils sont désormais : chacun garde sa taille en
- * vrai, et les cotes se relisent, celles qui les mesurent aussi ; celles que l'on vient d'écrire
- * retiennent sur quoi elles sont prises. `ecrits` : ce qu'était chacun
- * avant ce geste ; `avant` : la règle d'alors.
- */
-export function poser(avant: Regle, sheet: Sheet, r: RetouchesDePlanche, ecrits: ReadonlyMap<string, EntiteDessin | null>, cles: readonly string[]): RetouchesDePlanche {
-  const vues = regleDe(sheet, r, cles);
-  const poses = r.ajouts.map((a) => (ecrits.has(a.id) && !estAnnotation(a.entite) ? { ...a, entite: vues.pose(a.entite, ecrits.get(a.id) ?? null, avant) } : a));
-  const regle = regleDe(sheet, { ...r, ajouts: poses }, cles);
-  const traits = poses.flatMap(({ id, entite: e }) => (ecrits.has(id) && !estAnnotation(e) ? [e] : []));
-  const sur = (p: Pt): boolean => traits.some((e) => passePar(e, p));
-  const relus = poses.map((a) => (ecrits.has(a.id) || (a.entite.kind === 'cote' && sur(a.entite.a) && sur(a.entite.b)) ? { ...a, entite: regle.mesurer(a.entite) } : a));
-  return { ...r, ajouts: relus.map((a) => (ecrits.has(a.id) ? attacher(a, ecrits.get(a.id) ?? null, sheet) : a)) };
+  const [origines, masques] = [vuesDesTraits(sheet.scene), new Set(r?.masques)];
+  const restes = sheet.scene.entities.filter((e, i) => origines.has(e) && !masques.has(cles[i] as string));
+  return new Regle(sheet, vuesDe(sheet, r, cles), [...(r?.ajouts ?? []).map((a) => a.entite), ...restes], origines);
 }

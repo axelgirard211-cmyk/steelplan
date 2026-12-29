@@ -98,6 +98,20 @@ const DEG = 180 / Math.PI;
 const ORIGINE = pt(0, 0);
 const moins = (a: Pt, b: Pt): Pt => pt(a.x - b.x, a.y - b.y);
 
+/** Ce qui défait cette transformation. */
+export function inverse({ point, rotation, facteur, miroir }: Affine): Affine {
+  const o = point(ORIGINE);
+  const [u, v] = [moins(point(pt(1, 0)), o), moins(point(pt(0, 1)), o)];
+  const k = facteur * facteur;
+  return {
+    point: (p) => pt(((p.x - o.x) * u.x + (p.y - o.y) * u.y) / k, ((p.x - o.x) * v.x + (p.y - o.y) * v.y) / k),
+    // Une symétrie est sa propre inverse : l'angle dont elle tourne les directions aussi.
+    rotation: miroir ? rotation : -rotation,
+    facteur: 1 / facteur,
+    miroir,
+  };
+}
+
 /** Applique une transformation à une entité du dessinateur. */
 export function transformer(e: EntiteDessin, t: Affine): EntiteDessin {
   const P = t.point;

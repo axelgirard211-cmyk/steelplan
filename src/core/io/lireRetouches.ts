@@ -5,7 +5,8 @@ import type { FeuilleAjoutee } from '../drawing/planchesAjoutees';
 import { POSTES } from '../drawing/postes';
 import type { Ajout, EntiteDessin, RetouchesDePlanche } from '../drawing/retouches';
 import { ECHELLES } from '../drawing/scale';
-import { LAYER_STYLES, type Layer, type Pt } from '../drawing/scene';
+import { LAYER_STYLES, type Layer, type Pt, type Saut } from '../drawing/scene';
+import type { VueEmportee } from '../drawing/vues2d';
 import { borne, booleen, echec, facultatif, liste, nombre, objet, parmi, texte } from './lecture';
 
 /**
@@ -34,7 +35,7 @@ const dimension = (v: unknown, path: string): number => borne(v, path, 1e-6, 1e6
 function entite(v: unknown, path: string): EntiteDessin {
   const o = objet(v, path);
   const e = nature(o, path);
-  return estAnnotation(e) ? e : { ...e, ...facultatif(o, 'echelle', path, dimension) };
+  return estAnnotation(e) ? e : { ...e, ...facultatif(o, 'echelle', path, dimension), ...facultatif(o, 'vue', path, texte) };
 }
 
 function nature(o: Readonly<Record<string, unknown>>, path: string): EntiteDessin {
@@ -143,6 +144,35 @@ function feuille(v: unknown, path: string): FeuilleAjoutee {
   };
 }
 
+function saut(v: unknown, path: string): Saut {
+  const o = objet(v, path);
+  const [x0, x1] = [nombre(o['x0'], `${path}.x0`), nombre(o['x1'], `${path}.x1`)];
+  // ⚠ On divise par ce qu'il occupe du papier.
+  if (!(x1 - x0 > 1e-6)) throw echec(`${path}.x1`, `plus que x0 (${x0})`, x1);
+  return { x0, x1, reel: borne(o['reel'], `${path}.reel`, 0, 1e7) };
+}
+
+/** ⚠ Ses deux coins disent où elle est : confondus, on ne saurait plus la mesurer. */
+function deuxPoints(a: Pt, b: Pt, path: string): readonly [Pt, Pt] {
+  if (!(Math.hypot(b.x - a.x, b.y - a.y) > 1e-6)) throw echec(path, 'deux points distincts', [a, b]);
+  return [a, b];
+}
+
+function vueEmportee(v: unknown, path: string): VueEmportee {
+  const o = objet(v, path);
+  const zone = objet(o['zone'], `${path}.zone`);
+  const [min, max] = deuxPoints(point(zone['min'], `${path}.zone.min`), point(zone['max'], `${path}.zone.max`), `${path}.zone`);
+  const coins = liste(o['coins'], `${path}.coins`);
+  return {
+    id: texte(o['id'], `${path}.id`),
+    echelle: dimension(o['echelle'], `${path}.echelle`),
+    sauts: liste(o['sauts'], `${path}.sauts`).map((s, i) => saut(s, `${path}.sauts[${i}]`)),
+    zone: { min, max },
+    coins: deuxPoints(point(coins[0], `${path}.coins[0]`), point(coins[1], `${path}.coins[1]`), `${path}.coins`),
+    ...(booleen(o['retournee'] ?? false, `${path}.retournee`) ? { retournee: true } : {}),
+  };
+}
+
 export function lireRetouches(raw: unknown, path: string): RetouchesDePlanche[] {
   return liste(raw, path).map((v, i) => {
     const p = `${path}[${i}]`;
@@ -153,6 +183,7 @@ export function lireRetouches(raw: unknown, path: string): RetouchesDePlanche[] 
       ...facultatif(o, 'feuille', p, feuille),
       ajouts: liste(o['ajouts'] ?? [], `${p}.ajouts`).map((a, j) => ajout(a, `${p}.ajouts[${j}]`)),
       masques: liste(o['masques'] ?? [], `${p}.masques`).map((m, j) => texte(m, `${p}.masques[${j}]`)),
+      ...facultatif(o, 'vues', p, (l, q) => liste(l, q).map((x, j) => vueEmportee(x, `${q}[${j}]`))),
     };
   });
 }

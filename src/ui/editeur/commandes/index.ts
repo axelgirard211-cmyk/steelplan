@@ -67,4 +67,4 @@ export const COMMANDES: readonly Commande2d[] = [
 
 export const REPERTOIRE = new Repertoire(COMMANDES);
 
-export type { Apercu, Changement, Commande, Demande, Ecrit, Faire, Papiers, Poste, Reglages, Reponse, Visee2d } from './conversation';
+export type { Apercu, Changement, Commande, Demande, Ecrit, Faire, Maniere, Papiers, Poste, Reglages, Reponse, Visee2d } from './conversation';

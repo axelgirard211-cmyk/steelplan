@@ -4,7 +4,7 @@ import { homothetie, rotationAutour, symetrie, transformer, translation, type Af
 import { longueurDe, surfaceDe } from '../mesures2d';
 import { Regle, regleDe } from '../regle';
 import { elementsEditables, empreintes, reecrire, retouchesVides, type EntiteDessin, type RetouchesDePlanche } from '../retouches';
-import { pt, type DrawEntity, type Pt } from '../scene';
+import { DrawScene, pt, type DrawEntity, type Pt } from '../scene';
 import type { VueSituee } from '../vues2d';
 import { LONGUEUR_DE_LA_BARRE, plancheAVues } from './plancheAVues';
 
@@ -74,6 +74,33 @@ describe('mesurer sur une planche', () => {
     expect(new Regle({ echelle: 50 }, seul).annonce(pt(150, 50))).toEqual({ echelle: 50 });
     expect(new Regle({ echelle: 50 }, seul).echelles).toEqual([50]);
     expect(new Regle({ echelle: 1, sansEchelle: true }, seul).echelles).toEqual([]);
+  });
+});
+
+describe('deux vues qui se recouvrent', () => {
+  // Un détail au 1:5, de deux traits, dans une élévation au 1:50 dont un trait le traverse.
+  const trait = (x0: number, y0: number, x1: number, y1: number): DrawEntity => ({ kind: 'ligne', a: pt(x0, y0), b: pt(x1, y1), layer: 'contour' });
+  const s = new DrawScene();
+  s.rectangle(pt(0, 0), pt(100, 100));
+  s.entite(trait(12, 20, 28, 20));
+  s.vue(0, { echelle: 50 });
+  s.entite(trait(10, 10, 10, 30));
+  s.entite(trait(30, 10, 30, 30));
+  s.vue(2, { echelle: 5 });
+  const sheet = { ...S, id: 'recouvertes', echelle: 50, scene: s };
+  const r = regleDe(sheet, undefined, empreintes(s.entities));
+
+  it('entre les traits, la plus petite compte ; sur un trait, celle qui l’a tracé', () => {
+    expect(r.echelle(pt(20, 25))).toBe(5);
+    expect(r.echelle(pt(20, 20))).toBe(50);
+    expect(r.echelle(pt(10, 25))).toBe(5);
+    expect(s.entities.map((e) => r.de(e))).toEqual([50, 50, 5, 5]);
+  });
+
+  it('un trait effacé ne compte plus', () => {
+    const cles = empreintes(s.entities);
+    const sans = regleDe(sheet, { ...retouchesVides('recouvertes'), masques: [cles[1] as string] }, cles);
+    expect(sans.echelle(pt(20, 20))).toBe(5);
   });
 });
 
@@ -148,6 +175,21 @@ describe('un objet qui a gardé son échelle', () => {
     // Une ligne n'entoure rien.
     expect(r.echelle(pt(200, 25))).toBe(5);
     expect(r.echelle(pt(202, 25))).toBe(20);
+  });
+
+  it('n’entoure que ce qui est dans sa forme, et non dans la boîte autour', () => {
+    const triangle: EntiteDessin = { kind: 'polyligne', points: [pt(0, 0), pt(100, 0), pt(0, 100)], fermee: true, layer: 'contour', echelle: 5 };
+    const t = new Regle({ echelle: 20 }, [], [triangle]);
+    expect(t.echelle(pt(20, 20))).toBe(5);
+    expect(t.echelle(pt(80, 80))).toBe(20);
+  });
+
+  it('se mesure à ceux de même échelle, là où une autre vue les recouvre tous les deux', () => {
+    const ligne = (x: number, echelle?: number): EntiteDessin => ({ kind: 'ligne', a: pt(x, 20), b: pt(x, 80), layer: 'contour', ...(echelle ? { echelle } : {}) });
+    const vue: VueSituee = { echelle: 20, zone: { min: pt(60, 0), max: pt(100, 100) }, retour: translation(0, 0) };
+    const [sortie, restee] = [ligne(10, 20), ligne(70)];
+    const l = new Regle({ echelle: 50 }, [vue], [cadre(0, 0, 100, 100, 10), sortie, restee], new Map([[restee, vue]]));
+    expect(l.longueur(pt(10, 50), pt(70, 50))).toBeCloseTo(1200, 9);
   });
 
   it('se lit et se règle en vrai', () => {

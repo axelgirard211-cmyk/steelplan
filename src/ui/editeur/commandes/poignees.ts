@@ -85,8 +85,9 @@ export function* tirer(poste: Poste, prises: readonly PoigneeDObjet[]): Commande
     }
     const l = avecLeurFond(b.p);
     if (enCopie) {
-      const { regle } = poste.planche();
-      poste.ecrire(`Copier ${combien(cles)}`, [], l.flatMap((c) => c.par.map((e) => regle.copie(poste.planche().element(c.cle)?.source ?? e, e))));
+      const planche = poste.planche();
+      const modeles = l.flatMap((c) => planche.element(c.cle)?.source ?? []);
+      poste.ecrire(`Copier ${combien(cles)}`, [], [], { copies: [{ modeles, copies: l.flatMap((c) => c.par), regle: planche.regle, papier: 1, vrai: 1 }] });
       continue;
     }
     poste.ecrire(`Tirer ${combien(cles)}`, l);

@@ -1,17 +1,19 @@
+import { estAnnotation } from '../../core/drawing/annotations';
 import { agrandir, aRefaire, enParagraphes, type Copie } from '../../core/drawing/autreEchelle';
 import { contenuDans, emprise } from '../../core/drawing/geometrie2d';
 import { fenetreDe } from '../../core/drawing/layout';
 import { poigneesDe } from '../../core/drawing/operations2d';
-import { poser } from '../../core/drawing/regle';
 import { aJour, type FeuilleAjoutee } from '../../core/drawing/planchesAjoutees';
+import { poser, type Lot } from '../../core/drawing/poser';
 import { cleDeRef, reecrire, rendre as rendreALaPlanche, retouchesVides, traitsDe, valider, type EntiteDessin, type RetouchesDePlanche } from '../../core/drawing/retouches';
 import { DrawScene, pt, type Bbox, type Layer, type Pt } from '../../core/drawing/scene';
 import { texteDe } from '../../core/drawing/proprietes2d';
 import type { Sheet } from '../../core/drawing/sheet';
+import { elaguer } from '../../core/drawing/vues2d';
 import { seRelit } from '../../core/io/lireRetouches';
 import type { Cadrage } from '../../render2d/vue';
 import { AU_DEPART, SessionDeDessin, type EtatDeDessin, type Geste } from '../dao/session';
-import { REPERTOIRE, type Changement, type Commande2d, type Demande, type Ecrit, type Papiers, type Poste, type Reglages, type Reponse, type Visee2d } from './commandes/index';
+import { REPERTOIRE, type Changement, type Commande2d, type Demande, type Ecrit, type Maniere, type Papiers, type Poste, type Reglages, type Reponse, type Visee2d } from './commandes/index';
 import { lieuDe } from './commandes/demandes';
 import { tirer, type PoigneeDObjet } from './commandes/poignees';
 import { clesDe, Planche, type Objet } from './planche';
@@ -127,24 +129,27 @@ export class Session extends SessionDeDessin<Demande, Reponse, EtatDeSession, Co
     },
   };
 
-  ecrire(libelle: string, changements: readonly Changement[], nouvelles: readonly EntiteDessin[] = []): Ecrit | null {
+  ecrire(libelle: string, changements: readonly Changement[], nouvelles: readonly EntiteDessin[] = [], { copies = [], ...maniere }: Maniere = {}): Ecrit | null {
     const planche = this.planche();
     const vrais = changements.flatMap(({ cle, par }) => {
       const el = planche.element(cle);
       const [seul] = par;
       return el && !(par.length === 1 && seul && memes(seul, el.source)) ? [{ el, par }] : [];
     });
-    if (vrais.length + nouvelles.length === 0) return null;
-    if (![...vrais.flatMap((x) => x.par), ...nouvelles].every(seRelit)) {
+    const neufs = [...nouvelles, ...copies.flatMap((c) => c.copies)];
+    if (vrais.length + neufs.length === 0) return null;
+    if (![...vrais.flatMap((x) => x.par), ...neufs].every(seRelit)) {
       this.dire(`⚠ ${libelle} : refusé. Un texte ou un rayon y deviendrait trop grand, ou trop petit, pour être gardé.`);
       return null;
     }
-    const { retouches, suite, neuves } = reecrire(this.retouches(), vrais, nouvelles);
+    const { retouches, suite, neuves } = reecrire(this.retouches(), vrais, neufs);
     const sources = vrais.flatMap(({ el }) => (suite.get(cleDeRef(el.ref)) ?? []).map((cle) => [cle, el.source] as const));
     const ecrits = new Map([...sources, ...neuves.map((cle) => [cle, null] as const)].map(([cle, de]) => [cle.slice(2), de] as const));
-    this.enregistrer(libelle, poser(planche.regle, this.feuille, retouches, ecrits, clesDe(this.feuille)));
+    const ids = neuves.slice(nouvelles.length).map((cle) => cle.slice(2));
+    const lots = copies.map(({ modeles, copies: l, ...lot }): Lot => ({ ...lot, modeles: new Map(ids.splice(0, l.length).map((id, i) => [id, modeles[i] as EntiteDessin])) }));
+    this.enregistrer(libelle, poser(planche.regle, this.feuille, retouches, ecrits, clesDe(this.feuille), { ...maniere, copies: lots }));
     this.renommer(suite);
-    const cote = neuves.filter((_, i) => nouvelles[i]?.kind === 'cote').at(-1);
+    const cote = neuves.filter((_, i) => neufs[i]?.kind === 'cote').at(-1);
     this.cotee = cote ?? suite.get(this.cotee ?? '')?.[0] ?? this.cotee;
     return { neuves, suite };
   }
@@ -155,7 +160,7 @@ export class Session extends SessionDeDessin<Demande, Reponse, EtatDeSession, Co
 
   private enregistrer(libelle: string, r: RetouchesDePlanche): void {
     // ⚠ Restée blanche, une planche ajoutée ne montrait encore aucun modèle : c'est celui d'aujourd'hui que l'on y dessine.
-    this.depot.ecrire(this.feuille, libelle, this.retouches().ajouts.length === 0 ? aJour(this.feuille, r) : r);
+    this.depot.ecrire(this.feuille, libelle, elaguer(this.retouches().ajouts.length === 0 ? aJour(this.feuille, r) : r));
     this.dire(`✓ ${libelle}`);
   }
 
@@ -172,13 +177,14 @@ export class Session extends SessionDeDessin<Demande, Reponse, EtatDeSession, Co
     const objets = aRefaire(enParagraphes(planche.objets.flatMap((el) => (change && planche.trace(el.cle) ? [{ el, boite: el.boite, ...copieDe(planche, el) }] : []))), avant);
     if (objets.length === 0) return this.enregistrer('Régler la planche', { ...r, titre, feuille });
     const fenetre = fenetreDe(feuille.format);
-    const changes = agrandir(objets, avant / apres, fenetre).flatMap((l, i) =>
+    const tels = objets.map((x) => ({ ...x, entite: x.el.source }));
+    const changes = agrandir(tels, avant / apres, fenetre).flatMap((l, i) =>
       planche.avecLeurFond([(objets[i] as (typeof objets)[number]).el.cle]).map((el, j) => ({ el, par: [l[j] as EntiteDessin] })),
     );
     if (!changes.every((c) => c.par.every(seRelit))) return this.dire('⚠ Changer d’échelle : refusé. Un cercle y deviendrait trop petit, ou trop grand, pour être gardé.');
     const ecrits = new Map(changes.map(({ el }) => [el.cle.slice(2), el.source]));
     const { retouches } = reecrire({ ...r, titre, feuille }, changes);
-    this.enregistrer('Changer l’échelle de la planche', poser(planche.regle, { ...this.feuille, echelle: feuille.echelle }, retouches, ecrits, clesDe(this.feuille)));
+    this.enregistrer('Changer l’échelle de la planche', poser(planche.regle, { ...this.feuille, echelle: feuille.echelle }, retouches, ecrits, clesDe(this.feuille), { papier: avant / apres }));
     const tient = (l: readonly EntiteDessin[]): boolean => contenuDans(l.flatMap(traitsDe), fenetre);
     if (tient(objets.map((x) => x.entite)) && !tient(changes.flatMap((c) => c.par))) this.dire('⚠ À cette échelle, le dessin dépasse de la feuille : prenez un format plus grand, ou une autre échelle.');
   }
@@ -322,6 +328,8 @@ export class Session extends SessionDeDessin<Demande, Reponse, EtatDeSession, Co
     // ⚠ La platine au 1:10, le tableau copiés avec une élévation au 1:20 : posés ailleurs, eux gardent leur taille.
     const aPart = (x: Objet): boolean => Math.abs(regle.de(x.source) - echelle) > 1e-9 * echelle;
     this.papiers = {
+      modeles: planche.avecLeurFond(l.map((x) => x.cle)).map((x) => x.source),
+      regle,
       copies: enParagraphes(l.map((x) => copieDe(planche, x))).map((c, i) => (aPart(l[i] as Objet) ? { ...c, pivot: base } : c)),
       base,
       echelle: sansEchelle ? null : echelle,
@@ -331,8 +339,11 @@ export class Session extends SessionDeDessin<Demande, Reponse, EtatDeSession, Co
   }
 }
 
-/** Cet objet tel qu'il se copie : ses dimensions réelles, et son fond. */
-const copieDe = (planche: Planche, { cle, source }: Objet): Copie => ({ entite: planche.regle.copie(source, source), fond: planche.fondDe(cle)?.source ?? null });
+/** Cet objet tel qu'il se copie, avec son échelle et son fond. */
+const copieDe = (planche: Planche, { cle, source }: Objet): Copie => ({
+  entite: estAnnotation(source) ? source : { ...source, echelle: planche.regle.de(source) },
+  fond: planche.fondDe(cle)?.source ?? null,
+});
 
 /** Le point de ces objets le plus proche de leur coin bas gauche : par là qu'on les tient quand on les colle. */
 function coinBas(l: readonly EntiteDessin[], { min }: Bbox): Pt {

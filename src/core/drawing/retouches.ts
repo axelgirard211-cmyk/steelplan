@@ -4,6 +4,7 @@ import { aJour, depassee, type FeuilleAjoutee } from './planchesAjoutees';
 import { regleDe, type Regle } from './regle';
 import { DrawScene, type DrawEntity, type Pt } from './scene';
 import type { Sheet } from './sheet';
+import type { VueEmportee } from './vues2d';
 
 /**
  * RETOUCHES DU DESSINATEUR SUR LES PLANCHES GÉNÉRÉES.
@@ -28,9 +29,10 @@ export type { CoteDAngle, CoteDeRayon, CoteDessin, Repere } from './annotations'
 
 /**
  * Un trait, un texte, une cote. `echelle` : celle de la vue d'où ce trait a été sorti, quand
- * ce n'est pas celle de l'endroit où il est. Un trou de 22 reste un trou de 22 (`regle.ts`).
+ * ce n'est pas celle de l'endroit où il est : un trou de 22 reste un trou de 22 ; `vue` : le nom
+ * de celle qu'il a emportée, quand elle est interrompue (`poser.ts`).
  */
-export type EntiteDessin = (DrawEntity & { readonly echelle?: number }) | Annotation;
+export type EntiteDessin = (DrawEntity & { readonly echelle?: number; readonly vue?: string }) | Annotation;
 
 export interface Ajout {
   readonly id: string;
@@ -51,6 +53,8 @@ export interface RetouchesDePlanche {
   readonly ajouts: readonly Ajout[];
   /** Empreintes des entités générées effacées. */
   readonly masques: readonly string[];
+  /** Les vues interrompues que des traits ont emportées, en étant copiés ou menés loin d'elles. */
+  readonly vues?: readonly VueEmportee[];
 }
 
 /** Référence d'une entité affichée : générée (par son empreinte) ou ajoutée. */

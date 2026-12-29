@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { CoteDessin } from '../annotations';
+import { poser } from '../poser';
+import { regleDe } from '../regle';
 import { cleDeRef, empreintes, reecrire, retouchesVides, type EntiteDessin, type RetouchesDePlanche } from '../retouches';
-import { poser, regleDe } from '../regle';
 import { DrawScene, pt, type DrawEntity } from '../scene';
 import type { Sheet } from '../sheet';
 import { retouchee, suivre } from '../suiviDesRetouches';
