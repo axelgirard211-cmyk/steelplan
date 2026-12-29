@@ -26,7 +26,7 @@ La barre des étapes, en haut de l'écran, résume l'avancement : erreurs de sai
   - portique à âme pleine : jarret de genou, renfort de faîtage en option (il suit ses platines, qui penchent quand les deux pentes diffèrent), pieds articulés ou encastrés, portique de pignon distinct possible, traverse livrée d'une pièce ou en deux tronçons ;
   - ferme treillis Warren, Pratt, Howe ou Polonceau : entrait droit ou retroussé (la hauteur au faîtage se choisit alors), doubles cornières dos à dos possibles.
 - **Ossature secondaire** :
-  - pannes, réparties par entraxe ou par nombre, avec sablière, faîtière, et débord d'égout porté par une console. La panne de rive et sa console restent derrière le bardage, ou passent devant si le débord demandé le permet ;
+  - pannes, réparties par entraxe ou par nombre, avec sablière, faîtière, et débord d'égout porté par une console, ou par la seule tête du poteau quand elle y suffit. La panne de rive et sa console restent derrière le bardage, ou passent devant si le débord demandé le permet ;
   - liernes ;
   - lisses en C, Z, UPE, UPN ou IPE, du soubassement jusqu'en haut de chaque mur : sous le rampant au pignon, jusqu'à la rive du côté haut d'un bâtiment à une pente. Le pas est le même sur toutes les façades et ne dépasse jamais l'entraxe demandé. Elles sont percées et boulonnées par l'aile sur les poteaux, les potelets et les équerres d'angle ;
   - potelets de pignon, en nombre ou par entraxe, à trous oblongs en tête, attachés sous la traverse, sous un jarret ou sous le faîtage. Entre des poteaux à larges semelles (HEA, HEB), ils s'avancent jusqu'aux lisses, et la croix de pignon avec eux ; un potelet trop étroit pour être alors boulonné en tête est signalé, avec le profil à prendre.

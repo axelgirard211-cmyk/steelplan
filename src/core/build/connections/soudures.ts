@@ -12,6 +12,7 @@ import { faceDuGousset, sousFaces } from '../sousFaces';
 import type { Haunch, Plate } from '../types';
 import { cordonsDAttache } from './chevetres';
 import { fenteDuPlat, longueurSoudeeDuGousset } from './contreventement';
+import { piedDeLAttache } from './porteurs';
 
 /**
  * CORDONS DE SOUDURE : gorge, longueur et point d'amorce de chacun.
@@ -302,7 +303,7 @@ export function souduresDesAttaches(
         gorgeUsuelle(paroiMini(getProfile(at.profileId)), paroiMini(getProfile(hote.profileId))),
         length(sub(at.end, at.start)),
         [hote.id, at.id],
-        scale(add(at.start, at.end), 0.5),
+        at.role === 'attache' ? piedDeLAttache(at) : scale(add(at.start, at.end), 0.5),
         at.role === 'equerre'
           ? `équerre de lisse soudée dans ${getProfile(hote.profileId).id}`
           : 'échantignolle soudée sur la semelle supérieure',

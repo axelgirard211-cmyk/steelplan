@@ -1,8 +1,9 @@
 import { getProfile } from '../../catalog/index';
 import type { Profile } from '../../catalog/types';
-import { sectionOutline } from '../../geometry/section';
-import { add, cross, EX, scale, v3, type Vec3 } from '../../math/vec3';
+import { sectionOutline, type Pt2 } from '../../geometry/section';
+import { add, cross, dot, EX, scale, v3, type Vec3 } from '../../math/vec3';
 import { systemeEnveloppe } from '../../model/enveloppe';
+import { profilsEmployes } from '../../model/frame';
 import { ridgeY, roofNormal, roofZ } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { versantDePannes, versantsDePannes, type CoteDeVersant } from '../../model/versants';
@@ -67,6 +68,29 @@ export function corniereSousPanne(p: ProjectParams, cote: Cote, up: Vec3): { rea
   };
 }
 
+/**
+ * Bout de l'aile dressée d'une échantignolle, dans le repère de sa section : ses deux
+ * arêtes. C'est là qu'elle pose sur son porteur, et là que passe son cordon.
+ */
+export function boutDeLAileDressee(profil: Profile): readonly [Pt2, Pt2] {
+  const contour = sectionOutline(profil, 1).outer;
+  const z = Math.max(...contour.map((q) => q.z));
+  const ys = contour.filter((q) => q.z > z - 0.01).map((q) => q.y);
+  return [
+    { y: Math.min(...ys), z },
+    { y: Math.max(...ys), z },
+  ];
+}
+
+/** Les mêmes arêtes sous une panne, relatives à son axe : `up` est le haut de la panne. */
+export function piedSousPanne(p: ProjectParams, cote: Cote, up: Vec3): readonly Vec3[] {
+  const { centre, sens } = corniereSousPanne(p, cote, up);
+  const largeur = cross(up, EX);
+  return boutDeLAileDressee(getProfile(p.connections.purlinCleat.profile)).map((q) =>
+    add(centre, add(scale(largeur, -sens * q.y), scale(up, -q.z))),
+  );
+}
+
 /** Saillie d'une lierne au-delà de l'âme : écrou, rondelle et deux filets (mm). */
 export function saillieDeLierne(diametre: number): number {
   return 2.5 * diametre;
@@ -87,7 +111,7 @@ export function passageDesLiernes(panne: Profile): { readonly yAme: number; read
 export interface RiveDeToiture {
   /** De l'axe du poteau au point de toiture de la panne de rive, en plan (mm) ; 0 : pas de panne de rive. */
   readonly panne: number;
-  /** Jusqu'où va la pièce qui la porte, console ou arbalétrier prolongé, à son axe (mm). */
+  /** Jusqu'où va la pièce qui la porte, console ou arbalétrier prolongé, à son axe (mm) ; 0 : la tête du poteau y suffit. */
   readonly porteur: number;
   /** Rive extérieure de la panne et de ses attaches (mm depuis l'axe du poteau) ; 0 sans panne de rive. */
   readonly bord: number;
@@ -101,6 +125,8 @@ export interface RiveDeToiture {
 const JEU_BARDAGE = 10;
 /** Entre deux échantignolles voisines : le passage de la torche et de la clé (mm). */
 const PASSAGE = 50;
+/** Ce qu'un cordon d'échantignolle prend de part et d'autre de son aile (mm). */
+const CORDON = 8;
 /** Plus courte console que l'on puisse souder à sa platine et boulonner (mm). */
 const CONSOLE_MINI = 60;
 
@@ -131,8 +157,10 @@ export function riveDeToiture(p: ProjectParams): RiveDeToiture {
   const { dedans, dehors } = emprisesEnRive(p);
   const ecartMini = (corniere.enabled ? getProfile(corniere.profile).b : getProfile(pu.profile).b) + PASSAGE;
 
-  const poser = (panne: number, porteur: number, place: RiveDeToiture['place'], devantDes: number | null): RiveDeToiture => {
-    const console = p.frame.enabled ? porteur - getProfile(p.frame.columnProfile).h / 2 - p.connections.rafterToColumn.thickness : Infinity;
+  const poser = (voulue: number, jusque: (panne: number) => number, place: RiveDeToiture['place'], devantDes: number | null): RiveDeToiture => {
+    const { panne, surLaTete } = horsDuJoint(p, voulue);
+    const porteur = surLaTete ? 0 : jusque(panne);
+    const console = p.frame.enabled && !surLaTete ? porteur - getProfile(p.frame.columnProfile).h / 2 - p.connections.rafterToColumn.thickness : Infinity;
     // Trop près de la panne posée sur le poteau, ou sans longueur pour sa console :
     // la couverture dépasse seule, ce que quelques décimètres de bac savent faire.
     return panne < ecartMini || console < CONSOLE_MINI
@@ -142,17 +170,44 @@ export function riveDeToiture(p: ProjectParams): RiveDeToiture {
 
   const b = p.enveloppe.bardage;
   const barde = b.enabled && p.secondary.rails.enabled && (b.longPanGauche || b.longPanDroit);
-  if (!barde) return poser(pu.eaveOverhang, pu.eaveOverhang + appui, 'demandee', null);
+  const auBoutDeLAttache = (panne: number): number => panne + appui;
+  if (!barde) return poser(pu.eaveOverhang, auBoutDeLAttache, 'demandee', null);
 
   const dos = dosDuBardageDeLongPan(p);
   const devantDes = auCinqSuperieur(dos + systemeEnveloppe(b.systeme).epaisseur + JEU_BARDAGE - dedans);
-  if (pu.eaveOverhang >= devantDes) return poser(pu.eaveOverhang, pu.eaveOverhang + appui, 'devant', devantDes);
+  if (pu.eaveOverhang >= devantDes) return poser(pu.eaveOverhang, auBoutDeLAttache, 'devant', devantDes);
 
   const loge = auCinqInferieur(dos - JEU_BARDAGE - dehors);
-  const panne = Math.min(pu.eaveOverhang, loge);
   // La coupe d'équerre avance la fibre haute de la console plus loin que son axe.
-  const porteur = Math.min(panne + appui, auCinqInferieur(dos - JEU_BARDAGE - dessusDuPorteur(p) * penteMaximale(p)));
-  return poser(panne, porteur, pu.eaveOverhang <= loge ? 'demandee' : 'logee', devantDes);
+  const auBardage = auCinqInferieur(dos - JEU_BARDAGE - dessusDuPorteur(p) * penteMaximale(p));
+  return poser(Math.min(pu.eaveOverhang, loge), (panne) => Math.min(auBoutDeLAttache(panne), auBardage), pu.eaveOverhang <= loge ? 'demandee' : 'logee', devantDes);
+}
+
+/**
+ * La panne de rive, écartée du JOINT qui sépare le poteau de sa console : l'aile dressée de
+ * son échantignolle, cordon compris, pose tout entière d'un côté ou de l'autre.
+ *
+ * ⚠ Les deux pièces voyagent séparément et se boulonnent au chantier. Soudée à cheval, la
+ * cornière les liait à l'atelier ; soudée au bord, son cordon dépassait du joint et la console
+ * ne plaquait plus. La panne recule donc jusqu'à la tête du poteau, qui la porte seule : la
+ * console, dès lors, n'a plus rien à tenir.
+ */
+function horsDuJoint(p: ProjectParams, voulue: number): { panne: number; surLaTete: boolean } {
+  if (!p.frame.enabled || !p.connections.purlinCleat.enabled) return { panne: voulue, surLaTete: false };
+  const joints = profilsEmployes(p, 'poteau').map((id) => getProfile(id).h / 2);
+  // Les deux arêtes de l'aile, vers l'extérieur, depuis le point de toiture de la panne.
+  const pieds = rives(p).map((cote) => {
+    const up = normaleEnRive(p, cote);
+    const ys = piedSousPanne(p, cote, up).map((q) => (cote === 'gauche' ? -1 : 1) * (up.y * reculDesPannes(p) + q.y));
+    return [Math.min(...ys) - CORDON, Math.max(...ys) + CORDON] as const;
+  });
+  let panne = voulue;
+  for (;;) {
+    const reculs = joints.flatMap((j) => pieds.filter(([a, b]) => panne + a < j && panne + b > j).map(([, b]) => j - b));
+    if (reculs.length === 0) break;
+    panne = auCinqInferieur(Math.min(...reculs));
+  }
+  return { panne, surLaTete: pieds.every(([, b]) => joints.every((j) => panne + b <= j)) };
 }
 
 /** Dos du bardage de long pan, depuis l'axe des poteaux : la semelle, puis la lisse (mm). */
@@ -250,11 +305,12 @@ export interface PurlinAxis {
  * La panne faîtière est décalée suivant la BISSECTRICE des deux versants — donc
  * à l'aplomb du faîtage sur une toiture symétrique — et non suivant la normale
  * d'un seul versant : sinon les dernières liernes des deux rampants ne feraient
- * pas la même longueur alors que la toiture est symétrique.
+ * pas la même longueur alors que la toiture est symétrique. Et son décalage est le
+ * sien : voir `reculDeLaFaitiere`.
  */
 export function purlinLines(p: ProjectParams): Map<'gauche' | 'droite', PurlinAxis[]> {
   const g = p.grid;
-  const recul = reculDesPannes(p);
+  const courant = reculDesPannes(p);
   const yFaitage = g.roofType === 'monopente' ? g.span : ridgeY(g);
   const cotes: ('gauche' | 'droite')[] =
     g.roofType === 'monopente' ? ['gauche'] : ['gauche', 'droite'];
@@ -265,6 +321,7 @@ export function purlinLines(p: ProjectParams): Map<'gauche' | 'droite', PurlinAx
     for (const station of purlinStations(p, cote)) {
       const faitiere = g.roofType === 'bipente' && Math.abs(station - yFaitage) < 1;
       const nrm = faitiere ? normaleFaitage(p) : roofNormal(g, station);
+      const recul = faitiere ? reculDeLaFaitiere(p) : courant;
       lignes.push({
         station,
         y: station + nrm.y * recul,
@@ -276,6 +333,26 @@ export function purlinLines(p: ProjectParams): Map<'gauche' | 'droite', PurlinAx
     out.set(cote, lignes);
   }
   return out;
+}
+
+/**
+ * Distance, suivant la bissectrice, du faîtage à l'axe de la panne faîtière (mm).
+ *
+ * ⚠ Ce n'est pas celle des autres pannes. L'aile dressée de l'échantignolle n'est pas à
+ * l'aplomb du faîtage : elle tombe cinq centimètres plus loin, sur le versant qui
+ * redescend. Au recul courant, elle restait en l'air — 4 mm à 10 %, un cordon
+ * qu'aucun soudeur ne ferme — et, sur un toit raide, elle entrait dans la traverse.
+ * La faîtière se pose donc là où la première arête de cette aile touche l'acier : le
+ * plus haut des deux versants à son aplomb.
+ */
+function reculDeLaFaitiere(p: ProjectParams): number {
+  const g = p.grid;
+  const b = normaleFaitage(p);
+  const versants = [roofNormal(g, ridgeY(g) - 1), roofNormal(g, ridgeY(g) + 1)].map((n) => v3(0, n.y, n.z));
+  const [n0] = versants as [Vec3, Vec3];
+  const pied = piedSousPanne(p, 'gauche', v3(0, b.y, b.z));
+  const jusquauPied = Math.min(...pied.map((q) => Math.max(...versants.map((n) => dot(q, n)))));
+  return (dessusDuPorteur(p) - jusquauPied) / (b.y * n0.y + b.z * n0.z);
 }
 
 /** Bissectrice des normales des deux versants, au faîtage. */

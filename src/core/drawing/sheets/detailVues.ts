@@ -61,6 +61,7 @@ export function dessinerElevationDuNoeud(
   const DU_NOEUD: readonly Plate['kind'][] = ['platine-about', 'platine-pied', 'gousset-cv', 'plat-tube', 'gousset-tete', 'gousset'];
   const toles = c.toles.filter((pl) => DU_NOEUD.includes(pl.kind));
   const ids = new Set(toles.map((pl) => pl.id));
+  const poteaux = new Set(c.barres.filter((m) => m.role === 'poteau').map((m) => m.id));
   const assemblage = [
     n0,
     ...toles.flatMap((pl) => pl.outline.map((q) => project(sommet(pl, q), c.v))),
@@ -71,6 +72,8 @@ export function dessinerElevationDuNoeud(
     ...c.boulons.filter((b) => b.pieces.some((id) => ids.has(id))).map((b) => project(b.at, c.v)),
     // Une console se montre entière : interrompue à un centimètre de son bout, on la croyait plus longue.
     ...c.barres.filter((m) => !estVueEnSection(m, c.v) && distance(m.start, m.end) < PIECE_COURTE).flatMap((m) => silhouette(m, c.v)),
+    // La tête du poteau porte aussi la panne de rive, qui la dépasse : elle est du nœud.
+    ...c.barres.filter((m) => m.role === 'attache' && poteaux.has(m.porteur ?? '')).map((m) => project(m.start, c.v)),
   ].filter((q) => dans(q, large));
   const serre = boite(assemblage);
   const [gauche, droite] = [Math.max(large.min.x, serre.min.x - 200), Math.min(large.max.x, serre.max.x + 200)];

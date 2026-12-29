@@ -6,7 +6,7 @@ import { profilsDuPortique } from '../model/frame';
 import { frameStations, ridgeHeight, ridgeY, roofZ, type GridParams } from '../model/grid';
 import type { ProjectParams } from '../model/project';
 import { pointDeRive } from './genou';
-import { riveDeToiture } from './secondaire/pannes';
+import { piedSousPanne, riveDeToiture } from './secondaire/pannes';
 import { degagerLesNoeuds } from './degagementTreillis';
 import { reserveSousArbaletrier } from './connections/contreventementFerme';
 import type { TrussParams } from '../model/truss';
@@ -213,6 +213,13 @@ function ferme(out: Member[], p: ProjectParams, x: number, i: number, file: stri
   };
 
   /*
+   * ⚠ L'entrait repose sur la tête du poteau : il est PROLONGÉ au-delà du nœud
+   * d'appui jusqu'au nu extérieur du poteau. Arrêté sur l'axe, il ne couvrait
+   * que la moitié de la tête, et rien ne s'y boulonnait.
+   */
+  const appui = getProfile(profilsDuPortique(p, i === 0 || i === g.nBays).poteau).h / 2;
+
+  /*
    * --- Membrures, en une pièce par versant ---
    *
    * ⚠ L'arbalétrier est PROLONGÉ en porte-à-faux jusqu'à la rive quand la
@@ -233,7 +240,16 @@ function ferme(out: Member[], p: ProjectParams, x: number, i: number, file: stri
   const onglet = (q: Vec3, versSoi: Vec3, versVoisin: Vec3): CutPlane =>
     miterCut(q, normalize(versSoi), normalize(versVoisin));
   if (g.roofType === 'monopente') {
-    emettre(`${i}-MS`, 'membrure-sup', t.topChordProfile, rive(T0, sub(TN, T0)), TN, `${file} — arbalétrier`);
+    /*
+     * ⚠ En tête, l'arbalétrier dépasse le poteau lui aussi. Arrêté sur l'axe, il manquait sous
+     * la dernière panne : l'aile dressée de son échantignolle tombe cinq centimètres plus haut
+     * sur le versant, et toute la file partait en pièces volantes, sans un cordon.
+     */
+    const rampant = normalize(sub(TN, T0));
+    const aile = Math.max(...piedSousPanne(p, 'gauche', upDansLePlan(rampant)).map((q) => dot(q, rampant)));
+    emettre(`${i}-MS`, 'membrure-sup', t.topChordProfile, rive(T0, sub(TN, T0)), TN, `${file} — arbalétrier`, {
+      ebout: { debut: 0, fin: -Math.max(appui, aile + JEU_DE_TREILLIS) },
+    });
   } else {
     const F = noeud(T, iFaitage);
     const G0 = rive(T0, sub(F, T0));
@@ -246,12 +262,6 @@ function ferme(out: Member[], p: ProjectParams, x: number, i: number, file: stri
     });
   }
 
-  /*
-   * ⚠ L'entrait repose sur la tête du poteau : il est PROLONGÉ au-delà du nœud
-   * d'appui jusqu'au nu extérieur du poteau. Arrêté sur l'axe, il ne couvrait
-   * que la moitié de la tête, et rien ne s'y boulonnait.
-   */
-  const appui = getProfile(profilsDuPortique(p, i === 0 || i === g.nBays).poteau).h / 2;
   if (t.straightTie || g.roofType === 'monopente') {
     emettre(`${i}-MI`, 'membrure-inf', t.bottomChordProfile, B[0] as Vec3, noeud(B, N), `${file} — entrait`, {
       ebout: { debut: -appui, fin: -appui },
