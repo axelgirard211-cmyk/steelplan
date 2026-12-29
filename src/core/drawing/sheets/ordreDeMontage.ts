@@ -2,7 +2,7 @@ import { PHASES, roleDeLaTole } from '../../bom/colisage';
 import { libelleRole } from '../../bom/debit';
 import { plateMassKg } from '../../build/buildProject';
 import { parFamille } from '../../build/marks';
-import { tronconSuivant } from '../../build/raccord';
+import { tronconsBoulonnes } from '../../build/connections/raccords';
 import type { StructuralModel } from '../../build/types';
 import { listeDeReperes } from '../../checks/fondations';
 import { cutLengths, type MemberRole } from '../../geometry/member';
@@ -131,11 +131,7 @@ function aLever(model: StructuralModel): ALever[] {
 function traverseEntiere(model: StructuralModel, pieces: readonly ALever[]): number {
   const unitaire = new Map(pieces.map((x) => [x.repere, x.unitaire]));
   const pese = new Map(model.members.map((m) => [m.id, unitaire.get(m.assemblage) ?? 0]));
-  const entieres = model.members.flatMap((m) => {
-    const suite = pese.get(tronconSuivant(m.id) ?? '');
-    return suite === undefined ? [] : [(pese.get(m.id) ?? 0) + suite];
-  });
-  return Math.max(0, ...entieres);
+  return Math.max(0, ...[...tronconsBoulonnes(model.plates)].map(([a, b]) => (pese.get(a) ?? 0) + (pese.get(b) ?? 0)));
 }
 
 /** Ce que le loueur de grue demande, puis la règle qui tient l'ouvrage debout. */

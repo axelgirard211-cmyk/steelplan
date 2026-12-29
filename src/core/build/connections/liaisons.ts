@@ -77,21 +77,35 @@ export const axeDuPoteau = (po: Member): Vec3 => memberFrame(po).ax;
  * opposés, abouts au même point à une demi-hauteur près — deux traverses de
  * profils différents s'alignent par le dessus, pas par l'axe.
  */
-export function traverseDEnFace(tr: Member, sommet: Vec3, traverses: readonly Member[]): { readonly traverse: Member; readonly sommet: Vec3 } | null {
+export function traverseDEnFace(tr: Member, sommet: Vec3, traverses: readonly Member[]): { readonly traverse: Member; readonly bout: 'start' | 'end' } | null {
   const d = normalize(sub(milieu(tr), sommet));
-  let mieux: { traverse: Member; sommet: Vec3 } | null = null;
+  let mieux: { traverse: Member; bout: 'start' | 'end' } | null = null;
   let dMin = Infinity;
   for (const b of traverses) {
     if (b === tr) continue;
-    const s = b.end.z > b.start.z ? b.end : b.start;
+    const bout = b.end.z > b.start.z ? 'end' : 'start';
+    const s = b[bout];
     const ecart = distance(s, sommet);
     if (ecart >= dMin || ecart > Math.max(2, (getProfile(tr.profileId).h + getProfile(b.profileId).h) / 4)) continue;
     // De l'autre côté du joint : le tronçon d'une traverse éclissée continue, lui, dans la même direction.
     const v = normalize(sub(milieu(b), s));
     if (d.x * v.x + d.y * v.y > 0) continue;
-    [mieux, dMin] = [{ traverse: b, sommet: s }, ecart];
+    [mieux, dMin] = [{ traverse: b, bout }, ecart];
   }
   return mieux;
+}
+
+/**
+ * La traverse `b` poursuit-elle `a` au-delà de son extrémité, dans le même sens et de la même
+ * façon, montante ou descendante ?
+ *
+ * ⚠ La direction ne suffit pas : les deux traverses d'un toit presque plat se suivent elles
+ * aussi, mais au faîtage l'une monte et l'autre descend.
+ */
+export function seSuivent(a: Member, b: Member): boolean {
+  const [u, v] = [sub(a.end, a.start), sub(b.end, b.start)];
+  const pente = (z: number): number => (Math.abs(z) < 1e-6 ? 0 : z);
+  return u.x * v.x + u.y * v.y > 0 && pente(u.z) * pente(v.z) >= 0;
 }
 
 const milieu = (m: Member): Vec3 => ({ x: (m.start.x + m.end.x) / 2, y: (m.start.y + m.end.y) / 2, z: (m.start.z + m.end.z) / 2 });

@@ -18,15 +18,7 @@ import { corniereSousPanne } from './secondaire/pannes';
  * gousset : trois pièces au même endroit, et pas de quoi passer une clé.
  */
 
-/**
- * Le tronçon qui prolonge la pièce `id`, s'il y en a un.
- *
- * ⚠ Par son nom, et non par sa direction : les deux traverses d'un toit presque plat sont
- * alignées elles aussi, et recevaient au faîtage un second jeu de platines.
- */
-export const tronconSuivant = (id: string): string | null => (id.endsWith('a') ? `${id.slice(0, -1)}b` : null);
-
-/** La traverse `id` est-elle déjà l'un de deux tronçons ? */
+/** La traverse `id` du générateur est-elle déjà l'un de deux tronçons ? */
 export const estUnTroncon = (id: string): boolean => /[ab]$/.test(id);
 
 /** Une longueur de traverse déjà prise, depuis l'égout (mm). */

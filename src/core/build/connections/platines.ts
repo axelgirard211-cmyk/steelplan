@@ -2,12 +2,13 @@ import { getProfile } from '../../catalog/index';
 import { grilleDePlatine, hole, semellesDerrierePlatine, type Hole } from '../../geometry/holes';
 import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline, type Pt2 } from '../../geometry/section';
-import { add, cross, distance, dot, length, normalize, scale, sub, type Vec3 } from '../../math/vec3';
+import { add, distance, dot, length, normalize, scale, sub } from '../../math/vec3';
 import { holeDiameter, minEdgeDistance, positionsDesAncrages, tigeDAncrage, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import type { Plate, PlateHole } from '../types';
 import { consoleDeDebord, genou, type Genou } from '../genou';
 import { leftSlopeRad, rightSlopeRad } from '../../model/grid';
+import { platineEnRegard, type AssemblageEnRegard } from './enRegard';
 import { ecartALAxe, longueurAxe, rectangle, surLAxe } from './geom';
 import { trusquinage } from './goussets';
 import { axeDuPoteau, epaisseurDeTole, lelongDe, sousJarretAuBout, traverseDEnFace, traverseDuPoteau, type JarretsParTraverse } from './liaisons';
@@ -400,7 +401,7 @@ export function semellesDuFaitage(
 }
 
 export function faitages(p: ProjectParams, members: readonly Member[], jarrets: JarretsParTraverse, plates: Plate[]): void {
-  const ep = p.connections.ridge;
+  const faitage: AssemblageEnRegard = { suffixe: '-PLF', nom: 'platine de faîtage', reglages: p.connections.ridge, grille: (profil, sousJarret) => grilleDeFaitage(p, profil, sousJarret) };
   const traverses = members.filter((m) => m.role === 'traverse');
   /*
    * ⚠ Le faîtage est l'about le plus haut de la traverse, à condition qu'une
@@ -410,97 +411,12 @@ export function faitages(p: ProjectParams, members: readonly Member[], jarrets: 
    * d'ancrage. L'altitude du faîtage ne suffit pas à le dire : la main peut la
    * changer sur une seule file.
    */
-  for (const tr of traverses) {
-    if (Math.abs(tr.end.z - tr.start.z) < 1e-6) continue;
-    const auBout = tr.end.z > tr.start.z;
-    const sommet = auBout ? tr.end : tr.start;
-    const enFace = traverseDEnFace(tr, sommet, traverses);
-    if (!enFace) continue;
-    const id = `${tr.id}-PLF`;
-    const jumelle = `${enFace.traverse.id}-PLF`;
-
-    // ⚠ La platine est soudée sur la FACE DE COUPE, pas perpendiculairement à
-    // l'axe : au faîtage la coupe est verticale, la platine l'est donc aussi.
-    // C'est le plan de coupe qui donne son orientation, jamais l'axe de la barre.
-    const f = memberFrame(tr);
-    const epaisseur = epaisseurDeTole(p, id, ep.thickness);
-    const n = normalize((auBout ? tr.cutEnd : tr.cutStart).normal);
-    const u = f.ay;
-    const v = normalize(cross(u, n));
-    const sens = v.z >= 0 ? 1 : -1;
-    const vHaut = scale(v, sens);
-    // Plan moyen de la platine : entre la face de coupe et le plan du faîtage.
-    const o = add(sommet, scale(n, -epaisseur / 2));
-
-    /*
-     * ⚠ La platine AFFLEURE le dessus de la traverse et ne déborde que vers le
-     * bas, comme au genou. Centrée sur l'axe, celle d'un faîtage à jarret
-     * dépassait de cent millimètres au-dessus de la semelle : dans les pannes
-     * faîtières, et sous la couverture.
-     */
-    const bande = (t: Member, about: Vec3): Bande => {
-      const pr = getProfile(t.profileId);
-      const ft = memberFrame(t);
-      const haut = ft.az.z >= 0 ? ft.az : scale(ft.az, -1);
-      // ⚠ Au nu de SA coupe, là où la platine est soudée : au plan du faîtage, la
-      // pente aurait déjà fait monter la traverse d'un ou deux millimètres.
-      const nt = normalize((about === t.end ? t.cutEnd : t.cutStart).normal);
-      const nu = add(about, scale(nt, -epaisseurDeTole(p, `${t.id}-PLF`, ep.thickness)));
-      const auNu = (k: number): number => {
-        const a = add(t.start, scale(haut, (k * pr.h) / 2));
-        const x = dot(sub(nu, a), nt) / dot(ft.ax, nt);
-        return dot(sub(add(a, scale(ft.ax, x)), o), vHaut);
-      };
-      const sousJarret = sousJarretAuBout(jarrets, t, about);
-      return { dessus: auNu(1), dessous: sousJarret / Math.max(0.2, vHaut.z) + ep.overhang - auNu(-1), profil: t.profileId, sousJarret };
-    };
-    const ici = bande(tr, sommet);
-    const face = bande(enFace.traverse, enFace.sommet);
-    /*
-     * Boulonnées l'une contre l'autre, les deux platines ont la même hauteur et les
-     * mêmes trous : ceux du versant le plus raide, ou de la plus haute des deux
-     * traverses quand la main en a changé une.
-     */
-    const grande = ici.dessus + ici.dessous >= face.dessus + face.dessous ? ici : face;
-    const pareilles = ici.profil === face.profil && Math.abs(ici.sousJarret - face.sousJarret) < 0.5;
-    const cotes = pareilles ? [ici, face] : [grande];
-    const dessus = Math.floor(Math.min(...cotes.map((b) => b.dessus)) + 1e-6);
-    const hauteur = dessus + Math.ceil(Math.max(...cotes.map((b) => b.dessous)) - 1e-6);
-    const centre = dessus - hauteur / 2;
-    // La grille se compte depuis le bord haut de la tôle, dans son repère (u, v).
-    const decalage = sens * ((hauteur - getProfile(grande.profil).h - grande.sousJarret) / 2);
-    const largeur = Math.max(getProfile(ici.profil).b, getProfile(face.profil).b) + 2 * ep.overhang;
-
-    plates.push({
-      id,
-      kind: 'platine-about',
-      grade: tr.grade,
-      thickness: epaisseur,
-      outline: rectangle(largeur, hauteur),
-      // ⚠ Le repère (u, v) de la tôle peut être retourné : la grille se compte vers le haut.
-      holes: grilleDeFaitage(p, grande.profil, grande.sousJarret).map((q) => ({
-        at: { y: q.y, z: sens * q.z + decalage },
-        d: holeDiameter(ep.bolt),
-      })),
-      // Deux platines de faîtage se font face à chaque sommet : on les apparie, pour
-      // que la boulonnerie ne soit pas comptée deux fois.
-      pairedWith: jumelle,
-      porteur: tr.id,
-      origin: add(o, scale(vHaut, centre)),
-      u,
-      v,
-      mark: '',
-      position: `platine de faîtage — ${tr.position}`,
-    });
+  for (const traverse of traverses) {
+    if (Math.abs(traverse.end.z - traverse.start.z) < 1e-6) continue;
+    const bout = traverse.end.z > traverse.start.z ? 'end' : 'start';
+    const enFace = traverseDEnFace(traverse, traverse[bout], traverses);
+    if (enFace) plates.push(platineEnRegard(p, faitage, { traverse, bout }, enFace, jarrets));
   }
-}
-
-/** Ce qu'une platine de faîtage couvre d'une traverse, compté depuis le point de travail (mm). */
-interface Bande {
-  readonly dessus: number;
-  readonly dessous: number;
-  readonly profil: string;
-  readonly sousJarret: number;
 }
 
 /**

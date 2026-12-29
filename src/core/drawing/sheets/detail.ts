@@ -19,7 +19,7 @@ import { appliquer, project, viewNormal, VUE_LONG_PAN, VUE_TRANSVERSALE, type Tr
 import { dessinerElevationDuNoeud, reperesEnMarge, rupture, sommet } from './detailVues';
 import { poserSoudures } from './souduresDuNoeud';
 import { contourJarret } from '../../build/jarret';
-import { tronconSuivant } from '../../build/raccord';
+import { tronconsBoulonnes } from '../../build/connections/raccords';
 import type { Haunch } from '../../build/types';
 import { dessinerNomenclatureDuNoeud, hauteurDeLaNomenclature, lignesDuNoeud } from './detailNomenclature';
 import { dessinerToleAPlat } from './toleAPlat';
@@ -400,8 +400,11 @@ function pointDuNoeud(model: StructuralModel, p: ProjectParams, kind: DetailKind
   const traverses = model.members.filter(
     (m) => m.role === 'traverse' && Math.abs(m.start.x - x) < 1,
   );
-  // Le joint : là où le tronçon « a » rend la main au « b ». D'une traverse d'une pièce, il n'y en a pas.
-  if (kind === 'raccord') return traverses.find((m) => tronconSuivant(m.id) !== null)?.end ?? null;
+  // Le joint : là où un tronçon rend la main au suivant. D'une traverse d'une pièce, il n'y en a pas.
+  if (kind === 'raccord') {
+    const boulonnes = tronconsBoulonnes(model.plates);
+    return traverses.find((m) => boulonnes.has(m.id))?.end ?? null;
+  }
   if (traverses.length === 0) return null;
   const sommets = traverses.flatMap((m) => [m.start, m.end]);
   return sommets.reduce((a, b) => (b.z > a.z ? b : a));

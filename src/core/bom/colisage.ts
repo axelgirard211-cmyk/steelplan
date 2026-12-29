@@ -4,6 +4,7 @@ import { compareReperes } from '../build/marks';
 import { estUnTroncon } from '../build/raccord';
 import { elementsAFabriquer, tolesLibres } from '../drawing/sheets/element';
 import { cutLengths, type Member, type MemberRole } from '../geometry/member';
+import { estAjoutee } from '../model/retouches3d';
 
 /**
  * COLISAGE — comment l'ouvrage monte sur le camion.
@@ -237,8 +238,12 @@ export function colisage(
   };
 }
 
-/** Une traverse d'une pièce se livre en deux tronçons ; une diagonale raccourcit en K. */
+/**
+ * Une traverse d'une pièce se livre en deux tronçons ; une diagonale raccourcit en K.
+ * Aucun de ces réglages n'agit sur une barre ajoutée à la main.
+ */
 function remedeDe(m: Member): HorsGabarit['remede'] {
+  if (estAjoutee(m.id)) return null;
   if (m.role === 'traverse' && !estUnTroncon(m.id)) return 'en-deux';
   return m.role === 'contreventement' && /-d\d$/.test(m.id) ? 'en-k' : null;
 }

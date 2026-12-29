@@ -4,7 +4,7 @@ import { memberFrame, squareCut, type CutPlane, type Member } from '../../geomet
 import { sectionOutline } from '../../geometry/section';
 import { add, cross, distance, dot, length, normalize, scale, sub, type Vec3 } from '../../math/vec3';
 import type { ProjectParams } from '../../model/project';
-import { epaisseurDeTole } from '../connections/liaisons';
+import { epaisseurDeTole, seSuivent } from '../connections/liaisons';
 import { leftSlopeRad, rightSlopeRad } from '../../model/grid';
 import { dimensionsPlatineDeFaitage, sousLEntrait } from '../connections/platines';
 import { consoleDeDebord, genou } from '../genou';
@@ -90,8 +90,8 @@ export function fermerLesNoeuds(p: ProjectParams, o: Ossature, aReprendre: (id: 
   }
   for (const [i, a] of traverses.entries()) {
     for (const b of traverses.slice(i + 1)) {
-      if (![a.id, b.id, `${a.id}-PLF`, `${b.id}-PLF`].some(aReprendre)) continue;
-      if (fermerLeFaitage(ctx, a.id, b.id)) fermes.add(`${a.id}|${b.id}`);
+      const reprise = (suffixe: string): boolean => [a.id, b.id, `${a.id}${suffixe}`, `${b.id}${suffixe}`].some(aReprendre);
+      if ((reprise('-PLF') && fermerLeFaitage(ctx, a.id, b.id)) || (reprise('-PLR') && (fermerLeRaccord(ctx, a.id, b.id) || fermerLeRaccord(ctx, b.id, a.id)))) fermes.add(`${a.id}|${b.id}`);
     }
   }
 
@@ -231,19 +231,31 @@ function pieceAuDessus(po: Member, coiffes: readonly Member[]): { readonly piece
 }
 
 /* ------------------------------------------------------------------ */
-/* Faîtage                                                             */
+/* Faîtage, et joint d'une traverse en deux tronçons                    */
 /* ------------------------------------------------------------------ */
 
+function fermerLeFaitage(ctx: Contexte, idA: string, idB: string): boolean {
+  const haut = (id: string): 'start' | 'end' => ((m) => (m.end.z > m.start.z ? 'end' : 'start'))(ctx.pieces.get(id) as Member);
+  return boulonnerBoutABout(ctx, idA, haut(idA), idB, haut(idB), '-PLF', ctx.p.connections.ridge.thickness);
+}
+
+function fermerLeRaccord(ctx: Contexte, idA: string, idB: string): boolean {
+  const { enabled, thickness } = ctx.p.connections.splice;
+  if (!enabled || !seSuivent(ctx.pieces.get(idA) as Member, ctx.pieces.get(idB) as Member)) return false;
+  return boulonnerBoutABout(ctx, idA, 'end', idB, 'start', '-PLR', thickness);
+}
+
 /**
+ * Deux traverses, chacune à une épaisseur de platine de leur joint.
+ *
  * ⚠ Le joint se place à la rencontre des DESSUS de traverse, non des axes. Deux
  * profils différents s'alignent sous la même toiture : leurs axes, l'un plus bas
  * que l'autre, ne se croisent qu'à une centaine de millimètres du faîtage, et le
  * joint y aurait glissé avec eux.
  */
-function fermerLeFaitage(ctx: Contexte, idA: string, idB: string): boolean {
+function boulonnerBoutABout(ctx: Contexte, idA: string, ba: 'start' | 'end', idB: string, bb: 'start' | 'end', suffixe: '-PLF' | '-PLR', epaisseur: number): boolean {
   const a = ctx.pieces.get(idA) as Member;
   const b = ctx.pieces.get(idB) as Member;
-  const [ba, bb] = [a, b].map((m) => (m.end.z > m.start.z ? 'end' : 'start')) as ['start' | 'end', 'start' | 'end'];
   const r = portee(a, b);
   if (distance(a[ba], b[bb]) > 2 * r || ctx.detache(a.id, ba) || ctx.detache(b.id, bb)) return false;
   const versA = normalize(sub(ba === 'end' ? a.start : a.end, a[ba]));
@@ -261,9 +273,10 @@ function fermerLeFaitage(ctx: Contexte, idA: string, idB: string): boolean {
     [a, ba, surA, versA, normale],
     [b, bb, surB, versB, scale(normale, -1)],
   ] as const) {
-    const e = epaisseurDeTole(ctx.p, `${m.id}-PLF`, ctx.p.connections.ridge.thickness);
+    const e = epaisseurDeTole(ctx.p, `${m.id}${suffixe}`, epaisseur);
     const coupe: CutPlane = { point: sub(about, scale(n, e)), normal: n };
-    const jarret = jarretAuBout(ctx, m, bout);
+    // ⚠ Entre deux tronçons, le jarret trouvé sur leur axe est celui du genou : il n'a pas à venir ici.
+    const jarret = suffixe === '-PLF' ? jarretAuBout(ctx, m, bout) : undefined;
     ctx.pieces.set(m.id, abouter(ctx, m, bout, about, coupe));
     if (jarret) enraciner(ctx, jarret, add(surLePlan(about, vers, coupe.point, n) ?? about, scale(vers, recul(ctx, m.id, bout, coupe))), vers, jarret.down);
   }

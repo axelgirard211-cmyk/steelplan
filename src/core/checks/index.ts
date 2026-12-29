@@ -7,6 +7,7 @@ import { casDeVent } from '../climat/zonesVent';
 import { lettresDesPieds } from '../analysis/pieds';
 import { plansDePortique, rassembler } from '../analysis/plans';
 import { barresAssemblees, enMorceaux, supposeesSolidaires } from '../analysis/retouches';
+import { tronconsBoulonnes } from '../build/connections/raccords';
 import { compareReperes } from '../build/marks';
 import type { StructuralModel } from '../build/types';
 import { blocDeplace } from '../edition3d/bloc';
@@ -131,6 +132,7 @@ function verifier(p: ProjectParams, model: StructuralModel, perimetre: Perimetre
   let pireSensibilite: SensibiliteSecondOrdre | null = null;
   const courses = new Map<string, CoursePotelet>();
   const effortsAssemblages: EffortsDuPortique[] = [];
+  const boulonnes = tronconsBoulonnes(tenu.plates);
   const tenus = maintiensDesPortiques(tenu, assemblees);
   /** Plus grande longueur de poteau sans lisse que le calcul ait retenue (mm). */
   let poteauLibre = 0;
@@ -194,7 +196,7 @@ function verifier(p: ProjectParams, model: StructuralModel, perimetre: Perimetre
          * mince. Et un bâtiment d'une seule travée n'a que des portiques de rive :
          * à ne lire que le courant, son genou n'était pas vérifié du tout.
          */
-        if (comb.kind === 'ELU') effortsAssemblages.push(effortsAuxNoeuds(fm, res, comb, { amplification: sens.amplification, portique }));
+        if (comb.kind === 'ELU') effortsAssemblages.push(effortsAuxNoeuds(fm, res, comb, { amplification: sens.amplification, portique, boulonnes }));
       }
       if (!tient) suivi?.instable(fm, semblables);
       if (!tient || !complet) continue;
