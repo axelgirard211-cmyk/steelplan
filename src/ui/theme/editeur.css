@@ -118,3 +118,26 @@
   opacity: 0.6;
   cursor: default;
 }
+
+/* Une planche ajoutée à la main : ceux qui la reçoivent, et si elle montre le modèle. */
+.planche-postes {
+  margin: 9px 0;
+  font-size: 13px;
+}
+
+.planche-postes summary {
+  cursor: pointer;
+}
+
+.planche-postes label,
+.planche-suivie {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 3px 0;
+  font-size: 13px;
+}
+
+.planche-postes[open] summary {
+  margin-bottom: 4px;
+}

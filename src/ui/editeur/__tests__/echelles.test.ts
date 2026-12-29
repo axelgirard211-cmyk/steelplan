@@ -5,9 +5,10 @@ import { runChecks } from '../../../core/checks/index';
 import { LONGUEUR_DE_LA_BARRE, plancheAVues } from '../../../core/drawing/__tests__/plancheAVues';
 import { inscription, type Annotation } from '../../../core/drawing/annotations';
 import { buildSheets } from '../../../core/drawing/buildSheets';
+import { emprise } from '../../../core/drawing/geometrie2d';
 import { longueurDe, rayonDe } from '../../../core/drawing/mesures2d';
 import type { EntiteDessin } from '../../../core/drawing/retouches';
-import type { DrawEntity } from '../../../core/drawing/scene';
+import type { Bbox, DrawEntity } from '../../../core/drawing/scene';
 import type { Sheet } from '../../../core/drawing/sheet';
 import { TEMPLATES } from '../../../core/model/templates';
 import { essai, feuille, pres, type Essai } from './essai';
@@ -40,7 +41,8 @@ describe('sur un vrai dossier', () => {
 
   it('ce que l’on cote sur la perspective d’une pièce prévient qu’elle n’est pas à l’échelle', () => {
     const s = dossier.find((x) => x.kind === 'fabrication') as Sheet;
-    const vue = s.scene.vues.find((v) => v.sansEchelle) as { de: number };
+    // Ses tableaux non plus : elle est dessinée la dernière.
+    const vue = s.scene.vues.filter((v) => v.sansEchelle).at(-1) as { de: number };
     const arete = s.scene.entities.slice(vue.de).find((x) => x.kind === 'ligne') as Extract<DrawEntity, { kind: 'ligne' }>;
     const e = essai(s);
     e.tape('COT', `#${arete.a.x};${arete.a.y}`, `#${arete.b.x};${arete.b.y}`);
@@ -48,6 +50,55 @@ describe('sur un vrai dossier', () => {
     e.s.echapper();
     e.tape('DI', `#${arete.a.x};${arete.a.y}`, `#${arete.b.x};${arete.b.y}`);
     expect(e.journal()).toMatch(/Distance : cette vue n’est pas à l’échelle/);
+  });
+
+  const texteDit = (s: Sheet, mot: string): Trait<'texte'> => s.scene.entities.find((x) => x.kind === 'texte' && x.texte.startsWith(mot)) as Trait<'texte'>;
+
+  it('un tableau n’a pas d’échelle ; autour de lui, on mesure comme la vue la plus proche', () => {
+    const assemblage = dossier.find((x) => x.kind === 'fabrication') as Sheet;
+    const debit = dossier.find((x) => x.kind === 'debit') as Sheet;
+    for (const [s, mots] of [[planche('detail-genou'), ['Rep.', 'Dimensions']], [assemblage, ['Désignation', 'NOTES', 'Masse d’une pièce']], [debit, ['Nuance :']]] as const) {
+      const { regle } = essai(s).planche();
+      for (const mot of mots) {
+        const { x, y } = texteDit(s, mot).at;
+        expect(regle.annonce({ x, y: y + 0.5 }), `${s.id} ${mot}`).toEqual({ echelle: 1, sansEchelle: true });
+      }
+      // Sa marge n'est pas à lui.
+      const { zone } = { zone: s.scene.vues.filter((v) => v.sansEchelle).map((v) => emprise(s.scene.entities.slice(v.de, v.a)))[0] as Bbox };
+      expect(regle.annonce({ x: zone.min.x - 1, y: zone.min.y - 1 }).sansEchelle, s.id).toBeUndefined();
+      expect(regle.echelles.every((k) => k > 1), s.id).toBe(true);
+    }
+  });
+
+  it('copié tout entier à une autre échelle, un plan garde ses tableaux et ses détails à leur taille', () => {
+    const s = planche('detail-genou');
+    const e = essai(s);
+    const avant = e.planche();
+    e.tape('TOUT', 'COPIERPRESS');
+    expect(e.s.pressePapiers()?.echelle).toBe(20);
+    e.s.ouvrir(feuille([], 50, 'blanche'));
+    e.tape('COLLER', 'M');
+    const sources = avant.objets.filter((x) => x.source.layer !== 'cadre' && x.source.layer !== 'cartouche').map((x) => x.source);
+    const poses = e.dessin();
+    expect(poses).toHaveLength(sources.length);
+    const { regle } = e.planche();
+    let [refaits, tels] = [0, 0];
+    sources.forEach((a, i) => {
+      const b = poses[i] as EntiteDessin;
+      expect(b.kind).toBe(a.kind);
+      if (avant.regle.de(a) === 20) refaits++;
+      else {
+        // La platine au 1:10, la nomenclature : là où elles étaient, comme elles étaient.
+        tels++;
+        const [p, q] = [emprise([a as DrawEntity]), emprise([b as DrawEntity])];
+        for (const coin of ['min', 'max'] as const) expect(Math.hypot(q[coin].x - p[coin].x, q[coin].y - p[coin].y)).toBeLessThan(1e-9);
+      }
+      const [la, lb] = [longueurDe(avant.regle.enVrai(a as DrawEntity)), longueurDe(regle.enVrai(b as DrawEntity))];
+      // Un texte n'a pas de longueur ; un trait garde la sienne, en vrai.
+      if (la !== null) expect(Math.abs((lb as number) - la), `${a.kind} ${i}`).toBeLessThan(1e-6 * la + 1e-6);
+    });
+    expect(refaits).toBeGreaterThan(100);
+    expect(tels).toBeGreaterThan(100);
   });
 });
 

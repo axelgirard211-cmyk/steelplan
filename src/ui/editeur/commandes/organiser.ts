@@ -1,5 +1,6 @@
 import { mesurerDes, surfacesDe, type Surface } from '../../../core/drawing/contours2d';
-import { emprise, suivreLeTexte, transformer, type Affine } from '../../../core/drawing/geometrie2d';
+import { posee } from '../../../core/drawing/autreEchelle';
+import type { Affine } from '../../../core/drawing/geometrie2d';
 import { rayonDe } from '../../../core/drawing/mesures2d';
 import { deRayon } from '../../../core/drawing/operations2d';
 import { donner, semblables as seRessemblent, texteDe } from '../../../core/drawing/proprietes2d';
@@ -8,7 +9,7 @@ import { pt, type Pt } from '../../../core/drawing/scene';
 import { decimal, enSurface } from '../../../core/math/nombre';
 import { sansAccent } from '../../dao/conversation';
 import { optionDe } from '../../dao/demandes';
-import type { Commande, Copie, Papiers, Poste, Reponse } from './conversation';
+import type { Commande, Papiers, Poste, Reponse } from './conversation';
 import { choisis, distance, ebaucheDe, ecart, mm, objet, point, texte, type Choisie, type Fin, type Point } from './demandes';
 import { combien } from './mouvoir';
 import { changer } from './proprietes';
@@ -142,51 +143,49 @@ const contourProvisoire = (points: readonly Pt[]): EntiteDessin[] => (points.len
 
 /* ---------------- Presse-papiers ---------------- */
 
-/** Ses écritures et l'écart de ses lignes de cote ne rapetissent pas avec lui : on doit encore les lire. */
-function lisible(mene: EntiteDessin, entite: EntiteDessin): EntiteDessin {
-  if ('hauteur' in mene && 'hauteur' in entite) return { ...mene, hauteur: entite.hauteur };
-  if (mene.kind === 'cote' && entite.kind === 'cote') return { ...mene, decalage: entite.decalage, ...(entite.saut ? { saut: entite.saut } : {}) };
-  return mene;
-}
-
-/**
- * Pose un objet copié. ⚠ Il garde ses dimensions réelles : d'une vue au 1:10 à une autre au
- * 1:20, une platine de 200 mm rapetisse sur le papier. Posée à la même taille, elle garde
- * l'échelle d'où elle vient.
- */
-function posee({ entite, fond }: Copie, t: Affine): EntiteDessin[] {
-  const menee = lisible(transformer(entite, t), entite);
-  const neuve: EntiteDessin = 'echelle' in menee && menee.echelle ? { ...menee, echelle: menee.echelle / t.facteur } : menee;
-  if (!fond) return [neuve];
-  return [neuve.kind === 'texte' && entite.kind === 'texte' ? suivreLeTexte(fond, emprise([entite]), emprise([neuve])) : transformer(fond, t), neuve];
-}
-
 /** Amène le point par lequel on tient la copie en `q`. */
 const vers = ({ base }: Papiers, q: Pt, k: number): Affine => ({ point: (p) => pt(q.x + (p.x - base.x) * k, q.y + (p.y - base.y) * k), rotation: 0, facteur: k, miroir: false });
+
+/** Retient les objets choisis. Le doigt n'a pas de Ctrl+C. */
+export function* retenir(poste: Poste): Commande {
+  const cles = yield* choisis(poste, 'Copier au presse-papiers');
+  if (!cles) return;
+  poste.choisir(cles);
+  poste.copierAuPressePapiers();
+}
 
 export function* coller(poste: Poste): Commande {
   const l = poste.pressePapiers();
   if (!l) return poste.dire('Coller : rien n’a été copié. Choisissez des objets, puis Ctrl+C.');
-  const { regle } = poste.planche();
+  const { regle, sheet } = poste.planche();
+  const { echelle } = l;
   const pareil = (k: number): boolean => Math.abs(k - 1) < 1e-6;
-  const ailleurs = regle.echelles.some((k) => !pareil(l.echelle / k));
+  const ailleurs = echelle !== null && regle.echelles.some((k) => !pareil(echelle / k));
   let surLePapier = false;
   for (;;) {
     const memeTaille: boolean = surLePapier;
-    // ⚠ Une planche montre plusieurs échelles : c'est celle de la vue où l'on pose qui compte.
-    const facteur = (p: Pt): number => (memeTaille ? 1 : l.echelle / regle.echelle(p));
+    // ⚠ Une planche montre plusieurs échelles : c'est celle de la vue où l'on pose qui compte. Et un
+    // tableau n'en a pas : ce qui en vient, ou y va, garde sa taille sur le papier.
+    const facteur = (p: Pt): number => {
+      const ici = regle.annonce(p);
+      return memeTaille || echelle === null || ici.sansEchelle ? 1 : echelle / ici.echelle;
+    };
     const poses = (p: Pt): EntiteDessin[] => l.copies.flatMap((c) => posee(c, vers(l, p, facteur(p))));
     const x: Point | Choisie | Fin = yield* point(poste, {
       invite: `Coller ${combien(l.copies)}${!ailleurs ? '' : memeTaille ? ', à la même taille sur le papier' : ', à l’échelle de la vue où on le pose'} — point d’insertion`,
-      options: ailleurs ? [{ mot: 'P', libelle: memeTaille ? 'à l’échelle de la vue où on le pose' : 'à la même taille sur le papier' }] : [],
+      options: [
+        ...(ailleurs ? [{ mot: 'P', libelle: memeTaille ? 'à l’échelle de la vue où on le pose' : 'à la même taille sur le papier' }] : []),
+        // Tout un plan se reprend ainsi sur une planche blanche, sans rien avoir à viser.
+        ...(l.de.id === sheet.id ? [] : [{ mot: 'M', libelle: 'au même endroit que sur l’autre planche' }]),
+      ],
       apercu: (v) => ({ traces: poses(v.p), ...(pareil(facteur(v.p)) ? {} : { texte: `× ${decimal(facteur(v.p), 2)}` }) }),
     });
     if (x.type === 'fin') return;
-    if (x.type === 'option') {
+    if (x.type === 'option' && x.mot === 'P') {
       surLePapier = !surLePapier;
       continue;
     }
-    const r = poste.ecrire(`Coller ${combien(l.copies)}`, [], poses(x.p));
+    const r = poste.ecrire(`Coller ${combien(l.copies)}`, [], poses(x.type === 'point' ? x.p : l.base));
     if (r) poste.choisir(r.neuves);
     return;
   }

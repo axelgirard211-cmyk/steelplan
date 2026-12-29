@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Sheet, SheetKind } from '../../core/drawing/sheet';
 import { retouchee } from '../../core/drawing/suiviDesRetouches';
+import { ajouterEtOuvrir } from '../editeur/ajouter';
 import { Editeur } from '../editeur/Editeur';
 import type { Cible } from '../editeur/seance';
 import { LIBELLES } from '../panels/PlansPanel';
@@ -103,7 +104,7 @@ export function EditionPanel(): JSX.Element {
  */
 const laPlanche = (dossier: readonly Sheet[], id: string): Sheet | undefined => dossier.find((s) => s.id === id) ?? dossier[0];
 
-function ChoixDeLaPlanche({ id, choisir }: { id: string; choisir: (id: string) => void }): JSX.Element | null {
+function ChoixDeLaPlanche({ id, choisir }: { id: string; choisir: (id: string) => void }): JSX.Element {
   const { dossier, retouches } = useDossier();
   const planche = laPlanche(dossier, id);
   const groupes = useMemo(() => {
@@ -111,23 +112,29 @@ function ChoixDeLaPlanche({ id, choisir }: { id: string; choisir: (id: string) =
     for (const s of dossier) m.set(s.kind, [...(m.get(s.kind) ?? []), s]);
     return [...m.entries()];
   }, [dossier]);
-  if (!planche) return null;
   return (
-    <label className="etiquette">
-      Planche
-      <select value={planche.id} onChange={(e) => choisir(e.target.value)}>
-        {groupes.map(([kind, l]) => (
-          <optgroup key={kind} label={LIBELLES[kind]}>
-            {l.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.titre}
-                {retouches.has(s.id) ? (retouchee(s, retouches.get(s.id)).aRevoir > 0 ? ' ⚠ à revoir' : ' ✎') : ''}
-              </option>
+    <>
+      {planche && (
+        <label className="etiquette">
+          Planche
+          <select value={planche.id} onChange={(e) => choisir(e.target.value)}>
+            {groupes.map(([kind, l]) => (
+              <optgroup key={kind} label={LIBELLES[kind]}>
+                {l.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.titre}
+                    {retouchee(s, retouches.get(s.id)).aRevoir > 0 ? ' ⚠ à revoir' : retouches.has(s.id) && kind !== 'ajoutee' ? ' ✎' : ''}
+                  </option>
+                ))}
+              </optgroup>
             ))}
-          </optgroup>
-        ))}
-      </select>
-    </label>
+          </select>
+        </label>
+      )}
+      <button type="button" className="plat" onClick={() => ajouterEtOuvrir('bureau', planche)} title="Une feuille blanche avec son cartouche, à la fin du dossier">
+        Ajouter une planche
+      </button>
+    </>
   );
 }
 

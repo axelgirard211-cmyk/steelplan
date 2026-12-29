@@ -13,7 +13,8 @@ import { SUR_PLACE, vuesDe, type VueSituee } from './vues2d';
  * élévation au 1:20, et une barre de douze mètres y saute ce qui n'a rien à montrer.
  * Mesurée à l'échelle du cartouche, la platine faisait le double de sa taille, et la barre
  * la moitié de sa longueur. On mesure donc dans la vue où l'on est ; dans la marge, dans la
- * plus proche : le trait qui dépasse d'une platine se compte encore comme elle.
+ * plus proche : le trait qui dépasse d'une platine se compte encore comme elle. Un tableau, lui,
+ * n'a pas d'échelle, et n'en prive pas ce qui est autour.
  */
 
 type Trait = Exclude<EntiteDessin, { readonly kind: 'cote' | 'cote-rayon' | 'cote-angle' | 'repere' }>;
@@ -109,6 +110,8 @@ const aire = ({ zone: { min, max } }: VueSituee): number => (max.x - min.x) * (m
 export class Regle {
   private readonly feuille: VueSituee;
   private readonly sortis: readonly Sorti[];
+  /** Les vues qui ont une échelle. */
+  private readonly mesurees: readonly VueSituee[];
 
   constructor(
     /** Une planche qui n'annonce pas ses vues n'en a qu'une, à cette échelle. */
@@ -119,6 +122,7 @@ export class Regle {
     objets: readonly EntiteDessin[] = [],
   ) {
     this.feuille = { ...aSonEchelle(echelle), ...(sansEchelle ? { sansEchelle } : {}) };
+    this.mesurees = vues.filter((v) => !v.sansEchelle);
     this.sortis = objets.flatMap((e): Sorti[] => (estAnnotation(e) || !e.echelle ? [] : [{ ...aSonEchelle(e.echelle), zone: emprise([e]), e }])).sort((a, b) => aire(a) - aire(b));
   }
 
@@ -137,7 +141,7 @@ export class Regle {
 
   private laPlusProche(a: Pt, b: Pt): VueSituee {
     let [mieux, dMin] = [this.feuille, Infinity];
-    for (const v of this.vues) {
+    for (const v of this.mesurees) {
       const d = Math.min(loinDe(v, a), loinDe(v, b));
       if (d < dMin) [mieux, dMin] = [v, d];
     }
@@ -158,9 +162,9 @@ export class Regle {
     return this.commune(a, b) ?? this.autour(a) ?? this.autour(b) ?? this.laPlusProche(a, b);
   }
 
-  /** Toutes les échelles que montre cette planche. */
+  /** Toutes les échelles que montre cette planche ; aucune, sur un tableau. */
   get echelles(): readonly number[] {
-    return [...(this.vues.length > 0 ? this.vues : [this.feuille]), ...this.sortis].map(facteurDe);
+    return [...(this.mesurees.length > 0 || this.feuille.sansEchelle ? this.mesurees : [this.feuille]), ...this.sortis].map(facteurDe);
   }
 
   /** L'échelle à cet endroit, telle qu'on l'annonce. */

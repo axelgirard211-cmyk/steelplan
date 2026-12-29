@@ -209,11 +209,14 @@ export function ChampTexte({
   placeholder,
   precision,
   exige = false,
+  longueur,
 }: {
   valeur: string;
   onChange: (v: string) => void;
   largeur?: number | string;
   placeholder?: string;
+  /** Caractères au plus. */
+  longueur?: number;
   /** Il faut un texte : vidé, le champ rend celui qu'il avait. */
   exige?: boolean;
   /** Précise l'étiquette accessible quand plusieurs champs partagent une ligne. */
@@ -241,6 +244,7 @@ export function ChampTexte({
       type="text"
       value={brouillon}
       {...(placeholder ? { placeholder } : {})}
+      {...(longueur ? { maxLength: longueur } : {})}
       style={{ width: largeur }}
       onChange={(e) => setBrouillon(e.target.value)}
       onBlur={valider}

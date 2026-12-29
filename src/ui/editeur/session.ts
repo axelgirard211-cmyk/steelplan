@@ -1,7 +1,10 @@
-import { emprise } from '../../core/drawing/geometrie2d';
+import { agrandir, aRefaire, enParagraphes, type Copie } from '../../core/drawing/autreEchelle';
+import { contenuDans, emprise } from '../../core/drawing/geometrie2d';
+import { fenetreDe } from '../../core/drawing/layout';
 import { poigneesDe } from '../../core/drawing/operations2d';
 import { poser } from '../../core/drawing/regle';
-import { cleDeRef, reecrire, rendre as rendreALaPlanche, retouchesVides, valider, type EntiteDessin, type RetouchesDePlanche } from '../../core/drawing/retouches';
+import { aJour, type FeuilleAjoutee } from '../../core/drawing/planchesAjoutees';
+import { cleDeRef, reecrire, rendre as rendreALaPlanche, retouchesVides, traitsDe, valider, type EntiteDessin, type RetouchesDePlanche } from '../../core/drawing/retouches';
 import { DrawScene, pt, type Bbox, type Layer, type Pt } from '../../core/drawing/scene';
 import { texteDe } from '../../core/drawing/proprietes2d';
 import type { Sheet } from '../../core/drawing/sheet';
@@ -11,7 +14,7 @@ import { AU_DEPART, SessionDeDessin, type EtatDeDessin, type Geste } from '../da
 import { REPERTOIRE, type Changement, type Commande2d, type Demande, type Ecrit, type Papiers, type Poste, type Reglages, type Reponse, type Visee2d } from './commandes/index';
 import { lieuDe } from './commandes/demandes';
 import { tirer, type PoigneeDObjet } from './commandes/poignees';
-import { clesDe, Planche } from './planche';
+import { clesDe, Planche, type Objet } from './planche';
 
 /**
  * SESSION SUR UNE PLANCHE — une session de dessin (`dao/session.ts`) sur la planche
@@ -151,8 +154,33 @@ export class Session extends SessionDeDessin<Demande, Reponse, EtatDeSession, Co
   }
 
   private enregistrer(libelle: string, r: RetouchesDePlanche): void {
-    this.depot.ecrire(this.feuille, libelle, r);
+    // ⚠ Restée blanche, une planche ajoutée ne montrait encore aucun modèle : c'est celui d'aujourd'hui que l'on y dessine.
+    this.depot.ecrire(this.feuille, libelle, this.retouches().ajouts.length === 0 ? aJour(this.feuille, r) : r);
     this.dire(`✓ ${libelle}`);
+  }
+
+  /**
+   * Retitre une planche ajoutée, change sa feuille, ou ceux qui la reçoivent. ⚠ À une autre échelle,
+   * ce que la main y a tracé garde sa taille en vrai (`autreEchelle.ts`).
+   */
+  changerLaFeuille(titre: string, feuille: FeuilleAjoutee): void {
+    const r = this.retouches();
+    // Sans échelle, avant ou après, rien n'a de taille en vrai à garder.
+    const [avant, apres] = [r.feuille?.echelle ?? 0, feuille.echelle];
+    const change = avant > 0 && apres > 0 && avant !== apres;
+    const planche = new Planche(this.feuille, r);
+    const objets = aRefaire(enParagraphes(planche.objets.flatMap((el) => (change && planche.trace(el.cle) ? [{ el, boite: el.boite, ...copieDe(planche, el) }] : []))), avant);
+    if (objets.length === 0) return this.enregistrer('Régler la planche', { ...r, titre, feuille });
+    const fenetre = fenetreDe(feuille.format);
+    const changes = agrandir(objets, avant / apres, fenetre).flatMap((l, i) =>
+      planche.avecLeurFond([(objets[i] as (typeof objets)[number]).el.cle]).map((el, j) => ({ el, par: [l[j] as EntiteDessin] })),
+    );
+    if (!changes.every((c) => c.par.every(seRelit))) return this.dire('⚠ Changer d’échelle : refusé. Un cercle y deviendrait trop petit, ou trop grand, pour être gardé.');
+    const ecrits = new Map(changes.map(({ el }) => [el.cle.slice(2), el.source]));
+    const { retouches } = reecrire({ ...r, titre, feuille }, changes);
+    this.enregistrer('Changer l’échelle de la planche', poser(planche.regle, { ...this.feuille, echelle: feuille.echelle }, retouches, ecrits, clesDe(this.feuille)));
+    const tient = (l: readonly EntiteDessin[]): boolean => contenuDans(l.flatMap(traitsDe), fenetre);
+    if (tient(objets.map((x) => x.entite)) && !tient(changes.flatMap((c) => c.par))) this.dire('⚠ À cette échelle, le dessin dépasse de la feuille : prenez un format plus grand, ou une autre échelle.');
   }
 
   rendre(cles: readonly string[]): number {
@@ -176,11 +204,12 @@ export class Session extends SessionDeDessin<Demande, Reponse, EtatDeSession, Co
     this.enregistrer('Retouches vérifiées', valider(this.retouches(), this.feuille));
   }
 
-  /** Défait tout ce que la main a fait sur cette planche. */
+  /** Défait tout ce que la main a fait sur cette planche. Ajoutée par elle, la feuille reste, blanche. */
   repartirDeZero(): void {
+    const r = this.retouches();
     this.dUnBloc(() => {
       this.interrompre();
-      this.enregistrer('Revenir à la planche générée', retouchesVides(this.feuille.id));
+      this.enregistrer(r.feuille ? 'Vider la planche' : 'Revenir à la planche générée', { ...r, ajouts: [], masques: [] });
     });
   }
 
@@ -227,7 +256,12 @@ export class Session extends SessionDeDessin<Demande, Reponse, EtatDeSession, Co
 
   /** Ce que le modèle, en changeant, a laissé sans support : on le choisit, et l'on s'en approche. */
   revoir(): void {
-    const l = this.planche().objets.flatMap((x) => (x.aRevoir ? [x.cle] : []));
+    const planche = this.planche();
+    if (planche.depassee) {
+      this.vue.cadrer(null);
+      return this.dire('À vérifier : le modèle a changé depuis que cette planche a été dessinée, et ce qu’elle porte ne le suit pas.');
+    }
+    const l = planche.objets.flatMap((x) => (x.aRevoir ? [x.cle] : []));
     if (l.length === 0) return;
     this.dUnBloc(() => {
       this.choisir(l);
@@ -277,16 +311,28 @@ export class Session extends SessionDeDessin<Demande, Reponse, EtatDeSession, Co
   copierAuPressePapiers(): void {
     const planche = this.planche();
     const { regle } = planche;
-    const l = this.selection().flatMap((cle) => planche.objet(cle) ?? []);
-    if (l.length === 0) return this.dire('Copier : choisissez d’abord des objets.');
+    const choisies = new Set(this.selection());
+    const choisis = planche.objets.filter((x) => choisies.has(x.cle));
+    if (choisis.length === 0) return this.dire('Copier : choisissez d’abord des objets.');
+    // Tout choisir prend aussi le cadre et le cartouche : l'autre planche a déjà les siens.
+    const dessin = choisis.filter((x) => planche.trace(x.cle) || (x.source.layer !== 'cadre' && x.source.layer !== 'cartouche'));
+    const l = dessin.length > 0 ? dessin : choisis;
+    const { echelle, sansEchelle } = regle.annonce(lieuDe(this, l.map((x) => x.cle)));
+    const base = coinBas(l.map((x) => x.source), emprise(l.flatMap((x) => x.traits)));
+    // ⚠ La platine au 1:10, le tableau copiés avec une élévation au 1:20 : posés ailleurs, eux gardent leur taille.
+    const aPart = (x: Objet): boolean => Math.abs(regle.de(x.source) - echelle) > 1e-9 * echelle;
     this.papiers = {
-      copies: l.map((x) => ({ entite: regle.copie(x.source, x.source), fond: planche.fondDe(x.cle)?.source ?? null })),
-      base: coinBas(l.map((x) => x.source), emprise(l.flatMap((x) => x.traits))),
-      echelle: regle.echelle(lieuDe(this, l.map((x) => x.cle))),
+      copies: enParagraphes(l.map((x) => copieDe(planche, x))).map((c, i) => (aPart(l[i] as Objet) ? { ...c, pivot: base } : c)),
+      base,
+      echelle: sansEchelle ? null : echelle,
+      de: planche.sheet,
     };
-    this.dire(`${l.length} objet${l.length > 1 ? 's' : ''} copié${l.length > 1 ? 's' : ''}. Ctrl+V pour les poser, sur cette planche ou sur une autre.`);
+    this.dire(`${l.length} objet${l.length > 1 ? 's' : ''} copié${l.length > 1 ? 's' : ''}${l.length < choisis.length ? ', sans le cadre ni le cartouche' : ''}. Ctrl+V pour ${l.length > 1 ? 'les' : 'le'} poser, sur cette planche ou sur une autre.`);
   }
 }
+
+/** Cet objet tel qu'il se copie : ses dimensions réelles, et son fond. */
+const copieDe = (planche: Planche, { cle, source }: Objet): Copie => ({ entite: planche.regle.copie(source, source), fond: planche.fondDe(cle)?.source ?? null });
 
 /** Le point de ces objets le plus proche de leur coin bas gauche : par là qu'on les tient quand on les colle. */
 function coinBas(l: readonly EntiteDessin[], { min }: Bbox): Pt {

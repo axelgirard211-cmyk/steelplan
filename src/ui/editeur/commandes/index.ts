@@ -3,7 +3,7 @@ import type { Faire } from './conversation';
 import { cote, coteContinue, coteDAngle, coteDeDiametre, coteDeRayon, coteDroite } from './coter';
 import { ajuster, chanfreiner, couper, decomposer, joindre, modifierLeTexte, prolonger, raccorder } from './faconner';
 import { aligner, copier, decaler, deplacer, echelle, etirer, miroir, reseau, rotation } from './mouvoir';
-import { aire, annuler, chercher, coller, copierLesProprietes, effacer, mesurer, precedente, rendre, retablir, semblables, tout, zoom } from './organiser';
+import { aire, annuler, chercher, coller, copierLesProprietes, effacer, mesurer, precedente, rendre, retablir, retenir, semblables, tout, zoom } from './organiser';
 import { arc, cercle, ecrireUnTexte, hachurer, ligne, polygone, polyligne, rectangle, repere } from './tracer';
 
 /** LES COMMANDES DES PLANCHES. */
@@ -59,11 +59,12 @@ export const COMMANDES: readonly Commande2d[] = [
 
   { nom: 'tout', libelle: 'Tout choisir', alias: ['TOUT', 'ALL', 'SELTOUT'], aide: 'Choisit tous les objets de la planche.', faire: tout, discrete: true },
   { nom: 'precedente', libelle: 'Sélection d’avant', alias: ['P', 'PRECEDENT', 'PREVIOUS'], aide: 'Reprend la sélection d’avant.', faire: precedente, discrete: true },
-  { nom: 'coller', libelle: 'Coller', alias: ['COLLER', 'PASTECLIP'], aide: 'Pose une copie de ce que Ctrl+C a retenu, même d’une autre planche.', faire: coller, discrete: true },
+  { nom: 'retenir', libelle: 'Copier au presse-papiers', alias: ['COPIERPRESS', 'COPYCLIP'], aide: 'Retient les objets choisis, pour les coller ici ou sur une autre planche.', faire: retenir, discrete: true },
+  { nom: 'coller', libelle: 'Coller', alias: ['COLLER', 'COLLERPRESS', 'PASTECLIP'], aide: 'Pose une copie de ce que Ctrl+C a retenu, même d’une autre planche.', faire: coller, discrete: true },
   { nom: 'annuler', libelle: 'Annuler', alias: ['U', 'ANNULER', 'UNDO'], aide: 'Revient en arrière d’une modification.', faire: annuler, discrete: true },
   { nom: 'retablir', libelle: 'Rétablir', alias: ['RET', 'RETABLIR', 'REDO'], aide: 'Refait ce qui vient d’être annulé.', faire: retablir, discrete: true },
 ];
 
 export const REPERTOIRE = new Repertoire(COMMANDES);
 
-export type { Apercu, Changement, Commande, Copie, Demande, Ecrit, Faire, Papiers, Poste, Reglages, Reponse, Visee2d } from './conversation';
+export type { Apercu, Changement, Commande, Demande, Ecrit, Faire, Papiers, Poste, Reglages, Reponse, Visee2d } from './conversation';

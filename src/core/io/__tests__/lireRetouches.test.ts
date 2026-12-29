@@ -134,6 +134,18 @@ describe('références orphelines', () => {
     expect(e.message).toContain('« retouches[0].ajouts[0].tient[0] »');
   });
 
+  it('relit la feuille d’une planche ajoutée à la main ; en refuse un format, une échelle ou un poste inconnus', () => {
+    const feuille = { format: 'A2', echelle: 20, postes: ['montage', 'bureau'], modele: '0f3a' };
+    const brut = [{ planche: 'ajoutee-1', titre: 'Croquis de pose', feuille, masques: [], ajouts: [] }];
+    expect(lireRetouches(brut, 'retouches')).toEqual(brut);
+    expect(lireRetouches([{ ...brut[0], feuille: { format: 'A4', echelle: 0 } }], 'retouches')[0]?.feuille).toEqual({ format: 'A4', echelle: 0, postes: [] });
+    for (const [champ, faux] of [['format', { format: 'A0' }], ['echelle', { echelle: 37 }], ['echelle', { echelle: '1:20' }], ['postes[1]', { postes: ['bureau', 'client'] }]] as const) {
+      const e = erreurDe(() => lireRetouches([{ ...brut[0], feuille: { ...feuille, ...faux } }], 'retouches'));
+      expect(e, champ).toBeInstanceOf(FormatError);
+      expect(e.message).toContain(`« retouches[0].feuille.${champ} »`);
+    }
+  });
+
   it('prend une origine absente pour une retouche sans origine', () => {
     expect(lireRetouches([{ planche: 'plan', ajouts: [{ id: 'r1', entite: ligne }] }], 'retouches')[0]?.ajouts[0]?.origine).toBe('');
   });

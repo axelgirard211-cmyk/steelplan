@@ -18,6 +18,7 @@ import { sheetsExpedition } from './sheets/expedition';
 import { colisage } from '../bom/colisage';
 import { elementsAFabriquer, piecesDeDebit } from './sheets/element';
 import { PAGE_A_NUMEROTER } from './layout';
+import { planchesAjoutees } from './planchesAjoutees';
 import { sheetFabrication } from './sheets/fabrication';
 import { sheetsTolesAPlat } from './sheets/tolesAPlat';
 import { sheetsGammes } from './sheets/gammes';
@@ -216,6 +217,9 @@ export function buildSheets(
   // des taux de travail détachés des plans qui les ont produits ne se recoupent
   // plus.
   if (checks) sheets.push(...sheetsNote(checks, sansNumero));
+
+  // Celles de la main passent en dernier : les autres gardent leur numéro.
+  sheets.push(...planchesAjoutees(saisi.retouches, model, p.meta));
 
   return numeroter(sheets);
 }

@@ -1,6 +1,10 @@
 import { estAnnotation } from '../drawing/annotations';
 import { PRISES, type Prise } from '../drawing/attaches';
+import { FORMATS, type SheetFormat } from '../drawing/layout';
+import type { FeuilleAjoutee } from '../drawing/planchesAjoutees';
+import { POSTES } from '../drawing/postes';
 import type { Ajout, EntiteDessin, RetouchesDePlanche } from '../drawing/retouches';
+import { ECHELLES } from '../drawing/scale';
 import { LAYER_STYLES, type Layer, type Pt } from '../drawing/scene';
 import { borne, booleen, echec, facultatif, liste, nombre, objet, parmi, texte } from './lecture';
 
@@ -124,6 +128,21 @@ function ajout(v: unknown, path: string): Ajout {
   };
 }
 
+const formats = Object.keys(FORMATS) as SheetFormat[];
+const postes = POSTES.map((x) => x.id);
+
+function feuille(v: unknown, path: string): FeuilleAjoutee {
+  const o = objet(v, path);
+  const echelle = nombre(o['echelle'], `${path}.echelle`);
+  if (echelle !== 0 && !ECHELLES.includes(echelle)) throw echec(`${path}.echelle`, `0, ou une échelle normalisée (${ECHELLES.join(', ')})`, echelle);
+  return {
+    format: parmi(o['format'], formats, `${path}.format`),
+    echelle,
+    postes: liste(o['postes'] ?? [], `${path}.postes`).map((x, i) => parmi(x, postes, `${path}.postes[${i}]`)),
+    ...facultatif(o, 'modele', path, texte),
+  };
+}
+
 export function lireRetouches(raw: unknown, path: string): RetouchesDePlanche[] {
   return liste(raw, path).map((v, i) => {
     const p = `${path}[${i}]`;
@@ -131,6 +150,7 @@ export function lireRetouches(raw: unknown, path: string): RetouchesDePlanche[] 
     return {
       planche: texte(o['planche'], `${p}.planche`),
       ...facultatif(o, 'titre', p, texte),
+      ...facultatif(o, 'feuille', p, feuille),
       ajouts: liste(o['ajouts'] ?? [], `${p}.ajouts`).map((a, j) => ajout(a, `${p}.ajouts[${j}]`)),
       masques: liste(o['masques'] ?? [], `${p}.masques`).map((m, j) => texte(m, `${p}.masques[${j}]`)),
     };

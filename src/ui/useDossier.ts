@@ -23,30 +23,36 @@ import { useProjectStore } from '../state/store';
  * rendre la main (0,3 s à vingt travées).
  *
  * ⚠ Les retouches sont lues dans la SAISIE, pas dans le projet effectif : une
- * retouche ne régénère rien, elle se pose par-dessus.
+ * retouche ne régénère rien, elle se pose par-dessus. Sauf une planche que la main
+ * ajoute, retitre ou retire : le dossier se renumérote.
  */
 
 interface Cache {
   readonly model: StructuralModel;
   readonly project: ProjectParams;
   readonly checks: ChecksReport;
+  /** Les planches ajoutées à la main, sans ce que l'on y a dessiné. */
+  readonly ajoutees: string;
   readonly dossier: readonly Sheet[];
 }
 let cache: Cache | null = null;
 
-function dossierDe(model: StructuralModel, project: ProjectParams, checks: ChecksReport): Cache {
-  if (cache && cache.model === model && cache.project === project && cache.checks === checks) return cache;
-  const dossier = buildSheets(model, project, buildBom(project, model), checks);
-  cache = { model, project, checks, dossier };
-  return cache;
+const ajouteesDe = (l: readonly RetouchesDePlanche[]): string => JSON.stringify(l.flatMap(({ planche, titre, feuille: f }) => (f ? [[planche, titre, f.format, f.echelle, f.postes]] : [])));
+
+function dossierDe(model: StructuralModel, project: ProjectParams, checks: ChecksReport, retouches: readonly RetouchesDePlanche[]): readonly Sheet[] {
+  const ajoutees = ajouteesDe(retouches);
+  if (cache && cache.model === model && cache.project === project && cache.checks === checks && cache.ajoutees === ajoutees) return cache.dossier;
+  const dossier = buildSheets(model, { ...project, retouches }, buildBom(project, model), checks);
+  cache = { model, project, checks, ajoutees, dossier };
+  return dossier;
 }
 
 export function useDossier(): { dossier: readonly Sheet[]; retouches: ReadonlyMap<string, RetouchesDePlanche> } {
   const model = useStructuralModel();
   const project = useProjetEffectif();
   const checks = useChecksReport();
-  const { dossier } = dossierDe(model, project, checks);
   const liste = useProjectStore((s) => s.project.retouches);
+  const dossier = dossierDe(model, project, checks, liste);
   const retouches = useMemo(() => new Map(liste.map((x) => [x.planche, x])), [liste]);
   return { dossier, retouches };
 }
@@ -54,5 +60,5 @@ export function useDossier(): { dossier: readonly Sheet[]; retouches: ReadonlyMa
 /** Les planches telles qu'elles s'impriment, retouches posées : pour un export, hors composant. */
 export function dossierImprimable(p: ProjectParams): Sheet[] {
   const retouches = new Map(p.retouches.map((r) => [r.planche, r]));
-  return dossierDe(structuralModel(p), projetEffectif(p), checksReport(p)).dossier.map((s) => retouchee(s, retouches.get(s.id)).sheet);
+  return dossierDe(structuralModel(p), projetEffectif(p), checksReport(p), p.retouches).map((s) => retouchee(s, retouches.get(s.id)).sheet);
 }

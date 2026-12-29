@@ -12,7 +12,7 @@ export interface Choix {
 }
 
 /** Ce qui se tape sans passer par la ligne de commande. */
-const TOUCHES: Readonly<Record<string, string>> = { effacer: 'Suppr', coller: 'Ctrl V', tout: 'Ctrl A', annuler: 'Ctrl Z' };
+const TOUCHES: Readonly<Record<string, string>> = { effacer: 'Suppr', retenir: 'Ctrl C', coller: 'Ctrl V', tout: 'Ctrl A', annuler: 'Ctrl Z' };
 
 export function MenuDuClicDroit({ session, propose, x, y, fermer }: { session: SessionALEcran; propose: Choix; x: number; y: number; fermer(): void }): JSX.Element {
   const menu = useRef<HTMLDivElement>(null);

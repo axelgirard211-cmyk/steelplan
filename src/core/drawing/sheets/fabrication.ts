@@ -3,7 +3,7 @@ import type { FinitionParams } from '../../model/finition';
 import { ligneDeTrace } from '../../model/trusquinage';
 import { emprise } from '../geometrie2d';
 import { coinLibre, dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '../layout';
-import { ECHELLES } from '../scale';
+import { ECHELLES, SANS_ECHELLE } from '../scale';
 import { DrawScene, pt, type Bbox } from '../scene';
 import type { Sheet } from '../sheet';
 import { dessinerCordons } from './cordons';
@@ -168,9 +168,11 @@ function tracer(e: ElementFabrication, opts: FabricationOptions, format: SheetFo
   const sousLesVues = emprise(s.entities).min.y;
   let desCoupes = 1;
 
+  const ecrit = s.length;
   const bas = dessinerNomenclature(s, e, { min: pt(xTexte, fenetre.min.y), max: fenetre.max });
   const sousCordons = dessinerCordons(s, e, { min: pt(xTexte, fenetre.min.y), max: pt(fenetre.max.x, bas - 3) });
   const sousNotes = dessinerNotes(s, e, opts.finition, { min: pt(xTexte, fenetre.min.y), max: pt(fenetre.max.x, sousCordons - 3) });
+  s.vue(ecrit, SANS_ECHELLE);
 
   // Le bas de la colonne écrite, et sa vue 3D : à elle, sauf si les coupes prennent toute la largeur.
   let piedDesNotes = fenetre.min.y;

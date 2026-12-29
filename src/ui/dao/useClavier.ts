@@ -1,5 +1,5 @@
 import { useEffect, type RefObject } from 'react';
-import { dansUnChamp } from '../raccourcis';
+import { dansUnChamp, dansUnTexte } from '../raccourcis';
 import { actionDe } from './clavier';
 import type { Ligne } from './LigneDeCommande';
 import type { SessionALEcran } from './session';
@@ -27,7 +27,10 @@ export interface SousLaMain {
  * ⚠ Entendu avant tout le monde, à la descente : sans cela « 3 » changeait d'onglet
  * au lieu de commencer une longueur, et les flèches tournaient la vue au lieu de
  * tenir un axe. Un champ de la palette, un menu ouvert ou une fenêtre gardent
- * pourtant leurs touches : elles ne sont prises que dans l'écran, hors de ses champs.
+ * pourtant leurs touches : elles ne sont prises que dans la page, hors de ses champs.
+ *
+ * ⚠ Dans toute la page, avec son en-tête : la planche choisie dans la liste, le clavier y est
+ * resté, et Ctrl+V doit pourtant y coller ce que l'on a copié sur une autre.
  */
 export function useClavier(session: SessionALEcran, actif: boolean, m: SousLaMain): void {
   useEffect(() => {
@@ -36,9 +39,11 @@ export function useClavier(session: SessionALEcran, actif: boolean, m: SousLaMai
       const cible = e.target as HTMLElement | null;
       const ligne = m.ligne.current;
       if (e.isComposing || !ligne || !cible) return;
-      if (cible !== document.body && !m.racine.current?.contains(cible)) return;
+      const page = m.racine.current?.closest('.principal') ?? m.racine.current;
+      if (cible !== document.body && !page?.contains(cible)) return;
       const alaLigne = cible === ligne.champ;
-      if (!alaLigne && dansUnChamp(cible)) return;
+      // Une liste garde les lettres, qui y cherchent, mais pas Ctrl+V : rien ne s'y colle.
+      if (!alaLigne && (e.ctrlKey || e.metaKey ? dansUnTexte(cible) : dansUnChamp(cible))) return;
       // Un bouton que l'on a sous le clavier garde Entrée et Espace : c'est ainsi qu'on l'appuie.
       if (!alaLigne && (e.key === 'Enter' || e.key === ' ') && cible.closest('button, a, summary, [role="menuitem"]')) return;
       if (cible.closest('[role="menu"]')) return;

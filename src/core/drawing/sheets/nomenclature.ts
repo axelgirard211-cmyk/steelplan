@@ -206,6 +206,7 @@ export function dessinerTableau(
   pas: number = HAUTEUR_LIGNE,
 ): void {
   const bords = bordsDesColonnes(colonnes, fenetre.min.x, fenetre.max.x);
+  const debut = s.length;
 
   let y = fenetre.max.y - HAUTEUR_TETE;
 
@@ -242,6 +243,8 @@ export function dessinerTableau(
   for (const x of bords) {
     s.ligne(pt(x, fenetre.max.y), pt(x, y), 'contour-fin');
   }
+  // ⚠ À côté d'une vue au 1:20, une colonne de 40 mm n'en mesure pas 800.
+  s.vue(debut, SANS_ECHELLE);
 }
 
 /** Feuille de synthèse : les grandeurs qu'on lit en premier sur un devis. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RACCOURCIS, dansUnChamp, libelleTouche, parGroupe, trouverRaccourci } from '../raccourcis';
+import { RACCOURCIS, dansUnChamp, dansUnTexte, libelleTouche, parGroupe, trouverRaccourci } from '../raccourcis';
 
 const touche = (
   key: string,
@@ -92,6 +92,12 @@ describe('frappe dans un champ de saisie', () => {
     expect(dansUnChamp(null)).toBe(false);
     // Un `window` passé comme cible ne doit pas non plus faire lever.
     expect(() => dansUnChamp({} as EventTarget)).not.toThrow();
+  });
+
+  it('sait où l’on écrit : une liste, une case à cocher laissent Ctrl+V au dessin', () => {
+    const de = (type: string): EventTarget => ({ tagName: 'INPUT', type, isContentEditable: false }) as unknown as EventTarget;
+    for (const x of [de('text'), de('number'), champ('TEXTAREA'), { tagName: 'DIV', isContentEditable: true } as unknown as EventTarget]) expect(dansUnTexte(x)).toBe(true);
+    for (const x of [champ('SELECT'), de('checkbox'), de('radio'), champ('BUTTON'), null]) expect(dansUnTexte(x)).toBe(false);
   });
 
   it('neutralise les raccourcis à une seule touche', () => {

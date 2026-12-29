@@ -19,7 +19,7 @@ export function Palette({ session }: { session: Session }): JSX.Element {
   const entiere = useMemo(() => (retouches ? new Planche(sheet, retouches) : generee), [sheet, retouches, generee]);
   const fait = useMemo(() => inventaire(entiere, generee), [entiere, generee]);
   const nombre = fait.articles.reduce((s, a) => s + a.nombre, 0);
-  const aRevoir = fait.sansObjet > 0 || fait.articles.some((a) => a.etat === 'a-revoir');
+  const aRevoir = entiere.depassee || fait.sansObjet > 0 || fait.articles.some((a) => a.etat === 'a-revoir');
   const masques = planche.masques.size;
   // ⚠ Par la planche générée, et non par son nom : c'est la même que tout à l'heure, que le modèle vient de redessiner.
   useEffect(() => {

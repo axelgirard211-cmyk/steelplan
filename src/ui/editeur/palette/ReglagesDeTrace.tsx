@@ -4,12 +4,14 @@ import { Ligne, Rubrique } from '../../dao/Champs';
 import { auClavier } from '../../dao/useClavier';
 import { CALQUES_DE_TRACE, NOM_DU_CALQUE } from '../nommer';
 import type { Session } from '../session';
+import { CettePlanche } from './CettePlanche';
 
 /** RIEN DE CHOISI : comment choisir, et ce que prendront les prochains tracés. */
 export function ReglagesDeTrace({ session }: { session: Session }): JSX.Element {
   const r = session.reglages();
   return (
     <>
+      <CettePlanche session={session} />
       {auClavier() ? (
         <>
           <p className="note">Cliquez un objet pour lire et changer ses propriétés. Chaque clic en ajoute ; Maj et clic en retire. Un double-clic corrige un texte.</p>

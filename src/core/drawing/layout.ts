@@ -96,8 +96,9 @@ export function dessinerCadre(
   colonne(cx0 + CARTOUCHE_L / 2, yTitre, cy0 + CARTOUCHE_H);
   champ(s, pt(cx0 + CARTOUCHE_L / 2 + 2, cy0 + CARTOUCHE_H - 4), 'CLIENT', c.meta.client || '—');
 
-  // Bandeau central : le titre de la planche, en gros.
-  s.texte(pt(cx0 + 2, yInfos + 2.5), c.titre, { hauteur: 4, gras: true, layer: 'cartouche' });
+  // Bandeau central : le titre de la planche, en gros. Trop long pour sa case, il rapetisse plutôt que d'en sortir.
+  const hauteur = Math.min(4, (4 * (CARTOUCHE_L - 4)) / largeurTexte(c.titre, 4, true));
+  s.texte(pt(cx0 + 2, yInfos + 2.5), c.titre, { hauteur, gras: true, layer: 'cartouche' });
 
   // Bandeau du bas : les informations de gestion du document.
   const cases: [string, string][] = [

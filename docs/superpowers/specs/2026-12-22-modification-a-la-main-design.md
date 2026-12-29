@@ -62,9 +62,25 @@ ne vaut que pour la vue principale : s'y fier donnait Ø44 à un trou de 22 dans
 - `core/drawing/regle.ts` est seul à passer du papier au millimètre vrai : distances, cotes, rayons, valeurs tapées. Un
   point appartient à la vue qui l'entoure, sinon à la plus proche.
 - Un objet sorti de sa vue garde son échelle ; collé dans une autre, il prend la sienne, à taille réelle égale.
-- Une perspective n'a pas d'échelle : une cote y compte des millimètres de papier, et la ligne de commande prévient.
+- Une perspective ou un tableau n'ont pas d'échelle : une cote y compte des millimètres de papier, et la ligne de commande
+  prévient. Autour d'eux, on mesure comme la vue la plus proche qui en a une.
 - `chaqueCote.test.ts` relit avec cette règle toutes les cotes et tous les trous des plans types. Une vue nouvelle qui
   oublierait de s'enregistrer y échoue.
+
+## Ajouter une planche
+
+Le dossier ne contient que ce que le modèle sait dessiner. Pour un détail à soi, une notice ou un croquis de pose, on y
+ajoute une feuille blanche, avec son cadre et son cartouche (`core/drawing/planchesAjoutees.ts`).
+
+- Elle ferme le dossier : les planches déjà parties gardent leur numéro. Elle va aux postes que l'on choisit, avec le reste.
+- C'est une `RetouchesDePlanche` de plus, avec sa `feuille` : format, échelle, postes. Annuler, enregistrer, comparer deux
+  indices et exporter ne connaissent donc rien de nouveau.
+- Rien de ce qu'elle porte ne suit le modèle. Elle garde l'empreinte de celui qu'elle montrait, et se dit « à revoir » dès
+  qu'il change. On peut l'en dispenser : une notice ne dépend pas de la portée.
+- On y colle une planche entière d'un geste, au même endroit. Le cadre et le cartouche, déjà là, ne sont pas copiés.
+- Changer son échelle redessine ce qui est à cette échelle, avec ses textes, qui gardent leur hauteur. Un détail à une autre
+  échelle, un tableau ou une note restent comme ils sont (`core/drawing/autreEchelle.ts`). Le titre d'une vue est un texte :
+  « ÉLÉVATION — 1:20 » se corrige à la main.
 
 ## Hors du périmètre
 

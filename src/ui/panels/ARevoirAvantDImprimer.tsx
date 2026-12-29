@@ -23,7 +23,7 @@ export function ARevoirAvantDImprimer(): JSX.Element | null {
             {planches.map(({ sheet, nombre }) => (
               <li key={sheet.id}>
                 <span>{sheet.titre}</span>
-                <span className="compte">{nombre === 1 ? '1 retouche' : `${nombre} retouches`}</span>
+                <span className="compte">{sheet.kind === 'ajoutee' ? 'dessinée à la main' : nombre === 1 ? '1 retouche' : `${nombre} retouches`}</span>
                 <button type="button" className="plat" onClick={() => revoir(sheet.id)}>
                   Revoir
                 </button>

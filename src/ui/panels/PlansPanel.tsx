@@ -4,6 +4,7 @@ import type { Sheet, SheetKind } from '../../core/drawing/sheet';
 import { sheetToSvg, tailleFeuille } from '../../render2d/svgString';
 import { dxfEnOctets, sheetToDxf } from '../../export/dxf';
 import { Visionneuse } from '../Visionneuse';
+import { ajouterEtOuvrir } from '../editeur/ajouter';
 import { Editeur } from '../editeur/Editeur';
 import type { Cible } from '../editeur/seance';
 import { retouchee, suivre } from '../../core/drawing/suiviDesRetouches';
@@ -38,6 +39,7 @@ export const LIBELLES: Record<SheetKind, string> = {
   enveloppe: 'Couverture et bardage',
   nomenclature: 'Nomenclatures',
   atelier: 'Documents de poste',
+  ajoutee: 'Planches ajoutées à la main',
 };
 
 /**
@@ -104,6 +106,7 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
     setEdition(true);
   };
   const nARevoir = retouchees[choisie]?.aRevoir ?? 0;
+  const ajoutee = sheet.kind === 'ajoutee';
   const svg = useMemo(
     () =>
       sheetToSvg(sheet, fondClair ? {} : { encre: '#e6e9ef', papier: '#1b1f26' }),
@@ -217,9 +220,14 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
               ⚠ {orphelines.length === 1 ? '1 planche retouchée n’est plus au dossier' : `${orphelines.length} planches retouchées ne sont plus au dossier`}
             </button>
           )}
-          <button type="button" className="plat" onClick={() => choisirPoste(null)}>
-            Changer de poste
-          </button>
+          <div className="gestes">
+            <button type="button" className="plat" onClick={() => choisirPoste(null)}>
+              Changer de poste
+            </button>
+            <button type="button" className="plat" onClick={() => ajouterEtOuvrir(poste === 'tous' ? 'bureau' : poste, sheet)} title="Une feuille blanche avec son cartouche, à la fin du dossier">
+              Ajouter une planche
+            </button>
+          </div>
         </div>
         <input
           type="search"
@@ -268,7 +276,7 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
                           {' '}
                           ⚠ à revoir
                         </span>
-                      ) : parPlanche.has(s.id) ? (
+                      ) : parPlanche.has(s.id) && kind !== 'ajoutee' ? (
                         <span title="Planche retouchée à la main"> ✎</span>
                       ) : null}
                     </span>
@@ -355,9 +363,9 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
 
         {nARevoir > 0 && !edition && (
           <p className="note a-verifier" role="status">
-            ⚠ Le modèle a changé sous {nARevoir === 1 ? 'une retouche' : `${nARevoir} retouches`} de cette planche : à vérifier avant de l’imprimer.{' '}
+            ⚠ {ajoutee ? 'Le modèle a changé depuis que vous avez dessiné cette planche' : `Le modèle a changé sous ${nARevoir === 1 ? 'une retouche' : `${nARevoir} retouches`} de cette planche`} : à vérifier avant de l’imprimer.{' '}
             <button type="button" className="lien" onClick={() => modifier({ reperes: [], aRevoir: true })}>
-              {nARevoir === 1 ? 'La revoir' : 'Les revoir'}
+              {ajoutee || nARevoir === 1 ? 'La revoir' : 'Les revoir'}
             </button>
           </p>
         )}
@@ -371,8 +379,10 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
         )}
 
         {!edition && <p className="note">
-          Les cotes portent les valeurs du modèle, pas des mesures du dessin : un défaut de cadrage
-          resterait un défaut de présentation, jamais une cote fausse. Le PDF est vectoriel et
+          {ajoutee
+            ? 'Vous avez dessiné cette planche : ses cotes mesurent ce que vous y avez tracé, et ne suivent pas le modèle.'
+            : 'Les cotes portent les valeurs du modèle, pas des mesures du dessin : un défaut de cadrage resterait un défaut de présentation, jamais une cote fausse.'}{' '}
+          Le PDF est vectoriel et
           produit à l’échelle 1 en millimètres — une cote mesurée à la règle sur le tirage retombe
           sur la valeur du plan. Le DXF est en R12, lisible par tout logiciel de CAO ; ses cotes y
           sont éclatées en traits, ce format n’ayant pas d’entité de cotation.

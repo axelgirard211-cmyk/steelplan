@@ -61,14 +61,15 @@ export const ecart = (a: Pt, b: Pt): number => Math.hypot(b.x - a.x, b.y - a.y);
 /** De l'un à l'autre, en vrai. */
 export const distance = (poste: Poste, a: Pt, b: Pt): number => poste.planche().regle.longueur(a, b);
 
-/** Là où sont ces objets : dans la vue de l'un d'eux. ⚠ Ses cotes et son titre, choisis avec elle, sont autour. */
+/** Là où sont ces objets : dans la vue de l'un d'eux, et plutôt une qui a une échelle. ⚠ Ses cotes et son titre, choisis avec elle, sont autour. */
 export function lieuDe(poste: Poste, cles: Iterable<string>): Pt {
   const planche = poste.planche();
   const points = [...cles].flatMap((cle) => {
     const x = planche.objet(cle);
     return (x && poigneesDe(x.source)[0]?.p) ?? [];
   });
-  return points.find((p) => planche.regle.situe(p)) ?? points[0] ?? pt(0, 0);
+  const situes = points.filter((p) => planche.regle.situe(p));
+  return situes.find((p) => !planche.regle.annonce(p).sansEchelle) ?? situes[0] ?? points[0] ?? pt(0, 0);
 }
 
 export const mm = enMm;

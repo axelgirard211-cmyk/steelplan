@@ -1,4 +1,5 @@
 import { boitesSeTouchent, contenuDans, distanceA, emprise, suivreLeTexte, toucheLaFenetre } from '../../core/drawing/geometrie2d';
+import { depassee } from '../../core/drawing/planchesAjoutees';
 import { regleDe, type Regle } from '../../core/drawing/regle';
 import { cleDeRef, elementsEditables, empreintes, traitsDe, type ElementEditable, type EntiteDessin, type RetouchesDePlanche } from '../../core/drawing/retouches';
 import { DrawScene, pt, type Bbox, type DrawEntity, type Layer, type Pt } from '../../core/drawing/scene';
@@ -70,6 +71,7 @@ export class Planche {
   /** Fond de chaque objet qui en a un. */
   private readonly fonds: ReadonlyMap<string, Objet>;
   private mesure: Regle | null = null;
+  private traces: ReadonlySet<string> | null = null;
 
   constructor(
     readonly sheet: Sheet,
@@ -98,6 +100,17 @@ export class Planche {
   /** Ce que vaut en vrai ce que l'on y mesure : chaque vue a son échelle. */
   get regle(): Regle {
     return (this.mesure ??= regleDe(this.sheet, this.retouches, clesDe(this.sheet)));
+  }
+
+  /** Ajoutée à la main, elle montre un modèle qui a changé depuis. */
+  get depassee(): boolean {
+    return this.retouches !== undefined && depassee(this.sheet, this.retouches);
+  }
+
+  /** Dessiné par la main, et non repris de ce que montrait la planche. */
+  trace(cle: string): boolean {
+    this.traces ??= new Set(this.retouches?.ajouts.flatMap((a) => (a.origine === '' ? [cleDeRef({ type: 'ajout', id: a.id })] : [])));
+    return this.traces.has(cle);
   }
 
   /** Un objet que l'on voit. */

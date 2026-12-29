@@ -18,7 +18,7 @@ export const MENU: Choix = {
   surLaSelection: [
     ['deplacer', 'copier', 'rotation', 'miroir', 'etirer', 'echelle'],
     ['editer', 'copierprop', 'semblables', 'zoom'],
-    ['rendre', 'effacer'],
+    ['retenir', 'rendre', 'effacer'],
   ],
   dansLeVide: [
     ['ligne', 'texte', 'cote'],

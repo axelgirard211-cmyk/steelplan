@@ -83,6 +83,13 @@ export function dansUnChamp(cible: EventTarget | null): boolean {
   );
 }
 
+/** Un champ où l'on écrit : copier, coller, défaire y sont ceux du texte. Dans une liste, sur une case à cocher, il n'y en a pas. */
+export function dansUnTexte(cible: EventTarget | null): boolean {
+  if (!dansUnChamp(cible)) return false;
+  const { tagName, type } = cible as { tagName?: unknown; type?: unknown };
+  return tagName !== 'SELECT' && type !== 'checkbox' && type !== 'radio' && type !== 'range';
+}
+
 /**
  * Raccourci correspondant à un événement clavier, ou `null`.
  *

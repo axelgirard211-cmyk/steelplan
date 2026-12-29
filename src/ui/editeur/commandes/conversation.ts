@@ -1,6 +1,8 @@
+import type { Copie } from '../../../core/drawing/autreEchelle';
 import type { Affine } from '../../../core/drawing/geometrie2d';
 import type { EntiteDessin } from '../../../core/drawing/retouches';
 import type { Bbox, DrawEntity, Layer, Pt } from '../../../core/drawing/scene';
+import type { Sheet } from '../../../core/drawing/sheet';
 import type { PointVise, Suivi } from '../../../core/drawing/viseur2d';
 import type { Cadrage } from '../../../render2d/vue';
 import type { Question, Tapee } from '../../dao/conversation';
@@ -100,19 +102,15 @@ export interface Ecrit {
   readonly suite: ReadonlyMap<string, readonly string[]>;
 }
 
-/** Un objet copié, et le fond qui le détache du dessin. */
-export interface Copie {
-  readonly entite: EntiteDessin;
-  readonly fond: EntiteDessin | null;
-}
-
 /** Ce que Ctrl+C a retenu : les objets eux-mêmes, qui se collent sur une autre planche. */
 export interface Papiers {
   readonly copies: readonly Copie[];
   /** Le point par lequel on les tient. */
   readonly base: Pt;
-  /** Échelle de la vue d'où ils viennent. Chacun porte la sienne : on peut en prendre dans plusieurs. */
-  readonly echelle: number;
+  /** Échelle de la vue d'où ils viennent, si elle en a une. Chacun porte la sienne : on peut en prendre dans plusieurs. */
+  readonly echelle: number | null;
+  /** La planche où on les a pris. */
+  readonly de: Pick<Sheet, 'id' | 'format'>;
 }
 
 /** Ce dont une commande dispose. */
@@ -138,6 +136,8 @@ export interface Poste {
   annuler(): void;
   retablir(): void;
   pressePapiers(): Papiers | null;
+  /** Retient les objets choisis, pour les coller ici ou sur une autre planche. */
+  copierAuPressePapiers(): void;
   /** Dernière cote posée : la cote continue repart d'elle. */
   derniereCote(): string | null;
   readonly vue: {

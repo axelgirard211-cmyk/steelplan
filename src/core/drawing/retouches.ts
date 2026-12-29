@@ -1,5 +1,6 @@
 import { estAnnotation, traitsDAnnotation, type Annotation } from './annotations';
 import { attacher, lachee, type Prise } from './attaches';
+import { aJour, depassee, type FeuilleAjoutee } from './planchesAjoutees';
 import { regleDe, type Regle } from './regle';
 import { DrawScene, type DrawEntity, type Pt } from './scene';
 import type { Sheet } from './sheet';
@@ -45,6 +46,8 @@ export interface RetouchesDePlanche {
   readonly planche: string;
   /** Son titre quand on l'a retouchée : ce qui reste pour la nommer, le jour où le dossier ne l'a plus. */
   readonly titre?: string;
+  /** La feuille elle-même, quand c'est le dessinateur qui l'a ajoutée : le modèle ne la donne pas. */
+  readonly feuille?: FeuilleAjoutee;
   readonly ajouts: readonly Ajout[];
   /** Empreintes des entités générées effacées. */
   readonly masques: readonly string[];
@@ -143,7 +146,8 @@ export interface PlancheRetouchee {
   readonly sheet: Sheet;
   /**
    * Ce que le modèle, en changeant, a laissé à revoir : retouches dont l'entité d'origine a disparu,
-   * cotes qui ont lâché ce qu'elles mesuraient, effacements dont l'objet n'est plus là.
+   * cotes qui ont lâché ce qu'elles mesuraient, effacements dont l'objet n'est plus là ; et, d'une
+   * planche ajoutée, tout ce qu'elle porte, compté pour un.
    */
   readonly aRevoir: number;
 }
@@ -157,7 +161,8 @@ export function appliquerRetouches(sheet: Sheet, r: RetouchesDePlanche | undefin
   for (const el of elements) for (const t of el.traits) s.entite(t);
   // ⚠ Une entité modifiée est masquée, et remplacée : elle ne se compte qu'une fois.
   const connues = new Set([...cles, ...r.ajouts.map((a) => a.origine)]);
-  return { sheet: { ...sheet, scene: s }, aRevoir: elements.filter((e) => e.aRevoir).length + r.masques.filter((m) => !connues.has(m)).length };
+  const perdus = elements.filter((e) => e.aRevoir).length + r.masques.filter((m) => !connues.has(m)).length;
+  return { sheet: { ...sheet, scene: s }, aRevoir: perdus + (depassee(sheet, r) ? 1 : 0) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -225,12 +230,12 @@ export function rendre(r: RetouchesDePlanche, origines: Iterable<string>): Retou
 /**
  * Retire les effacements devenus sans objet et adopte les retouches à revoir : le
  * dessinateur a vérifié, elles deviennent des ajouts ordinaires. Une cote tient désormais à
- * ce qu'elle a sous elle.
+ * ce qu'elle a sous elle, et une planche ajoutée au modèle d'aujourd'hui.
  */
 export function valider(r: RetouchesDePlanche, sheet: Sheet): RetouchesDePlanche {
   const presentes = new Set(empreintes(sheet.scene.entities));
   return {
-    ...r,
+    ...aJour(sheet, r),
     masques: r.masques.filter((m) => presentes.has(m)),
     ajouts: r.ajouts.map((a) => {
       const libre = a.origine !== '' && !presentes.has(a.origine) ? { ...a, origine: '' } : a;

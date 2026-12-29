@@ -104,7 +104,7 @@
     display: none;
   }
 
-  /* Plans : le dossier et son bouton sur une ligne, le filtre et la planche sur la suivante. */
+  /* Plans : le dossier et ses deux boutons sur une ligne, si elle est assez longue ; le filtre et la planche sur la suivante. */
   .laterale.planches {
     display: grid;
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
@@ -126,11 +126,17 @@
     display: none;
   }
 
-  .planches .poste-courant button {
-    margin: 0 0 0 auto;
+  .planches .poste-courant .gestes {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
   }
 
-  /* Ce qu'il y a à revoir : une ligne chacun, sous le nom du dossier et son bouton. */
+  .planches .poste-courant button {
+    margin: 0;
+  }
+
+  /* Ce qu'il y a à revoir : une ligne chacun, sous le nom du dossier et ses boutons. */
   .planches .poste-courant button.lien {
     flex: 1 0 100%;
     order: 1;

@@ -17,6 +17,8 @@ export type SheetKind =
   | 'nomenclature'
   /** Documents de poste : calepinage, tôlerie, peinture, contrôle, colisage. */
   | 'atelier'
+  /** Feuille blanche que le dessinateur a ajoutée (`planchesAjoutees.ts`). */
+  | 'ajoutee'
   /** Page de garde d'un dossier de poste : elle accompagne le dossier, hors numérotation. */
   | 'bordereau';
 
@@ -35,4 +37,6 @@ export interface Sheet {
    * diffusion (voir `destinataires`).
    */
   readonly postes?: readonly Poste[];
+  /** Empreinte du modèle d'aujourd'hui, sur une planche ajoutée : les autres en sont tirées, et le suivent. */
+  readonly modele?: string;
 }

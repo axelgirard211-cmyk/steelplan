@@ -5,6 +5,7 @@ import { longueurDe, surfaceDe } from '../mesures2d';
 import { Regle, regleDe } from '../regle';
 import { elementsEditables, empreintes, reecrire, retouchesVides, type EntiteDessin, type RetouchesDePlanche } from '../retouches';
 import { pt, type DrawEntity, type Pt } from '../scene';
+import type { VueSituee } from '../vues2d';
 import { LONGUEUR_DE_LA_BARRE, plancheAVues } from './plancheAVues';
 
 const S = plancheAVues();
@@ -57,6 +58,22 @@ describe('mesurer sur une planche', () => {
     const r = new Regle({ echelle: 25 });
     expect(r.longueur(pt(0, 0), pt(3, 4))).toBeCloseTo(125, 9);
     expect(r.echelles).toEqual([25]);
+  });
+
+  it('un tableau n’a pas d’échelle, et n’en prive pas ce qui est autour', () => {
+    const vue = (echelle: number, x0: number, x1: number, sansEchelle?: true): VueSituee => ({ echelle, ...(sansEchelle ? { sansEchelle } : {}), zone: { min: pt(x0, 0), max: pt(x1, 100) }, retour: translation(0, 0) });
+    const r = new Regle({ echelle: 50 }, [vue(20, 0, 100), vue(1, 120, 200, true)]);
+    expect(r.annonce(pt(150, 50))).toEqual({ echelle: 1, sansEchelle: true });
+    expect(r.longueur(pt(120, 0), pt(160, 0))).toBeCloseTo(40, 9);
+    // Juste à côté de lui, et loin de l'élévation : c'est encore elle qui compte.
+    expect(r.annonce(pt(118, 50))).toEqual({ echelle: 20 });
+    expect(r.annonce(pt(210, 50))).toEqual({ echelle: 20 });
+    expect(r.echelles).toEqual([20]);
+    // Une planche qui n'a que des tableaux, hors d'eux, se mesure à la sienne ; et n'en a pas, si elle n'en a pas.
+    const seul = [vue(1, 0, 100, true)];
+    expect(new Regle({ echelle: 50 }, seul).annonce(pt(150, 50))).toEqual({ echelle: 50 });
+    expect(new Regle({ echelle: 50 }, seul).echelles).toEqual([50]);
+    expect(new Regle({ echelle: 1, sansEchelle: true }, seul).echelles).toEqual([]);
   });
 });
 

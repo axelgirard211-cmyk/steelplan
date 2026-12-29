@@ -33,8 +33,9 @@ interface Props {
 }
 
 export function Retouches({ session, planche, inventaire: { articles, sansObjet } }: Props): JSX.Element {
+  const ajoutee = planche.sheet.kind === 'ajoutee';
   if (articles.length === 0 && sansObjet === 0)
-    return <p className="note">Aucune retouche : cette planche est celle que le modèle dessine. Ce que vous y tracerez, changerez ou effacerez s’inscrira ici, et pourra être défait objet par objet.</p>;
+    return ajoutee ? <p className="note">Cette planche est encore blanche. Ce que vous y tracerez ou y collerez s’inscrira ici.</p> : <p className="note">Aucune retouche : cette planche est celle que le modèle dessine. Ce que vous y tracerez, changerez ou effacerez s’inscrira ici, et pourra être défait objet par objet.</p>;
 
   const montrer = (cles: readonly string[]): void => {
     const { masques } = session.lire();
@@ -75,8 +76,9 @@ export function Retouches({ session, planche, inventaire: { articles, sansObjet 
   const aRevoir = articles.filter((a) => a.etat === 'a-revoir');
   return (
     <>
-      {(aRevoir.length > 0 || sansObjet > 0) && (
+      {(aRevoir.length > 0 || sansObjet > 0 || planche.depassee) && (
         <Rubrique titre="À revoir">
+          {planche.depassee && <p className="note">Le modèle a changé depuis que vous avez dessiné cette planche, et ce qu’elle porte ne le suit pas. Comparez-la aux autres avant de l’envoyer.</p>}
           {aRevoir.length > 0 && (
             <>
               <p className="note a-revoir">Le modèle a changé sous ces retouches. Elles sont en violet sur la planche : vérifiez qu’elles y ont encore leur place, et que les cotes disent encore vrai.</p>
@@ -98,7 +100,7 @@ export function Retouches({ session, planche, inventaire: { articles, sansObjet 
         );
       })}
       <button type="button" className="plat" onClick={() => session.repartirDeZero()} title="Tout ce que la main a fait sur cette planche s’en va. Ctrl+Z le rend.">
-        Revenir à la planche générée
+        {ajoutee ? 'Vider la planche' : 'Revenir à la planche générée'}
       </button>
     </>
   );

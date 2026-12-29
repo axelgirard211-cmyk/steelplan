@@ -25,7 +25,7 @@ import {
 } from '../barre/vue';
 import { coinLibre, dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '../layout';
 import { couperEnLignes, largeurTexte } from '../metriques';
-import { choisirEchelle, ECHELLES } from '../scale';
+import { choisirEchelle, ECHELLES, SANS_ECHELLE } from '../scale';
 import { ordonnees } from './coupes';
 import { DrawScene, pt, type Bbox, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
@@ -411,10 +411,12 @@ function ficheTechnique(s: DrawScene, m: Member, quantite: number, fenetre: Bbox
 /** La fiche technique d'une pièce, rubrique par rubrique. */
 export function ecrireFiche(s: DrawScene, lignes: readonly (readonly [string, string])[], fenetre: Bbox): void {
   const x = fenetre.min.x + 18;
+  const debut = s.length;
   let y = fenetre.max.y - 6;
   for (const [k, v] of lignes) {
     s.texte(pt(x, y), `${k} :`, { hauteur: 2.2 });
     s.texte(pt(x + 32, y), v, { hauteur: 2.2, gras: true });
     y -= 3.6;
   }
+  s.vue(debut, SANS_ECHELLE);
 }
