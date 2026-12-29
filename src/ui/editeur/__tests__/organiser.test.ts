@@ -71,6 +71,24 @@ describe('choisir', () => {
     expect(e.s.selection()).toHaveLength(7);
   });
 
+  it('tout le dessin, sans le cadre ni le cartouche de la feuille', () => {
+    const e = essai([cadre(20, 10, 410, 287, 'cadre'), mot(300, 20, 'Coupe A', 'cartouche'), ligne(50, 100, 150, 100), mot(55, 140, 'TR1')]);
+    // Ce que l'on trace soi-même sur le calque du cartouche est du dessin.
+    e.s.regler({ calque: 'cartouche' });
+    e.tape('LIGNE', '#200,200', '@100,0', '', 'TOUT');
+    expect(e.s.selection()).toHaveLength(3);
+    expect(e.journal()).toMatch(/3 objets choisis, sans compter le cadre ni le cartouche/);
+    e.s.choisir([]);
+    e.tape('E', 'TOUT', '');
+    expect(e.dessin().map((x) => x.layer)).toEqual(['cadre', 'cartouche']);
+    e.tape('TOUT');
+    expect(e.s.selection()).toEqual([]);
+    expect(e.journal()).toMatch(/Rien n’est dessiné ici, sans compter le cadre ni le cartouche/);
+    // Un clic, une fenêtre les prennent encore.
+    e.fenetre(420, 297, 0, 0);
+    expect(e.s.selection()).toHaveLength(2);
+  });
+
   it('une fenêtre vers la droite contient, vers la gauche touche', () => {
     const e = essai(dessin);
     e.fenetre(-1, -1, 9, 7);

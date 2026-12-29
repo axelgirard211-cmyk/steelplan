@@ -10,7 +10,7 @@ import { decimal, enSurface } from '../../../core/math/nombre';
 import { sansAccent } from '../../dao/conversation';
 import { optionDe } from '../../dao/demandes';
 import type { Commande, Papiers, Poste, Reponse } from './conversation';
-import { choisis, distance, ebaucheDe, ecart, mm, objet, point, texte, type Choisie, type Fin, type Point } from './demandes';
+import { choisis, distance, ebaucheDe, ecart, mm, objet, point, texte, toutLeDessin, type Choisie, type Fin, type Point } from './demandes';
 import { combien } from './mouvoir';
 import { changer } from './proprietes';
 
@@ -32,7 +32,7 @@ export function* rendre(poste: Poste): Commande {
 /* ---------------- Choisir ---------------- */
 
 export function* tout(poste: Poste): Commande {
-  poste.choisir(poste.planche().objets.map((x) => x.cle));
+  poste.choisir(toutLeDessin(poste));
 }
 
 export function* precedente(poste: Poste): Commande {

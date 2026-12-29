@@ -44,9 +44,20 @@ export function objet(poste: Poste, d: SansAttente, refus: (e: EntiteDessin) => 
   return dao.unObjet(poste, { ...d, attend: 'objet' }, lire, 'Aucun objet sous le pointeur.');
 }
 
+/**
+ * Tout ce qui est dessiné sur la planche. ⚠ Son cadre et son cartouche sont la feuille, et non le
+ * dessin : réduits, tournés ou effacés avec lui, il n'y en aurait plus. Un clic, une fenêtre les prennent.
+ */
+export function toutLeDessin(poste: Poste): string[] {
+  const planche = poste.planche();
+  const l = planche.objets.filter((x) => !planche.duCadre(x));
+  if (l.length < planche.objets.length) poste.dire(`${l.length === 0 ? 'Rien n’est dessiné ici' : `${l.length} objet${l.length > 1 ? 's' : ''} choisi${l.length > 1 ? 's' : ''}`}, sans compter le cadre ni le cartouche.`);
+  return l.map((x) => x.cle);
+}
+
 /** Les objets sur lesquels la commande porte : ceux déjà choisis, ou ceux que l'on choisit maintenant. */
 export function choisis(poste: Poste, nom: string, invite = 'choisissez les objets, puis Entrée'): Dialogue<readonly string[] | null> {
-  return dao.choisis(poste, `${nom} — ${invite}`, () => poste.planche().objets.map((x) => x.cle));
+  return dao.choisis(poste, `${nom} — ${invite}`, () => toutLeDessin(poste));
 }
 
 /* ---------------- Longueurs ---------------- */

@@ -113,6 +113,11 @@ export class Planche {
     return this.traces.has(cle);
   }
 
+  /** Du cadre ou du cartouche de la feuille, et non de ce que l'on y dessine. */
+  duCadre({ cle, source: { layer } }: Objet): boolean {
+    return (layer === 'cadre' || layer === 'cartouche') && !this.trace(cle);
+  }
+
   /** Un objet que l'on voit. */
   objet(cle: string | undefined): Objet | undefined {
     return cle === undefined ? undefined : this.parCle.get(cle);

@@ -57,7 +57,7 @@ export const COMMANDES: readonly Commande2d[] = [
   { nom: 'aire', libelle: 'Aire', alias: ['AA', 'AREA', 'SURFACE', 'PERIMETRE'], aide: 'Aire et périmètre d’un contour, trous déduits.', faire: aire },
   { nom: 'zoom', libelle: 'Zoom', alias: ['Z', 'ZOOM'], aide: 'Cadre une fenêtre, la sélection, ou toute la feuille.', faire: zoom },
 
-  { nom: 'tout', libelle: 'Tout choisir', alias: ['TOUT', 'ALL', 'SELTOUT'], aide: 'Choisit tous les objets de la planche.', faire: tout, discrete: true },
+  { nom: 'tout', libelle: 'Tout choisir', alias: ['TOUT', 'ALL', 'SELTOUT'], aide: 'Choisit tout le dessin, sans le cadre ni le cartouche de la feuille.', faire: tout, discrete: true },
   { nom: 'precedente', libelle: 'Sélection d’avant', alias: ['P', 'PRECEDENT', 'PREVIOUS'], aide: 'Reprend la sélection d’avant.', faire: precedente, discrete: true },
   { nom: 'retenir', libelle: 'Copier au presse-papiers', alias: ['COPIERPRESS', 'COPYCLIP'], aide: 'Retient les objets choisis, pour les coller ici ou sur une autre planche.', faire: retenir, discrete: true },
   { nom: 'coller', libelle: 'Coller', alias: ['COLLER', 'COLLERPRESS', 'PASTECLIP'], aide: 'Pose une copie de ce que Ctrl+C a retenu, même d’une autre planche.', faire: coller, discrete: true },

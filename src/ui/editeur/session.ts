@@ -320,8 +320,8 @@ export class Session extends SessionDeDessin<Demande, Reponse, EtatDeSession, Co
     const choisies = new Set(this.selection());
     const choisis = planche.objets.filter((x) => choisies.has(x.cle));
     if (choisis.length === 0) return this.dire('Copier : choisissez d’abord des objets.');
-    // Tout choisir prend aussi le cadre et le cartouche : l'autre planche a déjà les siens.
-    const dessin = choisis.filter((x) => planche.trace(x.cle) || (x.source.layer !== 'cadre' && x.source.layer !== 'cartouche'));
+    // Une fenêtre prend aussi le cadre et le cartouche : l'autre planche a déjà les siens.
+    const dessin = choisis.filter((x) => !planche.duCadre(x));
     const l = dessin.length > 0 ? dessin : choisis;
     const { echelle, sansEchelle } = regle.annonce(lieuDe(this, l.map((x) => x.cle)));
     const base = coinBas(l.map((x) => x.source), emprise(l.flatMap((x) => x.traits)));

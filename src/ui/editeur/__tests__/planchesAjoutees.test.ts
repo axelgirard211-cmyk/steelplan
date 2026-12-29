@@ -77,7 +77,10 @@ describe('y coller ce que l’on a copié', () => {
   it('tout un plan s’y reprend au même endroit, sans son cadre ni son cartouche', () => {
     const source = feuille([cadre(20, 10, 410, 287, 'cadre'), mot(300, 20, 'Coupe A', 'cartouche'), cadre(50, 100, 70, 130), mot(55, 140, 'TR1')], 10, 'coupe');
     const e = blanche({}, source);
-    e.tape('LIGNE', '#200,200', '@100,0', '', 'TOUT', 'COPIERPRESS');
+    e.tape('LIGNE', '#200,200', '@100,0', '');
+    e.fenetre(420, 297, 0, 0);
+    expect(e.s.selection()).toHaveLength(5);
+    e.tape('COPIERPRESS');
     expect(e.journal()).toMatch(/3 objets copiés, sans le cadre ni le cartouche\. Ctrl\+V pour les poser/);
     // Sur sa propre planche, au même endroit, on ne verrait pas la copie.
     e.tape('COLLER');
