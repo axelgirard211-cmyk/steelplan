@@ -2,6 +2,7 @@ import type { ActionIntensities, Combination } from '../analysis/loadCases';
 import type { StructuralModel } from '../build/types';
 import { arrondi, CPI_NEGATIF } from '../climat/vent';
 import { ventDeLaFaitiere, ventDesPannes } from '../climat/ventPannes';
+import type { Member } from '../geometry/member';
 import { decimal } from '../math/nombre';
 import { rad2deg } from '../math/tolerance';
 import { ridgeY, roofSide } from '../model/grid';
@@ -83,19 +84,25 @@ export function chargesDesPannes(p: ProjectParams, model: StructuralModel, q: Ve
     : tous.slice(0, 1);
   const faitiere = chargeDeLaFaitiere(p, q);
 
-  const yr = ridgeY(p.grid);
-  const presDuFaitage = Math.min(...tous.map((v) => v.versant?.entraxe ?? Infinity)) / 4;
+  const auFaitage = pannesAuFaitage(p);
   for (const m of model.members) {
     if (m.role !== 'panne' && m.role !== 'lierne') continue;
     const y = (m.start.y + m.end.y) / 2;
     const ici =
-      faitiere && m.role === 'panne' && Math.abs(y - yr) < presDuFaitage
+      faitiere && m.role === 'panne' && auFaitage(m)
         ? [faitiere]
         : versants.filter((v) => !deux || roofSide(p.grid, y) === v.versant?.cote);
     const deja = out.get(m.mark) ?? [];
     if (ici.some((v) => !deja.includes(v))) out.set(m.mark, [...new Set([...deja, ...ici])]);
   }
   return out;
+}
+
+/** Une panne à moins d'un quart d'entraxe du sommet tient les deux versants, que la main l'ait déplacée ou non. */
+export function pannesAuFaitage(p: ProjectParams): (m: Member) => boolean {
+  if (p.grid.roofType === 'monopente') return () => false;
+  const [sommet, pres] = [ridgeY(p.grid), Math.min(...versantsDePannes(p).map((v) => v.entraxe)) / 4];
+  return (m) => Math.abs((m.start.y + m.end.y) / 2 - sommet) < pres;
 }
 
 /**

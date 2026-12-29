@@ -1,10 +1,11 @@
 import { telsQueGeneres } from '../build/retouches/origines';
 import type { StructuralModel } from '../build/types';
 import type { Member } from '../geometry/member';
-import { buildingLength, ridgeY, roofSide, roofSlopeAt } from '../model/grid';
+import { buildingLength, leftSlopeRad, ridgeY, rightSlopeRad, roofSide } from '../model/grid';
 import type { ProjectParams } from '../model/project';
 import { plusGrandIntervalle } from './lisses';
 import { partsDesDiagonales } from './palees';
+import { pannesAuFaitage } from './pannes';
 
 /**
  * CE QUE REPREND CHAQUE PANNE, POTELET OU DIAGONALE, une fois passée la main.
@@ -68,10 +69,10 @@ const milieu = (m: Member, k: 'x' | 'y' | 'z'): number => (m.start[k] + m.end[k]
 /** Une surface portée par des pièces parallèles : un versant, un pignon. */
 interface Nappe {
   readonly role: Member['role'];
-  /** Surface où se trouve la pièce, `null` si elle n'est dans aucune. */
-  readonly surface: (p: ProjectParams, m: Member) => string;
+  /** Surfaces dont la pièce porte une part : la panne faîtière tient les deux versants. */
+  readonly surfaces: (p: ProjectParams, m: Member) => readonly string[];
   /** Sa position dans la direction qui les sépare (mm), et ce qui borne la surface. */
-  readonly cote: (p: ProjectParams, m: Member) => { readonly u: number; readonly bornes: readonly [number, number] };
+  readonly cote: (p: ProjectParams, m: Member, surface: string) => { readonly u: number; readonly bornes: readonly [number, number] };
   /** Axe suivant lequel elles s'étendent : deux pièces sans rien en regard ne sont pas voisines. */
   readonly etendue: (m: Member) => readonly [number, number];
 }
@@ -81,36 +82,37 @@ const suivant = (m: Member, k: 'x' | 'y' | 'z'): readonly [number, number] => [M
 const NAPPES: readonly Nappe[] = [
   {
     role: 'panne',
-    surface: (p, m) => roofSide(p.grid, milieu(m, 'y')),
-    cote: (p, m) => {
-      const y = milieu(m, 'y');
-      const cos = Math.cos(roofSlopeAt(p.grid, y));
-      const gauche = roofSide(p.grid, y) === 'gauche';
-      const [bas, haut] = [gauche ? Math.min(0, y) : ridgeY(p.grid), gauche ? ridgeY(p.grid) : Math.max(p.grid.span, y)];
-      return { u: y / cos, bornes: [bas / cos, haut / cos] };
+    surfaces: (p, m) => (pannesAuFaitage(p)(m) ? ['gauche', 'droite'] : [roofSide(p.grid, milieu(m, 'y'))]),
+    // ⚠ La couverture s'arrête au faîtage : sans faîtière, la dernière panne de chaque versant la tient jusque-là.
+    cote: (p, m, versant) => {
+      const sommet = ridgeY(p.grid);
+      const gauche = versant === 'gauche';
+      const y = gauche ? Math.min(milieu(m, 'y'), sommet) : Math.max(milieu(m, 'y'), sommet);
+      const cos = Math.cos(gauche ? leftSlopeRad(p.grid) : rightSlopeRad(p.grid));
+      return { u: y / cos, bornes: gauche ? [Math.min(0, y) / cos, sommet / cos] : [sommet / cos, Math.max(p.grid.span, y) / cos] };
     },
     etendue: (m) => suivant(m, 'x'),
   },
   {
     role: 'potelet',
-    surface: (p, m) => String(Number(milieu(m, 'x') > buildingLength(p.grid) / 2)),
+    surfaces: (p, m) => [String(Number(milieu(m, 'x') > buildingLength(p.grid) / 2))],
     // Bornée par les deux poteaux d'angle, qui prennent leur moitié.
     cote: (p, m) => ({ u: milieu(m, 'y'), bornes: [milieu(m, 'y') / 2, (milieu(m, 'y') + p.grid.span) / 2] }),
     etendue: (m) => suivant(m, 'z'),
   },
 ];
 
-/** De la moitié de ce qui la sépare de chaque voisine, ou du bord. */
+/** De la moitié de ce qui la sépare de chaque voisine, ou du bord, sur chaque surface. */
 function bandes(p: ProjectParams, nappe: Nappe, pieces: readonly Member[]): Map<string, number> {
-  const l = pieces.map((m) => ({ id: m.id, surface: nappe.surface(p, m), etendue: nappe.etendue(m), ...nappe.cote(p, m) }));
-  return new Map(
-    l.map((a) => {
-      const enRegard = l.filter((b) => b !== a && b.surface === a.surface && Math.min(a.etendue[1], b.etendue[1]) - Math.max(a.etendue[0], b.etendue[0]) > 0.1 * (a.etendue[1] - a.etendue[0]));
-      const avant = Math.max(-Infinity, ...enRegard.filter((b) => b.u < a.u - 1).map((b) => b.u));
-      const apres = Math.min(Infinity, ...enRegard.filter((b) => b.u > a.u + 1).map((b) => b.u));
-      const bas = Number.isFinite(avant) ? (a.u - avant) / 2 : a.u - a.bornes[0];
-      const haut = Number.isFinite(apres) ? (apres - a.u) / 2 : a.bornes[1] - a.u;
-      return [a.id, Math.max(0, bas) + Math.max(0, haut)] as const;
-    }),
-  );
+  const l = pieces.flatMap((m) => nappe.surfaces(p, m).map((surface) => ({ id: m.id, surface, etendue: nappe.etendue(m), ...nappe.cote(p, m, surface) })));
+  const out = new Map<string, number>();
+  for (const a of l) {
+    const enRegard = l.filter((b) => b !== a && b.surface === a.surface && Math.min(a.etendue[1], b.etendue[1]) - Math.max(a.etendue[0], b.etendue[0]) > 0.1 * (a.etendue[1] - a.etendue[0]));
+    const avant = Math.max(-Infinity, ...enRegard.filter((b) => b.u < a.u - 1).map((b) => b.u));
+    const apres = Math.min(Infinity, ...enRegard.filter((b) => b.u > a.u + 1).map((b) => b.u));
+    const bas = Number.isFinite(avant) ? (a.u - avant) / 2 : a.u - a.bornes[0];
+    const haut = Number.isFinite(apres) ? (apres - a.u) / 2 : a.bornes[1] - a.u;
+    out.set(a.id, (out.get(a.id) ?? 0) + Math.max(0, bas) + Math.max(0, haut));
+  }
+  return out;
 }

@@ -267,6 +267,17 @@ describe('ossature secondaire retouchée', () => {
     for (const id of ['PA-g2-1', 'PA-g6-1', 'PA-g3-2', 'PA-g5-0']) expect(x.de(id)?.ratios.section).toBeCloseTo(N.de(id)?.ratios.section ?? 0, 2);
   });
 
+  it('autour du faîtage aussi, des deux côtés', () => {
+    const [aGauche, faitiere, aDroite] = ['PA-g7-1', 'PA-g8-1', 'PA-d15-1'] as const;
+    const plus = (efface: string, id: string): number => (lire(avec(D, effacer(D, M, [efface]))).de(id)?.ratios.section ?? 0) / (N.de(id)?.ratios.section ?? 1);
+    // La faîtière porte un demi-entraxe de chaque versant : une voisine en moins, d'un côté ou de l'autre, lui en donne un et demi.
+    expect(plus(aGauche, faitiere)).toBeCloseTo(1.46, 1);
+    expect(plus(aDroite, faitiere)).toBeCloseTo(plus(aGauche, faitiere), 3);
+    // Sans elle, chaque versant tient sa couverture jusqu'au sommet.
+    expect(plus(faitiere, aGauche)).toBeCloseTo(1.46, 1);
+    expect(plus(faitiere, aDroite)).toBeCloseTo(plus(faitiere, aGauche), 3);
+  });
+
   it('en ajouter une entre deux les soulage', () => {
     const [a, b] = ['PA-g3-1', 'PA-g4-1'].map((id) => M.members.find((m) => m.id === id));
     const d = v3(0, ((b?.start.y ?? 0) - (a?.start.y ?? 0)) / 2, ((b?.start.z ?? 0) - (a?.start.z ?? 0)) / 2);
