@@ -144,6 +144,17 @@ describe('la régler', () => {
     expect(e.planche().objets.map((x) => x.cle).filter((c) => c.startsWith('a:'))).toEqual(cles.filter((c) => c.startsWith('a:')));
   });
 
+  it('le titre de ce qui est à son échelle la dit encore ; celui d’un détail qui a la sienne, non', () => {
+    const e = blanche();
+    e.s.ecrire('Dessiner', [], [cadre(50, 100, 150, 200), mot(50, 205, 'ÉLÉVATION — 1:20'), { ...cadre(200, 100, 240, 160), echelle: 10 }, mot(200, 165, 'DÉTAIL — 1:10')]);
+    const titres = (): string[] => e.dessin().flatMap((x) => (x.kind === 'texte' && x.layer !== 'cartouche' && x.texte.includes('1:') ? [x.texte] : []));
+    for (const [echelle, dite] of [[50, '1:50'], [15, '1:15'], [20, '1:20']] as const) {
+      e.s.changerLaFeuille('Croquis', { ...(e.r().feuille as FeuilleAjoutee), echelle });
+      e.rouvrir();
+      expect(titres()).toEqual([`ÉLÉVATION — ${dite}`, 'DÉTAIL — 1:10']);
+    }
+  });
+
   it('aller et retour, elle est ce qu’elle était', () => {
     const e = dessinee();
     const avant = e.r();

@@ -5,6 +5,7 @@ import { aSonEchelle, aUneTaille, BORD, boutsDe, cheminDans, contient, dansLa, f
 import { nouvelId, type Ajout, type EntiteDessin, type RetouchesDePlanche } from './retouches';
 import { bboxDe, type Bbox, type Pt, type Saut } from './scene';
 import type { Sheet } from './sheet';
+import { redireLesEchelles } from './titresDeVue';
 import { elaguer, menerLaVue, ramene, reperes, retourCommun, vueDuTrait, type Trajet, type VueEmportee, type VueSituee } from './vues2d';
 
 /**
@@ -234,9 +235,10 @@ export function poser(
     const pose = aUneTaille(e) ? retenir(e, vues, provenance(e, lot, lot?.modeles.get(a.id), avant)) : dire(e);
     return pose === e ? a : { ...a, entite: pose };
   };
-  const poses = elaguer({ ...tenues, ajouts: tenues.ajouts.map(ici) });
+  const places = elaguer({ ...tenues, ajouts: tenues.ajouts.map(ici) });
 
-  const regle = regleDe(sheet, poses, cles);
+  const regle = regleDe(sheet, places, cles);
+  const poses = redireLesEchelles(places, regle, lots);
   const traits = poses.ajouts.flatMap(({ id, entite: e }) => (ecrits.has(id) && !estAnnotation(e) ? [e] : []));
   const sur = (p: Pt): boolean => traits.some((e) => passePar(e, p));
   const relus = poses.ajouts.map((a) => (ecrits.has(a.id) || (a.entite.kind === 'cote' && sur(a.entite.a) && sur(a.entite.b)) ? { ...a, entite: regle.mesurer(a.entite) } : a));

@@ -67,6 +67,8 @@ ne vaut que pour la vue principale : s'y fier donnait Ø44 à un trou de 22 dans
   prend la sienne, à taille réelle égale.
 - Une barre dessinée interrompue emporte ce que sa vue saute : copiée sur une autre feuille, tournée, réduite, elle fait
   toujours ses douze mètres. La vue emportée s'enregistre avec les retouches, et s'en va avec son dernier trait.
+- Une vue réduite de moitié avec son titre passe de « ÉLÉVATION — 1:20 » à « ÉLÉVATION — 1:40 », collée sur une planche au
+  1:50 aussi (`core/drawing/titresDeVue.ts`). Une pente « 1:10 » dans une note, et le cartouche, restent comme ils sont.
 - Une perspective ou un tableau n'ont pas d'échelle : une cote y compte des millimètres de papier, et la ligne de commande
   prévient. Autour d'eux, on mesure comme la vue la plus proche qui en a une.
 - `chaqueCote.test.ts` relit avec cette règle toutes les cotes et tous les trous des plans types. Une vue nouvelle qui
@@ -82,10 +84,10 @@ ajoute une feuille blanche, avec son cadre et son cartouche (`core/drawing/planc
   indices et exporter ne connaissent donc rien de nouveau.
 - Rien de ce qu'elle porte ne suit le modèle. Elle garde l'empreinte de celui qu'elle montrait, et se dit « à revoir » dès
   qu'il change. On peut l'en dispenser : une notice ne dépend pas de la portée.
-- On y colle une planche entière d'un geste, au même endroit. Le cadre et le cartouche, déjà là, ne sont pas copiés.
+- On y colle une planche entière d'un geste, au même endroit. Le cadre et le cartouche, déjà là, ne sont pas copiés ;
+  « Tout choisir » les laisse, sur toutes les planches. Un clic ou une fenêtre les prend encore.
 - Changer son échelle redessine ce qui est à cette échelle, avec ses textes, qui gardent leur hauteur. Un détail à une autre
-  échelle, un tableau ou une note restent comme ils sont (`core/drawing/autreEchelle.ts`). Le titre d'une vue est un texte :
-  « ÉLÉVATION — 1:20 » se corrige à la main.
+  échelle, un tableau ou une note restent comme ils sont (`core/drawing/autreEchelle.ts`).
 
 ## Hors du périmètre
 
