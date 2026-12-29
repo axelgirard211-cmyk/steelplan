@@ -125,6 +125,15 @@ describe('références orphelines', () => {
     expect(e.message).toContain('« retouches[0].ajouts[0].origine »');
   });
 
+  it('relit sur quoi tient une cote, et le titre de sa planche ; refuse une prise inconnue', () => {
+    const cote = { kind: 'cote', a: { x: 0, y: 0 }, b: { x: 10, y: 0 }, decalage: 5, texte: '', layer: 'cotation', echelle: 20 };
+    const brut = [{ planche: 'plan', titre: 'Plan de toiture', masques: [], ajouts: [{ id: 'r1', origine: '', entite: cote, tient: ['extremite', null] }] }];
+    expect(lireRetouches(brut, 'retouches')).toEqual(brut);
+    const e = erreurDe(() => lireRetouches([{ planche: 'plan', ajouts: [{ id: 'r1', origine: '', entite: cote, tient: ['bout'] }] }], 'retouches'));
+    expect(e).toBeInstanceOf(FormatError);
+    expect(e.message).toContain('« retouches[0].ajouts[0].tient[0] »');
+  });
+
   it('prend une origine absente pour une retouche sans origine', () => {
     expect(lireRetouches([{ planche: 'plan', ajouts: [{ id: 'r1', entite: ligne }] }], 'retouches')[0]?.ajouts[0]?.origine).toBe('');
   });

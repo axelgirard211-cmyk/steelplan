@@ -207,7 +207,7 @@ export function accrocher(p: Pt, traits: readonly DrawEntity[], portee: number, 
 }
 
 /** Les croisements de traits qui passent tous deux sous le pointeur. */
-function croisementsPres(p: Pt, traits: readonly DrawEntity[], portee: number): Pt[] {
+export function croisementsPres(p: Pt, traits: readonly DrawEntity[], portee: number): Pt[] {
   const segs = traits
     .flatMap((t) => (t.kind === 'ligne' ? [[t.a, t.b] as [Pt, Pt]] : t.kind === 'polyligne' ? segmentsDe(t.points, t.fermee) : []))
     .filter(([a, b]) => distanceAuSegment(p, a, b) <= portee)

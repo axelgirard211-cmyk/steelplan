@@ -175,8 +175,8 @@ describe('après régénération', () => {
     const r: RetouchesDePlanche = modifier(retouchesVides('plan'), [cible], (e) => transformer(e, translation(2, 2)));
     const autre = planche({ ...D, grid: { ...D.grid, span: D.grid.span + 2000 } }, 'plan');
     const out = appliquerRetouches(autre, r);
+    // Le texte déplacé cache celui d'origine : il ne se compte qu'une fois.
     expect(out.aRevoir).toBe(1);
-    expect(out.masquesCaducs).toBe(1);
     // Et sur la planche inchangée, rien à revoir.
     expect(appliquerRetouches(plan, r).aRevoir).toBe(0);
     // Une fois vérifiée, la retouche devient un ajout ordinaire.

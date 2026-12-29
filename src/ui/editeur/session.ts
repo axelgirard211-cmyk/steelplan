@@ -225,6 +225,17 @@ export class Session extends SessionDeDessin<Demande, Reponse, EtatDeSession, Co
     });
   }
 
+  /** Ce que le modèle, en changeant, a laissé sans support : on le choisit, et l'on s'en approche. */
+  revoir(): void {
+    const l = this.planche().objets.flatMap((x) => (x.aRevoir ? [x.cle] : []));
+    if (l.length === 0) return;
+    this.dUnBloc(() => {
+      this.choisir(l);
+      this.vue.cadrer(l);
+      this.dire(`${l.length === 1 ? '1 retouche à revoir' : `${l.length} retouches à revoir`} : le modèle a changé dessous.`);
+    });
+  }
+
   /* ---------------- Les gestes ---------------- */
 
   /** Où vise le pointeur. Rien ne se redessine pour autant : la vue le lit quand elle en a besoin. */

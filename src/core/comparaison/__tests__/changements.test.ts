@@ -34,6 +34,13 @@ describe('changements entre deux états', () => {
     expect(c.planches.planches.map((x) => x.statut)).toEqual(['modifiee']);
   });
 
+  it('nomme les planches où le modèle a changé sous une retouche', () => {
+    const trait = { kind: 'ligne', a: pt(20, 20), b: pt(60, 20), layer: 'contour' } as const;
+    const deplace = (planche: string) => ({ planche, ajouts: [{ id: 'x', entite: trait, origine: 'ce que le modèle ne dessine plus' }], masques: [] });
+    // ⚠ De l'état d'arrivée seulement : l'autre est déjà parti.
+    expect(changements({ ...D, retouches: [deplace('elevation')] }, { ...D, retouches: [deplace('plan')] }).aRevoir).toEqual(['plan']);
+  });
+
   it('dit lequel des deux états ne se construit pas', () => {
     const vide = { ...D, grid: { ...D.grid, span: 0 } };
     expect(() => changements(vide, D)).toThrow(/^L’état de départ ne se construit pas/);

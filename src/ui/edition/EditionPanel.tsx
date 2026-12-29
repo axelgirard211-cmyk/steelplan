@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Sheet, SheetKind } from '../../core/drawing/sheet';
+import { retouchee } from '../../core/drawing/suiviDesRetouches';
 import { Editeur } from '../editeur/Editeur';
 import type { Cible } from '../editeur/seance';
 import { LIBELLES } from '../panels/PlansPanel';
@@ -35,7 +36,7 @@ export function EditionPanel(): JSX.Element {
   useEffect(() => {
     if (!demande) return;
     setPlancheId(demande.planche);
-    setCible({ reperes: demande.reperes, n: demande.n });
+    setCible(demande);
   }, [demande]);
 
   useEffect(() => {
@@ -120,7 +121,7 @@ function ChoixDeLaPlanche({ id, choisir }: { id: string; choisir: (id: string) =
             {l.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.titre}
-                {retouches.has(s.id) ? ' ✎' : ''}
+                {retouches.has(s.id) ? (retouchee(s, retouches.get(s.id)).aRevoir > 0 ? ' ⚠ à revoir' : ' ✎') : ''}
               </option>
             ))}
           </optgroup>

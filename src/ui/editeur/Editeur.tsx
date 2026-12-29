@@ -13,7 +13,7 @@ import { Atelier } from './atelier';
 import { BarreDEtat, type Etat } from './BarreDEtat';
 import { AMORCES, MENU, RANGEES } from './outils';
 import { Palette } from './palette/Palette';
-import { montrerLesReperes, ouvrir, regard, seance, type Cible } from './seance';
+import { montrerLaCible, ouvrir, regard, seance, type Cible } from './seance';
 import '../theme/dao.css';
 import '../theme/editeur.css';
 
@@ -31,7 +31,7 @@ const SOMBRE = { encre: '#e6e9ef', papier: '#1b1f26' } as const;
  * ⚠ Cet écran ne fait que brancher : la `Session` tient ce qui est choisi et la commande
  * en cours, l'`Atelier` traduit la souris, la `TableADessin` montre la feuille.
  */
-export function Editeur({ sheet, fondClair, cible, onQuitter }: { sheet: Sheet; fondClair: boolean; /** Une pièce venue de la 3D : la vue s'ouvre sur ses repères. */ cible?: Cible | null; onQuitter?: () => void }): JSX.Element {
+export function Editeur({ sheet, fondClair, cible, onQuitter }: { sheet: Sheet; fondClair: boolean; /** Une pièce venue de la 3D, ou des retouches à revoir : la vue s'ouvre dessus. */ cible?: Cible | null; onQuitter?: () => void }): JSX.Element {
   const { masques } = useSyncExternalStore(seance.ecouter, seance.lire);
   const retouches = useProjectStore((s) => s.project.retouches);
 
@@ -77,7 +77,7 @@ export function Editeur({ sheet, fondClair, cible, onQuitter }: { sheet: Sheet; 
     atelier.current?.suivreLaSession();
   }, [sheet, retouches, masques, fondClair]);
   useEffect(() => {
-    if (cible) montrerLesReperes(cible);
+    if (cible) montrerLaCible(cible);
   }, [cible]);
 
   useClavier(seance, true, { racine, ligne, atelier, lacher: () => souris.current?.abandonner() ?? false });

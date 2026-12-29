@@ -100,6 +100,28 @@ describe('ouvrir une planche', () => {
     expect(e.depot.faites()).toEqual(['Déplacer 1 objet', 'Retouches vérifiées']);
   });
 
+  it('une cote dont le modèle a emporté un bout est à revoir : on la choisit, et l’on s’en approche', () => {
+    const e = essai(un);
+    e.tape('COT');
+    e.clic(0, 0);
+    e.clic(10, 0);
+    e.clic(5, 8);
+    // Le trait s'allonge : la cote annonçait 100, elle les annonce encore.
+    const longue = feuille([ligne(0, 0, 12, 0), ligne(0, 5, 10, 5)], 10, 'un');
+    expect(e.planche().objets.some((x) => x.aRevoir)).toBe(false);
+    e.s.ouvrir(longue);
+    expect(e.planche().objets.filter((x) => x.aRevoir)).toMatchObject([{ source: { kind: 'cote', b: { x: 10 } } }]);
+    e.s.revoir();
+    expect(e.s.selection()).toHaveLength(1);
+    expect(e.vue.appels.at(-1)).not.toBeNull();
+    expect(e.journal()).toContain('1 retouche à revoir');
+    // On tire son bout jusqu'au nouveau : elle dit de nouveau vrai.
+    const bout = poigneesDesObjets(e.planche(), e.s.selection()).filter((q) => q.p.x === 10 && q.p.y === 0);
+    e.s.attraper(bout);
+    e.clic(12, 0);
+    expect(e.planche().objets.some((x) => x.aRevoir)).toBe(false);
+  });
+
   it('un autre projet : tout est oublié, sauf les réglages', () => {
     const e = essai(un);
     e.s.regler({ rayon: 25 });

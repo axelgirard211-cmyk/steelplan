@@ -63,8 +63,8 @@ export interface Demande2d {
   readonly planche: string;
   /** Repères à montrer sur la planche : la vue s'y cadre et les sélectionne. */
   readonly reperes: readonly string[];
-  /** Compteur : redemander la même planche la rouvre, cadrée de nouveau. */
-  readonly n: number;
+  /** Montrer plutôt ce que le modèle, en changeant, y a laissé à revoir. */
+  readonly aRevoir?: boolean;
 }
 
 export type ModeEdition = '3d' | '2d';
@@ -79,6 +79,8 @@ interface Navigation {
   setOnglet(o: Onglet): void;
   /** Ouvre la planche en 2D dans la page d'édition, cadrée sur les repères. */
   voirEn2d(planche: string, reperes: readonly string[]): void;
+  /** Ouvre la planche en 2D sur les retouches qu'il faut y revoir. */
+  revoirEn2d(planche: string): void;
   /** Ce que montre la page d'édition, retrouvé au retour : le modèle, ou une planche. */
   modeEdition: ModeEdition;
   choisirModeEdition(m: ModeEdition): void;
@@ -102,7 +104,9 @@ export const useNavigation = create<Navigation>((set, get) => ({
   rubrique: null,
   allerA: (titre) => set({ onglet: 'projet', rubrique: { titre, n: (get().rubrique?.n ?? 0) + 1 } }),
   setOnglet: (onglet) => set({ onglet }),
-  voirEn2d: (planche, reperes) => set({ onglet: 'edition', modeEdition: '2d', demande2d: { planche, reperes, n: (get().demande2d?.n ?? 0) + 1 } }),
+  // Un objet neuf à chaque demande : redemander la même planche la rouvre, cadrée de nouveau.
+  voirEn2d: (planche, reperes) => set({ onglet: 'edition', modeEdition: '2d', demande2d: { planche, reperes } }),
+  revoirEn2d: (planche) => set({ onglet: 'edition', modeEdition: '2d', demande2d: { planche, reperes: [], aRevoir: true } }),
   modeEdition: '3d',
   choisirModeEdition: (modeEdition) => set({ modeEdition }),
   modifierEn3d: () => set({ onglet: 'edition', modeEdition: '3d' }),

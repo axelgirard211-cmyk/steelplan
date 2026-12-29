@@ -1,4 +1,5 @@
 import { estAnnotation, type CoteDessin } from './annotations';
+import { attacher } from './attaches';
 import { distanceA, emprise, transformer, type Affine } from './geometrie2d';
 import type { EntiteDessin, RetouchesDePlanche } from './retouches';
 import { pt, type Bbox, type Mesurage, type Pt } from './scene';
@@ -300,7 +301,8 @@ export function regleDe(sheet: Sheet, r: RetouchesDePlanche | undefined, cles: r
 
 /**
  * Ces ajouts, que la main vient d'écrire, là où ils sont désormais : chacun garde sa taille en
- * vrai, et les cotes se relisent, celles qui les mesurent aussi. `ecrits` : ce qu'était chacun
+ * vrai, et les cotes se relisent, celles qui les mesurent aussi ; celles que l'on vient d'écrire
+ * retiennent sur quoi elles sont prises. `ecrits` : ce qu'était chacun
  * avant ce geste ; `avant` : la règle d'alors.
  */
 export function poser(avant: Regle, sheet: Sheet, r: RetouchesDePlanche, ecrits: ReadonlyMap<string, EntiteDessin | null>, cles: readonly string[]): RetouchesDePlanche {
@@ -309,5 +311,6 @@ export function poser(avant: Regle, sheet: Sheet, r: RetouchesDePlanche, ecrits:
   const regle = regleDe(sheet, { ...r, ajouts: poses }, cles);
   const traits = poses.flatMap(({ id, entite: e }) => (ecrits.has(id) && !estAnnotation(e) ? [e] : []));
   const sur = (p: Pt): boolean => traits.some((e) => passePar(e, p));
-  return { ...r, ajouts: poses.map((a) => (ecrits.has(a.id) || (a.entite.kind === 'cote' && sur(a.entite.a) && sur(a.entite.b)) ? { ...a, entite: regle.mesurer(a.entite) } : a)) };
+  const relus = poses.map((a) => (ecrits.has(a.id) || (a.entite.kind === 'cote' && sur(a.entite.a) && sur(a.entite.b)) ? { ...a, entite: regle.mesurer(a.entite) } : a));
+  return { ...r, ajouts: relus.map((a) => (ecrits.has(a.id) ? attacher(a, ecrits.get(a.id) ?? null, sheet) : a)) };
 }

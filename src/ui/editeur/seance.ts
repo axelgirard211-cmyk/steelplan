@@ -26,20 +26,20 @@ export function ouvrir(sheet: Sheet): void {
   seance.ouvrir(sheet);
 }
 
-/** Une pièce que la 3D demande de voir sur sa planche. */
+/** Ce que l'on demande de voir sur une planche : les repères d'une pièce de la 3D, ou ce qu'il faut y revoir. */
 export interface Cible {
   readonly reperes: readonly string[];
-  /** Le rang de la demande : la même, revenue à l'écran, ne se joue pas deux fois. */
-  readonly n: number;
+  readonly aRevoir?: boolean;
 }
 
-let montree = 0;
+let montree: Cible | null = null;
 
-/** Choisit et cadre les repères de cette pièce. */
-export function montrerLesReperes({ reperes, n }: Cible): void {
-  if (n === montree || reperes.length === 0) return;
-  montree = n;
-  seance.trouver(reperes);
+/** Le choisit et le cadre. ⚠ La même demande, revenue à l'écran, ne se joue pas deux fois. */
+export function montrerLaCible(cible: Cible): void {
+  if (cible === montree) return;
+  montree = cible;
+  if (cible.aRevoir) seance.revoir();
+  else if (cible.reperes.length > 0) seance.trouver(cible.reperes);
 }
 
 // Un autre projet s'ouvre : sélection, journal et calques masqués étaient à l'ancien.

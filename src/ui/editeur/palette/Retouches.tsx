@@ -79,7 +79,7 @@ export function Retouches({ session, planche, inventaire: { articles, sansObjet 
         <Rubrique titre="À revoir">
           {aRevoir.length > 0 && (
             <>
-              <p className="note a-revoir">Le modèle a changé sous ces retouches. Elles sont en violet sur la planche : vérifiez qu’elles y ont encore leur place.</p>
+              <p className="note a-revoir">Le modèle a changé sous ces retouches. Elles sont en violet sur la planche : vérifiez qu’elles y ont encore leur place, et que les cotes disent encore vrai.</p>
               {liste(aRevoir)}
             </>
           )}

@@ -124,6 +124,10 @@ export function planchesDuPoste(sheets: readonly Sheet[], poste: Poste): { sheet
     .filter(({ sheet }) => destinataires(sheet).includes(poste));
 }
 
+const BORDEREAU = 'bordereau-';
+/** Un bordereau accompagne le dossier d'un poste : il n'en est pas une planche. */
+export const estUnBordereau = (planche: string): boolean => planche.startsWith(BORDEREAU);
+
 const COLONNES: Colonne[] = [
   { titre: 'N°', poids: 0.7 },
   { titre: 'Planche', poids: 6 },
@@ -206,7 +210,7 @@ export function sheetsBordereau(
     dessinerCadre(s, format, { meta, titre, ...SANS_ECHELLE, page: 0, total: 0 });
     // Le bordereau n'appartient pas au dossier numéroté : il l'accompagne.
     s.remplacerTexte(PAGE_A_NUMEROTER, '—');
-    out.push({ id: `bordereau-${poste}${pages > 1 ? `-${n + 1}` : ''}`, kind: 'bordereau', titre, format, ...SANS_ECHELLE, scene: s, postes: [poste] });
+    out.push({ id: `${BORDEREAU}${poste}${pages > 1 ? `-${n + 1}` : ''}`, kind: 'bordereau', titre, format, ...SANS_ECHELLE, scene: s, postes: [poste] });
   }
   return out;
 }

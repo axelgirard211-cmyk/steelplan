@@ -73,6 +73,7 @@ export function ChangementsOnglet({ enregistrer, prefixe }: { enregistrer: (blob
   const jusqua = vientDePartir ? `l’indice ${dernier.nom}` : 'l’état en cours';
   const nom = `${prefixe}-modifications-depuis-${(indice?.nom ?? fichier?.nom ?? '').replace(/[^\w-]+/g, '-')}`;
   const aRemplacer = c?.planches.planches.filter((x) => x.rang !== null) ?? [];
+  const aRevoir = aRemplacer.filter((x) => c?.aRevoir.includes(x.id));
 
   const sortirPdf = async (): Promise<void> => {
     if (!c || !k) return;
@@ -134,6 +135,7 @@ export function ChangementsOnglet({ enregistrer, prefixe }: { enregistrer: (blob
           </button>
         </p>
       )}
+      {aRevoir.length > 0 && <ARevoir planches={aRevoir} />}
       {c && k ? (
         <Resultat c={c} resume={resumer(c, k)} aFabriquer={k.aFabriquer} aReprendre={k.aReprendre} enTrop={k.enTrop} etiquettes={k.aRenumeroter.map((x) => [x.de, x.vers, x.designation, String(x.nombre)])} />
       ) : (
@@ -145,6 +147,32 @@ export function ChangementsOnglet({ enregistrer, prefixe }: { enregistrer: (blob
         )
       )}
     </>
+  );
+}
+
+/** Des planches à renvoyer, retouchées à la main, que le modèle a changées dessous : une cote peut n'y plus dire vrai. */
+function ARevoir({ planches }: { planches: readonly { readonly id: string; readonly titre: string }[] }): JSX.Element {
+  const { revoirEn2d, choisirPoste, setOnglet } = useNavigation.getState();
+  const seule = planches.length === 1 ? planches[0] : undefined;
+  return (
+    <p className="avertissement a-inscrire">
+      <span>
+        {seule ? `La planche « ${seule.titre} » a été retouchée` : `${planches.length} de ces planches ont été retouchées`} à la main, et le
+        modèle a changé dessous. À vérifier avant de {seule ? 'l’envoyer' : 'les envoyer'} : une cote peut ne plus dire vrai.
+      </span>
+      <button
+        type="button"
+        className="plat"
+        onClick={() => {
+          if (seule) return revoirEn2d(seule.id);
+          // La page « Quel dossier sortir ? » les donne une à une.
+          choisirPoste(null);
+          setOnglet('plans');
+        }}
+      >
+        {seule ? 'La revoir' : 'Les revoir'}
+      </button>
+    </p>
   );
 }
 

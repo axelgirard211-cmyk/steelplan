@@ -2,6 +2,7 @@ import { planchesDuPoste, POSTES, sheetsBordereau } from '../../core/drawing/pos
 import { useProjetEffectif } from '../../state/derived';
 import { useNavigation } from '../../state/navigation';
 import { useDossier } from '../useDossier';
+import { ARevoirAvantDImprimer } from './ARevoirAvantDImprimer';
 
 /**
  * QUEL DOSSIER SORTIR ? — le premier écran de l'onglet Plans.
@@ -24,6 +25,7 @@ export function ChoixDuPoste(): JSX.Element {
         Chaque poste reçoit ses planches — et rien d’autre — avec son bordereau d’envoi. Le dossier complet sert au
         bureau d’études et à l’archivage.
       </p>
+      <ARevoirAvantDImprimer />
       <div className="grille-postes">
         <button type="button" className="carte-poste complet" onClick={() => choisir('tous')}>
           <span className="titre">Dossier complet</span>

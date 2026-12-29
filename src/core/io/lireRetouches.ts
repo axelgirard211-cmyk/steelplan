@@ -1,4 +1,5 @@
 import { estAnnotation } from '../drawing/annotations';
+import { PRISES, type Prise } from '../drawing/attaches';
 import type { Ajout, EntiteDessin, RetouchesDePlanche } from '../drawing/retouches';
 import { LAYER_STYLES, type Layer, type Pt } from '../drawing/scene';
 import { borne, booleen, echec, facultatif, liste, nombre, objet, parmi, texte } from './lecture';
@@ -119,6 +120,7 @@ function ajout(v: unknown, path: string): Ajout {
     id: texte(o['id'], `${path}.id`),
     entite: entite(o['entite'], `${path}.entite`),
     origine: o['origine'] === undefined ? '' : texte(o['origine'], `${path}.origine`),
+    ...facultatif(o, 'tient', path, (l, q) => liste(l, q).map((x, i): Prise | null => (x === null ? null : parmi(x, PRISES, `${q}[${i}]`)))),
   };
 }
 
@@ -128,6 +130,7 @@ export function lireRetouches(raw: unknown, path: string): RetouchesDePlanche[] 
     const o = objet(v, p);
     return {
       planche: texte(o['planche'], `${p}.planche`),
+      ...facultatif(o, 'titre', p, texte),
       ajouts: liste(o['ajouts'] ?? [], `${p}.ajouts`).map((a, j) => ajout(a, `${p}.ajouts[${j}]`)),
       masques: liste(o['masques'] ?? [], `${p}.masques`).map((m, j) => texte(m, `${p}.masques[${j}]`)),
     };

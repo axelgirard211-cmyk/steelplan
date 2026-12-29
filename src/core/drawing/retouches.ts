@@ -1,4 +1,5 @@
 import { estAnnotation, traitsDAnnotation, type Annotation } from './annotations';
+import { attacher, lachee, type Prise } from './attaches';
 import { regleDe, type Regle } from './regle';
 import { DrawScene, type DrawEntity, type Pt } from './scene';
 import type { Sheet } from './sheet';
@@ -18,7 +19,8 @@ import type { Sheet } from './sheet';
  * Modifier une entité générée, c'est la masquer et ajouter sa version modifiée,
  * qui garde trace de son ORIGINE. Si le modèle change cette entité, son
  * empreinte disparaît de la planche régénérée : la retouche est alors dite « à
- * revoir », jamais appliquée ni perdue en silence.
+ * revoir », jamais appliquée ni perdue en silence. Une cote du dessinateur l'est aussi, dès
+ * que ce qu'elle mesurait n'est plus sous elle (`attaches.ts`).
  */
 
 export type { CoteDAngle, CoteDeRayon, CoteDessin, Repere } from './annotations';
@@ -34,11 +36,15 @@ export interface Ajout {
   readonly entite: EntiteDessin;
   /** Empreinte de l'entité générée que cet ajout remplace, s'il en remplace une. */
   readonly origine: string;
+  /** Sur quoi est pris chaque point d'une cote ou d'un repère, dans la planche générée (`attaches.ts`). */
+  readonly tient?: readonly (Prise | null)[];
 }
 
 export interface RetouchesDePlanche {
   /** Identifiant de la planche (`Sheet.id`). */
   readonly planche: string;
+  /** Son titre quand on l'a retouchée : ce qui reste pour la nommer, le jour où le dossier ne l'a plus. */
+  readonly titre?: string;
   readonly ajouts: readonly Ajout[];
   /** Empreintes des entités générées effacées. */
   readonly masques: readonly string[];
@@ -54,7 +60,7 @@ export interface ElementEditable {
   readonly ref: RefEntite;
   readonly source: EntiteDessin;
   readonly traits: readonly DrawEntity[];
-  /** Ajout dont l'entité d'origine a disparu de la planche régénérée. */
+  /** Ajout dont l'entité d'origine a disparu de la planche régénérée, ou cote qui n'est plus sur ce qu'elle mesurait. */
   readonly aRevoir: boolean;
 }
 
@@ -118,10 +124,10 @@ export function elementsEditables(sheet: Sheet, r: RetouchesDePlanche | undefine
   const libres: ElementEditable[] = [];
   let regle: Regle | null = null;
   for (const a of r?.ajouts ?? []) {
-    const aRevoir = a.origine !== '' && !presentes.has(a.origine);
+    const orphelin = a.origine !== '' && !presentes.has(a.origine);
     const source = aRelire(a.entite) ? (regle ??= regleDe(sheet, r, cles)).mesurer(a.entite) : a.entite;
-    const el: ElementEditable = { ref: { type: 'ajout', id: a.id }, source, traits: traitsDe(source), aRevoir };
-    if (!masques.has(a.origine) || aRevoir) libres.push(el);
+    const el: ElementEditable = { ref: { type: 'ajout', id: a.id }, source, traits: traitsDe(source), aRevoir: orphelin || lachee(a, sheet) };
+    if (!masques.has(a.origine) || orphelin) libres.push(el);
     else remplacants.set(a.origine, [...(remplacants.get(a.origine) ?? []), el]);
   }
   const out: ElementEditable[] = [];
@@ -135,24 +141,23 @@ export function elementsEditables(sheet: Sheet, r: RetouchesDePlanche | undefine
 
 export interface PlancheRetouchee {
   readonly sheet: Sheet;
-  /** Retouches dont l'entité d'origine a disparu : le plan a changé sous elles. */
+  /**
+   * Ce que le modèle, en changeant, a laissé à revoir : retouches dont l'entité d'origine a disparu,
+   * cotes qui ont lâché ce qu'elles mesuraient, effacements dont l'objet n'est plus là.
+   */
   readonly aRevoir: number;
-  /** Effacements devenus sans objet : l'entité effacée n'existe plus. */
-  readonly masquesCaducs: number;
 }
 
 /** La planche telle que l'imprimera le dossier : générée, puis retouchée. */
 export function appliquerRetouches(sheet: Sheet, r: RetouchesDePlanche | undefined): PlancheRetouchee {
-  if (!r || (r.ajouts.length === 0 && r.masques.length === 0)) return { sheet, aRevoir: 0, masquesCaducs: 0 };
-  const elements = elementsEditables(sheet, r);
+  if (!r || (r.ajouts.length === 0 && r.masques.length === 0)) return { sheet, aRevoir: 0 };
+  const cles = empreintes(sheet.scene.entities);
+  const elements = elementsEditables(sheet, r, cles);
   const s = new DrawScene();
   for (const el of elements) for (const t of el.traits) s.entite(t);
-  const presentes = new Set(empreintes(sheet.scene.entities));
-  return {
-    sheet: { ...sheet, scene: s },
-    aRevoir: elements.filter((e) => e.aRevoir).length,
-    masquesCaducs: r.masques.filter((m) => !presentes.has(m)).length,
-  };
+  // ⚠ Une entité modifiée est masquée, et remplacée : elle ne se compte qu'une fois.
+  const connues = new Set([...cles, ...r.ajouts.map((a) => a.origine)]);
+  return { sheet: { ...sheet, scene: s }, aRevoir: elements.filter((e) => e.aRevoir).length + r.masques.filter((m) => !connues.has(m)).length };
 }
 
 /* ------------------------------------------------------------------ */
@@ -199,7 +204,8 @@ export function reecrire(r: RetouchesDePlanche, changements: readonly Remplaceme
   const generees = changements.flatMap(({ el: { ref }, par }) => (ref.type === 'generee' ? [{ ref, par }] : []));
   const ajouts = r.ajouts.flatMap((a) => {
     const c = surPlace.get(a.id);
-    return c ? noter(c.ref, enAjouts(c.par, a.origine, a.id)) : [a];
+    // Ce sur quoi elle était prise la suit : `poser` dira si l'un de ses points a bougé.
+    return c ? noter(c.ref, enAjouts(c.par, a.origine, a.id).map((x, k) => (k === 0 && a.tient ? { ...x, tient: a.tient } : x))) : [a];
   });
   for (const { ref, par } of generees) ajouts.push(...noter(ref, enAjouts(par, ref.cle)));
   const neufs = enAjouts(nouvelles, '');
@@ -217,14 +223,18 @@ export function rendre(r: RetouchesDePlanche, origines: Iterable<string>): Retou
 }
 
 /**
- * Retire les effacements devenus sans objet et adopte les retouches à revoir :
- * le dessinateur a vérifié, elles deviennent des ajouts ordinaires.
+ * Retire les effacements devenus sans objet et adopte les retouches à revoir : le
+ * dessinateur a vérifié, elles deviennent des ajouts ordinaires. Une cote tient désormais à
+ * ce qu'elle a sous elle.
  */
 export function valider(r: RetouchesDePlanche, sheet: Sheet): RetouchesDePlanche {
   const presentes = new Set(empreintes(sheet.scene.entities));
   return {
     ...r,
     masques: r.masques.filter((m) => presentes.has(m)),
-    ajouts: r.ajouts.map((a) => (a.origine !== '' && !presentes.has(a.origine) ? { ...a, origine: '' } : a)),
+    ajouts: r.ajouts.map((a) => {
+      const libre = a.origine !== '' && !presentes.has(a.origine) ? { ...a, origine: '' } : a;
+      return lachee(libre, sheet) ? attacher(libre, null, sheet) : libre;
+    }),
   };
 }

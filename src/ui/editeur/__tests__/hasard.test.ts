@@ -106,6 +106,8 @@ function verifier(e: Essai, ou: string): void {
   const imprimee = appliquerRetouches(planche.sheet, r).sheet;
   expect(planche.affichee.scene.entities, ou).toEqual(imprimee.scene.entities);
   expect(sheetToSvg(imprimee), ou).not.toMatch(/NaN|Infinity|undefined/);
+  // ⚠ Le modèle n'a pas changé : aucun geste ne met rien « à revoir », pas même une cote.
+  expect(planche.objets.filter((x) => x.aRevoir).map((x) => x.source), ou).toEqual([]);
   // La sélection ne garde que ce qui existe.
   for (const cle of e.s.selection()) expect(planche.objet(cle), ou).toBeDefined();
   // Enregistré puis rouvert, c'est la même planche.

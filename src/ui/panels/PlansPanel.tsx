@@ -5,7 +5,8 @@ import { sheetToSvg, tailleFeuille } from '../../render2d/svgString';
 import { dxfEnOctets, sheetToDxf } from '../../export/dxf';
 import { Visionneuse } from '../Visionneuse';
 import { Editeur } from '../editeur/Editeur';
-import { appliquerRetouches } from '../../core/drawing/retouches';
+import type { Cible } from '../editeur/seance';
+import { retouchee, suivre } from '../../core/drawing/suiviDesRetouches';
 import { SAISIE_INVALIDE, useEtatModele, useProjetEffectif, useStructuralModel } from '../../state/derived';
 import { useDossier } from '../useDossier';
 import { normaliser } from '../projet/rubriques';
@@ -88,12 +89,21 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
    * régénère rien.
    */
   const generees = useMemo(() => vues.map((v) => v.sheet), [vues]);
-  const sheets = useMemo(() => generees.map((s) => appliquerRetouches(s, parPlanche.get(s.id)).sheet), [generees, parPlanche]);
+  const retouchees = useMemo(() => generees.map((s) => retouchee(s, parPlanche.get(s.id))), [generees, parPlanche]);
+  const sheets = useMemo(() => retouchees.map((x) => x.sheet), [retouchees]);
+  const aRevoir = useMemo(() => retouchees.flatMap((x, i) => (x.aRevoir > 0 ? [i] : [])), [retouchees]);
+  const { orphelines } = useMemo(() => suivre(dossier, parPlanche), [dossier, parPlanche]);
   // Un dossier qui raccourcit (Ctrl+Z, bâtiment effacé) laisse voir sa dernière planche, sous son vrai numéro.
   const choisie = Math.max(0, Math.min(demandee, sheets.length - 1));
   const sheet = sheets[choisie] as Sheet;
   const generee = generees[choisie] as Sheet;
   const [edition, setEdition] = useState(false);
+  const [cible, setCible] = useState<Cible | null>(null);
+  const modifier = (quoi: Cible | null): void => {
+    setCible(quoi);
+    setEdition(true);
+  };
+  const nARevoir = retouchees[choisie]?.aRevoir ?? 0;
   const svg = useMemo(
     () =>
       sheetToSvg(sheet, fondClair ? {} : { encre: '#e6e9ef', papier: '#1b1f26' }),
@@ -196,6 +206,17 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
           <span className="compte">
             {sheets.length} planche{sheets.length > 1 ? 's' : ''}
           </span>
+          {aRevoir.length > 0 && (
+            // D'une planche à revoir à la suivante, puis de nouveau à la première.
+            <button type="button" className="lien" onClick={() => setChoisie(aRevoir.find((i) => i > choisie) ?? (aRevoir[0] as number))}>
+              ⚠ {aRevoir.length === 1 ? '1 planche à revoir' : `${aRevoir.length} planches à revoir`}
+            </button>
+          )}
+          {orphelines.length > 0 && (
+            <button type="button" className="lien" onClick={() => choisirPoste(null)}>
+              ⚠ {orphelines.length === 1 ? '1 planche retouchée n’est plus au dossier' : `${orphelines.length} planches retouchées ne sont plus au dossier`}
+            </button>
+          )}
           <button type="button" className="plat" onClick={() => choisirPoste(null)}>
             Changer de poste
           </button>
@@ -222,6 +243,7 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
               {l.map(({ sheet: s, index }) => (
                 <option key={s.id} value={index}>
                   {s.titre}
+                  {aRevoir.includes(index) ? ' ⚠ à revoir' : ''}
                 </option>
               ))}
             </optgroup>
@@ -241,7 +263,14 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
                   >
                     <span>
                       {s.titre}
-                      {parPlanche.has(s.id) ? <span title="Planche retouchée à la main"> ✎</span> : null}
+                      {aRevoir.includes(index) ? (
+                        <span className="a-verifier" title="Le modèle a changé sous ses retouches">
+                          {' '}
+                          ⚠ à revoir
+                        </span>
+                      ) : parPlanche.has(s.id) ? (
+                        <span title="Planche retouchée à la main"> ✎</span>
+                      ) : null}
                     </span>
                     <span className="compte">{echelleAnnoncee(s)}</span>
                   </button>
@@ -306,7 +335,7 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
             </button>
           )}
           {!edition && (
-            <button type="button" className="plat" onClick={() => setEdition(true)} title="Retoucher la planche comme dans un logiciel de DAO">
+            <button type="button" className="plat" onClick={() => modifier(null)} title="Retoucher la planche comme dans un logiciel de DAO">
               Modifier la planche
             </button>
           )}
@@ -324,9 +353,18 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
           </p>
         )}
 
+        {nARevoir > 0 && !edition && (
+          <p className="note a-verifier" role="status">
+            ⚠ Le modèle a changé sous {nARevoir === 1 ? 'une retouche' : `${nARevoir} retouches`} de cette planche : à vérifier avant de l’imprimer.{' '}
+            <button type="button" className="lien" onClick={() => modifier({ reperes: [], aRevoir: true })}>
+              {nARevoir === 1 ? 'La revoir' : 'Les revoir'}
+            </button>
+          </p>
+        )}
+
         {edition ? (
           <div className="dao-poste">
-            <Editeur sheet={generee} fondClair={fondClair} onQuitter={() => setEdition(false)} />
+            <Editeur sheet={generee} fondClair={fondClair} cible={cible} onQuitter={() => setEdition(false)} />
           </div>
         ) : (
           <Visionneuse svg={svg} largeur={taille.largeur} hauteur={taille.hauteur} cle={sheet.id} />

@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useProjectStore } from '../../../state/store';
 import { inventaire } from '../inventaire';
 import { Planche } from '../planche';
@@ -21,6 +21,11 @@ export function Palette({ session }: { session: Session }): JSX.Element {
   const nombre = fait.articles.reduce((s, a) => s + a.nombre, 0);
   const aRevoir = fait.sansObjet > 0 || fait.articles.some((a) => a.etat === 'a-revoir');
   const masques = planche.masques.size;
+  // ⚠ Par la planche générée, et non par son nom : c'est la même que tout à l'heure, que le modèle vient de redessiner.
+  useEffect(() => {
+    if (aRevoir) setOnglet('retouches');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheet]);
 
   return (
     <aside className="dao-palette" aria-label="Palette">

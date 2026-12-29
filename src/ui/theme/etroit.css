@@ -114,8 +114,9 @@
   .planches .poste-courant {
     grid-column: 1 / -1;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
+    gap: 4px 10px;
     margin: 0;
     padding: 6px 10px;
   }
@@ -127,6 +128,14 @@
 
   .planches .poste-courant button {
     margin: 0 0 0 auto;
+  }
+
+  /* Ce qu'il y a à revoir : une ligne chacun, sous le nom du dossier et son bouton. */
+  .planches .poste-courant button.lien {
+    flex: 1 0 100%;
+    order: 1;
+    margin: 0;
+    padding: 4px 0;
   }
 
   .planches .filtre-planches {
