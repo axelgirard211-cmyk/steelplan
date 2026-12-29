@@ -48,6 +48,8 @@ export interface PlatineDessinee {
   readonly papier: (x: number, y: number) => Pt;
   readonly boite: Bbox;
   readonly zone: Bbox;
+  /** Ce qui est soudé dessus, et se voit devant elle : l'échantignolle du plat qui ferme un poteau. */
+  readonly posees?: readonly { readonly id: string; readonly repere: string; readonly contour: readonly Pt[] }[];
 }
 
 /** D'un symbole au suivant, et de sa ligne de référence à son bord : triangles et textes compris (mm). */
@@ -56,9 +58,12 @@ const DEMI_SYMBOLE = 3.6;
 /** Du bord du dessin au coude des lignes de repère, et du coude au bout du symbole (mm). */
 const RECUL = 8;
 const LARGEUR_DU_SYMBOLE = 28;
+/** Le blanc autour d'une bulle, et d'un trait à celui de l'axe, qu'il cacherait (mm). */
+const AUTOUR_D_UNE_BULLE = 1.5;
+const A_COTE_DE_L_AXE = 2;
 
-/** Les symboles de soudure à droite de la platine, chacun à la hauteur de son cordon, puis sa bulle. */
-export function annoterPlatine(s: DrawScene, e: ElementFabrication, pl: Plate, { papier, boite, zone }: PlatineDessinee): void {
+/** Les symboles de soudure à droite de la platine, chacun à la hauteur de son cordon, puis les bulles de ce qui est posé dessus et la sienne. */
+export function annoterPlatine(s: DrawScene, e: ElementFabrication, pl: Plate, { papier, boite, zone, posees = [] }: PlatineDessinee): void {
   const hauteur = hauteurDans(e);
   const profil = getProfile(e.membre.profileId);
   const demiAme = profil.shape === 'I' || profil.shape === 'U' ? profil.tw / 2 : 0;
@@ -80,18 +85,38 @@ export function annoterPlatine(s: DrawScene, e: ElementFabrication, pl: Plate, {
 
   // Un par pièce et par gorge ; des deux semelles d'une traverse, celle du haut.
   const deBasEnHaut = [...cordonsDeLaPlatine(e, pl)].sort((a, b) => hauteur(a.at) - hauteur(b.at));
-  const cordons = [...new Map(deBasEnHaut.map((w) => [`${w.between[0]}|${w.type}|${w.throat}`, w])).values()]
-    .map((w) => ({ w, q: vise(w) }))
-    .sort((a, b) => b.q.y - a.q.y);
+  const reperes = [...new Map(posees.map((x) => [x.repere, x])).values()];
+  const cordons = [
+    ...[...new Map(deBasEnHaut.map((w) => [`${w.between[0]}|${w.type}|${w.throat}`, w])).values()].map((w) => ({ w, q: vise(w) })),
+    // Au bout de la ligne de l'aile soudée, contre le bord de la pièce.
+    ...reperes.flatMap((x) => e.soudures.filter((w) => w.between[1] === x.id).map((w) => ({ w, q: pt(droiteDe(x.contour), papier(0, hauteur(w.at)).y) }))),
+  ].sort((a, b) => b.q.y - a.q.y);
 
   const x = Math.min(zone.max.x - LARGEUR_DU_SYMBOLE, boite.max.x + RECUL);
   const ys = etaler(cordons.map(({ q }) => -q.y), PAS_DES_SYMBOLES, -zone.max.y).map((u) => -u);
   for (const [i, { w, q }] of cordons.entries()) symboleSoudure(s, q, pt(x, ys[i] as number), w);
 
-  const rayon = rayonDeBulle(pl.mark);
-  const y = Math.max(zone.min.y + rayon, Math.min((boite.min.y + boite.max.y) / 2, (ys.at(-1) ?? Infinity) - DEMI_SYMBOLE - rayon - 1));
-  bulleRepere(s, pt(x, y), pt(boite.max.x, Math.max(boite.min.y, Math.min(boite.max.y, y))), pl.mark);
+  // ⚠ Au coude des symboles, une bulle mordait la platine dans une case au plus juste.
+  const rayon = Math.max(...[pl.mark, ...reperes.map((c) => c.repere)].map(rayonDeBulle));
+  const xBulle = Math.max(x, boite.max.x + rayon + AUTOUR_D_UNE_BULLE);
+  const pas = 2 * rayon + AUTOUR_D_UNE_BULLE;
+  const axe = papier(0, 0).y;
+  const voulue = Math.min((boite.min.y + boite.max.y) / 2, (ys.at(-1) ?? Infinity) - DEMI_SYMBOLE - rayon - 1);
+  const premiere = Math.max(zone.min.y + rayon + pas * reperes.length, Math.abs(voulue - axe) < A_COTE_DE_L_AXE ? axe - A_COTE_DE_L_AXE : voulue);
+  /*
+   * La platine déborde de ce qu'elle porte : sa bulle vient la dernière, en bas, et aucun
+   * trait n'en croise un autre. Trop bas pour le côté d'une pièce, on la rejoint par-dessous.
+   */
+  for (const [i, { contour, repere }] of reperes.entries()) {
+    const y = premiere - pas * i;
+    const [gauche, droite, bas, haut] = [Math.min(...contour.map((q) => q.x)), droiteDe(contour), Math.min(...contour.map((q) => q.y)), Math.max(...contour.map((q) => q.y))];
+    bulleRepere(s, pt(xBulle, y), y > bas ? pt(droite, Math.min(haut, y)) : pt(droite - (droite - gauche) / 4, bas), repere);
+  }
+  const y = premiere - pas * reperes.length;
+  bulleRepere(s, pt(xBulle, y), pt(boite.max.x, Math.max(boite.min.y, Math.min(boite.max.y, y))), pl.mark);
 }
+
+const droiteDe = (contour: readonly Pt[]): number => Math.max(...contour.map((q) => q.x));
 
 /** Hauteur d'un point dans la section de la barre, comptée depuis son axe (mm). */
 function hauteurDans(e: ElementFabrication): (q: Vec3) => number {

@@ -1,9 +1,10 @@
 import type { IProfile, SteelGradeId } from '../catalog/types';
 import type { Pt2 } from './section';
+import { gorgeUsuelle } from './weld';
 
 /**
- * RAIDISSEUR D'ÂME D'UN POTEAU EN I : une tôle de chaque côté de l'âme, entre
- * les deux semelles.
+ * CE QUI RAIDIT L'ÂME D'UN POTEAU EN I à un niveau : une tôle de chaque côté de l'âme,
+ * entre les deux semelles, ou le plat qui ferme le poteau en tête.
  *
  * ⚠ La SEULE écriture de ses dimensions. La tôle découpée en atelier et celle que
  * compte la vérification du genou sortent d'ici : une largeur recalculée à part
@@ -11,11 +12,15 @@ import type { Pt2 } from './section';
  */
 export interface RaidisseurDeNiveau {
   readonly epaisseur: number;
-  /** Largeur d'UNE tôle, de l'âme à son bord libre (mm). */
+  /** Largeur d'UN côté, de l'âme au bord libre (mm). */
   readonly largeur: number;
-  /** Coin abattu au droit du congé âme-semelle (mm). */
+  /** Ce qui, au droit du congé âme-semelle, ne touche pas la semelle (mm). */
   readonly coin: number;
   readonly nuance: SteelGradeId;
+  /** Cordons sur chaque semelle, d'un côté de l'âme : un par face de la tôle, ou un seul, par-dessous. */
+  readonly cordons: 1 | 2;
+  /** Leur gorge (mm). */
+  readonly gorge: number;
 }
 
 /** Arrondi au plat commercial inférieur : une largeur au millimètre ne se débite pas en plat. */
@@ -26,8 +31,25 @@ export function raidisseurDuPoteau(po: IProfile, epaisseur: number, nuance: Stee
   const largeur = Math.floor(((po.b - po.tw) / 2 - 2) / PAS_LARGEUR) * PAS_LARGEUR;
   // Le coin dégage le congé du profil, plus le cordon qui passe devant.
   const coin = Math.ceil((po.r + 3) / PAS_LARGEUR) * PAS_LARGEUR;
-  return { epaisseur, largeur, coin, nuance };
+  return { epaisseur, largeur, coin, nuance, cordons: 2, gorge: gorgeUsuelle(epaisseur, po.tf) };
 }
+
+/**
+ * PLAT DE FERMETURE : il couvre toute la section du poteau, coupé en tête dans le plan du
+ * toit. Soudé par-dessous seulement : il affleure la traverse et la panne s'y pose.
+ */
+export function platDeFermeture(po: IProfile, epaisseur: number, nuance: SteelGradeId): RaidisseurDeNiveau {
+  return { epaisseur, largeur: (po.b - po.tw) / 2, coin: po.r, nuance, cordons: 1, gorge: gorgeUsuelle(epaisseur, po.tf) };
+}
+
+/** Longueur de ses cordons, d'UN côté de l'âme : sous les deux semelles, et le long de l'âme, congés compris (mm). */
+export const cordonsDeFermeture = (po: IProfile): { readonly semelles: number; readonly ame: number } => ({
+  semelles: po.b - po.tw - 2 * po.r,
+  ame: Math.PI * po.r + hauteurDroite(po),
+});
+
+/** Hauteur droite de l'âme, entre congés (mm). */
+export const hauteurDroite = (po: IProfile): number => po.h - 2 * (po.tf + po.r);
 
 /** Hauteur à garnir entre les semelles du poteau (mm). */
 export const profondeurDeRaidissage = (po: IProfile): number => po.h - 2 * po.tf;

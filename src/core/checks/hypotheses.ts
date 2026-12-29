@@ -4,6 +4,7 @@ import { hypothesesClimat } from '../climat/index';
 import { compareReperes } from '../build/marks';
 import type { StructuralModel } from '../build/types';
 import type { ProjectParams } from '../model/project';
+import { teteFermee } from '../model/teteDePoteau';
 import type { ActionIntensities } from '../analysis/loadCases';
 import type { PoidsMort } from '../analysis/poidsMort';
 import type { SensibiliteSecondOrdre } from '../analysis/secondOrdre';
@@ -119,13 +120,16 @@ export function hypotheses(
       `déplacement en tête de poteau H/${p.loads.deflection.columnDrift}.`,
   );
   if (p.frame.enabled) {
-    const { haut, bas, epaisseur } = p.connections.raidisseurs;
-    const ou = haut && bas ? 'en tête et au pied du jarret' : haut ? 'en tête' : 'au pied du jarret';
+    const { bas, epaisseur } = p.connections.raidisseurs;
+    const raidi = [
+      ...(teteFermee(p) ? ['fermé en tête par un plat soudé'] : []),
+      ...(bas ? [`raidi ${p.frame.haunch.enabled ? 'au pied du jarret' : 'face à la semelle basse de la traverse'}`] : []),
+    ];
     h.push(
       'Genou et faîtage : méthode des composants (EN 1993-1-8 § 6.2), dans les deux sens de ' +
         'flexion. Platine et semelle du poteau fléchies, rangée par rangée et par groupes ; âmes ' +
         'tendues ; âme du poteau écrasée et cisaillée ; semelle comprimée, boulons et cordons. ' +
-        (haut || bas ? `Poteau raidi ${ou}, plats de ${epaisseur} mm. ` : 'Poteau sans raidisseur. ') +
+        (raidi.length > 0 ? `Poteau ${raidi.join(' et ')}, en ${epaisseur} mm. ` : 'Poteau sans raidisseur. ') +
         'La rigidité des nœuds (§ 5.2) et la pointe du jarret ne sont pas vérifiées.',
     );
   }

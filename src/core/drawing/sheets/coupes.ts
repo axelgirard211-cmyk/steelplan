@@ -13,7 +13,7 @@ import { largeurTexte } from '../metriques';
 import { ECHELLES } from '../scale';
 import { bboxDe, pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import { annoterPiece } from './annotationsDeCoupe';
-import type { ElementFabrication } from './element';
+import { piecesSur, type ElementFabrication } from './element';
 import { annoterPlatine, cordonsDeLaPlatine, jarretsDerriere } from './platineAbout';
 
 /**
@@ -50,6 +50,8 @@ export interface Coupe {
    * montrait qu'une, et la nomenclature en annonçait deux.
    */
   readonly jumelles: readonly Coupe['objet'][];
+  /** Pièces soudées sur la platine d'about que montre cette vue : elles se voient devant elle. */
+  readonly posees: readonly Member[];
 }
 
 /** Lettres de coupe, sans I ni O : on les confondrait avec 1 et 0. */
@@ -100,7 +102,13 @@ export function coupesDe(e: ElementFabrication): Coupe[] {
     g.objets.push({ kind: 'tole', pl });
     groupes.set(pl.mark, g);
   }
-  for (const x of e.pieces) {
+  /*
+   * ⚠ Ce qui est posé sur une platine d'about est AU-DELÀ de la barre : sa coupe montrait,
+   * tranché et hachuré, un profil qui n'y est plus. La vue de bout le montre.
+   */
+  const surPlatine = new Map(e.toles.filter((pl) => surUnAbout(m, pl)).map((pl) => [pl.id, piecesSur(e, pl)]));
+  const posees = new Set([...surPlatine.values()].flat());
+  for (const x of e.pieces.filter((x) => !posees.has(x))) {
     const g = groupes.get(x.mark) ?? { objets: [] };
     g.objets.push({ kind: 'piece', m: x });
     groupes.set(x.mark, g);
@@ -116,6 +124,7 @@ export function coupesDe(e: ElementFabrication): Coupe[] {
       idem: [] as string[],
       objet: premier,
       jumelles: g.objets.slice(1).filter((o) => Math.abs(abscisse(e, o) - ici) < 1),
+      posees: premier.kind === 'tole' ? (surPlatine.get(premier.pl.id) ?? []) : [],
       abscisses,
       mode: perpendiculaire ? ('vue' as const) : ('coupe' as const),
       // Une platine se regarde depuis l'extérieur de son about.
@@ -207,6 +216,13 @@ export function titreDeCoupe(c: Coupe): string {
   return c.mode === 'vue' ? `VUE ${c.lettre}` : `COUPE ${c.lettre}-${c.lettre}`;
 }
 
+/** La vue de la planche où se cote un repère soudé : « vue de bout », « coupe B-B », « vue de dessus ». */
+export function vueDuRepere(plan: PlanDeVues, repere: string): string {
+  if ([plan.gauche, plan.droite].some((v) => v?.repere === repere || v?.posees.some((x) => x.mark === repere))) return 'vue de bout';
+  const c = plan.coupes.find((x) => x.repere === repere || x.idem.includes(repere));
+  return c ? titreDeCoupe(c).replace(/^\p{Lu}+/u, (mot) => mot.toLowerCase()) : 'vue de dessus';
+}
+
 /* ------------------------------------------------------------------ */
 
 const MARGE_G = 14;
@@ -230,20 +246,21 @@ export interface OptionsCoupe {
 }
 
 /** Le profil et les pièces d'une coupe, vus dans le sens de sa flèche, et ce qu'ils occupent (mm). */
-function silhouettes(e: ElementFabrication, c: Coupe): { profilPts: Pt[]; paire: { o: Coupe['objet']; pts: Pt[] }[] } & Bbox {
+function silhouettes(e: ElementFabrication, c: Coupe): { profilPts: Pt[]; paire: { o: Coupe['objet']; pts: Pt[] }[]; posees: { m: Member; pts: Pt[] }[] } & Bbox {
   const vu = (y: number, z: number): Pt => pt(-c.sens * y, z);
   const profilPts = sectionOutline(getProfile(e.membre.profileId), 8).outer.map((q) => vu(q.y, q.z));
   // La pièce désignée est celle de DROITE : la bulle et les soudures y sont.
   const paire = [c.objet, ...c.jumelles]
     .map((o) => ({ o, pts: enveloppe(coins(e, o).map((q) => vu(q.y, q.z))) }))
     .sort((a, b) => milieuX(b.pts) - milieuX(a.pts));
-  return { profilPts, paire, ...bboxDe([profilPts, ...paire.map((x) => x.pts)].flat()) };
+  const posees = c.posees.map((x) => ({ m: x, pts: enveloppe(coins(e, { kind: 'piece', m: x }).map((q) => vu(q.y, q.z))) }));
+  return { profilPts, paire, posees, ...bboxDe([profilPts, ...paire.map((x) => x.pts), ...posees.map((x) => x.pts)].flat()) };
 }
 
 /** Ce qui s'écrit au-dessus d'une coupe : son nom, les repères qu'elle montre, son échelle. */
 function titreDeCase(c: Coupe, echelle: number, titre = titreDeCoupe(c)): string {
   const autres = c.idem.length > 0 ? ` (idem ${c.idem.join(', ')})` : c.abscisses.length > 1 ? ` (×${c.abscisses.length})` : '';
-  return `${titre} — ${c.repere}${autres} — 1:${echelle}`;
+  return `${titre} — ${[...new Set([c.repere, ...c.posees.map((x) => x.mark)])].join(', ')}${autres} — 1:${echelle}`;
 }
 
 /** Case que demande une coupe à une échelle donnée, cotes, titre et symboles compris (mm papier). */
@@ -262,7 +279,7 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
   const section = sectionOutline(profil, 8);
   const X = (y: number): number => -c.sens * y;
   const pts2 = (l: readonly Pt2[]): Pt[] => l.map((q) => pt(X(q.y), q.z));
-  const { profilPts, paire, min: { x: xMin, y: yMin }, max: { x: xMax, y: yMax } } = silhouettes(e, c);
+  const { profilPts, paire, posees, min: { x: xMin, y: yMin }, max: { x: xMax, y: yMax } } = silhouettes(e, c);
   const { o: designe, pts: objetPts } = paire[0] as (typeof paire)[number];
   const autresPts = paire.slice(1).map((x) => x.pts);
 
@@ -307,10 +324,11 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
   // se montre par sa silhouette : la hachurer en bloc la ferait croire pleine.
   if (c.mode === 'coupe' && c.objet.kind === 'tole') s.hachure(contour, [], 0.9, 135);
   s.polyligne(contour, true, 'contour');
+  for (const { pts } of posees) s.polyligne(pts.map(P), true, 'contour');
 
   /* --- Perçages : en vraie forme s'ils sont vus de face, par leur axe sinon --- */
   const bornes = (v: (q: { x: number; y: number }) => number): number[] =>
-    [objetPts, ...autresPts].flatMap((pts) => [Math.min(...pts.map(v)), Math.max(...pts.map(v))]).map(aTracer);
+    [objetPts, ...autresPts, ...posees.map((x) => x.pts)].flatMap((pts) => [Math.min(...pts.map(v)), Math.max(...pts.map(v))]).map(aTracer);
   const cotesX = new Set<number>(bornes((q) => q.x - xTrace));
   const cotesY = new Set<number>(bornes((q) => q.y - yTrace));
   if (designe.kind === 'tole') {
@@ -351,6 +369,7 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
       papier: (x, y) => P({ x, y }),
       boite: { min: pt(Math.min(...xs), Math.min(...ys)), max: pt(Math.max(...xs), Math.max(...ys)) },
       zone: { min: zone.min, max: pt(zone.max.x, zone.max.y - MARGE_H - 1) },
+      posees: posees.map((x) => ({ id: x.m.id, repere: x.m.mark, contour: x.pts.map(P) })),
     });
     return d;
   }
@@ -385,10 +404,11 @@ export function dessinerCoupe(s: DrawScene, e: ElementFabrication, c: Coupe, zon
  * à plusieurs centimètres de l'about.
  */
 function aLAbout(e: ElementFabrication, c: Coupe): boolean {
-  if (c.objet.kind !== 'tole') return false;
-  const pl = c.objet.pl;
+  return c.objet.kind === 'tole' && surUnAbout(e.membre, c.objet.pl);
+}
+
+function surUnAbout(m: Member, pl: Plate): boolean {
   const n = plateFrame(pl).n;
-  const m = e.membre;
   return [m.cutStart, m.cutEnd].some(
     (plan) =>
       Math.abs(dot(n, plan.normal)) > 0.99 &&

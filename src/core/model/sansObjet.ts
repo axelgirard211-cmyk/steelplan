@@ -1,5 +1,6 @@
 import { findProfile } from '../catalog/index';
 import type { ProjectParams } from './project';
+import { panneEnTete, teteFermee } from './teteDePoteau';
 
 /** Le début d'un chemin de réglage, et ce qu'il faut au bâtiment pour que ce réglage y change quelque chose. */
 type Regle = readonly [debut: string, objet: boolean];
@@ -49,7 +50,9 @@ export function sansObjet(chemin: string, p: ProjectParams): boolean {
     ['bracing.gable.bays', false],
     ['connections.rafterToColumn.', f.enabled],
     ['connections.raidisseurs.', f.enabled],
-    ['connections.raidisseurs.epaisseur', c.raidisseurs.haut || c.raidisseurs.bas],
+    // La première panne s'y pose : la tête du poteau est fermée de toute façon.
+    ['connections.raidisseurs.haut', !panneEnTete(p)],
+    ['connections.raidisseurs.epaisseur', c.raidisseurs.bas || teteFermee(p)],
     ['connections.ridge.', f.enabled && deuxVersants],
     ['connections.splice.', f.enabled],
     ['connections.gusset.edgeMargin', t.enabled],

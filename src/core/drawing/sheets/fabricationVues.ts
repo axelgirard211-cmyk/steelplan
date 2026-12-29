@@ -23,7 +23,7 @@ import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import { etendue, interetsDeLaBarre } from './debit';
 import { ordonnees, type Coupe, type PlanDeVues } from './coupes';
 import { bulleRepere, rayonDeBulle } from '../dimension';
-import { contourDansBarre, implantations, type ElementFabrication } from './element';
+import { contourDansBarre, implantations, piecesSur, type ElementFabrication } from './element';
 import { fenteDuPlat } from '../../build/connections/contreventement';
 
 /**
@@ -374,7 +374,9 @@ function accessoiresDe(e: ElementFabrication): AccessoireRepere[] {
     out.push({ id: j.id, repere: j.mark, points, sCote: dansLaBarre(f, m.start, c.pointe).s });
   }
 
-  for (const x of e.pieces) out.push(pieceSoudee(m, x));
+  // Ce qui est posé sur une tôle se cote sur elle, depuis l'axe : sa vue de bout le fait.
+  const surTole = new Set(e.toles.flatMap((pl) => piecesSur(e, pl)));
+  for (const x of e.pieces) out.push({ ...pieceSoudee(m, x), ...(surTole.has(x) ? { sCote: null } : {}) });
   return out;
 }
 

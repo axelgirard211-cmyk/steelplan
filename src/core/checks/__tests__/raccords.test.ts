@@ -60,11 +60,11 @@ describe('joint de continuité — au rapport', () => {
   });
 
   it('laisse le genou et le faîtage comme ils étaient', () => {
-    // Aux platines du joint près, que le bâtiment porte en plus.
+    // Aux platines du joint près, que le bâtiment porte en plus : elles pèsent sur l'un, et retiennent l'autre quand le vent le soulève.
     const avant = new Map(rapport(D).assemblages.map((a) => [a.id, a.ratio]));
     for (const id of ['genou', 'faitage']) {
       const apres = R.assemblages.find((a) => a.id === id)!.ratio;
-      expect(apres / avant.get(id)!, id).toBeGreaterThan(0.999);
+      expect(apres / avant.get(id)!, id).toBeGreaterThan(0.99);
       expect(apres / avant.get(id)!, id).toBeLessThan(1.01);
     }
   });

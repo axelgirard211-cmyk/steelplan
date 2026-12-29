@@ -91,7 +91,7 @@ export function buildConnections(
   const welds = [
     ...souduresDesToles(p, plates, haunches, parId),
     ...souduresDesJarrets(p, haunches, porteursJarrets, parId, plates),
-    ...souduresDesAttaches(members, porteurs, parId),
+    ...souduresDesAttaches(members, porteurs, parId, plates),
   ];
 
   return { plates, holes, welds, porteurs, porteursJarrets };

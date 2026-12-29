@@ -62,7 +62,8 @@ const autrement: ProjectParams = {
     rails: { ...courant.secondary.rails, profile: 'C 200x2.0', mode: 'nombre' },
     gablePosts: { ...courant.secondary.gablePosts, mode: 'entraxe' },
   },
-  connections: { ...D.connections, splice: { ...D.connections.splice, enabled: true } },
+  // Cinq rangées au genou : sans son jarret, un IPE 330 n'en loge pas six sous le plat qui ferme le poteau.
+  connections: { ...D.connections, rafterToColumn: { ...D.connections.rafterToColumn, rows: 5 }, splice: { ...D.connections.splice, enabled: true } },
 };
 
 const auvent = getTemplate('auvent-monopente')!.build();

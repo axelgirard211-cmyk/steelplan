@@ -2,7 +2,7 @@ import { decimal } from '../../math/nombre';
 import { getGrade, getProfile } from '../../catalog/index';
 import type { IProfile, SteelGradeId } from '../../catalog/types';
 import { grilleDePlatine } from '../../geometry/holes';
-import type { RaidisseurDeNiveau } from '../../geometry/raidisseur';
+import { hauteurDroite, type RaidisseurDeNiveau } from '../../geometry/raidisseur';
 import { cordonsDePlatine, gorgeUsuelle } from '../../geometry/weld';
 import { minEdgeDistance, type EndPlateParams } from '../../model/connections';
 import { designationBoulon, fbRd, fvRd } from '../boulons';
@@ -11,8 +11,9 @@ import { tauxCordon } from '../soudures';
 import {
   ameComprimee,
   ameTendue,
+  apportDuRaidisseur,
+  contactDuRaidisseur,
   elancementDuRaidisseur,
-  hauteurDroite,
   panneauCisaille,
   semelleComprimee,
   type AppuiComprime,
@@ -34,7 +35,8 @@ import { assembler, verif, type AssemblageCheck, type VerifAssemblage } from './
  * PLATINE D'ABOUT BOULONNÉE — genou traverse-poteau, faîtage.
  *
  * ⚠ La géométrie n'est pas redécrite ici : elle est RELUE du même générateur qui
- * dessine la platine et perce le poteau (`grilleDePlatine`, `raidisseurDuPoteau`).
+ * dessine la platine et perce le poteau (`grilleDePlatine`, `raidisseurDuPoteau`,
+ * `platDeFermeture`).
  * Recalculer les positions de boulons à côté aurait laissé le calcul et le plan
  * diverger au premier changement de pince — et c'est le plan qui part en atelier.
  *
@@ -52,7 +54,9 @@ import { assembler, verif, type AssemblageCheck, type VerifAssemblage } from './
 export interface PoteauDuGenou {
   readonly profil: IProfile;
   readonly nuance: SteelGradeId;
+  /** Le plat qui le ferme en tête. */
   readonly haut?: RaidisseurDeNiveau;
+  /** Ses raidisseurs en pied de genou. */
   readonly bas?: RaidisseurDeNiveau;
 }
 
@@ -69,6 +73,8 @@ export interface ContextePlatine {
   readonly nuance: SteelGradeId;
   /** Semelles derrière la platine, depuis le haut (voir `semellesDerrierePlatine`). */
   readonly semelles: readonly (readonly [number, number])[];
+  /** Profondeur mini de la première rangée, sous le plat qui ferme le poteau (mm). */
+  readonly premiereRangee?: number;
   /** Profondeur de l'axe de la barre sous le haut de l'assemblage (mm). */
   readonly axe: number;
   /** Cosinus de l'inclinaison des semelles extrêmes : la traverse en haut, son jarret en bas. */
@@ -112,7 +118,8 @@ export function platineAbout(c: ContextePlatine): VerificateurDePlatine {
   const tw = enI ? barre.tw : barre.h / 10;
   const tf = enI ? barre.tf : barre.h / 10;
   const cordons = cordonsDePlatine(c.ep.thickness, tf, tw, c.ep.soudureSemelles);
-  const profondeurs = [...new Set(grilleDePlatine({ ...c.ep, hauteurUtile: c.hauteurAssemblage, semelles: c.semelles }).map((g) => c.hauteurAssemblage / 2 - g.z))].sort((a, b) => a - b);
+  const grille = grilleDePlatine({ ...c.ep, hauteurUtile: c.hauteurAssemblage, semelles: c.semelles, premiere: c.premiereRangee ?? 0 });
+  const profondeurs = [...new Set(grille.map((g) => c.hauteurAssemblage / 2 - g.z))].sort((a, b) => a - b);
   const haut = resistances(c, 'haut', profondeurs, tw, tf, cordons.semelle);
   const bas = resistances(c, 'bas', profondeurs, tw, tf, cordons.semelle);
   return {
@@ -177,7 +184,7 @@ function resistances(
     const po = poteau.profil;
     const mp = ep.gauge / 2 - po.tw / 2 - 0.8 * po.r;
     const dernier = d.length - 1;
-    // Sans raidisseur en tête, la semelle du poteau s'arrête au ras de la platine.
+    // Tête ouverte, la semelle du poteau s'arrête au ras de la platine : un bord libre.
     const about = (a: number, b: number): number[] => {
       if (raidiHaut) return [];
       const libre = profondeurs[0] as number;
@@ -329,7 +336,7 @@ const dixieme = (v: number): string => decimal(v, 1);
 const auLieuDe = (calcule: number | undefined, unite: number): string =>
   calcule === undefined ? '' : `, minimum de la norme (calculé : ${dixieme(Math.abs(calcule) / unite)})`;
 
-/** Panneau d'âme, écrasement de l'âme et raidisseur du poteau. */
+/** Panneau d'âme, écrasement de l'âme, raidisseur ou plat de tête du poteau. */
 function duPoteau(
   poteau: PoteauDuGenou,
   s: Sens,
@@ -359,14 +366,13 @@ function duPoteau(
 
   const r = s.raidisseur;
   if (r) {
+    const nom = r.cordons < 2 ? 'du plat de fermeture' : 'du raidisseur';
     const el = elancementDuRaidisseur(r);
-    out.push(verif('élancement du raidisseur', el.ed, el.rd, '—'));
-    // Part de l'effort que prend le raidisseur, au prorata de sa résistance au contact.
-    const contact = 2 * (r.largeur - r.coin);
-    const nr = contact * r.epaisseur * getGrade(r.nuance).fy;
+    out.push(verif(`élancement ${nom}`, el.ed, el.rd, '—'));
+    // Part de l'effort que prend la tôle, au prorata de ce qu'elle peut recevoir au contact.
+    const nr = apportDuRaidisseur(r);
     const part = compression * (nr / (nr + ame.ameSeule));
-    const gorge = gorgeUsuelle(r.epaisseur, po.tf);
-    out.push(verif(`cordons du raidisseur a${gorge}`, tauxCordon(part, 2 * contact, gorge, r.nuance), 1, '—'));
+    out.push(verif(`cordons ${nom} a${r.gorge}`, tauxCordon(part, r.cordons * contactDuRaidisseur(r), r.gorge, r.nuance), 1, '—'));
   }
   return out;
 }

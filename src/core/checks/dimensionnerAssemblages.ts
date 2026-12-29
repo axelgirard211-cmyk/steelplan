@@ -4,6 +4,7 @@ import { findProfile, getProfile } from '../catalog/index';
 import { BOLT_DIAMETERS, CLASSES_TIGE, entraxeSurSemelle, type BoltSpec, type EndPlateParams } from '../model/connections';
 import { profilsEmployes } from '../model/frame';
 import type { ProjectParams } from '../model/project';
+import { teteFermee } from '../model/teteDePoteau';
 import { isValid, validateProject } from '../model/validate';
 import type { AssemblageCheck } from './assemblages/types';
 import { runChecks } from './index';
@@ -129,31 +130,30 @@ function leviersPlatine(cle: 'rafterToColumn' | 'ridge' | 'splice', ou: string):
   };
 }
 
-/** Raidisseurs du poteau : les poser à un niveau, puis les épaissir. */
+/** Raidisseurs du poteau et plat qui le ferme en tête : les poser, puis les épaissir ensemble. */
 const RAIDISSEUR = {
-  bas: poserRaidisseur('bas', 'raidisseurs du poteau au droit du jarret'),
-  haut: poserRaidisseur('haut', 'raidisseurs du poteau en tête'),
+  bas: poserRaidisseur('bas', 'raidisseurs du poteau au droit du jarret', (p) => p.connections.raidisseurs.bas, ['aucun', 'soudés']),
+  // Une panne qui se pose sur le poteau l'a déjà fermé.
+  haut: poserRaidisseur('haut', 'plat de fermeture en tête du poteau', teteFermee, ['aucun', 'soudé']),
   epaisseur: {
-    nom: 'épaisseur des raidisseurs du poteau',
+    nom: 'épaisseur des raidisseurs et du plat de fermeture du poteau',
     valeur: (p: ProjectParams) => `${p.connections.raidisseurs.epaisseur} mm`,
     suivant: (p: ProjectParams) => {
       const { raidisseurs } = p.connections;
       const epaisseur = audessus(EP_RAIDISSEUR, raidisseurs.epaisseur);
-      return (raidisseurs.bas || raidisseurs.haut) && epaisseur
+      return (raidisseurs.bas || teteFermee(p)) && epaisseur
         ? { ...p, connections: { ...p.connections, raidisseurs: { ...raidisseurs, epaisseur } } }
         : null;
     },
   },
 } satisfies Record<string, Levier>;
 
-function poserRaidisseur(niveau: 'bas' | 'haut', nom: string): Levier {
+function poserRaidisseur(niveau: 'bas' | 'haut', nom: string, pose: (p: ProjectParams) => boolean, [sans, avec]: readonly [string, string]): Levier {
   return {
     nom,
-    valeur: (p) => (p.connections.raidisseurs[niveau] ? 'soudés' : 'aucun'),
+    valeur: (p) => (pose(p) ? avec : sans),
     suivant: (p) =>
-      p.connections.raidisseurs[niveau]
-        ? null
-        : { ...p, connections: { ...p.connections, raidisseurs: { ...p.connections.raidisseurs, [niveau]: true } } },
+      pose(p) ? null : { ...p, connections: { ...p.connections, raidisseurs: { ...p.connections.raidisseurs, [niveau]: true } } },
   };
 }
 
@@ -260,7 +260,8 @@ function leviersPour(a: AssemblageCheck, p: ProjectParams, model: StructuralMode
   const platine = PLATINES[a.id];
   if (platine) {
     const l = leviersPlatine(...platine);
-    if (g.includes('raidisseur')) return [RAIDISSEUR.epaisseur];
+    // Le cordon du plat de fermeture, lui, ne suit pas son épaisseur : une seule passe, par-dessous.
+    if (g.includes('raidisseur') || g.startsWith('élancement')) return [RAIDISSEUR.epaisseur];
     // Ce que le poteau ne reprend pas : ses raidisseurs, au niveau qui en manque.
     // Celui des deux qui n'y peut rien ne fait pas baisser le taux, et n'est pas gardé.
     if (g.includes('l’âme du poteau')) return [RAIDISSEUR.bas, RAIDISSEUR.haut, RAIDISSEUR.epaisseur];

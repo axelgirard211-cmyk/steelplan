@@ -79,6 +79,7 @@ export function assignPlateMarks(plates: readonly Plate[]): Plate[] {
     'gousset-tete': 'GT',
     'attache-lisse': 'AL',
     raidisseur: 'RD',
+    'plat-tete': 'PF',
   };
   const parSignature = new Map<string, string>();
   const compteurs = new Map<string, number>();

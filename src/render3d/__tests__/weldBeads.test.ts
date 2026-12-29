@@ -4,7 +4,10 @@ import { DEFAULT_PROJECT } from '../../core/model/defaults';
 import { TEMPLATES } from '../../core/model/templates';
 import { weldBeadGeometry } from '../weldBeads';
 import { contourJarret } from '../../core/build/jarret';
-import type { Vec3 } from '../../core/math/vec3';
+import { getProfile } from '../../core/catalog/index';
+import type { IProfile } from '../../core/catalog/types';
+import { fibreAbscissa, memberFrame } from '../../core/geometry/member';
+import { dot, sub, type Vec3 } from '../../core/math/vec3';
 
 /**
  * CORDONS DE SOUDURE EN 3D.
@@ -106,6 +109,40 @@ describe('maillage des cordons', () => {
       verifies += 1;
     }
     expect(verifies).toBeGreaterThan(10);
+  });
+
+  it('se dépose dans le poteau sous le plat qui le ferme, et au bord de ses raidisseurs', () => {
+    /*
+     * ⚠ Un tour de profil à l'about le plus proche : la soudure des raidisseurs du jarret se
+     * voyait tout en haut du poteau, et celle du plat à l'extérieur, où il ne déborde pas.
+     */
+    const poteau = model.members.find((m) => m.id === '1-PG')!;
+    const profil = getProfile(poteau.profileId) as IProfile;
+    const f = memberFrame(poteau);
+    const sommetsDe = (id: string): { s: number; y: number; z: number }[] => {
+      const c = coordonnees(weldBeadGeometry({ ...model, welds: model.welds.filter((w) => w.between[1] === id) }));
+      return Array.from({ length: c.length / 3 }, (_, i) => {
+        const d = sub({ x: c[3 * i] as number, y: c[3 * i + 1] as number, z: c[3 * i + 2] as number }, poteau.start);
+        return { s: dot(d, f.ax), y: dot(d, f.ay), z: dot(d, f.az) };
+      });
+    };
+    const sousLePlat = sommetsDe('1-PG-PF');
+    const jambe = 9 * Math.SQRT2;
+    expect(sousLePlat.length).toBeGreaterThan(50);
+    for (const q of sousLePlat) {
+      const coupe = fibreAbscissa(f, poteau.start, poteau.cutEnd, q);
+      expect([q.s <= coupe + 0.01, q.s >= coupe - 2 * jambe], `s = ${q.s}, coupe à ${coupe}`).toEqual([true, true]);
+      // Au biais de la coupe près : le cordon descend d'équerre au plat, pas le long de la semelle.
+      expect(Math.abs(q.z)).toBeLessThanOrEqual(profil.h / 2 - profil.tf + 0.11 * jambe);
+      expect(Math.abs(q.y)).toBeLessThanOrEqual(profil.b / 2 + 0.01);
+    }
+    for (const id of ['1-PG-RDBa', '1-PG-RDBb']) {
+      const pl = model.plates.find((x) => x.id === id)!;
+      const s = dot(sub(pl.origin, poteau.start), f.ax);
+      const cordons = sommetsDe(id);
+      expect(cordons.length, id).toBeGreaterThan(50);
+      for (const q of cordons) expect(Math.abs(q.s - s), id).toBeLessThanOrEqual(pl.thickness / 2 + jambe + 0.01);
+    }
   });
 
   it('a une section à l’échelle de la gorge, non du profil', () => {

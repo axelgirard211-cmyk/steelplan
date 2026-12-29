@@ -2,9 +2,10 @@ import { getProfile } from '../../catalog/index';
 import { grilleDePlatine, hole, semellesDerrierePlatine, type Hole } from '../../geometry/holes';
 import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
-import { add, cross, dot, normalize, scale, sub, v3 } from '../../math/vec3';
+import { add, cross, dot, normalize, scale, sub, v3, type Vec3 } from '../../math/vec3';
 import { holeDiameter, minEdgeDistance, positionsDesAncrages, tigeDAncrage } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
+import { premiereRangeeSousLePlat } from '../../model/teteDePoteau';
 import type { Plate, PlateHole } from '../types';
 import { consoleDeDebord, genou } from '../genou';
 import { releveDuPortique } from '../buildFrame';
@@ -251,6 +252,7 @@ export function genoux(
         tr.shape === 'I'
           ? semellesDerrierePlatine(tr.h, tr.tf, Math.max(0.2, Math.hypot(dir.x, dir.y)), g.platine.hauteurUtile)
           : [],
+      premiere: premiereRangeeSousLePlat(p, profilPoteau, pente(dir)),
     });
     const signe = g.platine.centre.y > po.end.y ? 1 : -1;
     const zSemelle = (signe * profilPoteau.h) / 2;
@@ -301,6 +303,9 @@ export function genoux(
   }
 }
 
+/** Pente d'une barre qui part du poteau (tangente) : positive quand elle monte. */
+const pente = (d: Vec3): number => d.z / Math.max(1e-9, Math.hypot(d.x, d.y));
+
 /**
  * Platine de CONSOLE DE DÉBORD, boulonnée sur la semelle EXTÉRIEURE du poteau :
  * deux rangées, aux fibres hautes et basses, suffisent à reprendre le moment
@@ -318,11 +323,13 @@ export function consoles(
       (m) => m.role === 'poteau' && Math.hypot(m.end.x - co.start.x, m.end.y - co.start.y, m.end.z - co.start.z) < 2,
     );
     if (!po || getProfile(po.profileId).shape !== 'I') continue;
-    const c = consoleDeDebord(p, po.end, normalize(sub(co.end, co.start)), po.profileId, co.profileId);
+    const dir = normalize(sub(co.end, co.start));
+    const c = consoleDeDebord(p, po.end, dir, po.profileId, co.profileId);
     const profilPoteau = getProfile(po.profileId);
     const f = memberFrame(po);
     const decalage = c.platine.zGrille - c.platine.centre.z;
-    const grille = grilleDePlatine({ ...ep, rows: 2, hauteurUtile: c.platine.hauteurUtile });
+    const premiere = profilPoteau.shape === 'I' ? premiereRangeeSousLePlat(p, profilPoteau, pente(dir)) : 0;
+    const grille = grilleDePlatine({ ...ep, rows: 2, hauteurUtile: c.platine.hauteurUtile, premiere });
     const signe = c.platine.centre.y > po.end.y ? 1 : -1;
     const id = `${co.id}-PLC`;
 

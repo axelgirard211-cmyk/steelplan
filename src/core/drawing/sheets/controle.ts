@@ -9,8 +9,9 @@ import { fenetreDe, type CartoucheData } from '../layout';
 import { pt } from '../scene';
 import type { Sheet } from '../sheet';
 import { cordonsDesPieces, phraseDesCordons } from './cordons';
+import { planDeVues, vueDuRepere } from './coupes';
 import { Curseur, planchesDe } from './curseur';
-import { elementsAFabriquer, implantations, type ElementFabrication } from './element';
+import { elementsAFabriquer, implantations, posesDesPieces, type ElementFabrication } from './element';
 import { dessinerTableau, HAUTEUR_LIGNE, HAUTEUR_TETE, type Colonne } from './nomenclature';
 
 /**
@@ -100,10 +101,10 @@ function pointsDeControle(e: ElementFabrication, f: FinitionParams): string[][] 
   for (const x of poses.values()) {
     out.push(['', `Implantation ${x.mark}${x.nombre > 1 ? ` × ${x.nombre}` : ''}`, x.ou, x.tolerance, ...vide]);
   }
-  const pieces = new Map<string, number>();
-  for (const x of e.pieces) pieces.set(x.mark, (pieces.get(x.mark) ?? 0) + 1);
-  for (const [mark, n] of pieces) {
-    out.push(['', `Implantation ${mark}${n > 1 ? ` × ${n}` : ''}`, 'cotes cumulées du plan', '± 2 mm', ...vide]);
+  const plan = planDeVues(e);
+  for (const { mark, ou, nombre } of posesDesPieces(e)) {
+    const cotes = vueDuRepere(plan, mark) === 'vue de bout' ? `${ou}, vue de bout du plan` : 'cotes cumulées du plan';
+    out.push(['', `Implantation ${mark}${nombre > 1 ? ` × ${nombre}` : ''}`, cotes, '± 2 mm', ...vide]);
   }
   for (const c of cordonsDesPieces(e)) out.push(['', `Soudures ${phraseDesCordons(c)}`, 'aspect visuel', 'gorge ≥ nominale', ...vide]);
   if (f.type !== 'brut') {

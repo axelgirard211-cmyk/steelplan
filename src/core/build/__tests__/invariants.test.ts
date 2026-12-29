@@ -241,9 +241,9 @@ describe('invariant — toute tôle boulonnée porte les trous de son assemblage
     const fautes: string[] = [];
     for (const [nom, m] of modeles) {
       for (const pl of m.plates) {
-        // Une seule nature de tôle n'est que soudée : le raidisseur de poteau.
+        // Deux natures de tôle ne sont que soudées : le raidisseur de poteau, et le plat qui le ferme.
         // Toutes les autres sont boulonnées ou reçoivent des barres boulonnées.
-        if (pl.kind === 'raidisseur') continue;
+        if (pl.kind === 'raidisseur' || pl.kind === 'plat-tete') continue;
         if (pl.holes.length === 0) fautes.push(`${nom} / ${pl.mark} (${pl.position})`);
       }
     }

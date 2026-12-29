@@ -34,7 +34,9 @@ export interface EffortsAssemblage {
 export interface EffortsDeGenou extends EffortsAssemblage {
   readonly profilPoteau: string;
   readonly profilTraverse: string;
-  /** Cosinus de la pente de la traverse au genou. */
+  /** Pente (tangente) de la traverse, du poteau vers la travée ; négative au poteau haut d'un toit à une pente. */
+  readonly montee: number;
+  /** Son cosinus. */
   readonly cosinus: number;
   /** Effort normal (positif en traction) et moment du poteau en tête (N, N·mm). */
   readonly poteau: { readonly n: number; readonly m: number };
@@ -95,6 +97,7 @@ export function effortsAuxNoeuds(
       combinaison,
       profilPoteau: poteau.seg.profileId,
       profilTraverse: traverse.seg.profileId,
+      montee: ((traverse.cote === 'a' ? 1 : -1) * traverse.seg.s) / Math.max(1e-9, Math.abs(traverse.seg.c)),
       cosinus: Math.abs(traverse.seg.c),
       poteau: { n: a * (poteau.cote === 'a' ? poteau.f.N1 : poteau.f.N2), m: a * Math.abs(poteau.m) },
       lieu: `${options.portique}, poteau ${(fm.nodes[noeud]?.y ?? 0) < milieu ? 'gauche' : 'droit'}`,

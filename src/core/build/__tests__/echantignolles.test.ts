@@ -8,7 +8,7 @@ import type { ProjectParams } from '../../model/project';
 import { getTemplate } from '../../model/templates';
 import { validateProject } from '../../model/validate';
 import { buildProject } from '../buildProject';
-import type { StructuralModel } from '../types';
+import type { Plate, StructuralModel } from '../types';
 
 /*
  * L'AILE DRESSÉE D'UNE ÉCHANTIGNOLLE POSE SUR DU MÉTAL.
@@ -17,7 +17,8 @@ import type { StructuralModel } from '../types';
  * cornière, cinq centimètres plus bas sur le versant que cette aile : en tête d'une ferme à
  * une pente, l'arbalétrier s'arrêtait avant elle, et toute la file partait en pièces volantes,
  * sans un cordon. Au faîtage, l'aile tombe déjà sur l'autre versant, qui redescend : cinq
- * millimètres de jour à 10 %, et plus aucun porteur à partir de 20 %.
+ * millimètres de jour à 10 %, et plus aucun porteur à partir de 20 %. Et sur un poteau, coupé en
+ * tête, il n'y avait que la tranche de l'âme : un plat le ferme (voir `teteDePoteau.test.ts`).
  */
 
 const FERME = getTemplate('ferme-treillis')!.build();
@@ -58,13 +59,19 @@ function piedDeLAile(at: Member): readonly [Vec3, Vec3] {
   return [coin(Math.min(...ys)), coin(Math.max(...ys))];
 }
 
+/** Le plat qui ferme un poteau en tête. */
+const platDe = (m: StructuralModel, poteau: string): Plate | undefined => m.plates.find((pl) => pl.kind === 'plat-tete' && pl.porteur === poteau);
+
 /** Jour entre un point et la face haute de ce qui porte (mm) ; `null` au-delà de son métal. */
-function jour(q: Vec3, porteur: Member, platines: number): number | null {
-  const profil = getProfile(porteur.profileId);
+function jour(q: Vec3, porteur: Member, platines: number, m: StructuralModel): number | null {
   if (porteur.role === 'poteau') {
-    const surLaTete = Math.abs(q.y - porteur.end.y) <= profil.h / 2 + 0.5;
-    return surLaTete ? dot(sub(q, porteur.cutEnd.point), porteur.cutEnd.normal) : null;
+    const pl = platDe(m, porteur.id);
+    if (!pl) return null;
+    const dq = sub(q, pl.origin);
+    const surLePlat = Math.abs(dot(dq, pl.v)) <= Math.max(...pl.outline.map((x) => x.z));
+    return surLePlat ? dot(dq, porteur.cutEnd.normal) - pl.thickness / 2 : null;
   }
+  const profil = getProfile(porteur.profileId);
   const f = memberFrame(porteur);
   const d = sub(q, porteur.start);
   const haut = Math.max(...sectionOutline(profil, 1).outer.map((x) => x.z));
@@ -94,11 +101,12 @@ describe('échantignolles', () => {
         fautes.push(`${at.id} : sans porteur`);
         continue;
       }
-      const jours = piedDeLAile(at).map((q) => jour(q, porteur, platines));
+      const jours = piedDeLAile(at).map((q) => jour(q, porteur, platines, m));
       if (jours.some((j) => j === null)) fautes.push(`${at.id} : hors du métal de ${porteur.id}`);
       // L'arête la plus proche touche ; l'autre suit la pente qui redescend, sur l'épaisseur de l'aile.
       else if (Math.abs(Math.min(...(jours as number[]))) > 0.5) fautes.push(`${at.id} : ${Math.min(...(jours as number[])).toFixed(1)} mm de jour sur ${porteur.id}`);
-      if (!m.welds.some((w) => w.between[0] === at.porteur && w.between[1] === at.id)) fautes.push(`${at.id} : sans cordon`);
+      const soudee = platDe(m, porteur.id)?.id ?? porteur.id;
+      if (!m.welds.some((w) => w.between[0] === soudee && w.between[1] === at.id)) fautes.push(`${at.id} : sans cordon`);
     }
     expect(fautes).toEqual([]);
   });

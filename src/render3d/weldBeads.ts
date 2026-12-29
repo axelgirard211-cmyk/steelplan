@@ -4,7 +4,9 @@ import { cordonsDAttache } from '../core/build/connections/chevetres';
 import { fenteDuPlat } from '../core/build/connections/contreventement';
 import type { Plate, StructuralModel } from '../core/build/types';
 import { fibreAbscissa, memberFrame, sectionPointAt, type Member } from '../core/geometry/member';
+import { bordsSoudes } from '../core/geometry/raidisseur';
 import { sectionOutline, type Pt2 } from '../core/geometry/section';
+import type { Weld } from '../core/geometry/weld';
 import type { Vec3 } from '../core/math/vec3';
 import { contourJarret } from '../core/build/jarret';
 
@@ -97,6 +99,23 @@ export function weldBeadGeometry(model: StructuralModel, seg = 6): THREE.BufferG
       const levre = (w.id.endsWith('2') ? -1 : 1) * (getProfile(barre.profileId).h / 2);
       const le = (y: number): Vec3 => add3(add3(tole.origin, scale3(u, y)), scale3(v, levre));
       deuxCordons(positions, normals, le(fond - engage), le(fond), n, tole.thickness / 2, scale3(v, Math.sign(levre)), cote);
+      rendus.push(w.id);
+      continue;
+    }
+    // Raidisseur : au bord de chaque semelle, ou de l'âme, des deux côtés de la tôle.
+    if (barre && tole?.kind === 'raidisseur') {
+      const { u, w: v, n } = repereDeTole(tole);
+      const point = (q: Pt2): Vec3 => add3(tole.origin, add3(scale3(u, q.y), scale3(v, q.z)));
+      for (const x of bordsSoudes(tole.outline).filter((q) => (q.sur === 'ame') === (w.lieu === 'ame'))) {
+        const vers = x.sur === 'ame' ? u : scale3(v, -Math.sign(x.a.z));
+        deuxCordons(positions, normals, point(x.a), point(x.b), n, tole.thickness / 2, vers, cote);
+      }
+      rendus.push(w.id);
+      continue;
+    }
+    // Plat qui ferme un poteau : par-dessous, là où il ne déborde pas, chaque cordon à sa gorge.
+    if (barre && tole?.kind === 'plat-tete') {
+      poserCordon(positions, normals, barre, tole.origin, w.throat, seg, w.lieu);
       rendus.push(w.id);
       continue;
     }
@@ -198,6 +217,8 @@ function poserCordon(
   origineTole: Vec3,
   gorge: number,
   seg: number,
+  /** Dans un I seulement, sous ses semelles ou le long de son âme ; tout le tour, sinon. */
+  dedans?: Weld['lieu'],
 ): void {
   const f = memberFrame(m);
   const profil = getProfile(m.profileId);
@@ -215,12 +236,21 @@ function poserCordon(
   const cote3 = gorge * COTE_SUR_GORGE;
 
   const n2 = normalesSortantes(contour);
+  const sousSemelle = profil.shape === 'I' ? profil.h / 2 - profil.tf : Infinity;
+  const retenu = (p0: Pt2, p1: Pt2): boolean => {
+    if (!dedans) return true;
+    const [bas, haut] = [Math.min(Math.abs(p0.z), Math.abs(p1.z)), Math.max(Math.abs(p0.z), Math.abs(p1.z))];
+    return haut < sousSemelle + 0.5 && (dedans === 'ame') === bas < sousSemelle - 0.5;
+  };
 
   for (let k = 0; k < contour.length; k++) {
     const p0 = contour[k] as Pt2;
     const p1 = contour[(k + 1) % contour.length] as Pt2;
-    const t0 = triangle(f, m, plan, p0, n2[k] as Pt2, sortie, cote3);
-    const t1 = triangle(f, m, plan, p1, n2[k] as Pt2, sortie, cote3);
+    if (!retenu(p0, p1)) continue;
+    // En bout de semelle, la normale moyenne sort du profil : le cordon du plat, lui, s'y arrête.
+    const n = dedans ? { y: p1.z - p0.z, z: p0.y - p1.y } : (n2[k] as Pt2);
+    const t0 = triangle(f, m, plan, p0, n, sortie, cote3);
+    const t1 = triangle(f, m, plan, p1, n, sortie, cote3);
 
     // Trois bandeaux : le flanc contre le profil, la face contre la tôle,
     // l'hypoténuse visible. Seule cette dernière se voit vraiment, mais fermer
@@ -244,12 +274,14 @@ function triangle(
   // Point de la surface du profil, à l'aplomb de la face de la tôle.
   const s = fibreAbscissa(f, m.start, plan, p);
   const surface = sectionPointAt(f, m.start, s, p);
+  const face = new THREE.Vector3(sortie.x, sortie.y, sortie.z).normalize();
+  // Couché sur la tôle, qui n'est pas toujours d'équerre à la barre.
   const dehors = new THREE.Vector3(
     f.ay.x * n.y + f.az.x * n.z,
     f.ay.y * n.y + f.az.y * n.z,
     f.ay.z * n.y + f.az.z * n.z,
-  ).normalize();
-  const recul = new THREE.Vector3(sortie.x, sortie.y, sortie.z).normalize().multiplyScalar(-cote);
+  ).projectOnPlane(face).normalize();
+  const recul = face.clone().multiplyScalar(-cote);
 
   const aTole = new THREE.Vector3(surface.x, surface.y, surface.z);
   const aPiece = aTole.clone().add(recul);

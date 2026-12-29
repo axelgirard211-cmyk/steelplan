@@ -1,6 +1,7 @@
 import { getProfile } from '../../catalog/index';
+import type { IProfile } from '../../catalog/types';
 import { fibreAbscissa, memberFrame, sectionPointAt, type Member } from '../../geometry/member';
-import { bordsSoudes } from '../../geometry/raidisseur';
+import { bordsSoudes, cordonsDeFermeture, platDeFermeture } from '../../geometry/raidisseur';
 import type { Pt2 } from '../../geometry/section';
 import { cordonsDePlatine, gorgeUsuelle, weld, type Weld } from '../../geometry/weld';
 import { add, cross, dot, length, scale, sub, type Vec3 } from '../../math/vec3';
@@ -76,6 +77,10 @@ export function souduresDesToles(p: ProjectParams, plates: readonly Plate[], hau
     }
     if (pl.kind === 'raidisseur') {
       out.push(...souduresDeRaidisseur(p, pl, piece));
+      continue;
+    }
+    if (pl.kind === 'plat-tete') {
+      if (profil.shape === 'I') out.push(...souduresDeFermeture(pl, piece, profil));
       continue;
     }
     // Platine d'about d'une traverse ou d'une console en I : semelles et âme,
@@ -161,6 +166,21 @@ function souduresDeRaidisseur(p: ProjectParams, pl: Plate, poteau: Member): Weld
   return [
     cordon('SS', 'semelle', profil.tf, `raidisseur soudé sur les deux semelles de ${profil.id}`),
     cordon('SA', 'ame', profil.tw, `raidisseur soudé sur l’âme de ${profil.id}`),
+  ];
+}
+
+/**
+ * Cordons du plat qui ferme un poteau : par-dessous seulement, de chaque côté de l'âme. Dessus,
+ * rien : il affleure la traverse et la panne s'y pose.
+ */
+function souduresDeFermeture(pl: Plate, poteau: Member, profil: IProfile): Weld[] {
+  const l = cordonsDeFermeture(profil);
+  const pieces = [poteau.id, pl.id] as const;
+  const dessous = (cle: string, lieu: 'semelles' | 'ame', gorge: number, longueur: number, z: number, quoi: string): Weld =>
+    weld(`${pl.id}-${cle}`, 'angle-double', gorge, longueur, pieces, surLAbout(poteau, pl, z), `plat de fermeture soudé par-dessous ${quoi} de ${profil.id}`, { lieu });
+  return [
+    dessous('SS', 'semelles', platDeFermeture(profil, pl.thickness, pl.grade).gorge, l.semelles, profil.h / 2 - profil.tf, 'aux deux semelles'),
+    dessous('SA', 'ame', gorgeUsuelle(pl.thickness, profil.tw), l.ame, profil.h / 4, 'à l’âme'),
   ];
 }
 
@@ -286,27 +306,39 @@ export function souduresDesJarrets(
   return out;
 }
 
-/** L'aile dressée de l'échantignolle est soudée sur la semelle haute du porteur. */
+/**
+ * L'aile dressée de l'échantignolle est soudée sur la semelle haute du porteur, ou sur le plat
+ * qui ferme la tête du poteau. ⚠ Pas plus longtemps que cette semelle n'est large : sur un
+ * IPE 200, le plan demandait 120 mm de cordon là où il n'y en a que 100.
+ */
 export function souduresDesAttaches(
   members: readonly Member[],
   porteurs: ReadonlyMap<string, string>,
   parId: ReadonlyMap<string, Member>,
+  plates: readonly Plate[],
 ): Weld[] {
+  const plats = new Map(plates.filter((pl) => pl.kind === 'plat-tete').map((pl) => [pl.porteur, pl.id]));
   const out: Weld[] = [];
   for (const at of members.filter((m) => m.role === 'attache' || m.role === 'equerre')) {
     const hote = parId.get(porteurs.get(at.id) ?? '');
     if (!hote) continue;
+    const profil = getProfile(hote.profileId);
+    const gorge = gorgeUsuelle(paroiMini(getProfile(at.profileId)), paroiMini(profil));
+    const l = length(sub(at.end, at.start));
+    if (at.role === 'equerre') {
+      out.push(weld(`${at.id}-SO`, 'angle-double', gorge, l, [hote.id, at.id], scale(add(at.start, at.end), 0.5), `équerre de lisse soudée dans ${profil.id}`));
+      continue;
+    }
+    const plat = plats.get(hote.id);
     out.push(
       weld(
         `${at.id}-SO`,
         'angle-double',
-        gorgeUsuelle(paroiMini(getProfile(at.profileId)), paroiMini(getProfile(hote.profileId))),
-        length(sub(at.end, at.start)),
-        [hote.id, at.id],
-        at.role === 'attache' ? piedDeLAttache(at) : scale(add(at.start, at.end), 0.5),
-        at.role === 'equerre'
-          ? `équerre de lisse soudée dans ${getProfile(hote.profileId).id}`
-          : 'échantignolle soudée sur la semelle supérieure',
+        gorge,
+        profil.shape === 'I' || profil.shape === 'U' ? Math.min(l, profil.b) : l,
+        [plat ?? hote.id, at.id],
+        piedDeLAttache(at),
+        `échantignolle soudée sur ${plat ? 'le plat de fermeture du poteau' : 'la semelle supérieure'}`,
       ),
     );
   }

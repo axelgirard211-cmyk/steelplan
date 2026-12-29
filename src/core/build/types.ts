@@ -43,7 +43,8 @@ export type PlateKind =
   | 'plat-tube'
   | 'gousset-tete'
   | 'attache-lisse'
-  | 'raidisseur';
+  | 'raidisseur'
+  | 'plat-tete';
 
 /**
  * Désignation de chaque nature de tôle, telle qu'elle s'imprime partout.
@@ -60,6 +61,7 @@ export const LIBELLE_TOLE: Readonly<Record<PlateKind, string>> = {
   'gousset-tete': 'Gousset de tête de potelet',
   'attache-lisse': 'Plat d’attache de chevêtre',
   raidisseur: 'Raidisseur de poteau',
+  'plat-tete': 'Plat de fermeture de poteau',
 };
 
 /** Perçage d'une tôle : position dans son plan, traversant l'épaisseur. */

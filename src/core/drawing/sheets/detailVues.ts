@@ -58,7 +58,7 @@ export function dessinerElevationDuNoeud(
    */
   const large: Bbox = { min: pt(n0.x - c.rayon, n0.y - c.rayon), max: pt(n0.x + c.rayon, n0.y + c.rayon) };
   // Les tôles du NŒUD — pas les plats d'une lisse qui passe plus bas sur le poteau.
-  const DU_NOEUD: readonly Plate['kind'][] = ['platine-about', 'platine-pied', 'gousset-cv', 'plat-tube', 'gousset-tete', 'gousset'];
+  const DU_NOEUD: readonly Plate['kind'][] = ['platine-about', 'platine-pied', 'gousset-cv', 'plat-tube', 'gousset-tete', 'gousset', 'plat-tete'];
   const toles = c.toles.filter((pl) => DU_NOEUD.includes(pl.kind));
   const ids = new Set(toles.map((pl) => pl.id));
   const poteaux = new Set(c.barres.filter((m) => m.role === 'poteau').map((m) => m.id));

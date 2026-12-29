@@ -2,6 +2,7 @@ import { findProfile } from '../catalog/index';
 import { entraxeSurSemelle, holeDiameter, minEdgeDistance } from './connections';
 import { profilsEmployes } from './frame';
 import type { ProjectParams } from './project';
+import { teteFermee } from './teteDePoteau';
 
 /** Au-delà, ce n'est plus un raidisseur : aucun plat courant ne s'y prête (mm). */
 const RAIDISSEUR_MAXI = 60;
@@ -20,8 +21,8 @@ export function verifierGenou(
   warn: (path: string, message: string) => void,
 ): void {
   const { raidisseurs: r, rafterToColumn: e } = p.connections;
-  if ((r.bas || r.haut) && !(r.epaisseur > 0 && r.epaisseur <= RAIDISSEUR_MAXI)) {
-    err('connections.raidisseurs.epaisseur', `Épaisseur de raidisseur attendue entre 1 et ${RAIDISSEUR_MAXI} mm.`);
+  if ((r.bas || teteFermee(p)) && !(r.epaisseur > 0 && r.epaisseur <= RAIDISSEUR_MAXI)) {
+    err('connections.raidisseurs.epaisseur', `Épaisseur des raidisseurs et du plat de tête du poteau attendue entre 1 et ${RAIDISSEUR_MAXI} mm.`);
   }
 
   for (const id of profilsEmployes(p, 'poteau')) {

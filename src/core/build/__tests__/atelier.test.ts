@@ -8,6 +8,7 @@ import type { ProjectParams } from '../../model/project';
 import { designationDeTrou } from '../../geometry/holes';
 import { holeDiameter } from '../../model/connections';
 import { epaisseurParoi, listerBoulons } from '../bolts';
+import { plateFrame } from '../connections/geom';
 import { reserveDeTete } from '../connections/potelets';
 import { courseDeTete, jeuSousTraverse } from '../secondaire/coiffe';
 import { buildProject } from '../buildProject';
@@ -185,9 +186,9 @@ describe('invariant — chaque tôle soudée l’est sur la bonne pièce', () =>
           // Le plat d'about d'un tube est soudé sur les deux lèvres de sa fente :
           // deux cordons, chacun entre le tube et le plat.
           // La platine d'about d'une barre en I : ses deux semelles et son âme.
-          // Un raidisseur : les deux semelles du poteau, puis son âme, chacune à sa gorge.
+          // Un raidisseur, ou le plat qui ferme le poteau : ses deux semelles, puis son âme, chacune à sa gorge.
           const about = pl.kind === 'platine-about' && /-PL[AFCR]$/.test(pl.id);
-          const deux = pl.kind === 'plat-tube' || pl.kind === 'raidisseur';
+          const deux = pl.kind === 'plat-tube' || pl.kind === 'raidisseur' || pl.kind === 'plat-tete';
           const attendus = deux ? 2 : about ? 3 : 1;
           // Le cordon est déposé sur le porteur, ou sur une tôle déjà soudée sur
           // lui : le gousset de tête du potelet de faîtage, sous la platine.
@@ -238,19 +239,23 @@ describe('invariant — jarrets et échantignolles font partie de leur traverse'
       for (const at of M.members.filter((m) => m.role === 'attache')) {
         const porteur = parId.get(at.porteur ?? '');
         expect(porteur?.role, `${nom} / ${at.position}`).toMatch(/traverse|console|membrure-sup|poteau/);
+        // Sur un poteau, c'est le plat qui ferme sa tête qui la reçoit : sa coupe, un I vu par le bout, ne porte rien.
+        const plat = M.plates.find((pl) => pl.kind === 'plat-tete' && pl.porteur === at.porteur);
+        expect(plat !== undefined, `${nom} / ${at.position} sur une tête ouverte`).toBe(porteur?.role === 'poteau');
         expect(
-          M.welds.some((w) => w.between[0] === at.porteur && w.between[1] === at.id),
+          M.welds.some((w) => w.between[0] === (plat?.id ?? at.porteur) && w.between[1] === at.id),
           `${nom} / ${at.position} sans cordon`,
         ).toBe(true);
         // Contact : la face basse de la cornière est sur la face qui la porte —
-        // le dessus du porteur, ou la coupe de tête pour un poteau.
+        // le dessus du porteur, ou celui du plat qui ferme un poteau.
         const fAt = memberFrame(at);
         const fPo = memberFrame(porteur!);
         const contour = sectionOutline(getProfile(at.profileId)).outer;
         const milieu = scale(add(at.start, at.end), 0.5);
+        const versLeHaut = plat && scale(plateFrame(plat).n, Math.sign(plateFrame(plat).n.z));
         const face =
-          porteur!.role === 'poteau'
-            ? porteur!.cutEnd
+          plat && versLeHaut
+            ? { point: add(plat.origin, scale(versLeHaut, plat.thickness / 2)), normal: versLeHaut }
             : {
                 point: add(
                   add(porteur!.start, scale(fPo.ax, dot(sub(milieu, porteur!.start), fPo.ax))),
@@ -286,11 +291,12 @@ describe('invariant — jarrets et échantignolles font partie de leur traverse'
     expect(traverses.every((e) => e.pieces.length > 0)).toBe(true);
     // Et chaque traverse emporte sa platine de genou.
     expect(traverses.some((e) => e.toles.some((t) => t.position.includes('traverse-poteau')))).toBe(true);
-    // Un poteau ne porte que sa platine de pied, ses raidisseurs et les goussets de ses palées.
+    // Un poteau ne porte que sa platine de pied, ses raidisseurs, le plat qui le ferme et les goussets de ses palées.
     const poteaux = elements.filter((e) => e.membre.role === 'poteau');
-    const siennes = new Set(['platine-pied', 'raidisseur', 'gousset-cv']);
+    const siennes = new Set(['platine-pied', 'raidisseur', 'plat-tete', 'gousset-cv']);
     expect(poteaux.every((e) => e.toles.every((t) => siennes.has(t.kind)))).toBe(true);
-    expect(poteaux.every((e) => e.toles.filter((t) => t.kind === 'raidisseur').length === 4)).toBe(true);
+    const parPoteau = (kind: Plate['kind']): number[] => [...new Set(poteaux.map((e) => e.toles.filter((t) => t.kind === kind).length))];
+    expect([parPoteau('raidisseur'), parPoteau('plat-tete')]).toEqual([[2], [1]]);
   });
 });
 

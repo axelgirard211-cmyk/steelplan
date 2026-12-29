@@ -30,7 +30,8 @@ export function porteursDesAttaches(members: readonly Member[], plates: readonly
   const porteurs = members
     .filter((m) => m.role === 'traverse' || m.role === 'console' || m.role === 'membrure-sup')
     .map((m) => dessusDe(m, plates));
-  const poteaux = members.filter((m) => m.role === 'poteau');
+  const plats = new Map(plates.filter((pl) => pl.kind === 'plat-tete').map((pl) => [pl.porteur, pl.thickness]));
+  const poteaux = members.filter((m) => m.role === 'poteau').map((m) => ({ m, plat: plats.get(m.id) ?? 0 }));
 
   for (const at of members.filter((m) => m.role === 'attache')) {
     const pied = piedDeLAttache(at);
@@ -42,7 +43,7 @@ export function porteursDesAttaches(members: readonly Member[], plates: readonly
     // ⚠ Les deux cornières d'une membrure sont à la même distance : la première, et non celle
     // que désigne la poussière du calcul, qui change dès qu'on tourne la ferme.
     const dMin = Math.min(...proches.map((x) => x.d));
-    const meilleur = proches.find((x) => x.d < dMin + AUSSI_PRES)?.m ?? poteaux.find((po) => coiffe(po, pied));
+    const meilleur = (proches.find((x) => x.d < dMin + AUSSI_PRES) ?? poteaux.find((po) => coiffe(po.m, po.plat, pied)))?.m;
     if (meilleur) out.set(at.id, meilleur.id);
   }
   return out;
@@ -99,12 +100,12 @@ function ecartAuDessus({ m, f, haut, large, s0, s1 }: Dessus, q: Vec3, demiLongu
   return Math.abs(dot(d, f.az) - haut);
 }
 
-/** `q` pose-t-il sur la tête du poteau, dans le plan de sa coupe et à l'aplomb de sa section ? */
-function coiffe(po: Member, q: Vec3): boolean {
+/** `q` pose-t-il sur la tête du poteau, à l'aplomb de sa section : sur sa coupe, ou sur le plat qui la ferme ? */
+function coiffe(po: Member, plat: number, q: Vec3): boolean {
   const pr = getProfile(po.profileId);
   return (
     Math.abs(q.x - po.end.x) < pr.b &&
     Math.abs(q.y - po.end.y) < pr.h / 2 + 1 &&
-    Math.abs(dot(sub(q, po.cutEnd.point), po.cutEnd.normal)) < PORTEE
+    Math.abs(dot(sub(q, po.cutEnd.point), po.cutEnd.normal) - plat) < PORTEE
   );
 }

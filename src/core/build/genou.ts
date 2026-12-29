@@ -2,6 +2,7 @@ import { getProfile } from '../catalog/index';
 import type { CutPlane } from '../geometry/member';
 import { add, normalize, scale, sub, v3, type Vec3 } from '../math/vec3';
 import type { ProjectParams } from '../model/project';
+import { teteFermee } from '../model/teteDePoteau';
 
 /**
  * GÉOMÉTRIE DU GENOU — poteau, traverse, jarret et platine d'about.
@@ -33,10 +34,12 @@ export interface Genou {
   /** Racine du jarret : sur l'axe de la traverse, dans ce même plan. */
   readonly racineJarret: Vec3;
   /**
-   * Plan de coupe en tête du poteau : DANS LE PLAN DU DESSUS DE TRAVERSE. La
-   * panne sablière s'y pose, à l'aplomb du poteau, comme sur la traverse.
+   * Plan de coupe en tête du poteau : parallèle au dessus de la traverse, et sous le
+   * plat qui le ferme. La panne sablière se pose à son aplomb, comme sur la traverse.
    */
   readonly coupePoteau: CutPlane;
+  /** Le plat soudé sur cette coupe, qui affleure le dessus de traverse ; `null` : tête ouverte. */
+  readonly platDeTete: PlatDeTete | null;
   readonly platine: {
     /** Centre de la tôle, à mi-épaisseur. */
     readonly centre: Vec3;
@@ -47,6 +50,14 @@ export interface Genou {
     /** Altitude du milieu de cette bande — le centre de la grille de boulons. */
     readonly zGrille: number;
   };
+}
+
+export interface PlatDeTete {
+  /** À mi-épaisseur, sur l'axe du poteau. */
+  readonly centre: Vec3;
+  /** Le long du rampant, vers la droite (unitaire). */
+  readonly sens: Vec3;
+  readonly longueur: number;
 }
 
 /**
@@ -108,6 +119,7 @@ export function genou(
     zHaut - hauteur / 2,
   );
   const haut = hautDeTraverse(d);
+  const plat = po.shape === 'I' && teteFermee(p) ? p.connections.raidisseurs.epaisseur : 0;
 
   return {
     coupeTraverse: {
@@ -116,7 +128,17 @@ export function genou(
       normal: v3(0, -signe, 0),
     },
     racineJarret: racine,
-    coupePoteau: { point: add(travail, scale(haut, tr.h / 2)), normal: haut },
+    coupePoteau: { point: add(travail, scale(haut, tr.h / 2 - plat)), normal: haut },
+    platDeTete:
+      plat > 0
+        ? {
+            centre: v3(travail.x, travail.y, travail.z + (tr.h - plat) / 2 / cosA),
+            sens: signe > 0 ? d : scale(d, -1),
+            // Ses bouts sont d'équerre : couché sur la pente, il dépasserait des semelles, où se
+            // plaquent les platines. Au millimètre inférieur, comme on le découpe.
+            longueur: Math.floor((po.h - plat * Math.abs(d.z)) / cosA + 1e-6),
+          }
+        : null,
     platine: {
       centre,
       hauteur,

@@ -70,11 +70,11 @@ const ENTREES: readonly Entree[] = [
   { cle: 'travées', fiche: 'Contreventements', texte: 'Travées contreventées. Sans choix, la première et la dernière ; une palée de long pan laisse sa travée à un portail et prend la plus proche. Sur un bâtiment long, une palée centrale laisse la dilatation se faire vers les pignons.' },
   // Assemblages
   { cle: 'épaisseur', fiche: 'Assemblages', texte: 'Épaisseur de la tôle. Une platine d’about trop mince plie avant que les boulons ne travaillent (effet de levier). Un raidisseur se prend au moins aussi épais que la semelle qui lui fait face.' },
-  { cle: 'en tête', fiche: 'Assemblages', texte: 'Deux plats soudés entre les semelles du poteau, de part et d’autre de l’âme, face à la semelle haute de la traverse. Sans eux, c’est souvent l’âme ou la semelle du poteau qui limite le genou, surtout sous le vent qui soulève la toiture.' },
+  { cle: 'plat de fermeture en tête', texte: 'Plat soudé sur la coupe du poteau, à fleur du dessus de la traverse : la première panne s’y pose. Il raidit aussi l’âme du poteau, qui sans lui limite souvent le genou sous le vent qui soulève la toiture.' },
   { cle: 'au pied du jarret', texte: 'Deux plats soudés entre les semelles du poteau, face au bas du jarret : ils reprennent la poussée qui écraserait l’âme du poteau (EN 1993-1-8, § 6.2.6.2).' },
   { cle: 'boulons', fiche: 'Assemblages', texte: 'Diamètre (M16, M20…) et classe : 8.8 ou 10.9, soit une résistance à la traction de 800 ou 1 000 N/mm².' },
   { cle: 'rangées × files', texte: 'Rangées : lignes de boulons sur la hauteur de la platine. Files : colonnes sur sa largeur, en nombre pair, de part et d’autre de l’âme ; 2 en général.' },
-  { cle: 'pince', texte: 'Distance du bord de la tôle au centre du premier trou. Au moins 1,2 d0 (EN 1993-1-8, tableau 3.3) ; d0 est le diamètre du trou.' },
+  { cle: 'pince', texte: 'Distance du bord de la tôle au centre du premier trou. Au moins 1,2 d0 (EN 1993-1-8, tableau 3.3) ; d0 est le diamètre du trou. Au genou, la première rangée descend plus bas si le plat qui ferme le poteau gêne la rondelle ou la clé.' },
   { cle: 'entraxe de files', texte: 'Distance entre les deux files de boulons, de part et d’autre de l’âme. Au moins 2,4 d0 (EN 1993-1-8), et au genou assez pour que la rondelle ne monte pas sur le congé du poteau. Serrées contre l’âme, les files plient moins la platine et la semelle.' },
   { cle: 'débord', fiche: 'Assemblages', texte: 'Dépassement de la platine au-delà de la semelle de la traverse.' },
   { cle: 'tiges d’ancrage', texte: 'Tiges scellées dans la fondation qui tiennent la platine de pied : nombre et diamètre. 2 pour un pied articulé, 4 ou plus si encastré.' },
