@@ -1,5 +1,6 @@
 import { findProfile } from '../catalog/index';
 import { entraxeSurSemelle, holeDiameter, minEdgeDistance } from './connections';
+import { profilsEmployes } from './frame';
 import type { ProjectParams } from './project';
 
 /** Au-delà, ce n'est plus un raidisseur : aucun plat courant ne s'y prête (mm). */
@@ -18,22 +19,12 @@ export function verifierGenou(
   err: (path: string, message: string) => void,
   warn: (path: string, message: string) => void,
 ): void {
-  const { raidisseurs: r, rafterToColumn: e, ridge } = p.connections;
+  const { raidisseurs: r, rafterToColumn: e } = p.connections;
   if ((r.bas || r.haut) && !(r.epaisseur > 0 && r.epaisseur <= RAIDISSEUR_MAXI)) {
     err('connections.raidisseurs.epaisseur', `Épaisseur de raidisseur attendue entre 1 et ${RAIDISSEUR_MAXI} mm.`);
   }
 
-  for (const [path, pl] of [
-    ['connections.rafterToColumn', e],
-    ['connections.ridge', ridge],
-  ] as const) {
-    if (!Number.isInteger(pl.cols) || pl.cols < 2 || pl.cols % 2 !== 0) {
-      err(`${path}.cols`, 'Les files de boulons vont par paires, de part et d’autre de l’âme : une file centrale tomberait dedans.');
-    }
-  }
-
-  const poteaux = new Set([p.frame.columnProfile, ...(p.frame.distinctGableFrame ? [p.frame.gableColumnProfile] : [])]);
-  for (const id of poteaux) {
+  for (const id of profilsEmployes(p, 'poteau')) {
     const po = findProfile(id);
     if (po?.shape !== 'I') continue;
     const bord = po.b / 2 - ((e.cols - 1) * e.gauge) / 2;

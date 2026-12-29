@@ -1,6 +1,8 @@
 import { getProfile } from '../../catalog/index';
+import type { Profile } from '../../catalog/types';
 import type { Member } from '../../geometry/member';
 import { cross, dot, EX, EY, EZ, scale, v3, type Vec3 } from '../../math/vec3';
+import { profilsDuPortique } from '../../model/frame';
 import { buildingLength, frameStations } from '../../model/grid';
 import {
   longueurFacade,
@@ -54,100 +56,78 @@ function encombrement(p: ProjectParams): { dos: number; largeur: number } {
   return { dos: -Math.min(...ys), largeur: Math.max(...ys) - Math.min(...ys) };
 }
 
-/**
- * L'ouverture rencontre-t-elle un poteau ou un potelet ?
- *
- * ⚠ Une ouverture se perce ENTRE les appuis du bardage. Posée devant un poteau,
- * le poteau restait dans le passage, et ses lisses comme le montant du chevêtre
- * se disputaient sa semelle. On garde aussi la place des attaches : le tronçon de
- * lisse entre le poteau et le montant doit pouvoir se boulonner à ses deux bouts.
- */
-export function obstacleDOuverture(p: ProjectParams, o: Ouverture): string | null {
+/** Un poteau ou un potelet, qui porte le bardage et devant lequel rien ne se perce (mm, le long de la façade). */
+export interface AppuiDeFacade {
+  readonly s: number;
+  readonly demi: number;
+  readonly nom: string;
+}
+
+/** Les appuis d'une façade, d'un bout à l'autre. */
+export function appuisDeFacade(p: ProjectParams, face: FaceOuverture): AppuiDeFacade[] {
   const g = p.grid;
-  const m = encombrement(p).largeur + JEU + MARGE_D_ATTACHE;
-  const poteau = getProfile(p.frame.columnProfile);
-  const obstacles: { s: number; demi: number; nom: string }[] = o.face.startsWith('pignon')
-    ? [
-        { s: 0, demi: poteau.h / 2, nom: 'poteau d’angle' },
-        { s: g.span, demi: poteau.h / 2, nom: 'poteau d’angle' },
-        ...appuisDePignon(p)
-          .slice(1, -1)
-          .map((y) => ({ s: y, demi: getProfile(p.secondary.gablePosts.profile).b / 2, nom: 'potelet' })),
-      ]
-    : frameStations(g).map((x, i) => ({ s: x, demi: poteau.b / 2, nom: `poteau de la file ${i + 1}` }));
-  for (const ob of obstacles) {
-    if (o.position - m < ob.s + ob.demi && o.position + o.largeur + m > ob.s - ob.demi) {
-      return `rencontre le ${ob.nom} à ${(ob.s / 1000).toFixed(2).replace('.', ',')} m : décaler ou réduire l’ouverture`;
-    }
+  const poteau = (pignon: boolean): Profile => getProfile(profilsDuPortique(p, pignon).poteau);
+  if (!face.startsWith('pignon')) {
+    return frameStations(g).map((s, i) => ({ s, demi: poteau(i === 0 || i === g.nBays).b / 2, nom: `poteau de la file ${i + 1}` }));
   }
-  const trop = (lisseReclamee(p, o) ?? 0) - plafondDesLisses(p, o.face, ...traveeDe(p, o), profilDeTete(p));
-  return trop > 0
-    ? `n’a pas la place de tenir ses montants en tête : réduire la hauteur de ${Math.ceil(trop / 10) * 10} mm`
-    : null;
+  const potelet = getProfile(p.secondary.gablePosts.profile);
+  return appuisDePignon(p).map((s, i, tous) =>
+    i === 0 || i === tous.length - 1 ? { s, demi: poteau(true).h / 2, nom: 'poteau d’angle' } : { s, demi: potelet.b / 2, nom: 'potelet' },
+  );
 }
 
 /** Place laissée entre un poteau et le montant voisin, pour les attaches de la lisse (mm). */
 const MARGE_D_ATTACHE = 150;
 
 /**
+ * Ce qu'il faut entre le vide d'une ouverture et l'appui voisin (mm) : le montant, et le tronçon
+ * de lisse qui le relie à cet appui, boulonné à ses deux bouts.
+ */
+export const margeDAppui = (p: ProjectParams): number => encombrement(p).largeur + JEU + MARGE_D_ATTACHE;
+
+/** Ce qu'il faut entre les vides de deux ouvertures voisines (mm) : leurs deux montants, et un tronçon de lisse. */
+export const ecartDOuvertures = (p: ProjectParams): number => 2 * (encombrement(p).largeur + JEU) + MARGE_D_ATTACHE;
+
+/**
+ * Le poteau ou le potelet que l'ouverture rencontre, ou `null`.
+ *
+ * ⚠ Une ouverture se perce ENTRE les appuis du bardage. Posée devant un poteau,
+ * le poteau restait dans le passage, et ses lisses comme le montant du chevêtre
+ * se disputaient sa semelle. On garde aussi la place des attaches : le tronçon de
+ * lisse entre le poteau et le montant doit pouvoir se boulonner à ses deux bouts.
+ */
+export function appuiDevant(p: ProjectParams, o: Ouverture): AppuiDeFacade | null {
+  const m = margeDAppui(p);
+  return appuisDeFacade(p, o.face).find((x) => o.position - m < x.s + x.demi && o.position + o.largeur + m > x.s - x.demi) ?? null;
+}
+
+/** De combien l'ouverture est trop haute pour que ses montants soient tenus en tête (mm) ; au plus zéro quand ils le sont. */
+export function excesDeHauteur(p: ProjectParams, o: Ouverture): number {
+  return (lisseReclamee(p, o) ?? 0) - plafondDesLisses(p, o.face, ...traveeDe(p, o), profilDeTete(p));
+}
+
+/**
  * Deux ouvertures de la même façade trop proches pour que chacune ait ses
  * montants et, entre eux, un tronçon de lisse boulonnable — accolées, elles
  * posaient deux montants au même endroit.
  */
-function tropProches(p: ProjectParams, a: Ouverture, b: Ouverture): boolean {
+export function tropProches(p: ProjectParams, a: Ouverture, b: Ouverture): boolean {
   if (a.face !== b.face) return false;
-  const ecart = 2 * (encombrement(p).largeur + JEU) + MARGE_D_ATTACHE;
+  const ecart = ecartDOuvertures(p);
   return a.position < b.position + b.largeur + ecart && b.position < a.position + a.largeur + ecart;
 }
 
-/** Ouvertures effectivement posables, dans l'ordre donné. */
+/** Ouvertures effectivement posables, dans l'ordre donné. Les autres, et pourquoi : `ouverturesRefusees`. */
 export function ouverturesValides(p: ProjectParams): Ouverture[] {
   const o = p.ouvertures;
   if (!o.enabled) return [];
   const gardees: Ouverture[] = [];
   for (const item of o.items) {
-    if (refusOuverture(item, p.grid) !== null || obstacleDOuverture(p, item) !== null) continue;
+    if (refusOuverture(item, p.grid) !== null || appuiDevant(p, item) !== null || excesDeHauteur(p, item) > 0) continue;
     if (gardees.some((g) => seChevauchent(g, item) || tropProches(p, g, item))) continue;
     gardees.push(item);
   }
   return gardees;
-}
-
-/**
- * Ouvertures écartées, avec la raison.
- *
- * ⚠ Nommées, jamais tues. Une ouverture demandée qui n'apparaît nulle part —
- * ni sur le plan, ni dans un message — se découvre sur le chantier, quand le
- * bardage est posé plein là où le portail devait être.
- */
-export function ouverturesRefusees(
-  p: ProjectParams,
-): { readonly ouverture: Ouverture; readonly raison: string }[] {
-  if (!p.ouvertures.enabled) return [];
-  const out: { ouverture: Ouverture; raison: string }[] = [];
-  const gardees: Ouverture[] = [];
-  for (const item of p.ouvertures.items) {
-    const refus = refusOuverture(item, p.grid) ?? obstacleDOuverture(p, item);
-    if (refus !== null) {
-      out.push({ ouverture: item, raison: refus });
-      continue;
-    }
-    const conflit = gardees.find((g) => seChevauchent(g, item));
-    if (conflit) {
-      out.push({ ouverture: item, raison: `chevauche l’ouverture ${conflit.id}` });
-      continue;
-    }
-    const voisine = gardees.find((g) => tropProches(p, g, item));
-    if (voisine) {
-      out.push({
-        ouverture: item,
-        raison: `trop proche de l’ouverture ${voisine.id} : leurs montants et les attaches de lisse entre eux n’y tiennent pas`,
-      });
-      continue;
-    }
-    gardees.push(item);
-  }
-  return out;
 }
 
 /**

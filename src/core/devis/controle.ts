@@ -1,6 +1,6 @@
 import { decimal } from '../math/nombre';
 import { POSTES } from '../bom/valorisation';
-import { ouverturesRefusees } from '../build/secondaire/ouvertures';
+import { ouverturesRefusees } from '../build/secondaire/refusDesOuvertures';
 import { direSansAppui, type ResumeDesVerifications } from '../checks/types';
 import { siretValide } from '../model/entreprise';
 import { GRILLE_PAR_DEFAUT } from '../model/prix';

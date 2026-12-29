@@ -1,8 +1,10 @@
+import { teteBoulonnable } from '../build/connections/potelets';
 import { LISSE_DE_TETE } from '../build/secondaire/facades';
 import { ouverturesValides } from '../build/secondaire/ouvertures';
 import { getProfile, PROFILES, profilesByFamily, type ProfileFamily } from '../catalog/index';
 import type { Profile, SteelGradeId } from '../catalog/types';
 import type { Member } from '../geometry/member';
+import { accorderPignon, pignonsDistincts, type FrameParams } from '../model/frame';
 import type { ProjectParams } from '../model/project';
 import { estAjoutee } from '../model/retouches3d';
 import type { CheckLine } from './types';
@@ -48,10 +50,15 @@ export interface Poste {
   /** Partie du rapport où se lisent ses pièces : le dimensionnement n'établit qu'elle. */
   readonly perimetre: 'portique' | 'secondaire';
   /**
-   * Critère d'une AUTRE pièce que ce poste commande aussi : le taux à en
-   * retenir pour une ligne du rapport, 0 si elle ne le regarde pas.
+   * Critère d'une AUTRE pièce que ce poste commande aussi : lesquelles, et le taux à
+   * retenir de leur ligne du rapport.
    */
-  readonly partage?: (l: CheckLine) => number;
+  readonly partage?: { readonly concerne: (m: Member) => boolean; readonly taux: (l: CheckLine) => number };
+  /**
+   * Ce profil s'assemble-t-il ? Ce que le rapport ne chiffre pas, et qui suffit à l'écarter :
+   * un potelet trop menu, dont la tête n'a pas la place de ses boulons.
+   */
+  readonly admis?: (p: ProjectParams) => boolean;
 }
 
 /**
@@ -89,16 +96,60 @@ const CHEVETRE: readonly ProfileFamily[] = ['UPE', 'UPN', 'IPE', 'HEA', 'HEB', '
 const TREILLIS: readonly ProfileFamily[] = ['L', 'LI', 'CHS', 'SHS', 'RHS'];
 const DIAGONALE: readonly ProfileFamily[] = ['CHS', 'L', 'SHS'];
 
+/** Le même poste d'ossature principale, aux portiques courants et aux pignons qui ont le leur. */
+interface PosteDePortique {
+  readonly role: 'poteau' | 'traverse';
+  readonly libelle: string;
+  readonly familles: readonly ProfileFamily[];
+  readonly courant: 'columnProfile' | 'rafterProfile';
+  readonly pignon: 'gableColumnProfile' | 'gableRafterProfile';
+}
+
+const POTEAUX: PosteDePortique = { role: 'poteau', libelle: 'Poteaux', familles: POTEAU, courant: 'columnProfile', pignon: 'gableColumnProfile' };
+const TRAVERSES: PosteDePortique = { role: 'traverse', libelle: 'Traverses', familles: TRAVERSE, courant: 'rafterProfile', pignon: 'gableRafterProfile' };
+
 /**
- * Postes réellement présents dans ce projet.
+ * Le poste des portiques courants, et celui des pignons quand ils ont leurs propres profils.
  *
- * ⚠ Les profils de pignon distincts en sont ABSENTS. Poteaux courants et
- * poteaux de pignon partagent le rôle `poteau` et le générateur ne les
- * distingue pas par la position : les dimensionner séparément demanderait de
- * savoir lesquels sont sur la file de rive, ce que le rapport de vérification
- * ne dit pas. Les régler à la main reste possible ; les régler mal
- * automatiquement ne le serait pas.
+ * ⚠ Ils n'en faisaient qu'un. Aucune traverse courante ne renforce celle du pignon : trop
+ * faible, elle faisait répondre « aucun profil du catalogue ne tient » ; et choisir une
+ * traverse de pignon dans la vue 3D changeait le profil des autres.
  */
+function postesDePortique(p: ProjectParams, x: PosteDePortique): Poste[] {
+  const distinct = pignonsDistincts(p);
+  const auPignon = (m: Member): boolean => {
+    const file = Number.parseInt(m.id, 10);
+    return distinct && (file === 0 || file === p.grid.nBays);
+  };
+  const poste = (suffixe: string, libelle: string, cle: keyof FrameParams & (typeof x.courant | typeof x.pignon), concerne: (m: Member) => boolean): Poste => ({
+    id: `${x.role}${suffixe}`,
+    libelle,
+    familles: x.familles,
+    profil: (q) => q.frame[cle],
+    nuance: (q) => q.frame.grade,
+    poser: (q, v) => {
+      const frame = { ...q.frame, [cle]: v };
+      return { ...q, frame: cle === x.pignon ? frame : accorderPignon(frame) };
+    },
+    concerne: (m) => m.role === x.role && concerne(m),
+    monotone: true,
+    perimetre: 'portique',
+    /*
+     * ⚠ Le déplacement en tête se lit sur le POTEAU, mais la traverse en
+     * décide autant que lui — davantage sur des pieds articulés, où aucun
+     * poteau ne le tient seul derrière une traverse trop souple. Sans ce
+     * partage, le vent par zones laissait des hangars « insuffisants » que
+     * renforcer la traverse d'un cran suffisait à faire passer.
+     */
+    ...(x.role === 'traverse' ? { partage: { concerne: (m: Member) => m.role === 'poteau' && concerne(m), taux: (l: CheckLine) => l.ratios.fleche } } : {}),
+  });
+  return [
+    poste('', x.libelle, x.courant, (m) => !auPignon(m)),
+    ...(distinct ? [poste('-pignon', `${x.libelle} de pignon`, x.pignon, auPignon)] : []),
+  ];
+}
+
+/** Postes réellement présents dans ce projet. */
 export function postesActifs(p: ProjectParams): Poste[] {
   const out: Poste[] = [];
 
@@ -153,23 +204,6 @@ export function postesActifs(p: ProjectParams): Poste[] {
     });
   }
 
-  if (p.secondary.gablePosts.enabled) {
-    out.push({
-      id: 'potelet',
-      libelle: 'Potelets',
-      familles: POTEAU,
-      profil: (x) => x.secondary.gablePosts.profile,
-      nuance: (x) => x.secondary.gablePosts.grade,
-      poser: (x, v) => ({
-        ...x,
-        secondary: { ...x.secondary, gablePosts: { ...x.secondary.gablePosts, profile: v } },
-      }),
-      concerne: (m) => m.role === 'potelet',
-      monotone: true,
-      perimetre: 'secondaire',
-    });
-  }
-
   for (const [cle, libelle, motif] of [
     ['roof', 'Poutre au vent', 'poutre au vent'],
     ['wall', 'Palées de stabilité', 'palée de stabilité'],
@@ -218,42 +252,32 @@ export function postesActifs(p: ProjectParams): Poste[] {
     );
   }
 
-  if (p.frame.enabled) {
-    out.push({
-      id: 'traverse',
-      libelle: 'Traverses',
-      familles: TRAVERSE,
-      profil: (x) => x.frame.rafterProfile,
-      nuance: (x) => x.frame.grade,
-      poser: (x, v) => ({ ...x, frame: { ...x.frame, rafterProfile: v } }),
-      concerne: (m) => m.role === 'traverse',
-      monotone: true,
-      perimetre: 'portique',
-      /*
-       * ⚠ Le déplacement en tête se lit sur le POTEAU, mais la traverse en
-       * décide autant que lui — davantage sur des pieds articulés, où aucun
-       * poteau ne le tient seul derrière une traverse trop souple. Sans ce
-       * partage, le vent par zones laissait des hangars « insuffisants » que
-       * renforcer la traverse d'un cran suffisait à faire passer.
-       */
-      partage: (l) => (l.role === 'poteau' ? l.ratios.fleche : 0),
-    });
-  }
+  if (p.frame.enabled) out.push(...postesDePortique(p, TRAVERSES));
 
   // ⚠ Le poteau EN DERNIER, toujours. Il porte tout le reste : l'alléger avant
   // d'avoir figé ce qu'il supporte reviendrait à le dimensionner sur une charge
-  // qui va encore changer.
-  out.push({
-    id: 'poteau',
-    libelle: 'Poteaux',
-    familles: POTEAU,
-    profil: (x) => x.frame.columnProfile,
-    nuance: (x) => x.frame.grade,
-    poser: (x, v) => ({ ...x, frame: { ...x.frame, columnProfile: v } }),
-    concerne: (m) => m.role === 'poteau',
-    monotone: true,
-    perimetre: 'portique',
-  });
+  // qui va encore changer. Celui du pignon après le poteau courant, dont il a la hauteur.
+  out.push(...postesDePortique(p, POTEAUX));
+
+  // Les potelets ne portent rien d'autre qu'eux et leur bardage, et ce sont les semelles des
+  // poteaux d'angle qui décident de la place de leur tête : après eux, donc.
+  if (p.secondary.gablePosts.enabled) {
+    out.push({
+      id: 'potelet',
+      libelle: 'Potelets',
+      familles: POTEAU,
+      profil: (x) => x.secondary.gablePosts.profile,
+      nuance: (x) => x.secondary.gablePosts.grade,
+      poser: (x, v) => ({
+        ...x,
+        secondary: { ...x.secondary, gablePosts: { ...x.secondary.gablePosts, profile: v } },
+      }),
+      concerne: (m) => m.role === 'potelet',
+      monotone: true,
+      perimetre: 'secondaire',
+      admis: (x) => teteBoulonnable(x, x.secondary.gablePosts.profile),
+    });
+  }
 
   /*
    * ⚠ Une pièce dont la MAIN a choisi le profil n'obéit plus au projet : changer

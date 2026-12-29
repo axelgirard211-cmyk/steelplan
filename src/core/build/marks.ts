@@ -74,7 +74,6 @@ export function assignPlateMarks(plates: readonly Plate[]): Plate[] {
     'platine-about': 'PL',
     'platine-pied': 'PP',
     gousset: 'GO',
-    eclisse: 'EC',
     'gousset-cv': 'GC',
     'plat-tube': 'PC',
     'gousset-tete': 'GT',

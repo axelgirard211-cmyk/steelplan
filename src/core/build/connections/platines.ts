@@ -9,7 +9,7 @@ import type { Plate, PlateHole } from '../types';
 import { consoleDeDebord, genou, type Genou } from '../genou';
 import { leftSlopeRad, rightSlopeRad } from '../../model/grid';
 import { ecartALAxe, longueurAxe, rectangle, surLAxe } from './geom';
-import { trusquinage } from './eclisses';
+import { trusquinage } from './goussets';
 import { axeDuPoteau, epaisseurDeTole, lelongDe, sousJarretAuBout, traverseDEnFace, traverseDuPoteau, type JarretsParTraverse } from './liaisons';
 
 /**
@@ -404,8 +404,8 @@ export function faitages(p: ProjectParams, members: readonly Member[], jarrets: 
   const traverses = members.filter((m) => m.role === 'traverse');
   /*
    * ⚠ Le faîtage est l'about le plus haut de la traverse, à condition qu'une
-   * autre lui fasse FACE. Sur une traverse éclissée, l'about le plus haut du
-   * tronçon bas est le joint d'éclisse : il recevait une platine de faîtage
+   * autre lui fasse FACE. Sur une traverse en deux tronçons, l'about le plus haut
+   * de celui du bas est leur joint : il recevait une platine de faîtage
    * boulonnée sur rien — que la boulonnerie comptait, faute de mieux, en tiges
    * d'ancrage. L'altitude du faîtage ne suffit pas à le dire : la main peut la
    * changer sur une seule file.

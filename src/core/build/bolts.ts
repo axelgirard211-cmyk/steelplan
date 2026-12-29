@@ -64,7 +64,6 @@ const EMPLOIS: Readonly<Record<string, Emploi>> = {
   'platine-about': { usage: 'platines d’about au faîtage', reglage: 'ridge' },
   'platine-pied': { usage: 'platines de pied', reglage: 'columnBase' },
   gousset: { usage: 'goussets de treillis', reglage: 'gusset' },
-  eclisse: { usage: 'éclisses de continuité', reglage: 'splice' },
   'gousset-cv': { usage: 'contreventements', reglage: 'gusset' },
   'plat-tube': { usage: 'contreventements', reglage: 'gusset' },
   'gousset-tete': { usage: 'têtes de potelets', reglage: 'gusset' },
@@ -84,6 +83,7 @@ function emploiDe(g: readonly Occurrence[]): Emploi {
   if (tole.nature === 'platine-about') {
     if (g.some((o) => o.nature === 'poteau')) return { usage: 'platines d’about sur poteaux', reglage: 'rafterToColumn' };
     if (g.some((o) => o.nature === 'membrure-inf')) return { usage: 'appuis de fermes', reglage: 'gusset' };
+    if (tole.piece.endsWith('-PLR')) return { usage: 'joints de traverses', reglage: 'splice' };
   }
   return EMPLOIS[tole.nature] as Emploi;
 }

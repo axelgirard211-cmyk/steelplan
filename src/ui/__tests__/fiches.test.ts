@@ -9,8 +9,10 @@ import { getTemplate } from '../../core/model/templates';
 import { useAffichage } from '../../state/affichage';
 import { useProjectStore } from '../../state/store';
 import { AssemblagesFiche } from '../panels/AssemblagesFiche';
+import { OuverturesFiche } from '../panels/OuverturesFiche';
 import { PortiqueFiche } from '../panels/PortiqueFiche';
 import { SecondaireFiche } from '../panels/SecondaireFiche';
+import { SiteFiche } from '../panels/SiteFiche';
 import { StructureFiche } from '../panels/StructureFiche';
 import { TrameDeduite } from '../panels/TrameFiches';
 
@@ -118,6 +120,33 @@ describe('grandeurs déduites', () => {
     expect([...une.keys()].filter((l) => /faîtage|gauche|droit/.test(l))).toEqual([]);
   });
 
+  it('l’entraxe des pannes se lit versant par versant quand il diffère', () => {
+    const entraxe = (p: ProjectParams): string => lignes(SecondaireFiche, p).get('Pannes — entraxe réel obtenu') ?? '';
+    expect(entraxe(DEFAULT_PROJECT)).toMatch(/^1\s675 mm$/);
+    const deux = { ...DEFAULT_PROJECT, grid: { ...DEFAULT_PROJECT.grid, asymmetric: true, slope: 10, slopeRight: 30 } };
+    // 15 075 mm en neuf intervalles, 5 220 en trois.
+    expect(entraxe(deux)).toMatch(/^1\s675 mm à gauche, 1\s740 mm à droite$/);
+  });
+
+  it('le site donne le vent de chaque pièce, sous une ou deux pentes', () => {
+    const site = (grid: Partial<ProjectParams['grid']>): Map<string, string> =>
+      lignes(SiteFiche, { ...DEFAULT_PROJECT, grid: { ...DEFAULT_PROJECT.grid, slopeUnit: 'degres', ...grid }, site: { ...DEFAULT_PROJECT.site, mode: 'eurocode' } });
+    // Tableaux 7.4a et 7.3a à 5° : l'égout haut d'un toit à une pente est le plus aspiré de tous.
+    expect(site({ slope: 5 }).get('Catégorie de terrain — toiture, succion des angles (F)')).toBe('−1,70');
+    expect(site({ slope: 5, roofType: 'monopente' }).get('Catégorie de terrain — toiture, succion des angles (F)')).toBe('−2,30');
+    // ⚠ La lisse d'angle prenait la succion des pannes, qui dépend de la pente du toit.
+    const cles = [...site({ slope: 30, slopeRight: 30 }).keys()];
+    expect(cles).toContain('Succion retenue — lisses d’angle');
+    expect(cles).toContain('Dépression retenue — pannes');
+  });
+
+  it('le site dit combien de cas de vent reçoivent les portiques', () => {
+    const texte = (roofType: 'bipente' | 'monopente'): string =>
+      rendre(SiteFiche, { ...DEFAULT_PROJECT, grid: { ...DEFAULT_PROJECT.grid, roofType }, site: { ...DEFAULT_PROJECT.site, mode: 'eurocode' } });
+    expect(texte('bipente')).toContain('en 10 cas');
+    expect(texte('monopente')).toContain('en 7 cas');
+  });
+
   it('donnent chaque versant quand ils diffèrent, et un seul quand ils sont pareils', () => {
     expect([...deduites(DEFAULT_PROJECT).keys()].filter((l) => /Pente|Rampant/.test(l))).toEqual(['Pente', 'Rampant']);
     const deux = deduites({ ...DEFAULT_PROJECT, grid: { ...DEFAULT_PROJECT.grid, asymmetric: true, slope: 5, slopeRight: 25 } });
@@ -130,8 +159,48 @@ describe('grandeurs déduites', () => {
   });
 });
 
+describe('la traverse en deux tronçons', () => {
+  const joint = (position: number, p: ProjectParams = DEFAULT_PROJECT): Map<string, string> =>
+    lignes(AssemblagesFiche, { ...p, connections: { ...p.connections, splice: { ...p.connections.splice, enabled: true, position } } });
+
+  it('ne montre que son interrupteur tant que la traverse est d’une pièce', () => {
+    const cles = [...lignes(AssemblagesFiche, DEFAULT_PROJECT).keys()];
+    expect(cles.filter((l) => /tronçon|joint/i.test(l))).toEqual(['Traverse en deux tronçons']);
+  });
+
+  it('règle ses platines comme celle du faîtage', () => {
+    const l = joint(50);
+    const sousLignes = (titre: string): string[] => [...l.keys()].filter((x) => x.startsWith(`${titre} — `)).map((x) => x.slice(titre.length));
+    expect(sousLignes('Platines du joint')).toEqual(sousLignes('Platine de faîtage'));
+    expect(sousLignes('Platines du joint')).toHaveLength(9);
+  });
+
+  it('dit où il se pose vraiment, et la longueur des tronçons à transporter', () => {
+    const l = joint(50);
+    expect(l.get('Traverse en deux tronçons — place du joint')).toContain('value="50"');
+    // Mi-rampant tombe sous une panne : 4 780 mm est la première place où passe la clé.
+    expect(l.get('Traverse en deux tronçons — posé à')).toMatch(/^4\s780 mm de l’égout, suivant la pente$/);
+    // Entre nus de platines à l'axe, 4 539 et 5 230 mm ; l'about en biais ajoute 18 mm d'une pointe à l'autre.
+    expect(l.get('Traverse en deux tronçons — longueurs hors tout')).toMatch(/^4\s557 \+ 5\s248 mm$/);
+  });
+
+  it('versant par versant quand ils diffèrent, et une seule fois sous une seule pente', () => {
+    const inegaux = { ...DEFAULT_PROJECT, grid: { ...DEFAULT_PROJECT.grid, asymmetric: true, slope: 10, slopeRight: 20 } };
+    expect(joint(50, inegaux).get('Traverse en deux tronçons — posé à')).toMatch(/^[\d\s]+ mm à gauche, [\d\s]+ mm à droite, de l’égout suivant la pente$/);
+    expect(joint(50, inegaux).get('Traverse en deux tronçons — longueurs hors tout')).toMatch(/^[\d\s]+ \+ [\d\s]+ mm à gauche, [\d\s]+ \+ [\d\s]+ mm à droite$/);
+    const une = joint(50, auvent);
+    expect(une.get('Traverse en deux tronçons — posé à')).toMatch(/^4\s030 mm de l’égout, suivant la pente$/);
+    expect(une.get('Traverse en deux tronçons — longueurs hors tout')).toMatch(/^3\s\d{3} \+ 3\s\d{3} mm$/);
+  });
+
+  it('prévient quand la clé ne passe nulle part', () => {
+    const serrees = { ...DEFAULT_PROJECT, secondary: { ...DEFAULT_PROJECT.secondary, purlins: { ...DEFAULT_PROJECT.secondary.purlins, spacing: 300 } } };
+    expect(joint(50, serrees).get('Traverse en deux tronçons — posé à')).toMatch(/aucune place pour la clé/);
+  });
+});
+
 describe('ce qui ne se règle pas sur ce bâtiment ne se montre pas', () => {
-  it('sous une ferme : ni traverse, ni jarrets, ni platines d’about, ni éclisse', () => {
+  it('sous une ferme : ni traverse, ni jarrets, ni platines d’about, ni joint', () => {
     const portique = [...lignes(PortiqueFiche, treillis).keys()];
     expect(portique).toContain('Poteaux');
     expect(portique).toContain('Pieds de poteaux');
@@ -140,7 +209,7 @@ describe('ce qui ne se règle pas sur ce bâtiment ne se montre pas', () => {
     const assemblages = [...lignes(AssemblagesFiche, treillis).keys()];
     expect(assemblages).toContain('Pied de poteau');
     expect(assemblages).toContain('Goussets — marge de tôle');
-    expect(assemblages.filter((l) => /traverse|faîtage|raidisseur|jarret|clisse/i.test(l))).toEqual([]);
+    expect(assemblages.filter((l) => /traverse|faîtage|raidisseur|jarret|joint/i.test(l))).toEqual([]);
 
     const potelets = (p: ProjectParams): string[] => [...lignes(SecondaireFiche, p).keys()];
     expect(potelets(treillis)).not.toContain('Potelets de pignon — course des oblongs de tête');
@@ -155,6 +224,22 @@ describe('ce qui ne se règle pas sur ce bâtiment ne se montre pas', () => {
     expect([...lignes(StructureFiche, DEFAULT_PROJECT).keys()]).toContain('Versants dissymétriques');
     expect([...lignes(PortiqueFiche, DEFAULT_PROJECT).keys()]).toContain('Jarret de faîtage');
     expect([...lignes(AssemblagesFiche, DEFAULT_PROJECT).keys()]).toContain('Platine de faîtage');
+  });
+
+  it('d’une seule travée : pas de portique de pignon à distinguer des autres', () => {
+    const distinct = { ...DEFAULT_PROJECT, frame: { ...DEFAULT_PROJECT.frame, distinctGableFrame: true } };
+    const pignon = (p: ProjectParams): string[] => [...lignes(PortiqueFiche, p).keys()].filter((l) => /pignon/i.test(l));
+    expect(pignon(distinct)).toEqual(['Portique de pignon distinct', 'Portique de pignon distinct — poteaux de pignon', 'Portique de pignon distinct — traverses de pignon']);
+    expect(pignon({ ...distinct, grid: { ...distinct.grid, nBays: 1 } })).toEqual([]);
+  });
+
+  it('sans ouverture posée : ni profil ni nuance de chevêtre', () => {
+    const items = [{ id: 'P1', face: 'long-pan-gauche', type: 'porte', position: 1500, largeur: 1200, hauteur: 2100, allege: 0 } as const];
+    const reglages = (o: Partial<ProjectParams['ouvertures']>): string[] => [...lignes(OuverturesFiche, { ...DEFAULT_PROJECT, ouvertures: { ...DEFAULT_PROJECT.ouvertures, ...o } }).keys()];
+    expect(reglages({ enabled: true, items })).toEqual(['Poser les ouvertures', 'Profil du chevêtre', 'Nuance']);
+    expect(reglages({ enabled: false, items })).toEqual(['Poser les ouvertures']);
+    // Rien à poser : même l'interrupteur n'y ferait rien.
+    expect(reglages({ enabled: true, items: [] })).toEqual([]);
   });
 
   it('la marge de tôle ne sert qu’aux goussets d’une ferme', () => {

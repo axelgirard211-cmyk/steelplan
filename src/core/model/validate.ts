@@ -5,7 +5,7 @@ import { minEdgeDistance, minGauge, minPitch, positionsDesAncrages, tigeDAncrage
 import { grilleDePlatine, semellesDerrierePlatine } from '../geometry/holes';
 import { horsBornes } from './bornes';
 import { defautsDesTravees, dilatation } from './bracing';
-import { memeHauteurDePoteau } from './frame';
+import { memeHauteurDePoteau, profilsEmployes } from './frame';
 import { leftSlopeRad, rafterLength, ridgeHeight, rightSlopeRad } from './grid';
 import { ETATS_MAX } from './etats';
 import { longueursTropCourtes } from './longueurs';
@@ -255,55 +255,51 @@ export function validateProject(p: ProjectParams): Issue[] {
   const platine = (path: string, e: EndPlateParams) => {
     if (!(Number.isInteger(e.rows) && e.rows >= 2)) err(`${path}.rows`, 'Une platine d’about comporte au moins 2 rangées de boulons.');
     plafond(`${path}.rows`, e.rows, PLAFONDS.rangees, `Au plus ${PLAFONDS.rangees} rangées de boulons par platine.`);
-    plafond(`${path}.cols`, e.cols, PLAFONDS.filesBoulons, `Au plus ${PLAFONDS.filesBoulons} files de boulons par platine.`);
+    if (!(Number.isInteger(e.cols) && e.cols >= 2 && e.cols % 2 === 0)) {
+      err(`${path}.cols`, 'Les files de boulons vont par paires, de part et d’autre de l’âme : une file centrale tomberait dedans.');
+    } else plafond(`${path}.cols`, e.cols, PLAFONDS.filesBoulons, `Au plus ${PLAFONDS.filesBoulons} files de boulons par platine.`);
     if (insense(`${path}.bolt`)) return;
     const eMin = minEdgeDistance(e.bolt);
     if (e.edgeDistance < eMin) {
       err(`${path}.edgeDistance`, `Pince de ${e.edgeDistance} mm inférieure au minimum EN 1993-1-8 (${eMin.toFixed(0)} mm pour un M${e.bolt.d}).`);
     }
     const gMin = minGauge(e.bolt);
-    if (e.cols > 1 && e.gauge < gMin) {
+    if (e.gauge < gMin) {
       err(`${path}.gauge`, `Entraxe de files de ${e.gauge} mm inférieur au minimum (${gMin.toFixed(0)} mm pour un M${e.bolt.d}).`);
     }
   };
   platine('connections.rafterToColumn', p.connections.rafterToColumn);
   platine('connections.ridge', p.connections.ridge);
+  platine('connections.splice', p.connections.splice);
   if (p.frame.enabled && !insense('connections.rafterToColumn')) verifierGenou(p, err, warn);
-
-  // Éclisse posée : bornée comme une platine (un million de rangées figeait la génération).
-  if (p.connections.splice.enabled) {
-    const sp = p.connections.splice;
-    if (!(Number.isInteger(sp.rows) && sp.rows >= 2)) err('connections.splice.rows', 'Une éclisse comporte au moins 2 rangées de boulons.');
-    plafond('connections.splice.rows', sp.rows, PLAFONDS.rangees, `Au plus ${PLAFONDS.rangees} rangées de boulons par éclisse.`);
-  }
 
   /*
    * ⚠ Les rangées doivent TENIR sur la platine : entre les deux pinces, à 2,2 d0
    * l'une de l'autre au moins, et hors des semelles de la traverse. Six rangées
    * de M20 sur un IPE 240 se touchaient, et rien ne le disait.
    */
-  const rafter = findProfile(p.frame.rafterProfile);
-  // Une grille démesurée est déjà refusée plus haut : ne pas la construire.
-  const grillesRaisonnables =
-    !insense('connections.rafterToColumn') &&
-    !insense('connections.ridge') &&
-    [p.connections.rafterToColumn, p.connections.ridge].every((e) => e.rows <= PLAFONDS.rangees && e.cols <= PLAFONDS.filesBoulons);
-  if (trameValide && grillesRaisonnables && p.frame.enabled && rafter && rafter.shape === 'I') {
-    const cosA = Math.cos(leftSlopeRad(p.grid));
-    for (const [path, e, haunch] of [
-      ['connections.rafterToColumn', p.connections.rafterToColumn, p.frame.haunch],
-      ['connections.ridge', p.connections.ridge, p.frame.ridgeHaunch],
-    ] as const) {
-      if (path === 'connections.ridge' && p.grid.roofType === 'monopente') continue;
-      const hauteur = haunch.enabled ? Math.max(haunch.depth, rafter.h / cosA) : rafter.h / cosA;
-      const grille = grilleDePlatine({ ...e, hauteurUtile: hauteur, semelles: semellesDerrierePlatine(rafter.h, rafter.tf, cosA, hauteur) });
-      const bas = Math.min(...grille.map((q) => q.z));
-      if (hauteur / 2 + bas < e.edgeDistance - 1) {
-        err(
-          `${path}.rows`,
-          `${e.rows} rangées de M${e.bolt.d} ne tiennent pas sur la platine (${Math.round(hauteur)} mm utiles, entraxe mini ${Math.ceil(minPitch(e.bolt))} mm, semelles évitées) : réduire le nombre de rangées${haunch.enabled ? '' : ' ou ajouter un jarret'}.`,
-        );
-      }
+  const traverses = profilsEmployes(p, 'traverse').map(findProfile);
+  const pente = Math.cos(leftSlopeRad(p.grid));
+  for (const [path, e, cosA, jarret] of [
+    ['connections.rafterToColumn', p.connections.rafterToColumn, pente, p.frame.haunch],
+    ['connections.ridge', p.connections.ridge, pente, p.frame.ridgeHaunch],
+    // Le joint est d'équerre, en pleine barre : rien ne lui donne plus de hauteur que la traverse.
+    ['connections.splice', p.connections.splice, 1, null],
+  ] as const) {
+    // Une grille démesurée est déjà refusée plus haut : ne pas la construire.
+    const grille = Number.isInteger(e.rows) && e.rows <= PLAFONDS.rangees && e.cols <= PLAFONDS.filesBoulons;
+    if (!trameValide || !grille || !agit({ path: `${path}.rows` }) || insense(path)) continue;
+    for (const [i, rafter] of traverses.entries()) {
+      if (rafter?.shape !== 'I') continue;
+      const hauteur = Math.max(jarret?.enabled ? jarret.depth : 0, rafter.h / cosA);
+      const boulons = grilleDePlatine({ ...e, hauteurUtile: hauteur, semelles: semellesDerrierePlatine(rafter.h, rafter.tf, cosA, hauteur) });
+      const bas = Math.min(...boulons.map((q) => q.z));
+      if (hauteur / 2 + bas >= e.edgeDistance - 1) continue;
+      err(
+        `${path}.rows`,
+        `${e.rows} rangées de M${e.bolt.d} ne tiennent pas sur la platine${i > 0 ? ` de l’${rafter.id} du pignon` : ''} (${Math.round(hauteur)} mm utiles, entraxe mini ${Math.ceil(minPitch(e.bolt))} mm, semelles évitées) : réduire le nombre de rangées${!jarret || jarret.enabled ? '' : ' ou ajouter un jarret'}.`,
+      );
+      break;
     }
   }
 
@@ -319,25 +315,27 @@ export function validateProject(p: ProjectParams): Issue[] {
 
   const cb = p.connections.columnBase;
   if (cb.anchorCount <= PLAFONDS.ancrages && !insense('connections.columnBase')) {
-    const col = findProfile(p.frame.columnProfile);
-    if (col && cb.length < col.h) {
-      err('connections.columnBase.length', `Platine de pied (${cb.length} mm) plus courte que la hauteur du poteau ${col.id} (${col.h} mm).`);
+    // Une seule platine pour tous les pieds : c'est le poteau le plus large, courant ou de pignon, qui la juge.
+    const poteaux = profilsEmployes(p, 'poteau').flatMap((id) => findProfile(id) ?? []).sort((a, b) => b.b - a.b);
+    const tropHaut = poteaux.find((col) => cb.length < col.h);
+    if (tropHaut) {
+      err('connections.columnBase.length', `Platine de pied (${cb.length} mm) plus courte que la hauteur du poteau ${tropHaut.id} (${tropHaut.h} mm).`);
     }
-    if (col && cb.width < col.b) {
-      err('connections.columnBase.width', `Platine de pied (${cb.width} mm) plus étroite que la semelle du poteau ${col.id} (${col.b} mm).`);
+    const tropLarge = poteaux.find((col) => cb.width < col.b);
+    if (tropLarge) {
+      err('connections.columnBase.width', `Platine de pied (${cb.width} mm) plus étroite que la semelle du poteau ${tropLarge.id} (${tropLarge.b} mm).`);
     }
     /*
      * Chaque écrou d'ancrage doit tomber HORS du poteau : une tige implantée sous
      * la semelle traverse le profil — on ne la serre pas, on ne la monte même pas.
      */
     const cle = 0.87 * tigeDAncrage(cb).bolt.d;
-    const dessous = col
-      ? positionsDesAncrages(cb).some((a) => Math.abs(a.z) < col.h / 2 + cle && Math.abs(a.y) < col.b / 2 + cle)
-      : false;
-    if (col && dessous) {
+    const tiges = positionsDesAncrages(cb);
+    const dessus = poteaux.find((col) => tiges.some((a) => Math.abs(a.z) < col.h / 2 + cle && Math.abs(a.y) < col.b / 2 + cle));
+    if (dessus) {
       err(
         'connections.columnBase.length',
-        `Tiges d'ancrage sous le poteau ${col.id} : allongez la platine de pied (${cb.length} mm) — il faut au moins ${Math.ceil(col.h / 2 + cle)} mm de l'axe à chaque tige.`,
+        `Tiges d'ancrage sous le poteau ${dessus.id} : allongez la platine de pied (${cb.length} mm) — il faut au moins ${Math.ceil(dessus.h / 2 + cle)} mm de l'axe à chaque tige.`,
       );
     }
   }

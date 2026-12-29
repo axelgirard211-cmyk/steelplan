@@ -464,6 +464,51 @@ describe('migrations du format', () => {
     return JSON.stringify(o);
   };
   type Assemblages = Record<string, Record<string, unknown>>;
+  /** Le raboutage d'une traverse, avant les platines : deux plats boulonnés sur l'âme. */
+  const eclisses = { enabled: false, thickness: 15, bolt: { d: 20, cls: '10.9' }, rows: 4 };
+
+  it.each([1, 3, 5, 6])('raboute par platines la traverse éclissée d’un fichier du format %s', (version) => {
+    /*
+     * L'épaisseur et les boulons étaient ceux d'éclisses d'âme : une platine de 8 mm ne tient
+     * pas le joint. Il reprend les réglages d'un projet neuf ; seul reste qu'il y en a un.
+     */
+    const lire = (splice: unknown) => deserializeProject(ancien(version, (o) => void ((o['connections'] as Assemblages)['splice'] = splice as Record<string, unknown>)));
+    const neuf = DEFAULT_PROJECT.connections.splice;
+    const mince = { ...eclisses, enabled: true, thickness: 8, bolt: { d: 12, cls: '8.8' }, rows: 2 };
+    expect(lire(mince).project.connections.splice).toEqual({ ...neuf, enabled: true });
+    expect(lire(eclisses).project.connections.splice).toEqual(neuf);
+    expect(lire(mince).issues.filter((i) => i.level === 'erreur')).toEqual([]);
+    // Un champ faux reste nommé.
+    expect(() => lire({ ...eclisses, enabled: 'oui' })).toThrow(/connections\.splice\.enabled/);
+  });
+
+  it('un bâtiment d’une seule travée garde les profils que lui donnait « Portique de pignon distinct »', () => {
+    /*
+     * ⚠ Ses deux portiques sont des pignons : la case leur donnait les profils de pignon, et elle
+     * n'a plus d'objet. Sans ce report, l'ouvrage se rouvrirait avec les profils courants.
+     */
+    const lire = (version: number, nBays: number, distinctGableFrame = true) =>
+      deserializeProject(
+        ancien(version, (o) => {
+          Object.assign(o['grid'] as object, { nBays });
+          Object.assign(o['frame'] as object, { distinctGableFrame, columnProfile: 'IPE 400', rafterProfile: 'IPE 360', gableColumnProfile: 'IPE 300', gableRafterProfile: 'IPE 270' });
+        }),
+      ).project.frame;
+    expect(lire(5, 1)).toMatchObject({ distinctGableFrame: false, columnProfile: 'IPE 300', rafterProfile: 'IPE 270' });
+    // Plus d'une travée, ou case décochée : rien ne bouge.
+    expect(lire(5, 2)).toMatchObject({ distinctGableFrame: true, columnProfile: 'IPE 400', rafterProfile: 'IPE 360', gableColumnProfile: 'IPE 300' });
+    expect(lire(5, 1, false)).toMatchObject({ distinctGableFrame: false, columnProfile: 'IPE 400', rafterProfile: 'IPE 360' });
+    // Au format courant, la case ne compte déjà plus : ce sont les profils courants que l'on voit à l'écran.
+    expect(lire(CURRENT_VERSION, 1)).toMatchObject({ columnProfile: 'IPE 400', rafterProfile: 'IPE 360' });
+  });
+
+  it('garde les platines d’un joint, telles qu’elles sont réglées', () => {
+    const splice = { ...DEFAULT_PROJECT.connections.splice, enabled: true, position: 35, thickness: 25, cols: 4, soudureSemelles: 'pleine-penetration' as const };
+    const p = { ...DEFAULT_PROJECT, connections: { ...DEFAULT_PROJECT.connections, splice } };
+    expect(deserializeProject(serializeProject(p)).project.connections.splice).toEqual(splice);
+    const faux = serializeProject(p).replace('pleine-penetration', 'collée');
+    expect(() => deserializeProject(faux)).toThrow(/connections\.splice\.soudureSemelles/);
+  });
 
   it('ouvre un fichier du format 3, enregistré avant la soudure des semelles sur platine', () => {
     /*
@@ -476,6 +521,7 @@ describe('migrations du format', () => {
       const c = o['connections'] as Assemblages;
       delete c['rafterToColumn']?.['soudureSemelles'];
       delete c['ridge']?.['soudureSemelles'];
+      c['splice'] = { ...eclisses };
     });
     expect(texte).not.toContain('soudureSemelles');
     const { project } = deserializeProject(texte);

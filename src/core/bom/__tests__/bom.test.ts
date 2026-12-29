@@ -212,7 +212,7 @@ describe('liste de boulonnerie', () => {
     expect(classes).toEqual({
       'platines d’about sur poteaux': 'M20 8.8',
       'platines d’about au faîtage': 'M20 10.9',
-      'éclisses de continuité': 'M20 10.9',
+      'joints de traverses': 'M20 10.9',
       contreventements: 'M12 10.9',
       'têtes de potelets': 'M12 10.9',
       'attaches de pannes': 'M12 8.8',

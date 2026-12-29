@@ -10,8 +10,9 @@ import type { Ouverture } from '../../model/ouvertures';
 import type { ProjectParams } from '../../model/project';
 import { TEMPLATES } from '../../model/templates';
 import { buildSheets } from '../buildSheets';
-import { FORMATS } from '../layout';
+import { coinLibre, FORMATS } from '../layout';
 import { planchesDuPoste } from '../postes';
+import { sheetsDescenteDeCharges } from '../sheets/fondationsCharges';
 import { ECHELLES } from '../scale';
 import type { DrawEntity, Pt } from '../scene';
 import type { Sheet } from '../sheet';
@@ -34,6 +35,8 @@ const LONG: ProjectParams = { ...P, grid: { ...P.grid, nBays: 16 } };
 const COURT: ProjectParams = { ...P, grid: { ...P.grid, nBays: 1 } };
 const EUROCODE: ProjectParams = { ...P, site: { ...P.site, mode: 'eurocode' } };
 const ENCASTRE: ProjectParams = { ...P, frame: { ...P.frame, baseFixity: 'encastre' } };
+/** Ses potelets sortent de la file de 30 mm, pour tenir leurs lisses. */
+const LARGES: ProjectParams = { ...P, frame: { ...P.frame, columnProfile: 'HEA 300' } };
 
 const dossier = (p: ProjectParams) => {
   const model = buildProject(p);
@@ -43,7 +46,7 @@ const dossier = (p: ProjectParams) => {
   return { p, model, checks, sheets, fondations, parId: (debut: string): Sheet[] => fondations.filter((s) => s.id.startsWith(debut)) };
 };
 const CAS = (
-  [...TEMPLATES.map((t): [string, ProjectParams] => [t.id, t.build()]), ['percé', PERCE], ['seize travées', LONG], ['une travée', COURT], ['eurocode', EUROCODE], ['encastré', ENCASTRE]] as [string, ProjectParams][]
+  [...TEMPLATES.map((t): [string, ProjectParams] => [t.id, t.build()]), ['percé', PERCE], ['seize travées', LONG], ['une travée', COURT], ['eurocode', EUROCODE], ['encastré', ENCASTRE], ['larges semelles', LARGES]] as [string, ProjectParams][]
 ).map(([nom, p]): [string, ReturnType<typeof dossier>] => [nom, dossier(p)]);
 const DEFAUT = CAS[0]![1];
 
@@ -69,8 +72,9 @@ describe('dossier de fondations', () => {
         if (e.layer === 'cartouche' || e.layer === 'cadre') continue;
         for (const q of points(e)) {
           expect(q.x, s.id).toBeGreaterThan(20);
-          expect(q.x, s.id).toBeLessThan(f.largeur - 10);
-          expect(q.y, s.id).toBeGreaterThan(50);
+          // À hauteur du cartouche, il ne reste de libre que le coin gauche, avant le tableau des indices.
+          expect(q.x, s.id).toBeLessThan(q.y > 50 ? f.largeur - 10 : (coinLibre(s.format)?.max.x ?? 0));
+          expect(q.y, s.id).toBeGreaterThan(10);
           expect(q.y, s.id).toBeLessThan(f.hauteur - 10);
         }
       }
@@ -187,6 +191,25 @@ describe('scellement des tiges', () => {
     expect(new Set(titres).size).toBe(titres.length);
   });
 
+  it('montre d’une flèche où est le dehors, même quand le pied n’en est qu’à 30 mm', () => {
+    // ⚠ « extérieur » s'écrivait au-dessus du pied : à 30 mm de l'axe, le mot ne montrait aucun côté.
+    const fleches = (nom: string): string[] =>
+      CAS.find(([n]) => n === nom)![1].parId('fondations-scellement').flatMap((s) => {
+        const pleins = s.scene.entities.flatMap((e) => (e.kind === 'remplissage' && e.contour.length === 3 ? [e.contour] : []));
+        return s.scene.entities.flatMap((e) => {
+          if (e.kind !== 'texte' || e.texte !== 'extérieur') return [];
+          const loin = (c: readonly Pt[]): number => Math.hypot(c[0]!.x - e.at.x, c[0]!.y - e.at.y);
+          const [pointe, a, b] = pleins.reduce((x, y) => (loin(y) < loin(x) ? y : x)) as [Pt, Pt, Pt];
+          const [dx, dy] = [pointe.x - (a.x + b.x) / 2, pointe.y - (a.y + b.y) / 2];
+          expect(loin([pointe])).toBeLessThan(8);
+          return [Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'droite' : 'gauche') : dy > 0 ? 'haut' : 'bas'];
+        });
+      });
+    // Le portail est sur la file A, la porte sur le pignon est ; les potelets se lisent au pignon ouest.
+    expect(fleches('percé')).toEqual(['bas', 'droite']);
+    expect(fleches('larges semelles')).toEqual(['gauche']);
+  });
+
   it('n’écrit rien sur la platine ni sur ses tiges', () => {
     // « extérieur » s'écrivait à cheval sur le bord de la platine d'un montant de pignon.
     for (const [nom, d] of CAS) {
@@ -258,6 +281,16 @@ describe('descente de charges', () => {
         const rangee = l.find((x) => x.includes(e.combinaison) && x.includes(e.cas) && x.includes(n1(e.n)) && x.includes(n1(e.v)));
         expect(rangee, `${g.reperes[0]} ${e.cas}`).toBeDefined();
       }
+    }
+  });
+
+  it('n’envoie pas les notes seules sur une seconde feuille', () => {
+    // ⚠ Deux cas de vent de plus, et la légende des signes partait seule au milieu d'un A3 vide.
+    const site = (p: ProjectParams): ProjectParams => ({ ...p, site: { ...p.site, mode: 'eurocode' } });
+    for (const p of [P, PERCE, ENCASTRE, ...TEMPLATES.map((t) => t.build())].flatMap((x) => [x, site(x)])) {
+      const model = buildProject(p);
+      const feuilles = sheetsDescenteDeCharges(model, runChecks(p, model), { meta: p.meta });
+      for (const s of feuilles) expect(textes(s), `${p.grid.roofType} ${p.grid.span} ${p.site.mode} ${s.id}`).toContain('N (kN)');
     }
   });
 

@@ -249,6 +249,23 @@ describe('autres configurations', () => {
     }
   });
 
+  it('des potelets avancés jusqu’aux lisses, entre des poteaux à larges semelles, n’enfoncent rien', () => {
+    const cas = (columnProfile: string, profile: string, grid: Partial<ProjectParams['grid']> = {}): ProjectParams => ({
+      ...DEFAULT_PROJECT,
+      grid: { ...DEFAULT_PROJECT.grid, ...grid },
+      frame: { ...DEFAULT_PROJECT.frame, columnProfile },
+      secondary: { ...DEFAULT_PROJECT.secondary, gablePosts: { ...DEFAULT_PROJECT.secondary.gablePosts, profile } },
+    });
+    expect(DEFAULT_PROJECT.bracing.gable.enabled).toBe(true);
+    for (const [nom, p] of [
+      ['HEA 300 et IPE 240', cas('HEA 300', 'IPE 240')],
+      ['HEB 300 et IPE 160', cas('HEB 300', 'IPE 160')],
+      ['HEB 300 et IPE 160, une seule pente', cas('HEB 300', 'IPE 160', { roofType: 'monopente' })],
+    ] as const) {
+      expect(Object.fromEntries(defauts(buildProject(p).members)), nom).toEqual({});
+    }
+  });
+
   it('une ouverture plus haute que l’égout n’enfonce rien de plus', () => {
     for (const [nom, grid, o] of [
       ['long pan haut', { roofType: 'monopente' as const }, { face: 'long-pan-droit' as const, position: 7000, hauteur: 7000 }],

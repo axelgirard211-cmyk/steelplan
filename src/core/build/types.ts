@@ -44,7 +44,6 @@ export type PlateKind =
   | 'platine-about'
   | 'platine-pied'
   | 'gousset'
-  | 'eclisse'
   | 'gousset-cv'
   | 'plat-tube'
   | 'gousset-tete'
@@ -63,7 +62,6 @@ export const LIBELLE_TOLE: Readonly<Record<PlateKind, string>> = {
   'platine-about': 'Platine d’about',
   'platine-pied': 'Platine de pied',
   gousset: 'Gousset',
-  eclisse: 'Éclisse',
   'gousset-cv': 'Gousset de contreventement',
   'plat-tube': 'Plat d’about de tube',
   'gousset-tete': 'Gousset de tête de potelet',
@@ -81,7 +79,7 @@ export interface PlateHole {
 }
 
 /**
- * Tôle d'assemblage : platine d'about, platine de pied, gousset, éclisse.
+ * Tôle d'assemblage : platine d'about, platine de pied, gousset, raidisseur.
  *
  * Elle est décrite par son CONTOUR dans son propre plan et son placement par un
  * repère orthonormé. Les perçages sont dans le même repère que le contour, donc
@@ -99,23 +97,21 @@ export interface Plate {
   /**
    * Tôle avec laquelle celle-ci est boulonnée FACE À FACE, s'il y en a une.
    *
-   * Deux platines de faîtage se boulonnent l'une contre l'autre : elles portent
-   * donc chacune la totalité des trous, mais l'assemblage ne compte QU'UN jeu de
-   * boulons. Sans cette information, la boulonnerie du faîtage serait comptée en
-   * double — et une commande de boulons trop fournie de moitié ne se remarque
+   * Deux platines de faîtage, ou d'un joint de traverse, se boulonnent l'une contre
+   * l'autre : elles portent donc chacune la totalité des trous, mais l'assemblage ne
+   * compte QU'UN jeu de boulons. Sans cette information, il serait compté en double — et une commande de boulons trop fournie de moitié ne se remarque
    * qu'à la livraison.
    */
   readonly pairedWith: string | null;
   /**
    * Barre sur laquelle la tôle est SOUDÉE en atelier — ou `null` pour une tôle
-   * LIBRE, boulonnée au montage (éclisse, gousset), qui part en vrac.
+   * LIBRE, boulonnée au montage (gousset de treillis), qui part en vrac.
    *
    * ⚠⚠ Explicite, et non déduit de l'identifiant. La règle « une tôle appartient
    * à la barre dont l'identifiant préfixe le sien » a soudé la platine d'about
    * de la traverse… sur le POTEAU, parce qu'elle était nommée d'après lui. Le
    * poteau partait avec une tôle qu'il ne doit pas porter, la traverse sans la
-   * sienne, et les deux plans de fabrication étaient faux en même temps. Elle
-   * soudait aussi les éclisses — qui ne sont soudées à rien.
+   * sienne, et les deux plans de fabrication étaient faux en même temps.
    */
   readonly porteur: string | null;
   /** Origine du repère local, au centre de la tôle. */

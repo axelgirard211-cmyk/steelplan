@@ -174,7 +174,8 @@ const TABLE_TOITURE: readonly {
   a: number;
   z: Readonly<Record<'F' | 'G' | 'H' | 'I' | 'J', readonly [number, number]>>;
 }[] = [
-  { a: 5, z: { F: [-1.7, 0], G: [-1.2, 0], H: [-0.6, 0], I: [-0.6, 0], J: [-0.6, 0.2] } },
+  // À 5°, I n'a qu'une valeur, −0,6 : elle remonte à +0,0 quand on approche des 15°.
+  { a: 5, z: { F: [-1.7, 0], G: [-1.2, 0], H: [-0.6, 0], I: [-0.6, -0.6], J: [-0.6, 0.2] } },
   { a: 15, z: { F: [-0.9, 0.2], G: [-0.8, 0.2], H: [-0.3, 0.2], I: [-0.4, 0], J: [-1.0, 0] } },
   { a: 30, z: { F: [-0.5, 0.7], G: [-0.5, 0.7], H: [-0.2, 0.4], I: [-0.4, 0], J: [-0.5, 0] } },
   { a: 45, z: { F: [0, 0.7], G: [0, 0.7], H: [0, 0.6], I: [-0.2, 0], J: [-0.3, 0] } },
@@ -289,3 +290,12 @@ export function zonageToiture(
  */
 export const CPI_POSITIF = 0.2;
 export const CPI_NEGATIF = -0.3;
+
+/** Deux décimales : au-delà, on afficherait une précision qu'on n'a pas. */
+export const arrondi = (v: number): number => Math.round(v * 100) / 100;
+
+/**
+ * Succion dans l'angle d'une façade que le vent longe (kN/m²) : zone A du tableau 7.1, aggravée de
+ * la surpression intérieure.
+ */
+export const succionDAngle = (qp: number): number => arrondi(qp * (CPI_POSITIF - coefficientsParoi(1, 1).A));

@@ -29,6 +29,7 @@ import { titreDuVerdict } from '../verdict';
 export function VerificationsPanel(): JSX.Element {
   const rapport = useChecksReport();
   const project = useProjectStore((s) => s.project);
+  const chargement = useProjectStore((s) => s.chargement);
   const allerA = useNavigation((s) => s.allerA);
   // Site en Eurocode : neige et vent viennent de lui, les champs saisis sont ignorés.
   const climat = project.site.mode === 'eurocode' ? chargesClimatiques(project).valeurs : null;
@@ -168,7 +169,8 @@ export function VerificationsPanel(): JSX.Element {
         </div>
 
         <div id="dimensionnement" className="sur-deux">
-          <DimensionnementFiche />
+          {/* Un autre projet ouvert : la proposition n'est plus la sienne, la fiche repart à neuf. */}
+          <DimensionnementFiche key={chargement} />
         </div>
       </div>
 

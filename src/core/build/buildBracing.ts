@@ -5,13 +5,14 @@ import { bracedBays, type BracingSet } from '../model/bracing';
 import { frameStations, ridgeHeight, ridgeY, roofNormal, roofZ } from '../model/grid';
 import type { ProjectParams } from '../model/project';
 import type { RetoucheDeBarre } from '../model/retouches3d';
+import { releveDuPortique } from './buildFrame';
 import { tieLevel, tieZ } from './buildTruss';
 import { aboutDuTube, dispositionDAttache, type AttacheCV, type Disposition, type TypeDAppui } from './connections/contreventement';
 import { niveauxSurFerme } from './connections/contreventementFerme';
 import { aboutScie, basDuGenou, jarretsParTraverse, type JarretsParTraverse } from './connections/liaisons';
 import { reserveDeTete } from './connections/potelets';
 import { replacer } from './retouches/barres';
-import { gablePostStations } from './secondaire/facades';
+import { deportDesPotelets, gablePostStations } from './secondaire/facades';
 import type { Constat, Haunch } from './types';
 
 /**
@@ -89,7 +90,7 @@ export function buildBracing(
         {
           normale: v3(0, nrm.y, nrm.z),
           recul: hPorteur(p) / 2,
-          decalage: p.frame.enabled ? 0 : -degagement(hPorteur(p), b.roof.profile),
+          decalage: p.frame.enabled ? nrm.z * plusHautDesDeux(p, t) : -degagement(hPorteur(p), b.roof.profile),
           // Sur ferme : deux niveaux de part et d'autre de l'aile couchée de l'arbalétrier.
           niveaux: niveaux ? { d1: niveaux.dessus, d2: niveaux.dessous ?? niveaux.dessus } : undefined,
         },
@@ -154,9 +155,11 @@ export function buildBracing(
         : y >= g.span
           ? zTeteDroite
           : (p.truss.enabled ? tieZ(g, p.truss, y) : roofZ(g, y)) - hTete / 2;
+    // Dans l'axe des potelets, qui peuvent sortir de la file pour tenir leurs lisses.
+    const deport = potelets.length > 0 ? deportDesPotelets(p) : 0;
     for (const [k, x] of [
-      [0, 0],
-      [1, L],
+      [0, 0 - deport],
+      [1, L + deport],
     ] as const) {
       for (const [m, [ya, yb]] of mailles.entries()) {
         croix(
@@ -177,6 +180,18 @@ export function buildBracing(
   }
 
   return ctx;
+}
+
+/**
+ * De combien monter la poutre au vent d'une travée pour qu'elle suive l'axe de la moins haute de
+ * ses deux traverses (mm, vertical).
+ *
+ * ⚠ Une traverse de pignon plus basse est relevée pour aligner son dessus. Dans le plan des
+ * traverses courantes, le tube passait sous son axe — à 150 mm d'un IPE 300 entre des IPE 600,
+ * sous sa semelle — et rien ne l'y attachait. L'âme de la plus haute, elle, le reçoit partout.
+ */
+function plusHautDesDeux(p: ProjectParams, travee: number): number {
+  return Math.max(0, releveDuPortique(p, travee), releveDuPortique(p, travee + 1));
 }
 
 /**
@@ -369,7 +384,7 @@ function poser(
   const profil = r?.profil ?? set.profile;
   const [na, nb] = [ctx.suivre(a, sub(b, a)), ctx.suivre(b, sub(a, b))];
   const n = (na ?? nb)?.direction(n0) ?? n0;
-  const posee = mener(ctx, profil, surSonAxe(ctx, na?.point ?? a, n), surSonAxe(ctx, nb?.point ?? b, n), recul, n, decalage);
+  const posee = mener(ctx, profil, na?.point ?? a, nb?.point ?? b, recul, n, decalage);
   const finale = r ? menerALaMain(ctx, r, profil, posee, recul, n, decalage) : posee;
   for (const [bout, d, touche] of [
     ['start', finale.debut.attache, na?.point !== a || r?.debut !== undefined],
@@ -387,29 +402,6 @@ function poser(
 /** Le tube scié là où la main l'a voulu : son plat, lui, ne bouge pas. */
 const recouper = (m: Member, r: RetoucheDeBarre | undefined): Member =>
   r?.coupeDebut || r?.coupeFin ? replacer(m, {}, { ...(r.coupeDebut ? { start: r.coupeDebut } : {}), ...(r.coupeFin ? { end: r.coupeFin } : {}) }) : m;
-
-/**
- * Le nœud, ramené sur l'axe de sa traverse quand celle-ci en est trop loin.
- *
- * ⚠ Un portique de pignon bien plus léger que les autres s'aligne par le dessus :
- * son axe passe treize centimètres au-dessus du plan de la poutre au vent, et ses
- * diagonales arrivaient sous sa semelle basse — ni gousset, ni boulon, et rien ne
- * le disait. Elles montent maintenant jusqu'à lui.
- */
-function surSonAxe({ traverses }: Contexte, w: Vec3, n: Vec3): Vec3 {
-  let mieux = Infinity;
-  for (const m of traverses) {
-    const { ax } = memberFrame(m);
-    const r = sub(w, m.start);
-    const s = dot(r, ax);
-    if (s < -MARGE_DE_NOEUD || s > Math.hypot(m.end.x - m.start.x, m.end.y - m.start.y, m.end.z - m.start.z) + MARGE_DE_NOEUD) continue;
-    const hors = sub(r, scale(ax, s));
-    const selonN = dot(hors, n);
-    const reste = sub(hors, scale(n, selonN));
-    if (Math.hypot(reste.x, reste.y, reste.z) <= 1 && Math.abs(selonN) < Math.abs(mieux)) mieux = selonN;
-  }
-  return Math.abs(mieux) > ECART_DE_PIGNON && Math.abs(mieux) < 400 ? sub(w, scale(n, mieux)) : w;
-}
 
 /** Ce qu'un gousset peut rattraper, entre le plan de la maille et l'axe de sa traverse (mm). */
 const ECART_DE_PIGNON = 100;
@@ -463,7 +455,10 @@ function menerALaMain(ctx: Contexte, r: RetoucheDeBarre, profil: string, posee: 
 
 const NUL: Vec3 = v3(0, 0, 0);
 
-/** Dépassement permis d'un nœud au-delà du bout de la pièce qui le reçoit (mm). */
+/**
+ * Dépassement permis d'un nœud au-delà du bout de la pièce qui le reçoit (mm) : la tête de maille
+ * d'un pignon est sous la traverse, un peu au-dessus du potelet qui s'arrête avant elle.
+ */
 const MARGE_DE_NOEUD = 300;
 
 /** Pièces qui reçoivent un gousset de contreventement. */
@@ -508,19 +503,18 @@ function attacher(
     if (!n) continue;
     const w = pose === SOUPLE ? auDroitDeLAxe(ctx, w0, dir, n, m) : w0;
     if (!w) continue;
-    const loin = distance(w, w0);
-    if (loin > dMin - 0.01) continue;
     const r = sub(w, m.start);
     /*
      * ⚠ Le nœud doit être SUR la pièce, pas sur le prolongement de son axe : le
-     * tronçon bas d'une traverse éclissée « passait » par le faîtage, et le tube
-     * s'arrêtait à mi-travée sur un gousset soudé dans le vide. Une marge reste
-     * permise au bout : la tête de maille d'un pignon est sous la traverse, un
-     * peu au-dessus du potelet qui s'arrête avant elle.
+     * tronçon bas d'une traverse en deux tronçons « passait » par le faîtage, et le
+     * tube s'arrêtait à mi-travée sur un gousset soudé dans le vide. De deux tronçons
+     * alignés, c'est celui qui porte vraiment le nœud, même à quelques centimètres du
+     * joint : ce qui dépasse du bout compte dans l'éloignement.
      */
     const s = dot(r, f.ax);
-    const longueur = Math.hypot(m.end.x - m.start.x, m.end.y - m.start.y, m.end.z - m.start.z);
-    if (s < -MARGE_DE_NOEUD || s > longueur + MARGE_DE_NOEUD) continue;
+    const depasse = Math.max(0, -s, s - distance(m.start, m.end));
+    const loin = distance(w, w0) + depasse;
+    if (depasse > MARGE_DE_NOEUD || loin > dMin - 0.01) continue;
     const horsAxe = sub(r, scale(f.ax, s));
     const ecart = Math.hypot(horsAxe.x, horsAxe.y, horsAxe.z);
     let travail = w;
@@ -543,19 +537,23 @@ function attacher(
       /*
        * Traverse d'un portique de pignon RELEVÉ pour aligner son dessus : le nœud
        * de la maille est sous son axe, selon la normale de la maille. Le tube
-       * garde son plan ; l'attache se cote depuis l'axe, décalée d'autant.
+       * garde son plan ; l'attache se cote depuis l'axe, décalée d'autant. De même
+       * sur un poteau d'angle, quand les potelets sortent de sa file.
        */
       const selonN = dot(horsAxe, n);
       const reste = sub(horsAxe, scale(n, selonN));
-      const pignon = m.role === 'traverse' ? ECART_DE_PIGNON : 0;
-      const admis = pose === SOUPLE ? Math.max(entreSemelles(m, n), pignon && pignon + diametre / 2 + 5) : pignon;
-      if (Math.hypot(reste.x, reste.y, reste.z) > 1 || Math.abs(selonN) > admis) continue;
+      // Une traverse, ou l'angle d'un pignon, reçoit la maille où que passe son plan entre ses
+      // semelles ; à la main, toute pièce — que ce soit son nœud ou le tube qui y arrive.
+      const deSaFile = m.role === 'traverse' || (m.role === 'poteau' && Math.abs(dot(n, f.ay)) > 0.999);
+      const admis = pose === SOUPLE ? Math.max(entreSemelles(m, n), m.role === 'traverse' ? ECART_DE_PIGNON + diametre / 2 + 5 : 0) : deSaFile ? Infinity : 0;
+      if (Math.hypot(reste.x, reste.y, reste.z) > 1 || Math.min(Math.abs(selonN), Math.abs(decalage + selonN)) > admis) continue;
       travail = sub(w, horsAxe);
       decalageEffectif = decalage + selonN;
     }
     const d = dispositionDAttache(ctx.p, m, travail, dir, n, decalageEffectif, diametre, plafondDe(ctx, m), pose === SOUPLE ? BIAIS_SOUPLE : undefined);
-    if (d && pose === EXACTE) return d;
     if (d) [mieux, dMin] = [d, loin];
+    // Le nœud est sur elle : aucune autre n'en sera plus près.
+    if (d && loin < 0.01) return d;
   }
   return mieux;
 }

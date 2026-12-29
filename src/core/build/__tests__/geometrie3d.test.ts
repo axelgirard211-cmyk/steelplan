@@ -44,8 +44,15 @@ const lissesEn = (lisse: string, chevetre: string): ProjectParams => ({
   secondary: { ...AVEC_OUVERTURES.secondary, rails: { ...AVEC_OUVERTURES.secondary.rails, profile: lisse } },
   ouvertures: { ...AVEC_OUVERTURES.ouvertures, profile: chevetre },
 });
+/** Traverse livrée en deux tronçons, le joint demandé là où la poutre au vent en K s'attache. */
+const EN_DEUX_TRONCONS: ProjectParams = {
+  ...DEFAULT_PROJECT,
+  bracing: { ...DEFAULT_PROJECT.bracing, roof: { ...DEFAULT_PROJECT.bracing.roof, shape: 'k', profile: 'CHS 88.9x5' } },
+  connections: { ...DEFAULT_PROJECT.connections, splice: { ...DEFAULT_PROJECT.connections.splice, enabled: true } },
+};
 const PROJETS = [
   ['défaut', DEFAULT_PROJECT] as const,
+  ['traverse en deux tronçons', EN_DEUX_TRONCONS] as const,
   ...TEMPLATES.map((t) => [t.id, t.build()] as const),
   ['ouvertures', AVEC_OUVERTURES] as const,
   ['lisses en Z, chevêtres en U', lissesEn('Z 200x2.0', 'UPE 200')] as const,

@@ -134,6 +134,31 @@ describe('réglage des assemblages', () => {
     expect(i?.conseil).toMatch(/jarret plus haut/);
   });
 
+  it('règle aussi le joint d’une traverse en deux tronçons', () => {
+    const c = DEFAULT_PROJECT.connections;
+    const p: ProjectParams = { ...DEFAULT_PROJECT, connections: { ...c, splice: { ...c.splice, enabled: true, thickness: 8 } } };
+    const joint = (q: ProjectParams): number => runChecks(q, buildProject(q)).assemblages.find((a) => a.id === 'raccord')!.ratio;
+    expect(joint(p)).toBeGreaterThan(1);
+    const r6 = dimensionnerAssemblages(p);
+    expect(r6.insolubles).toEqual([]);
+    expect(joint(r6.projet)).toBeLessThanOrEqual(1);
+    expect(r6.reglages.map((x) => [x.reglage, x.assemblages])).toContainEqual(['épaisseur de platine — joint de traverse', ['Joint de continuité de la traverse']]);
+    expect(r6.projet.connections.ridge).toEqual(c.ridge);
+  });
+
+  it('dit de déplacer le joint, ou de renforcer la traverse, quand c’est elle qui cède', () => {
+    // Au ras du jarret d'une traverse trop faible, la semelle comprimée est à bout.
+    const c = DEFAULT_PROJECT.connections;
+    const p: ProjectParams = {
+      ...DEFAULT_PROJECT,
+      loads: { ...DEFAULT_PROJECT.loads, loads: { ...DEFAULT_PROJECT.loads.loads, neige: 3 } },
+      connections: { ...c, splice: { ...c.splice, enabled: true, position: 80, thickness: 30, rows: 5, bolt: { d: 24, cls: '10.9' }, edgeDistance: 50 } },
+    };
+    const i = dimensionnerAssemblages(p).insolubles.find((x) => x.assemblage.startsWith('Joint'));
+    expect(i?.gouverne).toMatch(/^compression de la semelle de la traverse/);
+    expect(i?.conseil).toMatch(/déplacer le joint/);
+  });
+
   it('se demande au dimensionnement automatique', () => {
     const prop = dimensionner(eurocode(industrielBrut()), { assemblages: true });
     expect(prop.assemblages?.reglages.length).toBeGreaterThan(0);

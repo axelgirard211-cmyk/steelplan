@@ -25,6 +25,9 @@ export function sansObjet(chemin: string, p: ProjectParams): boolean {
     ['frame.rafterProfile', f.enabled],
     ['frame.haunch.', f.enabled],
     ['frame.ridgeHaunch.', f.enabled && deuxVersants],
+    // D'une seule travée, le bâtiment n'a pas de portique courant dont distinguer ses pignons.
+    ['frame.distinctGableFrame', p.grid.nBays > 1],
+    ['frame.gable', p.grid.nBays > 1],
     ['frame.gableRafterProfile', f.enabled],
     // Sous un entrait droit, la pente impose la hauteur au faîtage.
     ['truss.heightAtRidge', !t.straightTie],

@@ -42,7 +42,7 @@ describe('ossature décrite au devis', () => {
     const [un] = deRole('poteau');
     expect(ossature({ ...D, ...changer(D, M, [un as string], { profil: 'HEA 300' }) })).toContain('6 portiques, poteaux IPE 400 et HEA 300, traverses IPE 360, tous les 6,00 m');
     expect(ossature({ ...D, ...changer(D, M, deRole('panne'), { profil: 'IPE 200' }) })).toContain('pannes IPE 200, lisses UPE 160');
-    expect(ossature({ ...D, frame: { ...D.frame, distinctGableFrame: true } })).toContain(`poteaux IPE 400 et ${D.frame.gableColumnProfile}, traverses IPE 360 et ${D.frame.gableRafterProfile},`);
+    expect(ossature({ ...D, frame: { ...D.frame, distinctGableFrame: true, gableColumnProfile: 'IPE 300', gableRafterProfile: 'IPE 270' } })).toContain('poteaux IPE 400 et IPE 300, traverses IPE 360 et IPE 270,');
   });
 
   it('ne cite plus ce que la main a effacé, et se tait quand il ne reste rien', () => {

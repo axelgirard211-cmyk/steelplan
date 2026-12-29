@@ -1,19 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { getProfile } from '../../catalog/index';
-import { cutAngleDeg, cutLengths, fibreAbscissa, memberFrame, memberMassKg, type Member } from '../../geometry/member';
+import { cutAngleDeg, cutLengths, memberFrame, memberMassKg, type Member } from '../../geometry/member';
 import { notchedArea, notchedVolume, notch } from '../../geometry/notches';
 import { designationSoudure, gorgeUsuelle, volumeDepose } from '../../geometry/weld';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { leftSlopeRad } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
-import { getTemplate } from '../../model/templates';
 import { buildProject } from '../buildProject';
 import { nuDeFacade } from '../enveloppe';
 import { riveDeToiture } from '../secondaire/pannes';
 import { buildSheets } from '../../drawing/buildSheets';
 import { sheetToSvg } from '../../../render2d/svgString';
 import type { DrawEntity } from '../../drawing/scene';
-import type { Plate } from '../types';
 
 const P = DEFAULT_PROJECT;
 const M = buildProject(P);
@@ -165,7 +163,7 @@ describe('soudures', () => {
         expect(w.throat).toBeGreaterThanOrEqual(3);
         expect(w.length).toBeGreaterThan(0);
       }
-      if (/-PL[AFC]$/.test(pl.id)) {
+      if (/-PL[AFCR]$/.test(pl.id)) {
         const profil = getProfile(M.members.find((m) => m.id === pl.porteur)?.profileId ?? '');
         if (profil.shape !== 'I') throw new Error(`${pl.id} : traverse en I attendue`);
         expect(c.map((w) => w.id.slice(-2)).sort(), pl.id).toEqual(['SA', 'SI', 'SS']);
@@ -204,110 +202,6 @@ describe('soudures', () => {
     expect(volumeDepose(pourtour)).toBeCloseTo(pourtour.throat ** 2 * pourtour.length, 6);
     const double = M.welds.find((w) => w.type === 'angle-double') as (typeof M.welds)[number];
     expect(volumeDepose(double)).toBeCloseTo(double.throat ** 2 * double.length * 2, 6);
-  });
-});
-
-/* ================================================================== */
-/* Éclisses (dette P4)                                                 */
-/* ================================================================== */
-
-/** Abscisse du joint d'éclisse sur le tronçon bas : son plan de coupe d'extrémité. */
-const joint = (m: Member): number => fibreAbscissa(memberFrame(m), m.start, m.cutEnd, { y: 0, z: 0 });
-
-describe('éclisses de traverse', () => {
-  const eclisse: ProjectParams = {
-    ...P,
-    connections: { ...P.connections, splice: { ...P.connections.splice, enabled: true } },
-  };
-  const E = buildProject(eclisse);
-
-  it('débite la traverse en deux tronçons quand l’éclissage est demandé', () => {
-    // 6 files × 2 versants × 2 tronçons
-    expect(E.members.filter((m) => m.role === 'traverse')).toHaveLength(24);
-    expect(parRole('traverse')).toHaveLength(12); // sans éclissage
-  });
-
-  it('scie les deux tronçons d’équerre face à face au joint', () => {
-    const bas = E.members.find((m) => m.id === '0-TGa') as Member;
-    const haut = E.members.find((m) => m.id === '0-TGb') as Member;
-    expect(cutAngleDeg(bas, 'end')).toBe(0);
-    expect(cutAngleDeg(haut, 'start')).toBe(0);
-    // Les deux tronçons se touchent exactement.
-    expect(Math.hypot(bas.end.y - haut.start.y, bas.end.z - haut.start.z)).toBeCloseTo(0, 6);
-  });
-
-  it('conserve la longueur totale : deux tronçons valent une traverse', () => {
-    const bas = E.members.find((m) => m.id === '0-TGa') as Member;
-    const haut = E.members.find((m) => m.id === '0-TGb') as Member;
-    const entier = parRole('traverse').find((m) => m.id === '0-TG') as Member;
-    expect(cutLengths(bas).axis + cutLengths(haut).axis).toBeCloseTo(cutLengths(entier).axis, 6);
-  });
-
-  it('pose deux éclisses d’âme par joint, une par face', () => {
-    const toles = E.plates.filter((pl) => pl.kind === 'eclisse');
-    // 6 files × 2 versants × 2 éclisses
-    expect(toles).toHaveLength(24);
-    const paire = toles.filter((pl) => pl.id.startsWith('0-TGa-EC'));
-    expect(paire).toHaveLength(2);
-    const [a, b] = paire as [Plate, Plate];
-    // Symétriques par rapport au plan de l'âme.
-    expect(a.origin.x).toBeCloseTo(-b.origin.x + 2 * (a.origin.x + b.origin.x) / 2, 6);
-    expect(a.thickness).toBe(P.connections.splice.thickness);
-  });
-
-  it('perce les deux tronçons à l’identique depuis leur about de joint', () => {
-    const bas = E.members.find((m) => m.id === '0-TGa') as Member;
-    const haut = E.members.find((m) => m.id === '0-TGb') as Member;
-    // ⚠ Le joint est à l'about d'ÉPURE du tronçon bas, qui ne commence pas au
-    // bout de son métal — celui-ci part du nu de la platine de genou.
-    const l = joint(bas);
-    // Distances au joint, comparées de part et d'autre.
-    const dBas = [...new Set(bas.holes.map((h) => Math.round(l - h.s)))].sort((x, y) => x - y);
-    const dHaut = [...new Set(haut.holes.map((h) => Math.round(h.s)))].sort((x, y) => x - y);
-    expect(dBas).toEqual(dHaut);
-    expect(dBas).toHaveLength(2); // deux files de boulons par côté
-    expect(bas.holes).toHaveLength(P.connections.splice.rows * 2);
-  });
-
-  it('perce l’âme et non les semelles', () => {
-    const bas = E.members.find((m) => m.id === '0-TGa') as Member;
-    for (const h of bas.holes) {
-      expect(h.through).toBe('y');
-      expect(h.part).toBe('ame');
-      expect(Math.abs(h.at.y)).toBeCloseTo(0, 6);
-    }
-  });
-
-  it('fait concorder les trous des éclisses avec ceux des tronçons', () => {
-    const bas = E.members.find((m) => m.id === '0-TGa') as Member;
-    const tole = E.plates.find((pl) => pl.id === '0-TGa-ECa') as Plate;
-    const l = joint(bas);
-    const dBarre = [...new Set(bas.holes.map((h) => Math.round(l - h.s)))].sort((x, y) => x - y);
-    const dTole = [...new Set(tole.holes.filter((h) => h.at.y < 0).map((h) => Math.round(-h.at.y)))].sort(
-      (x, y) => x - y,
-    );
-    expect(dTole).toEqual(dBarre);
-    // Deux fois plus de trous sur la tôle : elle sert les deux tronçons.
-    expect(tole.holes).toHaveLength(bas.holes.length * 2);
-  });
-
-  it('donne un repère distinct aux tronçons éclissés', () => {
-    const bas = E.members.find((m) => m.id === '0-TGa') as Member;
-    const haut = E.members.find((m) => m.id === '0-TGb') as Member;
-    expect(bas.mark).not.toBe(haut.mark);
-  });
-
-  it('coupe aussi en deux la traverse d’un toit à une seule pente', () => {
-    // ⚠ L'interrupteur y était sans effet : la traverse, la plus longue de toutes puisqu'elle
-    // franchit la portée d'un seul jet, restait d'une pièce sans que rien ne le dise.
-    const auvent = getTemplate('auvent-monopente')!.build();
-    const m = buildProject({ ...auvent, connections: { ...auvent.connections, splice: eclisse.connections.splice } });
-    const troncons = m.members.filter((x) => x.role === 'traverse');
-    const entieres = buildProject(auvent).members.filter((x) => x.role === 'traverse');
-    expect(troncons).toHaveLength(2 * entieres.length);
-    expect(m.plates.filter((pl) => pl.kind === 'eclisse')).toHaveLength(2 * entieres.length);
-    const longueur = (l: readonly Member[]): number => l.reduce((t, x) => t + cutLengths(x).axis, 0);
-    expect(longueur(troncons)).toBeCloseTo(longueur(entieres), 6);
   });
 });
 

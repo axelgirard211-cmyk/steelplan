@@ -153,9 +153,12 @@ export function dispositionDAttache(
   const t = p.connections.gusset.thickness;
   const gousset = decalage - (decalage >= 0 ? 1 : -1) * t;
   // Un gousset en biais n'atteint pas l'âme à la même cote qu'un gousset d'équerre.
-  const paroi = type === 'ame' ? f.ay : f.az;
+  const [paroi, travers] = type === 'ame' ? [f.ay, f.az] : [f.az, f.ay];
   const vers = dot(e2, paroi);
   face = (face - Math.sign(vers) * gousset * dot(n, paroi)) / Math.abs(vers);
+  // Il se soude sur le plat de l'âme, ou sur la largeur de la semelle : ni dans un congé, ni au-delà.
+  const place = type === 'ame' ? pr.h / 2 - pr.tf - pr.r : pr.b / 2;
+  if (Math.abs(gousset * dot(n, travers) + face * dot(e2, travers)) + t / 2 > place) return null;
   const bolt = p.connections.gusset.bolt;
   const d0 = holeDiameter(bolt);
   const pince = Math.max(1.5 * d0, minEdgeDistance(bolt));

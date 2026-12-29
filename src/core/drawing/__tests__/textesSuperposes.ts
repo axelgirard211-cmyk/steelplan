@@ -25,19 +25,39 @@ export function textesSuperposes(s: Sheet, jeu = 0): string[] {
  * de nouveau. Frôler n'est pas barrer : le texte est rentré d'un cheveu.
  */
 export function textesBarres(entites: readonly DrawEntity[]): string[] {
-  const traits = entites.map((e) => (e.layer === 'cadre' || e.layer === 'cartouche' ? [] : segmentsDe(e)));
+  const traits = entites.flatMap((e, j) => {
+    const l = e.layer === 'cadre' || e.layer === 'cartouche' ? [] : segmentsDe(e);
+    return l.length > 0 ? [{ j, l, b: boite(l.flat()) }] : [];
+  });
+  const fonds = entites.flatMap((z, j) => (z.kind === 'remplissage' && z.gris === 1 ? [{ j, contour: z.contour, b: boite(z.contour) }] : []));
   return entites.flatMap((e, i) => {
     if (e.kind !== 'texte') return [];
     const coins = coinsDe(e);
+    const b = boite(coins);
     const milieu = { x: (coins[0]!.x + coins[2]!.x) / 2, y: (coins[0]!.y + coins[2]!.y) / 2 };
     let fond = -1;
-    for (const [j, z] of entites.entries()) if (j < i && z.kind === 'remplissage' && z.gris === 1 && contient(z.contour, milieu)) fond = j;
+    for (const z of fonds) if (z.j < i && seFrolent(z.b, b) && contient(z.contour, milieu)) fond = z.j;
     // Rentré de 0,25 mm sur chaque bord, vers le milieu.
     const r = coins.map((q) => ({ x: q.x + (milieu.x - q.x) * Math.min(0.5, 0.35 / Math.hypot(milieu.x - q.x, milieu.y - q.y)), y: q.y + (milieu.y - q.y) * Math.min(0.5, 0.25 / Math.max(0.01, Math.abs(milieu.y - q.y))) }));
-    const barre = traits.some((l, j) => j > fond && l.some(([a, b]) => traverse(r, a, b)));
+    const barre = traits.some((t) => t.j > fond && seFrolent(t.b, b) && t.l.some(([p, q]) => traverse(r, p, q)));
     return barre ? [e.texte] : [];
   });
 }
+
+interface Boite {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
+
+function boite(l: readonly Pt[]): Boite {
+  const [xs, ys] = [l.map((q) => q.x), l.map((q) => q.y)];
+  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
+/** Deux boîtes qui ne se touchent pas : inutile de regarder leurs traits un à un. */
+const seFrolent = (a: Boite, b: Boite): boolean => a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1;
 
 function segmentsDe(e: DrawEntity): [Pt, Pt][] {
   const suite = (l: readonly Pt[], fermee: boolean): [Pt, Pt][] => l.flatMap((q, i): [Pt, Pt][] => (i > 0 ? [[l[i - 1]!, q]] : fermee ? [[l.at(-1)!, q]] : []));
@@ -101,8 +121,10 @@ export function pointsDe(e: DrawEntity): readonly Pt[] {
     case 'polyligne':
       return e.points;
     case 'cercle':
-    case 'arc':
       return [{ x: e.c.x - e.r, y: e.c.y }, { x: e.c.x + e.r, y: e.c.y }, { x: e.c.x, y: e.c.y - e.r }, { x: e.c.x, y: e.c.y + e.r }];
+    // Du trait tracé, pas du cercle dont il fait partie : celui d'un angle de 10° sort de la feuille.
+    case 'arc':
+      return Array.from({ length: 13 }, (_, i) => e.a0 + ((e.a1 - e.a0) * i) / 12).map((a) => ({ x: e.c.x + e.r * Math.cos(a), y: e.c.y + e.r * Math.sin(a) }));
     case 'hachure':
     case 'remplissage':
       return e.contour;

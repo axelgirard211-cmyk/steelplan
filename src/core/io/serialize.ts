@@ -179,6 +179,7 @@ const ENUMERATIONS: Readonly<Record<string, Valeurs>> = {
   'bracing.gable.shape': FORMES,
   'connections.rafterToColumn.soudureSemelles': SOUDURES,
   'connections.ridge.soudureSemelles': SOUDURES,
+  'connections.splice.soudureSemelles': SOUDURES,
   'connections.columnBase.concrete': ['C20/25', 'C25/30', 'C30/37', 'C35/45', 'C40/50'] satisfies ClasseBeton[],
   'finition.type': ['peinture', 'galvanisation', 'brut'] satisfies TypeFinition[],
   'finition.preparation': ['Sa 3', 'Sa 2½', 'Sa 2', 'St 3', 'St 2'] satisfies PreparationSurface[],

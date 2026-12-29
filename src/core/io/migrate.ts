@@ -51,12 +51,16 @@ const MIGRATIONS: Readonly<Record<number, Migration>> = {
    * ne les montraient pas, et ses poteaux sont peut-être déjà débités. L'âme nue
    * du genou est maintenant vérifiée, et peut sortir au-delà de 1 : c'est
    * l'affaire de la vérification, pas de la relecture du fichier.
+   *
+   * « Portique de pignon distinct », enfin, n'a plus d'objet sur une seule travée, où
+   * les deux portiques sont des pignons : les profils que la case leur donnait
+   * deviennent ceux du bâtiment.
    */
   5: (raw) => {
     const lues = raw['connections'];
     const connections =
       lues === undefined || estObjet(lues) ? { connections: { raidisseurs: { bas: false, haut: false }, ...lues } } : {};
-    return { enveloppe: { couverture: { enabled: false }, bardage: { enabled: false } }, ...raw, ...connections };
+    return { enveloppe: { couverture: { enabled: false }, bardage: { enabled: false } }, ...raw, ...connections, ...pignonsSeuls(raw) };
   },
   /*
    * 6 → 7 : arrivée des retouches du modèle 3D et des barres ajoutées avec un
@@ -66,6 +70,21 @@ const MIGRATIONS: Readonly<Record<number, Migration>> = {
    */
   6: (raw) => raw,
 };
+
+/** Le portique d'un bâtiment d'une travée, sans la case qui lui donnait des profils de pignon. */
+function pignonsSeuls(raw: Record<string, unknown>): Record<string, unknown> {
+  const { frame, grid } = raw;
+  if (!estObjet(frame) || !estObjet(grid) || grid['nBays'] !== 1 || frame['distinctGableFrame'] !== true) return {};
+  const { gableColumnProfile, gableRafterProfile } = frame;
+  return {
+    frame: {
+      ...frame,
+      distinctGableFrame: false,
+      ...(gableColumnProfile === undefined ? {} : { columnProfile: gableColumnProfile }),
+      ...(gableRafterProfile === undefined ? {} : { rafterProfile: gableRafterProfile }),
+    },
+  };
+}
 
 const estObjet = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -100,5 +119,22 @@ export function migrate(raw: unknown): Record<string, unknown> {
     cur += 1;
     obj['version'] = cur;
   }
-  return obj;
+  return sansEclisses(obj);
+}
+
+/**
+ * Une traverse en deux tronçons se raboutait par deux éclisses d'âme. Des platines les
+ * remplacent, sous les mêmes noms : l'épaisseur et les boulons d'une éclisse n'y ont pas de
+ * sens, et le joint reprend les réglages d'un projet neuf. Reste ce qui en a un : elle est, ou
+ * n'est pas, en deux tronçons.
+ *
+ * ⚠ Reconnues à leur contenu, une éclisse n'ayant pas de files de boulons, et non au numéro du
+ * format : des fichiers du format 6 ont été écrits avec les unes et avec les autres.
+ */
+function sansEclisses(raw: Record<string, unknown>): Record<string, unknown> {
+  const connections = raw['connections'];
+  if (!estObjet(connections)) return raw;
+  const joint = connections['splice'];
+  if (!estObjet(joint) || 'cols' in joint) return raw;
+  return { ...raw, connections: { ...connections, splice: 'enabled' in joint ? { enabled: joint['enabled'] } : {} } };
 }

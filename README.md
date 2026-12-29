@@ -25,18 +25,18 @@ La barre des étapes, en haut de l'écran, résume l'avancement : erreurs de sai
 
 - **Trame** : nombre de travées, entraxe des portiques, portée, hauteur à l'égout. Toiture bipente ou monopente, pente en % ou en degrés (changer d'unité convertit la valeur), versants dissymétriques possibles. La largeur et la hauteur libres de passage, sous jarret, sous traverse ou sous ferme, se lisent sur le bâtiment construit et s'affichent à côté de la saisie.
 - **Structure porteuse**, au choix :
-  - portique à âme pleine : jarret de genou, renfort de faîtage en option, pieds articulés ou encastrés, portique de pignon distinct possible ;
+  - portique à âme pleine : jarret de genou, renfort de faîtage en option, pieds articulés ou encastrés, portique de pignon distinct possible, traverse livrée d'une pièce ou en deux tronçons ;
   - ferme treillis Warren, Pratt, Howe ou Polonceau : entrait droit ou retroussé (la hauteur au faîtage se choisit alors), doubles cornières dos à dos possibles.
 - **Ossature secondaire** :
   - pannes, réparties par entraxe ou par nombre, avec sablière, faîtière, et débord d'égout porté par une console. La panne de rive et sa console restent derrière le bardage, ou passent devant si le débord demandé le permet ;
   - liernes ;
   - lisses en C, Z, UPE, UPN ou IPE, du soubassement jusqu'en haut de chaque mur : sous le rampant au pignon, jusqu'à la rive du côté haut d'un bâtiment à une pente. Le pas est le même sur toutes les façades et ne dépasse jamais l'entraxe demandé. Elles sont percées et boulonnées par l'aile sur les poteaux, les potelets et les équerres d'angle ;
-  - potelets de pignon, en nombre ou par entraxe, à trous oblongs en tête.
+  - potelets de pignon, en nombre ou par entraxe, à trous oblongs en tête. Entre des poteaux à larges semelles (HEA, HEB), ils s'avancent jusqu'aux lisses, et la croix de pignon avec eux ; un potelet trop étroit pour être alors boulonné en tête est signalé, avec le profil à prendre.
 - **Contreventements** : poutre au vent, palées de stabilité et contreventement de pignon. Chacun peut être en croix de Saint-André, en diagonale simple ou en K, sur les travées choisies. Sans choix, les palées se posent aux deux bouts du bâtiment et laissent à un portail la travée qu'il occupe ; une croix qui passe quand même devant une porte ou un portail est signalée au contrôle du modèle.
-- **Ouvertures de façade** (portail, porte, châssis), encadrées automatiquement par un chevêtre. Le passage a la largeur et la hauteur demandées, entre nus d'acier ; il peut dépasser l'égout là où le mur monte plus haut, au pignon ou du côté haut d'un bâtiment à une pente. La tête des montants est tenue par une lisse, ajoutée quand il n'en passe aucune au-dessus du linteau. Une ouverture impossible est refusée avec sa raison.
+- **Ouvertures de façade** (portail, porte, châssis), encadrées automatiquement par un chevêtre. Le passage a la largeur et la hauteur demandées, entre nus d'acier ; il peut dépasser l'égout là où le mur monte plus haut, au pignon ou du côté haut d'un bâtiment à une pente. La tête des montants est tenue par une lisse, ajoutée quand il n'en passe aucune au-dessus du linteau. Une ouverture impossible est refusée avec sa raison et ce qui lui ferait une place : la position libre la plus proche, ou le nombre de potelets qui la laisserait au milieu d'un pignon.
 - **Couverture et bardage** : bac acier, bac avec régulateur de condensation, panneau sandwich de 40 à 120 mm, double peau ou étanchéité, avec la teinte RAL et les façades à fermer. Les pans, les éléments à commander, les façonnés et les fixations se déduisent de la géométrie. Une pente trop faible pour le système, ou une couverture plus lourde que la charge permanente saisie, est signalée.
-- **Assemblages générés** : platines d'about de genou et de faîtage, raidisseurs du poteau (en tête et au pied du jarret), consoles, pieds de poteau et de potelet avec tiges d'ancrage, goussets de treillis, éclisses, attaches de contreventement par tube fendu, échantignolles, attaches de lisses et de chevêtres. Une même grille de boulons sert à la tôle, au perçage du porteur et au calcul ; elle évite les semelles.
-- **Repérage automatique** de débit (17 préfixes de barres : PO, TR, PA, LI… et 10 de tôles : PL, PP, RD…) puis d'assemblage. Le repère d'assemblage prend une lettre (TR1A, TR1B) quand les pièces soudées diffèrent.
+- **Assemblages générés** : platines d'about de genou et de faîtage, raidisseurs du poteau (en tête et au pied du jarret), consoles, pieds de poteau et de potelet avec tiges d'ancrage, joint de platines d'une traverse en deux tronçons, goussets de treillis, attaches de contreventement par tube fendu, échantignolles, attaches de lisses et de chevêtres. Une même grille de boulons sert à la tôle, au perçage du porteur et au calcul ; elle évite les semelles. Le joint d'une traverse se demande en pourcentage du rampant et se pose au plus près, là où la clé passe entre les pannes, les potelets et les goussets.
+- **Repérage automatique** de débit (17 préfixes de barres : PO, TR, PA, LI… et 9 de tôles : PL, PP, RD…) puis d'assemblage. Le repère d'assemblage prend une lettre (TR1A, TR1B) quand les pièces soudées diffèrent.
 - **Catalogue de 419 profils européens en 15 familles** : IPE, HEA, HEB, HEM, UPN, UPE, cornières égales et inégales, CHS, SHS, RHS, plats, ronds, Z et C formés à froid. Nuances S235, S275, S355, S420 et S460.
 - **Cinq gabarits de départ** : projet vierge, hangar agricole, bâtiment industriel, ferme treillis en doubles cornières, auvent monopente. Chacun a son habillage courant.
 - **Validation avant génération** : les erreurs bloquent, les avertissements laissent passer. Un nombre qui n'a pas de sens (gousset de 0 mm, neige de 45 kN/m² tapée en daN/m², longueur en mètres) se refuse à son champ, avec ce qu'il faut écrire. Autres exemples : pinces sous les minima de l'EN 1993-1-8, tiges d'ancrage hors du poteau, bâtiment de plus de 100 m sans joint. Un réglage sans effet sur le bâtiment décrit (les jarrets d'une ferme, les couches de peinture d'une charpente galvanisée) ne se montre pas et ne bloque rien.
@@ -54,27 +54,28 @@ Pour fixer les ordres de grandeur, le gabarit « Projet vierge » (20 × 30 m) g
   - ELU accidentel ;
   - ELS caractéristiques ;
   - neige dissymétrique sur toiture bipente ;
-  - huit cas de vent par zones.
+  - dix cas de vent par zones : de travers dans les deux sens, toiture aspirée, un versant poussé ou les deux, puis sur pignon (sept pour un toit à une pente).
 - **Analyse** : le portique courant et le portique de rive sont extraits de la maquette 3D et calculés par un solveur plan (méthode des rigidités). L'imperfection d'aplomb est ajoutée ; la sensibilité au second ordre est contrôlée par αcr, avec amplification si nécessaire.
 - **Barres, selon l'EN 1993-1-1** : classe de section, résistance, cisaillement, flambement, déversement, interaction N + M, flèches et déplacements en tête, élancement de bonne pratique.
 - **Ossature secondaire** :
   - pannes et lisses formées à froid selon l'EN 1993-1-3 : section efficace, distorsion, semelle libre comprimée (flambement et flexion latérale), avec le maintien apporté par le bac quand sa raideur est connue ;
-  - pannes, lisses, potelets, contreventements et liernes calculés analytiquement ; chaque lisse porte la hauteur de bardage mesurée entre ses voisines, et un poteau n'est tenu qu'au plus grand écart que lui laissent les siennes ;
+  - pannes, lisses, potelets, contreventements et liernes calculés analytiquement ; chaque panne et chaque lierne l'est sur la pente, l'entraxe et la longueur de son versant, sous le vent de la bande la plus aspirée (rive, faîtage, angle ou première travée sous vent de pignon) ; la faîtière, posée suivant la bissectrice des deux versants, l'est à part, avec le vent propre à chaque côté ; chaque lisse porte la hauteur de bardage mesurée entre ses voisines, et un poteau n'est tenu qu'au plus grand écart que lui laissent les siennes ;
   - ouvertures : le vent descend de la fermeture et des lisses coupées aux montants, puis à la lisse qui tient leur tête, niveau par niveau.
 - **Assemblages, selon l'EN 1993-1-8** :
   - genou et faîtage par la méthode des composants (§ 6.2), dans les deux sens de flexion : platine et semelle du poteau fléchies rangée par rangée et par groupes, âmes tendues, âme du poteau écrasée et cisaillée, raidisseurs, semelle comprimée, boulons et cordons. Trois exemples publiés (JRC, IDEA StatiCa, SCI P398) sont retrouvés à moins de 1 % dans les tests ;
+  - joint d'une traverse en deux tronçons, par la même méthode, relevé au minimum d'un joint en pleine barre : le quart du moment résistant autour des deux axes et 2,5 % de l'effort normal en tranchant (§ 6.2.7.1). La traverse, elle, flambe et fléchit sur toute sa longueur ;
   - pied de poteau ;
   - attaches des diagonales de contreventement (tube fendu sur gousset) ;
   - têtes de potelets à oblongs, dont la course est comparée à la flèche de la traverse.
 - **Descente de charges** par appui (A1, B3…) : compression, soulèvement, effort horizontal et moment, avec la combinaison qui produit chaque valeur.
-- **Dimensionnement automatique** (étape Vérifier ou assistant) : poste par poste (portique ou ferme, pannes, lisses et contreventements, laminés ou formés à froid), le logiciel cherche le profil le plus léger qui tient ; lisses et chevêtres d'ouverture, de même hauteur, se choisissent ensemble. En option, il change de famille et règle les assemblages. Il présente ensuite une proposition, appliquée d'un clic et annulable d'un seul Ctrl+Z. Le calcul tourne en tâche de fond, avec suivi de l'avancement, et peut être interrompu.
+- **Dimensionnement automatique** (étape Vérifier ou assistant) : poste par poste (portique ou ferme, pannes, lisses et contreventements, laminés ou formés à froid ; portiques de pignon à part quand ils ont leurs propres profils), le logiciel cherche le profil le plus léger qui tient ; lisses et chevêtres d'ouverture, de même hauteur, se choisissent ensemble. En option, il change de famille et règle les assemblages. Il présente ensuite une proposition, appliquée d'un clic et annulable d'un seul Ctrl+Z. Le calcul tourne en tâche de fond, avec suivi de l'avancement, et peut être interrompu.
 - **Rapport** : une ligne par pièce, qui garde le pire de chaque critère. Les hypothèses sont rédigées avec les valeurs réelles. Les pièces non vérifiées sont nommées avec leur raison.
 
 ### Plans d'atelier par poste
 
 - **Dossier toujours à jour** : il est recalculé à chaque modification, cotes comprises, et numéroté « n/N » au cartouche.
 - **Plans d'ensemble** : vue en plan avec traits de coupe, élévations, quatre façades vues de l'extérieur, coupes avec le passage libre coté, et détails des nœuds réellement présents dans le modèle.
-- **Chantier** : plans de repérage où chaque pièce porte son repère, puis ordre de montage phase par phase, avec la masse, la longueur et l'emplacement de chaque repère (« A3 à A5 », « travées 1-2, 5-6 »), goussets boulonnés compris.
+- **Chantier** : plans de repérage où chaque pièce porte son repère, puis ordre de montage phase par phase, avec la masse, la longueur et l'emplacement de chaque repère (« A3 à A5 », « travées 1-2, 5-6 »), goussets boulonnés compris, et la masse d'une ferme ou d'une traverse en deux tronçons assemblée au sol.
 - **Fondations**, pour le maçon et l'étude béton :
   - implantation des tiges d'ancrage, cotée depuis les axes, avec les diagonales d'équerrage ;
   - scellement de chaque type de pied : tiges cotées depuis les axes, longueur prise dans le béton, dépassement, calage et niveau du béton ;
@@ -129,7 +130,7 @@ Sur les **planches**, 45 commandes : lignes, contours, polygones, cercles, arcs,
   - synthèse : masse par nuance, m² à peindre, m² posés, ratio kg/m².
 - **Calepinage** dans les longueurs du commerce, en tenant compte du trait de scie, des tombées et des chutes réutilisables.
 - **Imbrication** des tôles dans le format du commerce choisi (3 000 × 1 500 mm par défaut).
-- **Colisage** dans l'ordre du montage, avec le nombre de camions à réserver au moins ; les pièces hors gabarit sont listées à part.
+- **Colisage** dans l'ordre du montage, avec le nombre de camions à réserver au moins ; les pièces hors gabarit sont listées à part, avec le réglage qui les raccourcit quand il y en a un (traverse en deux tronçons, diagonale en K).
 - **Chiffrage par lot** (charpente, traitement de surface, chantier, couverture, bardage, fermetures) avec une grille de prix enregistrée avec le projet. Postes : acier par nuance, main-d'œuvre par pièce, soudure au mètre, peinture ou galvanisation au m², boulonnerie, transport, montage, bacs et panneaux au m² commandé, pose au m² posé, façonnés et gouttières au mètre, portails, portes et châssis, frais généraux, aléas, marge.
   - Les pannes et lisses en Z et C ont leur prix au kilo : elles se livrent galvanisées, à longueur et percées, donc sans chute de débit, temps d'atelier ni peinture.
   - La grille de l'entreprise est mémorisée sur le poste de travail et reprise par chaque nouveau projet.
@@ -345,24 +346,25 @@ SteelPlan est un outil de **pré-dimensionnement indicatif**. Chaque planche por
 - L'amplification 1/(1 − 1/αcr) n'est appliquée que pour 3 ≤ αcr < 10, et à tous les efforts, ce qui est plus sévère que le § 5.2.2(6)B, qui ne vise que les effets du déplacement latéral. Sous αcr = 3, aucun facteur n'est appliqué : les efforts restent ceux du premier ordre, le rapport et la note déclarent l'ossature hors domaine en tête, et chaque barre du portique porte l'avertissement.
 - Le portique est analysé dans son plan uniquement : Mz,Ed = 0 pour ses barres.
 - L'interaction N + M suit le § 6.3.3 avec les facteurs kij de l'annexe B (méthode 2) ; seule la colonne « charge répartie » du tableau B.3 est codée, et Cmz, CmLT valent 1. Pour Mcr, C1 = 1,0 ; It et Iw sont approchés.
+- Toit à une pente, ou à deux pentes sans panne faîtière : en haut du versant, rien n'équilibre les liernes. Le rapport donne l'effort qu'elles tirent sur la dernière panne ; il n'est pas compté dans la vérification de celle-ci, et les bracons qui le renverraient aux portiques ne sont pas modélisés.
 - La semelle comprimée est supposée maintenue par les pannes ou les lisses. Près du jarret et sous soulèvement, le bracon nécessaire n'est pas modélisé. L'inertie des jarrets est négligée.
 - Les sections laminées de classe 4 ne sont pas couvertes : elles sont signalées et le dimensionnement ne les propose jamais.
 - Profils formés à froid : ne sont pas couverts l'interaction N + M (§ 6.1.9), la résistance aux charges locales sur appui (§ 6.1.7) ni la continuité par emboîtement des Z. Le maintien en rotation par la peau n'est compté que pour un bac d'au moins 0,66 mm vissé à chaque nervure (règle 130·p du § 10.1.5.2) ou sur une valeur saisie : la norme n'en donne pas pour un panneau sandwich ; les vis sont supposées au milieu de l'aile. Seule la flexion d'axe fort est calculée, la panne étant supposée maintenue par le bac (§ 10.1). Les dimensions des Z et C sont représentatives ; ce n'est pas le catalogue d'un fabricant.
 - Vent : le logiciel utilise les cpe,10 recommandés, sans les valeurs du tableau 7.4a modifiées par l'annexe nationale française, avec co = cdir = csaison = 1 et kI = 1 (coefficient de turbulence de l'annexe nationale non appliqué, du côté de la sécurité). En saisie manuelle, le vent n'est pas zoné.
 - Neige : ce = ct = 1, sans accumulation ni congère.
 - Contreventements : les efforts suivent un cheminement simplifié, sans raideur relative des palées. Quand une palée quitte la travée de la poutre au vent, pour laisser un portail par exemple, la panne de rive lui amène l'effort : cette compression n'est pas vérifiée.
-- Le dimensionnement automatique est glouton : ce n'est pas un optimum global, et les variantes proposées ne le sont donc pas non plus. Les profils de pignon distincts ne sont pas dimensionnés automatiquement.
+- Le dimensionnement automatique est glouton : ce n'est pas un optimum global, et les variantes proposées ne le sont donc pas non plus.
 - Les barres libres ne sont pas vérifiées, car leur rôle statique est inconnu.
 - Modifications à la main : un portique retouché est calculé pour lui-même tant qu'il reste dans son plan ; sinon, ses pièces sont nommées « non vérifiées » avec la raison. Les tôles, perçages et soudures changés à la main ne sont pas recalculés : le rapport les nomme, et ils restent à justifier.
 
 **Assemblages**
 
-- Le genou et le faîtage sont tirés du seul portique courant : un seul détail vaut pour tous.
-- Genou et faîtage : les nœuds sont supposés rigides, leur raideur (§ 5.2) n'est pas calculée ; la pointe du jarret n'est pas vérifiée ; au-delà de deux files de boulons, les files extérieures sont négligées en traction ; les doublures d'âme ne sont pas modélisées. Le poteau n'est vérifié que s'il est en I.
+- Genou, faîtage et joint de traverse : un seul détail vaut pour tous les portiques. Il est vérifié sur le portique courant et sur celui de rive, chacun avec ses profils, et le rapport garde le plus chargé.
+- Genou, faîtage et joint de traverse : les nœuds sont supposés rigides, leur raideur (§ 5.2) n'est pas calculée ; la pointe du jarret n'est pas vérifiée ; au-delà de deux files de boulons, les files extérieures sont négligées en traction ; les doublures d'âme ne sont pas modélisées. Le poteau n'est vérifié que s'il est en I.
 - Pied de poteau : tous les pieds sont vérifiés sous toutes leurs combinaisons ultimes, et le rapport garde le plus chargé. La bêche n'est pas calculée. L'ancrage dans le béton (EN 1992-4) et la fondation ne sont pas couverts.
 - Attaches de diagonales : ne sont pas couverts le cisaillement de bloc, le flambement du gousset, le traînage de cisaillement du tube fendu ni l'excentrement du recouvrement simple.
-- Têtes de potelets : ne sont pas couvertes la flexion de l'âme du potelet ni celle du gousset ; les oblongs sont supposés ne transmettre aucun effort vertical.
-- Les goussets de treillis, éclisses, échantignolles et attaches de lisses ne sont pas vérifiés.
+- Têtes de potelets : ne sont pas couvertes la flexion de l'âme du potelet ni celle du gousset ; les oblongs sont supposés ne transmettre aucun effort vertical. Sous une ferme, les potelets s'arrêtent à l'entrait : ni leur attache en tête ni ce qui reprend leur poussée à ce niveau ne sont générés, et le rapport donne cette poussée.
+- Les goussets de treillis, échantignolles et attaches de lisses ne sont pas vérifiés.
 
 **Modèle**
 

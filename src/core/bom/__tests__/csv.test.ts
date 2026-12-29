@@ -169,7 +169,7 @@ describe('export CSV du colisage', () => {
       },
     ],
     masseTotale: 2395.77,
-    horsGabarit: [{ mark: 'F1', longueur: 15200, masse: 812.4 }],
+    horsGabarit: [{ mark: 'F1', longueur: 15200, masse: 812.4, remede: null }],
     transport: PLATEAU_STANDARD,
   };
   const t = lireCsv(colisageToCsv(C));

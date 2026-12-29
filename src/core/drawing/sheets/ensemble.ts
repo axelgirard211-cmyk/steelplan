@@ -12,8 +12,8 @@ import type { ProjectParams } from '../../model/project';
 import { cadrerSurFeuille, type Marges } from '../cadrage';
 import { coteLineaire } from '../dimension';
 import { dessinerCadre, type CartoucheData, type SheetFormat } from '../layout';
-import { renvoiDeDetail } from '../coupeRepere';
-import { poserAuMieux } from '../encombrement';
+import { renvoisDeDetail } from '../coupeRepere';
+import { poserAuMieux, type Boite } from '../encombrement';
 import { DrawScene, pt, unionBbox, type Bbox, type Pt } from '../scene';
 import { etiqueterPieces } from '../reperage';
 import type { Sheet } from '../sheet';
@@ -45,6 +45,17 @@ export interface RenvoiDetail {
   readonly point: Vec3;
   /** Rayon de la zone détaillée, en mm de modèle. */
   readonly rayon: number;
+}
+
+/** Les renvois d'une vue, leurs bulles tournées vers le dehors de l'ouvrage. Rend ce qu'elles occupent. */
+export function tracerRenvois(s: DrawScene, t: Transform2D, v: ViewDir, renvois: readonly RenvoiDetail[], centreVue: Pt): Boite[] {
+  return renvoisDeDetail(
+    s,
+    renvois.map((r) => {
+      const centre = appliquer(t, project(r.point, v));
+      return { centre, rayon: r.rayon * t.facteur, lettre: r.lettre, dehors: pt(centre.x - centreVue.x, centre.y - centreVue.y) };
+    }),
+  );
 }
 
 export function sheetCoupe(
@@ -97,10 +108,7 @@ export function sheetCoupe(
    * pièces les contournent — une bulle déplacée ne désignerait plus son nœud.
    */
   const centreVue = appliquer(t, project({ x: x0, y: g.span / 2, z: g.eaveHeight / 2 }, v));
-  const bulles = renvois.map((r) => {
-    const c = appliquer(t, project(r.point, v));
-    return renvoiDeDetail(s, c, r.rayon * t.facteur, r.lettre, { x: c.x - centreVue.x, y: c.y - centreVue.y });
-  });
+  const bulles = tracerRenvois(s, t, v, renvois, centreVue);
   const ySol = appliquer(t, pt(0, 0)).y;
   const bas = Math.min(ySol, ...bulles.map((b) => b.y0 + 5), ...cercles.map(({ c, r }) => appliquer(t, pt(c.x, c.y - r)).y + 6));
   const potelets = pignon ? dansLePlan.filter((m) => m.role === 'potelet').map((m) => m.start.y) : [];
@@ -237,15 +245,25 @@ function coterCoupe(
   niveauxACote(s, [0, ...hauteurs.map((h) => h.z)].map((z) => ({ y: P(0, z).y, altitude: z })), xd + HAUTEURS.faitage + 2, 1);
 
   // La pente au-dessus de chaque versant, une seule fois quand ils sont pareils.
-  const versants = bipente ? [{ y: yr / 2, pente: g.slope }, ...(g.asymmetric ? [{ y: (yr + g.span) / 2, pente: g.slopeRight }] : [])] : [{ y: g.span / 2, pente: g.slope }];
-  for (const [i, x] of versants.entries()) {
-    const angle = i === 0 ? leftSlopeRad(g) : rightSlopeRad(g);
-    const z = g.eaveHeight + (i === 0 ? x.y : g.span - x.y) * Math.tan(angle);
-    // Aussi près du versant que les pannes le permettent.
-    const ecrire = (h: number) => (b: DrawScene): void => {
-      b.texte(pt(P(x.y, 0).x, P(0, z).y + h), libelleDePente(g, x.pente, angle), { hauteur: 2.5, ancrage: 'centre' });
+  const versants = [
+    { egout: 0, faitage: bipente ? yr : g.span, pente: g.slope, angle: leftSlopeRad(g) },
+    ...(bipente && g.asymmetric ? [{ egout: g.span, faitage: yr, pente: g.slopeRight, angle: rightSlopeRad(g) }] : []),
+  ];
+  for (const x of versants) {
+    // Aussi près du versant que les pannes le permettent : en son milieu, sinon à côté des renvois de détail.
+    const ecrire = (part: number, h: number) => (b: DrawScene): void => {
+      const y = x.egout + part * (x.faitage - x.egout);
+      const z = g.eaveHeight + Math.abs(y - x.egout) * Math.tan(x.angle);
+      b.texte(pt(P(y, 0).x, P(0, z).y + h), libelleDePente(g, x.pente, x.angle), { hauteur: 2.5, ancrage: 'centre' });
     };
-    poserAuMieux(s, [9, 11, 13, 15, 18, 22].map(ecrire));
+    const [pres, loin] = [[9, 11, 13], [15, 18, 22]];
+    const ailleurs = [0.4, 0.6, 0.3, 0.7, 0.2, 0.8];
+    poserAuMieux(
+      s,
+      [...pres.map((h) => ecrire(0.5, h)), ...ailleurs.flatMap((part) => pres.map((h) => ecrire(part, h))), ...[0.5, ...ailleurs].flatMap((part) => loin.map((h) => ecrire(part, h)))],
+      undefined,
+      0.6,
+    );
   }
 }
 

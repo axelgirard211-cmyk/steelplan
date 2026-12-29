@@ -4,9 +4,9 @@ import { souleve } from '../../checks/reactions';
 import type { ChecksReport } from '../../checks/types';
 import { milliers } from '../../math/nombre';
 import { fleche } from '../dimension';
-import { fenetreDe, type CartoucheData } from '../layout';
+import { coinLibre, fenetreDe, type CartoucheData } from '../layout';
 import { couperEnLignes } from '../metriques';
-import { pt, type DrawScene } from '../scene';
+import { pt, type Bbox, type DrawScene } from '../scene';
 import type { Sheet } from '../sheet';
 import { Curseur, planchesDe, tableauAuFil, titrer } from './curseur';
 import { bordsDesColonnes, dessinerTableau, HAUTEUR_LIGNE, HAUTEUR_TETE, type Colonne } from './nomenclature';
@@ -30,8 +30,9 @@ export function sheetsDescenteDeCharges(model: StructuralModel, rapport: ChecksR
   const moment = groupes.some((g) => [...g.actions, ...g.enveloppe].some((t) => Math.abs(t.m) >= MOMENT_NUL));
   parAction(k, groupes, moment);
   enveloppes(k, groupes, moment);
-  coteACote(k, piedsDeFacade(model, rapport), palees(rapport));
-  notes(k, rapport, moment);
+  const fin = notes(k, rapport, moment);
+  coteACote(k, piedsDeFacade(model, rapport), palees(rapport), hauteurDesNotes(fin));
+  noter(k, fin, moment);
   return planchesDe(k, 'fondations-charges', 'Descente de charges', opts.meta, 'fondations');
 }
 
@@ -111,31 +112,34 @@ function palees(rapport: ChecksReport): Tableau {
   };
 }
 
-/** Deux petits tableaux sur la même bande ; seul, un tableau garde toute la largeur. */
-function coteACote(k: Curseur, gauche: Tableau, droite: Tableau): void {
+/** Deux petits tableaux sur la même bande ; seul, un tableau garde toute la largeur. `suite` : ce qui ne doit pas s'en séparer (mm). */
+function coteACote(k: Curseur, gauche: Tableau, droite: Tableau, suite: number): void {
   const { min, max } = k.fenetre;
+  const rangs = Math.max(gauche.lignes.length, droite.lignes.length);
+  if (rangs > 0) k.reserver(5 + HAUTEUR_TETE + rangs * HAUTEUR_LIGNE + ECART + suite);
   if (gauche.lignes.length === 0 || droite.lignes.length === 0) {
     const t = gauche.lignes.length > 0 ? gauche : droite;
     tableauAuFil(k, t.titre, t.colonnes, t.lignes);
     return;
   }
-  const rangs = Math.max(gauche.lignes.length, droite.lignes.length);
-  k.reserver(5 + HAUTEUR_TETE + rangs * HAUTEUR_LIGNE);
   const coupure = min.x + (max.x - min.x) * 0.64;
   const y = k.y - 5;
   for (const [t, x0, x1] of [[gauche, min.x, coupure], [droite, coupure + 10, max.x]] as const) {
     k.s.texte(pt(x0, k.y), t.titre, { hauteur: 3, gras: true });
     dessinerTableau(k.s, t.colonnes, t.lignes, { min: pt(x0, min.y), max: pt(x1, y) });
   }
-  k.y = y - HAUTEUR_TETE - rangs * HAUTEUR_LIGNE - 8;
+  k.y = y - HAUTEUR_TETE - rangs * HAUTEUR_LIGNE - ECART;
 }
 
 /* ------------------------------------------------------------------ */
 
-const CROQUIS = { largeur: 86, hauteur: 38 } as const;
+/** Entre la dernière ligne d'un tableau et ce qui le suit. */
+const ECART = 6;
+const NOTES = { texte: 2.3, pas: 4 } as const;
+const hauteurDesNotes = (lignes: readonly unknown[]): number => 1 + (lignes.length - 1) * NOTES.pas;
 
-/** Signes, soulèvement, et ce que le tableau ne couvre pas. */
-function notes(k: Curseur, rapport: ChecksReport, moment: boolean): void {
+/** Soulèvement, signes, et ce que le tableau ne couvre pas : une entrée par ligne imprimée. */
+function notes(k: Curseur, rapport: ChecksReport, moment: boolean): { texte: string; gras: boolean }[] {
   const tires = rapport.reactions.filter(souleve).map((a) => a.repere);
   // Par zones, le vent de pignon charge aussi les portiques ; saisi, il n'y souffle que de travers.
   const pignons = (rapport.reactions[0]?.elementaires ?? []).map((e) => e.combinaison).filter((c) => c.startsWith('W (pignon'));
@@ -155,22 +159,25 @@ function notes(k: Curseur, rapport: ChecksReport, moment: boolean): void {
     'Poids des massifs, longrines, terres et dallage non compris.',
   ];
   const { min, max } = k.fenetre;
-  const largeur = max.x - min.x - CROQUIS.largeur - 8;
-  const lignes = phrases.flatMap((t, i) => couperEnLignes(t, largeur, 2.3, i === 0).map((texte) => ({ texte, gras: i === 0 })));
-  k.reserver(Math.max(CROQUIS.hauteur, 4 + lignes.length * 4.3));
-  croquis(k.s, max.x - CROQUIS.largeur, k.y + 3, moment);
-  let y = k.y;
-  for (const { texte, gras } of lignes) {
-    k.s.texte(pt(min.x, y), texte, { hauteur: 2.3, gras });
-    y -= 4.3;
-  }
-  k.y = Math.min(y, k.y - CROQUIS.hauteur);
+  return phrases.flatMap((t, i) => couperEnLignes(t, max.x - min.x, NOTES.texte, i === 0).map((texte) => ({ texte, gras: i === 0 })));
+}
+
+/**
+ * Les notes sous le dernier tableau, le croquis des signes dans le coin que le cartouche laisse libre.
+ *
+ * ⚠ Le croquis se tenait à droite des notes : deux cas de vent de plus au tableau, et tout le bloc
+ * partait seul au milieu d'un second A3.
+ */
+function noter(k: Curseur, lignes: readonly { texte: string; gras: boolean }[], moment: boolean): void {
+  k.reserver(hauteurDesNotes(lignes));
+  for (const [i, { texte, gras }] of lignes.entries()) k.s.texte(pt(k.fenetre.min.x, k.y - i * NOTES.pas), texte, { hauteur: NOTES.texte, gras });
+  const { min, max } = coinLibre('A3') as Bbox;
+  croquis(k.s, (min.x + max.x) / 2, max.y - 4, moment);
 }
 
 /** Convention de signes en un dessin : un pied vu dans le plan du portique, A à gauche. */
-function croquis(s: DrawScene, x0: number, y0: number, moment: boolean): void {
-  const x = x0 + CROQUIS.largeur / 2;
-  const sol = y0 - 25;
+function croquis(s: DrawScene, x: number, y0: number, moment: boolean): void {
+  const sol = y0 - 24;
   s.hachure([pt(x - 13, sol - 11), pt(x + 13, sol - 11), pt(x + 13, sol), pt(x - 13, sol)], [], 2, 45);
   s.polyligne([pt(x - 13, sol - 11), pt(x + 13, sol - 11), pt(x + 13, sol), pt(x - 13, sol)], true, 'contour');
   s.polyligne([pt(x - 6, sol), pt(x + 6, sol), pt(x + 6, sol + 1.2), pt(x - 6, sol + 1.2)], true, 'contour-fin');

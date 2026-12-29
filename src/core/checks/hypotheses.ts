@@ -9,6 +9,7 @@ import { kFlambementPlan } from './buckling';
 import { hypothesesDesOuvertures } from './chevetres';
 import { hypothesesFroid } from './froid';
 import { bandesDesLisses, niveauxDesLisses } from './lisses';
+import type { PiedDeFacade } from './types';
 
 /**
  * Hypothèses de calcul, imprimées avec le rapport.
@@ -26,6 +27,7 @@ export function hypotheses(
   sens: SensibiliteSecondOrdre | null = null,
   /** Plus grande longueur de poteau sans lisse que le calcul ait retenue (mm) ; nulle, aucun n'a été calculé. */
   poteauLibre = 0,
+  facades: readonly PiedDeFacade[] = [],
 ): string[] {
   const pied = p.frame.baseFixity === 'encastre' ? 'encastrés' : 'articulés';
   const kPoteau = kFlambementPlan(p.frame.baseFixity, 'poteau', sens?.classe ?? 'instable');
@@ -72,7 +74,7 @@ export function hypotheses(
   if (model.spacings.purlins > 0) {
     h.push(
       `Longueur de déversement des traverses : ${milliers(model.spacings.purlins)} mm, ` +
-        'soit l’entraxe réel des pannes — cela suppose la semelle comprimée maintenue. ' +
+        `soit l’entraxe réel des pannes${p.grid.roofType === 'bipente' && p.grid.asymmetric ? ', le plus grand des deux versants' : ''} — cela suppose la semelle comprimée maintenue. ` +
         'En zone de moment négatif (jarret) et sous soulèvement, c’est la semelle inférieure ' +
         'qui est comprimée : un bracon est alors nécessaire.',
     );
@@ -136,9 +138,23 @@ export function hypotheses(
         'plan. Hors plan, cela suppose la ferme intégrée à une toiture contreventée. Sous ' +
         'SOULÈVEMENT la membrure inférieure passe en compression : une lierne de stabilité ' +
         'devient nécessaire, et SteelPlan ne la construit pas.',
+      ...tetesSousLEntrait(facades),
     );
   }
   return h;
+}
+
+/**
+ * ⚠ Sous une ferme, rien ne tient la tête des potelets : le gousset de tête se soude sous une
+ * traverse, et l'entrait ne résisterait pas de côté. Ils sont pourtant vérifiés appuyés là-haut.
+ */
+function tetesSousLEntrait(facades: readonly PiedDeFacade[]): string[] {
+  const poussees = facades.filter((x) => x.role === 'potelet').map((x) => x.v);
+  if (poussees.length === 0) return [];
+  return [
+    'Potelets vérifiés appuyés en tête, alors qu’ils s’arrêtent sous l’entrait de la ferme : leur attache et ce ' +
+      `qui reprend leur poussée à ce niveau, ${decimal(Math.max(...poussees), 1)} kN au plus par potelet, restent à prévoir au bureau d’études.`,
+  ];
 }
 
 /**

@@ -52,7 +52,8 @@ export function tauxDuPoste(poste: Poste, model: StructuralModel, rapport: Check
   // Une pièce que la main a mise hors du calcul n'empêche pas de régler les autres.
   const horsCalcul = rapport.nonVerifiables.filter((x) => x.retouche && concernes.has(x.mark)).length;
   if (lignes.length === 0 || lignes.length + horsCalcul !== concernes.size) return Infinity;
-  const partage = poste.partage ? rapport.lines.map(poste.partage) : [];
+  const partagees = poste.partage ? reperesDuPoste(poste.partage, model) : new Set();
+  const partage = rapport.lines.filter((l) => partagees.has(l.mark)).map((l) => poste.partage?.taux(l) ?? 0);
   return Math.max(0, ...partage, ...lignes.map((l) => l.ratio));
 }
 
@@ -70,7 +71,7 @@ export const resteARegler = (poste: Poste, model: StructuralModel, rapport: Chec
     return !r || r.ligne !== null || (r.tombe === true && poste.perimetre === 'portique');
   });
 
-const reperesDuPoste = (poste: Poste, model: StructuralModel): Set<string> =>
+const reperesDuPoste = (poste: Pick<Poste, 'concerne'>, model: StructuralModel): Set<string> =>
   new Set(model.members.filter(poste.concerne).map((m) => m.mark));
 
 export function lignesDuPoste(poste: Poste, model: StructuralModel, rapport: ChecksReport): CheckLine[] {

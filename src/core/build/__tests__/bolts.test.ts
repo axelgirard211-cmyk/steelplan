@@ -6,7 +6,7 @@ import { DEFAULT_PROJECT } from '../../model/defaults';
 import { TEMPLATES } from '../../model/templates';
 import { diametreNominal, listerBoulons, trousSeuls } from '../bolts';
 import { buildProject } from '../buildProject';
-import { projetsDEpreuve } from '../retouches/__tests__/outils';
+import { projetsDEpreuve, retoucher } from '../retouches/__tests__/outils';
 
 /**
  * IMPLANTATION DE LA BOULONNERIE.
@@ -142,11 +142,11 @@ describe('un boulon serre au moins deux pièces', () => {
     }
   });
 
-  it('et n’en fait qu’un à travers la cale : la lisse de pignon passe à trente millimètres du potelet', () => {
+  it('et n’en fait qu’un à travers la cale : un potelet aminci sur son axe laisse sa lisse à trente millimètres', () => {
     const p = TEMPLATES.find((t) => t.id === 'ferme-treillis')?.build();
     if (!p) throw new Error('gabarit');
-    const m = buildProject(p);
-    const l = listerBoulons(m.members, m.plates).filter((b) => b.pieces.length === 2 && b.pieces.some((x) => x.startsWith('PT-')));
+    const m = retoucher(p, { barres: { 'PT-00': { profil: 'IPE 180', face: 'axe' } } });
+    const l = listerBoulons(m.members, m.plates).filter((b) => b.pieces.length === 2 && b.pieces.includes('PT-00'));
     const deLisse = l.filter((b) => b.pieces.some((x) => m.members.find((y) => y.id === x)?.role === 'lisse'));
     expect(deLisse.length).toBeGreaterThan(0);
     // Sa longueur franchit le vide : semelle, cale et tôle de la lisse.

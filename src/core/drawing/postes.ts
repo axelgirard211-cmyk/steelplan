@@ -58,7 +58,7 @@ export const POSTES: readonly DefinitionPoste[] = [
   {
     id: 'tolerie',
     libelle: 'Tôlerie (oxycoupage / plasma)',
-    objet: 'Découpe et perçage des platines, goussets et éclisses',
+    objet: 'Découpe et perçage des platines, goussets et raidisseurs',
     fichiers: 'Fichiers DXF de découpe, un par repère de tôle',
   },
   {

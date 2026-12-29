@@ -101,8 +101,10 @@ const GENE = { dehors: 1000, surUnTexte: 100, barre: 10 };
  * Trace dans la planche le premier des `essais` qui n'y gêne rien : aucun de ses
  * textes sur un autre ni sous un trait, aucun de ses traits sur un texte. À
  * défaut, le moins gênant — l'ordre des essais dit la préférence.
+ *
+ * `blanc` : ce qu'un trait doit laisser de libre autour des textes posés (mm papier).
  */
-export function poserAuMieux(s: DrawScene, essais: readonly ((brouillon: DrawScene) => void)[], fenetre?: Bbox): void {
+export function poserAuMieux(s: DrawScene, essais: readonly ((brouillon: DrawScene) => void)[], fenetre?: Bbox, blanc = 0): void {
   const textes = textesDeLaScene(s);
   const traits = traitsDeLaScene(s);
   let choisi: DrawScene | null = null;
@@ -114,7 +116,8 @@ export function poserAuMieux(s: DrawScene, essais: readonly ((brouillon: DrawSce
     for (const t of textesDeLaScene(brouillon)) {
       if (fenetre && (t.x0 < fenetre.min.x || t.x1 > fenetre.max.x || t.y0 < fenetre.min.y || t.y1 > fenetre.max.y)) gene += GENE.dehors;
       gene += GENE.surUnTexte * textes.filter((a) => chevauche(t, a, 0.4)).length;
-      gene += GENE.barre * traits.filter((x) => segmentCoupeBoite(x[0], x[1], t)).length;
+      const large: Boite = { x0: t.x0 - blanc, y0: t.y0 - blanc, x1: t.x1 + blanc, y1: t.y1 + blanc };
+      gene += GENE.barre * traits.filter((x) => segmentCoupeBoite(x[0], x[1], large)).length;
     }
     const miens = traitsDeLaScene(brouillon);
     gene += GENE.barre * textes.filter((t) => miens.some((x) => segmentCoupeBoite(x[0], x[1], t))).length;

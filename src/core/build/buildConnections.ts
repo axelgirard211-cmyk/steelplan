@@ -7,11 +7,12 @@ import { attachesDePannes, percerEnSymetrie } from './connections/attaches';
 import { attachesDeLisses, percerPoteauxEnSymetrie } from './connections/lisses';
 import { porteursDesAttaches } from './connections/porteurs';
 import { passagesDeLiernes, percerPannesPourLiernes } from './connections/liernes';
-import { eclisses, goussets } from './connections/eclisses';
+import { goussets } from './connections/goussets';
 import { attachesDeChevetres } from './connections/chevetres';
 import { consoles, faitages, genoux, piedsDePoteaux, piedsDePotelets, tetesDePoteauxSousFerme } from './connections/platines';
 import { attachesDeContreventement, type AttacheCV } from './connections/contreventement';
 import { tetesDePotelets } from './connections/potelets';
+import { raccordsDeTraverses } from './connections/raccords';
 import { raidisseursDePoteaux } from './connections/raidisseurs';
 import { souduresDesAttaches, souduresDesJarrets, souduresDesToles } from './connections/soudures';
 import { rienDeRetouche } from '../model/retouches3d';
@@ -71,12 +72,12 @@ export function buildConnections(
     raidisseursDePoteaux(p, members, jarrets, plates);
     consoles(p, members, plates, ajouter);
     faitages(p, members, jarrets, plates);
+    raccordsDeTraverses(p, members, plates);
   }
   if (p.truss.enabled) {
     goussets(p, members, plates, ajouter, origines);
     tetesDePoteauxSousFerme(p, members, plates, ajouter);
   }
-  if (p.frame.enabled && p.connections.splice.enabled) eclisses(p, members, plates, ajouter);
   attachesDePannes(p, members, ajouter);
   const porteursEquerres = attachesDeLisses(p, members, ajouter);
   attachesDeChevetres(p, members, plates, ajouter);

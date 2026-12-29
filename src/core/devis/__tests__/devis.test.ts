@@ -247,6 +247,19 @@ describe('descriptif', () => {
     expect(passage((TEMPLATES.find((t) => t.id === 'ferme-treillis') as (typeof TEMPLATES)[number]).build())).toBe('17,71 m entre poteaux, 4,57 m sous ferme depuis le pied des poteaux');
     expect(passage({ ...DEFAULT_PROJECT, grid: { ...DEFAULT_PROJECT.grid, eaveHeight: 6009 } })).toContain(', 5,46 m sous jarret ');
   });
+
+  it('nomme à part les profils des pignons qui ont les leurs', () => {
+    // ⚠ Le devis promettait « 6 portiques, poteaux HEB 300 et traverses IPE 360 » : deux des six n'en sont pas.
+    const ossature = (p: ProjectParams): string => etablirDevis(sources(p)).descriptif.find(([nom]) => nom === 'Ossature')?.[1] ?? '';
+    const frame = { ...DEFAULT_PROJECT.frame, columnProfile: 'HEB 300', rafterProfile: 'IPE 360', gableColumnProfile: 'IPE 300', gableRafterProfile: 'IPE 270' };
+    expect(ossature({ ...DEFAULT_PROJECT, frame })).toMatch(/^6 portiques, poteaux HEB 300 et traverses IPE 360, tous les /);
+    const distinct = { ...DEFAULT_PROJECT, frame: { ...frame, distinctGableFrame: true } };
+    expect(ossature(distinct)).toMatch(/^6 portiques, poteaux HEB 300 et IPE 300, traverses IPE 360 et IPE 270, tous les /);
+    expect(ossature({ ...distinct, grid: { ...distinct.grid, nBays: 1 } })).toMatch(/^2 portiques, poteaux HEB 300 et traverses IPE 360, tous les /);
+    const ferme = (TEMPLATES.find((t) => t.id === 'ferme-treillis') as (typeof TEMPLATES)[number]).build();
+    const surFerme = { ...ferme, frame: { ...ferme.frame, columnProfile: 'HEB 300', distinctGableFrame: true, gableColumnProfile: 'IPE 300' } };
+    expect(ossature(surFerme)).toMatch(/fermes treillis sur poteaux HEB 300 et IPE 300, tous les /);
+  });
 });
 
 describe('écriture', () => {

@@ -1,21 +1,24 @@
 import { decimal } from '../math/nombre';
-import { buildingLength, leftSlopeRad, ridgeHeight } from '../model/grid';
+import { buildingLength, leftSlopeRad, ridgeHeight, rightSlopeRad, type GridParams } from '../model/grid';
 import type { ProjectParams } from '../model/project';
 import { rad2deg } from '../math/tolerance';
 import { chargeNeige, type ChargeNeige } from './neige';
 import {
+  arrondi,
   coefficientsParoi,
   coefficientsToiture,
   CPI_NEGATIF,
   CPI_POSITIF,
   pressionDynamique,
+  succionMaximale,
   zonageToiture,
   type CoefficientsParoi,
   type CoefficientsToiture,
   type PressionDynamique,
   type ZonageToiture,
 } from './vent';
-import { cpePannes } from './zonesVent';
+import { ventDesPannes, type VentDesPannes } from './ventPannes';
+import { casDeVent, egoutHautAuVent } from './zonesVent';
 
 export * from './neige';
 export * from './vent';
@@ -37,10 +40,17 @@ export interface ChargesClimatiques {
   readonly neige: ChargeNeige;
   readonly vent: PressionDynamique;
   readonly paroi: CoefficientsParoi;
+  /** Coefficients de toiture du versant dont l'angle est le plus aspiré. */
   readonly toiture: CoefficientsToiture;
+  /** Ceux de chaque versant, de gauche à droite ; un seul quand les pentes sont égales. */
+  readonly toitures: readonly CoefficientsToiture[];
   readonly zonage: ZonageToiture;
-  /** Succion de la bande de rive G, celle des pannes. */
+  /** Succion des angles : celle que reçoit la fixation du bac. */
+  readonly cpeAngles: number;
+  /** Succion de la panne la plus aspirée des deux versants. */
   readonly cpePannes: number;
+  /** Versant par versant : ce que reçoivent ses pannes. */
+  readonly pannes: readonly VentDesPannes[];
   /**
    * Ce qui alimente le modèle de charges, en kN/m². Les portiques reçoivent le
    * vent zone par zone ; ces deux valeurs enveloppes servent à l'ossature
@@ -57,9 +67,14 @@ export interface ChargesClimatiques {
 export function chargesClimatiques(p: ProjectParams): ChargesClimatiques {
   const g = p.grid;
   const site = p.site;
-  const penteDeg = rad2deg(leftSlopeRad(g));
+  const pentes = pentesDesVersants(g);
 
-  const neige = chargeNeige(site.zoneNeige, site.altitude, penteDeg);
+  /*
+   * ⚠ La neige glisse d'un versant raide, pas de celui d'en face : µ1 est celui du versant le
+   * MOINS pentu, retenu pour les deux. La pente gauche décidait pour le toit entier, et un
+   * versant plat face à un versant à 45° ne recevait que la moitié de sa neige.
+   */
+  const neige = chargeNeige(site.zoneNeige, site.altitude, Math.min(...pentes));
 
   /*
    * ⚠ La hauteur de référence est celle du FAÎTAGE, pas de l'égout. C'est la
@@ -76,19 +91,24 @@ export function chargesClimatiques(p: ProjectParams): ChargesClimatiques {
    */
   const h = ridgeHeight(g) / 1000;
   const paroi = coefficientsParoi(h, g.span / 1000);
-  const toiture = coefficientsToiture(penteDeg);
+  const toitures = pentes.map(coefficientsToiture);
+  const toiture = toitures.reduce((a, b) => (succionMaximale(b) < succionMaximale(a) ? b : a));
   // Vent transversal : il traverse la PORTÉE, la longueur du bâtiment lui est
   // perpendiculaire.
   const zonage = zonageToiture(toiture, buildingLength(g) / 1000, g.span / 1000, h);
-  const pannes = cpePannes(g);
+  const pannes = ventDesPannes(p);
+  const cpePannes = Math.min(...pannes.map((v) => v.succion)) + CPI_POSITIF;
 
   return {
     neige,
     vent,
     paroi,
     toiture,
+    toitures,
     zonage,
-    cpePannes: pannes,
+    cpeAngles: g.roofType === 'monopente' ? Math.min(zonage.cpePointe, egoutHautAuVent(toiture.pente).F) : zonage.cpePointe,
+    cpePannes,
+    pannes,
     valeurs: {
       neige: arrondi(neige.s),
       neigeAccidentelle: arrondi(neige.sAccidentelle),
@@ -101,20 +121,18 @@ export function chargesClimatiques(p: ProjectParams): ChargesClimatiques {
        */
       ventPression: arrondi(vent.qp * (paroi.D - CPI_NEGATIF)),
       /*
-       * ⚠ La succion de la bande de rive G, pas la moyenne de la toiture. La
-       * moyenne vaut pour une résultante — c'est pourquoi les portiques
-       * reçoivent désormais chaque zone pour sa part —, mais une panne ne
-       * reçoit que la bande où elle se trouve, et la panne sablière court
-       * toute sa portée dans G. Toutes les pannes ont son profil. Les angles
-       * F restent l'affaire de la fixation du bac.
+       * ⚠ La succion de la panne la plus exposée, pas la moyenne de la toiture. La
+       * moyenne vaut pour une résultante — c'est pourquoi les portiques reçoivent
+       * désormais chaque zone pour sa part —, mais une panne ne reçoit que la bande
+       * où elle se trouve, et toutes ont le même profil : voir `ventPannes.ts`.
        */
-      ventDepression: arrondi(Math.abs(vent.qp * (pannes - CPI_POSITIF))),
+      ventDepression: arrondi(Math.abs(vent.qp * (cpePannes - CPI_POSITIF))),
     },
   };
 }
 
-/** Deux décimales : au-delà, on afficherait une précision qu'on n'a pas. */
-const arrondi = (v: number): number => Math.round(v * 100) / 100;
+/** Pentes du toit en degrés, de gauche à droite ; une seule quand les deux versants sont égaux. */
+const pentesDesVersants = (g: GridParams): number[] => [...new Set([leftSlopeRad(g), rightSlopeRad(g)])].map((a) => Math.abs(rad2deg(a)));
 
 /**
  * Charges effectivement employées par le calcul.
@@ -168,10 +186,10 @@ export function facteursEffectifs(p: ProjectParams): ProjectParams['loads']['fac
 export function hypothesesClimat(p: ProjectParams): string[] {
   // La dissymétrie ne dépend que de la forme de la toiture : elle vaut aussi
   // pour une neige saisie.
-  const repartition =
-    p.grid.roofType === 'bipente'
-      ? ['Neige répartie uniformément, puis réduite de moitié sur un versant et sur l’autre (EN 1991-1-3 § 5.3.3, figure 5.3).']
-      : [];
+  const bipente = p.grid.roofType === 'bipente';
+  const repartition = bipente
+    ? ['Neige répartie uniformément, puis réduite de moitié sur un versant et sur l’autre (EN 1991-1-3 § 5.3.3, figure 5.3).']
+    : [];
   if (p.site.mode === 'manuel') {
     return [
       'Neige et vent SAISIS À LA MAIN : le logiciel ne les a ni calculés ni vérifiés. ' +
@@ -186,24 +204,39 @@ export function hypothesesClimat(p: ProjectParams): string[] {
   const z = (x: readonly [number, number]): string =>
     `${decimal(x[0], 2)} / ${decimal(x[1], 2)}`;
 
+  const deuxPentes = c.toitures.length > 1;
+  // Une seule succion quand les pannes des deux versants la partagent.
+  const pannes = c.pannes.filter((x, i) => i === 0 || Math.abs(x.succion - (c.pannes[0]?.succion ?? 0)) > 0.005);
+  const nom = (cote: 'gauche' | 'droite'): string => (cote === 'gauche' ? 'gauche' : 'droit');
+  // Pressions intérieures essayées : les deux quand le vent aspire, la seule qui aggrave quand il pousse.
+  const rentrant = `cpi ${decimal(CPI_NEGATIF, 1)}`;
+  const lesDeux = `cpi +${decimal(CPI_POSITIF, 1)} puis ${decimal(CPI_NEGATIF, 1)}`;
+
   const out = [
     `Neige EN 1991-1-3 : région ${n.sol.zone} à ${n.sol.altitude} m ⇒ sk = ${decimal(n.sol.sk, 2)} kN/m², ` +
-      `µ1 = ${decimal(n.mu1, 2)} ⇒ s = ${decimal(n.s, 2)} kN/m².`,
+      `µ1 = ${decimal(n.mu1, 2)}${deuxPentes ? ' (versant le moins pentu, retenu pour les deux)' : ''} ⇒ s = ${decimal(n.s, 2)} kN/m².`,
     ...repartition,
     `Vent EN 1991-1-4 : région ${p.site.zoneVent}, terrain ${p.site.terrain}, ze = ${decimal(v.ze, 1)} m ⇒ ` +
       `vb = ${decimal(v.vb, 0)} m/s, vm = ${decimal(v.vm, 1)} m/s, qp = ${decimal(v.qp, 3)} kN/m².`,
     `Coefficients de paroi : D = ${decimal(c.paroi.D, 2)} (au vent), E = ${decimal(c.paroi.E, 2)} (sous le vent), ` +
       `A ${decimal(c.paroi.A, 1)} · B ${decimal(c.paroi.B, 1)} · C ${decimal(c.paroi.C, 1)} (parois parallèles au vent).`,
-    `Coefficients de toiture, vent de travers (négatif / positif) : F ${z(c.toiture.F)} · G ${z(c.toiture.G)} · ` +
-      `H ${z(c.toiture.H)} · I ${z(c.toiture.I)} · J ${z(c.toiture.J)}.`,
-    'Portiques : vent PAR ZONES, en huit cas — de travers dans les deux sens, versant au vent aspiré ' +
-      `(cpi +${decimal(CPI_POSITIF, 1)} puis ${decimal(CPI_NEGATIF, 1)}) ou poussé (cpi ${decimal(CPI_NEGATIF, 1)}), ` +
-      `puis sur pignon (cpi +${decimal(CPI_POSITIF, 1)} puis ${decimal(CPI_NEGATIF, 1)}). Chaque paroi reçoit qp × (cpe − cpi) ` +
-      'de sa zone : D et E sur les long-pans, F à J en toiture, A à C et F à I sous vent de pignon. Le portique ' +
+    ...c.toitures.map(
+      (t, i) =>
+        `Coefficients de toiture, vent de travers (négatif / positif)${deuxPentes ? `, versant ${nom(i === 0 ? 'gauche' : 'droite')}` : ''} : ` +
+        `F ${z(t.F)} · G ${z(t.G)} · H ${z(t.H)} · I ${z(t.I)} · J ${z(t.J)}.`,
+    ),
+    `Portiques : vent PAR ZONES, en ${casDeVent(p.grid.roofType).length} cas — de travers dans les deux sens, ` +
+      (bipente
+        ? `versant au vent aspiré (${lesDeux}), poussé seul ou les deux versants poussés ensemble (${rentrant})`
+        : `toiture aspirée (${lesDeux}) ou poussée par le vent qui frappe l’égout bas (${rentrant})`) +
+      `, puis sur pignon (${lesDeux}). Chaque paroi reçoit qp × (cpe − cpi) ` +
+      `de sa zone : D et E sur les long-pans, F à ${bipente ? 'J' : 'H'} en toiture, A à C et F à I sous vent de pignon. Le portique ` +
       'courant reçoit la bande de la première file intérieure, la plus exposée.',
-    `Pannes : succion de la bande de rive G, cpe = ${decimal(c.cpePannes, 2)}, augmentée de cpi = +${decimal(CPI_POSITIF, 2)} ; ` +
-      `lisses et potelets : pression D, augmentée de cpi = ${decimal(CPI_NEGATIF, 2)}. La pointe des angles F ` +
-      `(${decimal(c.zonage.cpePointe, 2)}) dimensionne la fixation du bac, que SteelPlan ne vérifie pas.`,
+    `Pannes : succion ${pannes
+      .map((x) => `${x.zone}, cpe = ${decimal(x.succion + CPI_POSITIF, 2)}${pannes.length > 1 ? ` (versant ${nom(x.cote)})` : ''}`)
+      .join(' et ')}, augmentée de cpi = +${decimal(CPI_POSITIF, 2)} ; ` +
+      `lisses : pression D, augmentée de cpi = ${decimal(CPI_NEGATIF, 2)}, ou succion d’angle A, augmentée de cpi = +${decimal(CPI_POSITIF, 2)} ; ` +
+      `potelets : pression D. La pointe des angles F (${decimal(c.cpeAngles, 2)}) dimensionne la fixation du bac, que SteelPlan ne vérifie pas.`,
     'Coefficients cpe,10 RECOMMANDÉS par l’EN 1991-1-4 (tableaux 7.1, 7.3a-b, 7.4a-b). L’annexe nationale ' +
       'française remplace le tableau 7.4a : ses valeurs ne sont pas appliquées ici et sont à contrôler.',
     `Pression intérieure prise à +${decimal(CPI_POSITIF, 2)} et à ${decimal(CPI_NEGATIF, 2)} (EN 1991-1-4 § 7.2.9), ` +

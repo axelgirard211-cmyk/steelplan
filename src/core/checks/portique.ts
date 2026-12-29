@@ -37,13 +37,14 @@ export function lignesDuPortique(
     let nEd = 0;
     let myEd = 0;
     let vEd = 0;
-    const troncons: TronconMoment[] = [];
-    // Efforts du seul tronçon : c'est lui que l'on vérifie, sur la longueur de la barre entière.
+    const diagramme: TronconMoment[] = [];
     for (const { seg, i } of continue_.entrees) {
       const f = res.endForces[i];
       const e = input.elements[i];
-      if (seg.memberId !== memberId || !f || !e) continue;
-      troncons.push({ M1: f.M1, V1: f.V1, q: e.qPerp, L: seg.L });
+      if (!f || !e) continue;
+      diagramme.push({ M1: f.M1, V1: f.V1, q: e.qPerp, L: seg.L });
+      // Les efforts, eux, sont ceux du seul tronçon : c'est lui que la ligne vérifie.
+      if (seg.memberId !== memberId) continue;
       const eff = internalForces(e, f, seg.L);
       if (Math.abs(eff.N) > Math.abs(nEd)) nEd = eff.N;
       if (Math.abs(eff.M) > Math.abs(myEd)) myEd = eff.M;
@@ -73,22 +74,21 @@ export function lignesDuPortique(
       comb.kind === 'ELS' ? flecheDe(p, fm, res, continue_.bouts, segs, role, longueur) : null;
 
     /*
-     * Cmy du tableau B.3, tiré du diagramme de moment de la barre entière : la
-     * longueur de flambement dans le plan est celle de la barre (k = 1) pour
-     * les poteaux et traverses d'une ossature rigide ou souple. Ailleurs, on
-     * garde Cm = 1 :
+     * Cmy du tableau B.3, tiré du diagramme de moment de la barre entière, ses
+     * tronçons bout à bout : la longueur de flambement dans le plan est celle de
+     * la barre (k = 1) pour les poteaux et traverses d'une ossature rigide ou
+     * souple. Ailleurs, on garde Cm = 1 :
      *  - barres de treillis : elles flambent sur la maille, pas sur la barre ;
      *  - ossature instable : mode à nœuds déplaçables, Cmy = 0,9 (note du
      *    tableau B.3) ;
-     *  - barre en plusieurs tronçons : son diagramme n'est pas celui d'un seul ;
      *  - CmLT : il porterait sur le tronçon entre pannes, dont on ne lit pas le
      *    diagramme ; 1 est sa borne supérieure.
      */
     const cmy =
-      continue_.barres.length === 1 && (role === 'poteau' || role === 'traverse' || role === 'console')
+      role === 'poteau' || role === 'traverse' || role === 'console'
         ? sens.classe === 'instable'
           ? 0.9
-          : cmDepuisDiagramme(troncons)
+          : cmDepuisDiagramme(diagramme)
         : 1;
 
     const check = verifierElement(

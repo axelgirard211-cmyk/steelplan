@@ -2,9 +2,9 @@ import { getProfile } from '../../catalog/index';
 import type { FinitionParams } from '../../model/finition';
 import { ligneDeTrace } from '../../model/trusquinage';
 import { emprise } from '../geometrie2d';
-import { dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '../layout';
+import { coinLibre, dessinerCadre, fenetreDe, type CartoucheData, type SheetFormat } from '../layout';
 import { ECHELLES } from '../scale';
-import { DrawScene, pt } from '../scene';
+import { DrawScene, pt, type Bbox } from '../scene';
 import type { Sheet } from '../sheet';
 import { dessinerCordons } from './cordons';
 import { caseDeCoupe, dessinerCoupe, planDeVues, titreDeCoupe, type Coupe } from './coupes';
@@ -47,10 +47,13 @@ const ENTRE_CASES = 2;
 const SOUS_LES_VUES = 5;
 /** Au-delà du 1:10, les boulons d'une platine se confondent avec l'âme qu'elle cache. */
 const DES_COUPES = ECHELLES.filter((d) => d >= 10);
-/** Ce qui se lit encore à l'atelier : l'élément entier, une coupe. En deçà, la planche passe au format suivant. */
+/** Ce qui se lit encore à l'atelier : l'élément entier ; une coupe, qui en deçà du 1:20 ne montre plus de quel côté se soude un gousset. */
 const VUE_LISIBLE = 100;
 const COUPE_LISIBLE = 20;
+/** Quand rien ne s'y lit, la planche passe au format suivant. */
 const FORMATS_D_ATELIER: readonly SheetFormat[] = ['A3', 'A2', 'A1'];
+/** Hauteur sous laquelle la vue 3D n'a pas sa place dans la colonne écrite (mm papier). */
+const POUR_LA_VUE_3D = 45;
 
 export interface FabricationOptions {
   readonly format?: SheetFormat;
@@ -69,6 +72,13 @@ interface Case {
   readonly titre: string;
 }
 
+interface Partage {
+  readonly largeurs: readonly number[];
+  readonly hauteur: number;
+  /** Celle de la coupe la plus réduite. */
+  readonly echelle: number;
+}
+
 /**
  * Largeur des cases, et hauteur qu'elles demandent : chaque coupe au 1:10 si la place
  * libre le permet, la plus large réduite la première quand elles ne tiennent pas de front.
@@ -78,12 +88,7 @@ interface Case {
  * large réduite deux fois y tombait aussi, à côté de trois autres restées au 1:10 :
  * chacune cède un cran avant qu'aucune n'en cède un second.
  */
-function partager(
-  e: ElementFabrication,
-  coupes: readonly Case[],
-  largeur: number,
-  hauteur: number,
-): { largeurs: number[]; hauteur: number; echelle: number } {
+function partager(e: ElementFabrication, coupes: readonly Case[], largeur: number, hauteur: number): Partage {
   const place = ({ c, titre }: Case, d: number): { largeur: number; hauteur: number } => {
     const k = caseDeCoupe(e, c, d, titre);
     return { largeur: k.largeur + ENTRE_CASES, hauteur: k.hauteur };
@@ -160,38 +165,58 @@ function tracer(e: ElementFabrication, opts: FabricationOptions, format: SheetFo
   const a3 = fenetreDe('A3');
   const basDesVues = Math.max(fenetre.min.y + auMoins + 4, fenetre.max.y - (a3.max.y - a3.min.y));
   const { echelle, raccourci } = dessinerVuesAssemblage(s, e, { min: pt(fenetre.min.x, basDesVues), max: pt(droite, fenetre.max.y) }, plan);
+  const sousLesVues = emprise(s.entities).min.y;
   let desCoupes = 1;
+
+  const bas = dessinerNomenclature(s, e, { min: pt(xTexte, fenetre.min.y), max: fenetre.max });
+  const sousCordons = dessinerCordons(s, e, { min: pt(xTexte, fenetre.min.y), max: pt(fenetre.max.x, bas - 3) });
+  const sousNotes = dessinerNotes(s, e, opts.finition, { min: pt(xTexte, fenetre.min.y), max: pt(fenetre.max.x, sousCordons - 3) });
+
+  // Le bas de la colonne écrite, et sa vue 3D : à elle, sauf si les coupes prennent toute la largeur.
+  let piedDesNotes = fenetre.min.y;
+  let zone3D: Bbox | null = sousNotes - fenetre.min.y >= POUR_LA_VUE_3D ? { min: pt(xTexte, fenetre.min.y + 2), max: pt(fenetre.max.x, sousNotes - 2) } : null;
   if (cases.length > 0) {
-    const libre = emprise(s.entities).min.y - fenetre.min.y - SOUS_LES_VUES - HORS_DES_CASES;
-    const { largeurs, hauteur, echelle: laPlusPetite } = partager(e, cases, droite - fenetre.min.x, libre);
-    desCoupes = laPlusPetite;
-    const hBas = Math.max(auMoins, hauteur + HORS_DES_CASES);
+    const libre = sousLesVues - fenetre.min.y - SOUS_LES_VUES - HORS_DES_CASES;
+    let partage = partager(e, cases, droite - fenetre.min.x, libre);
+    let hBas = Math.max(auMoins, partage.hauteur + HORS_DES_CASES);
+    let xDroite = droite;
+    /*
+     * ⚠ Cinq coupes ne tiennent pas de front sous les vues : elles tombaient au 1:100, leurs
+     * titres l'un sur l'autre. Elles passent alors sous les notes aussi, et la vue 3D, qui
+     * ne se mesure pas, leur laisse la place : elle va dans le coin, à côté du cartouche.
+     */
+    if (partage.echelle > COUPE_LISIBLE) {
+      const enTravers = partager(e, cases, fenetre.max.x - fenetre.min.x, Math.min(libre, sousNotes - fenetre.min.y - ENTRE_CASES - HORS_DES_CASES));
+      if (enTravers.echelle < partage.echelle) {
+        partage = enTravers;
+        hBas = enTravers.hauteur + HORS_DES_CASES;
+        xDroite = fenetre.max.x;
+        piedDesNotes = fenetre.min.y + hBas + 4;
+        zone3D = coinLibre(format);
+      }
+    }
+    desCoupes = partage.echelle;
     s.texte(pt(fenetre.min.x, fenetre.min.y + hBas - 2.4), `VUES DE BOUT ET COUPES — cotes depuis ${ligneDeTrace(profil).nom}`, {
       hauteur: 2.4,
       gras: true,
     });
-    s.ligne(pt(fenetre.min.x, fenetre.min.y + hBas + 1.5), pt(droite, fenetre.min.y + hBas + 1.5), 'cotation');
+    s.ligne(pt(fenetre.min.x, fenetre.min.y + hBas + 1.5), pt(xDroite, fenetre.min.y + hBas + 1.5), 'cotation');
     let x = fenetre.min.x;
     for (const [i, { c, titre }] of cases.entries()) {
-      const largeur = largeurs[i] as number;
+      const largeur = partage.largeurs[i] as number;
       // Une vue de bout seule se place sous SON extrémité, pas au milieu.
-      const x0 = c === plan.droite ? droite - largeur : x;
+      const x0 = c === plan.droite ? xDroite - largeur : x;
       dessinerCoupe(s, e, c, { min: pt(x0 + ENTRE_CASES / 2, fenetre.min.y + 1), max: pt(x0 + largeur - ENTRE_CASES / 2, fenetre.min.y + hBas - 6) }, { titre });
       if (i > 0) s.ligne(pt(x0, fenetre.min.y + 4), pt(x0, fenetre.min.y + hBas - 8), 'contour-fin');
       x += largeur;
     }
   }
 
-  const bas = dessinerNomenclature(s, e, { min: pt(xTexte, fenetre.min.y), max: fenetre.max });
-  const sousCordons = dessinerCordons(s, e, { min: pt(xTexte, fenetre.min.y), max: pt(fenetre.max.x, bas - 3) });
-  const sousNotes = dessinerNotes(s, e, opts.finition, { min: pt(xTexte, fenetre.min.y), max: pt(fenetre.max.x, sousCordons - 3) });
-  // Sous les notes, la pièce en 3D : pour la reconnaître, pas pour la mesurer.
-  if (sousNotes - fenetre.min.y >= 45) {
-    dessinerVue3D(s, e, { min: pt(xTexte, fenetre.min.y + 2), max: pt(fenetre.max.x, sousNotes - 2) }, raccourci);
-  }
+  // La pièce en 3D : pour la reconnaître, pas pour la mesurer.
+  if (zone3D) dessinerVue3D(s, e, zone3D, raccourci);
   // La colonne écrite est séparée des vues par un filet : sans lui, les titres
   // des blocs se lisent comme des légendes du dessin voisin.
-  s.ligne(pt(xTexte - 3, fenetre.min.y), pt(xTexte - 3, fenetre.max.y), 'cotation');
+  s.ligne(pt(xTexte - 3, piedDesNotes), pt(xTexte - 3, fenetre.max.y), 'cotation');
 
   // ⚠ Le repère d'ASSEMBLAGE, celui qu'on peint sur la pièce finie — et non
   // celui de la barre, que partagent la traverse de gauche et celle de droite.

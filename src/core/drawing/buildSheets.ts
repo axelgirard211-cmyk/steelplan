@@ -98,7 +98,7 @@ export function buildSheets(
    * dossier de 55 planches.
    */
   const candidats: DetailKind[] = [
-    ...(p.frame.enabled ? (['genou', 'faitage'] as const) : []),
+    ...(p.frame.enabled ? (['genou', 'raccord', 'faitage'] as const) : []),
     'pied',
     // Réglage ou main : une palée dessinée dans un bâtiment qui n'en avait pas a son détail.
     'palee',

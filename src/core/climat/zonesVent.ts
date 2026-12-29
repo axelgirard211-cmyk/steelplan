@@ -1,4 +1,4 @@
-import { buildingLength, ridgeHeight, ridgeY, leftSlopeRad, type GridParams } from '../model/grid';
+import { buildingLength, ridgeHeight, ridgeY, leftSlopeRad, rightSlopeRad, type GridParams, type RoofType } from '../model/grid';
 import { rad2deg } from '../math/tolerance';
 import { coefficientsParoi, coefficientsToiture, CPI_NEGATIF, CPI_POSITIF } from './vent';
 
@@ -40,6 +40,8 @@ export interface CasVent {
    * négative ET une positive, à examiner séparément.
    */
   readonly versant: 'aspiration' | 'pression';
+  /** Versant sous le vent : de même pour I et J. */
+  readonly abrite: 'aspiration' | 'pression';
   readonly cpi: number;
   /** Repère court pour les libellés de combinaison. */
   readonly court: string;
@@ -52,18 +54,32 @@ const signe = (v: number): string => (v > 0 ? `+${v}` : `−${Math.abs(v)}`).rep
  * pressions intérieures et poussé avec la plus défavorable (−0,3) ; pignon avec
  * les deux pressions intérieures. Le vent sur l'autre pignon est le même pour
  * les portiques analysés : chacun représente ses homologues des deux bouts.
+ *
+ * ⚠ Tableau 7.4a, note 1 : les valeurs positives de F, G et H se combinent avec les
+ * négatives de I et J, qui déportent le plus le portique, ET avec leurs positives, qui
+ * chargent le plus la toiture : sous la neige, c'est ce cas-là qui fléchit les
+ * traverses, et il manquait. Le quatrième, versant frappé aspiré et l'autre poussé,
+ * reste entre les précédents. Un toit à une pente n'a pas de versant abrité, et le
+ * tableau 7.3a n'a aucune valeur positive quand le vent frappe son égout haut.
  */
-export function casDeVent(): CasVent[] {
+export function casDeVent(toit: RoofType = 'bipente'): CasVent[] {
   const out: CasVent[] = [];
   for (const sens of [1, -1] as const) {
-    const fleche = sens > 0 ? '→' : '←';
+    const travers = { incidence: 'travers', sens } as const;
+    const [id, fleche] = sens > 0 ? ['T+', '→'] : ['T-', '←'];
+    const rentrant = `cpi ${signe(CPI_NEGATIF)}`;
     for (const cpi of [CPI_POSITIF, CPI_NEGATIF]) {
-      out.push({ id: `T${sens > 0 ? '+' : '-'}A${cpi}`, incidence: 'travers', sens, versant: 'aspiration', cpi, court: `${fleche} cpi ${signe(cpi)}` });
+      out.push({ ...travers, id: `${id}A${cpi}`, versant: 'aspiration', abrite: 'aspiration', cpi, court: `${fleche} cpi ${signe(cpi)}` });
     }
-    out.push({ id: `T${sens > 0 ? '+' : '-'}P`, incidence: 'travers', sens, versant: 'pression', cpi: CPI_NEGATIF, court: `${fleche} poussé, cpi ${signe(CPI_NEGATIF)}` });
+    if (toit === 'bipente' || sens > 0) {
+      out.push({ ...travers, id: `${id}P`, versant: 'pression', abrite: 'aspiration', cpi: CPI_NEGATIF, court: `${fleche} poussé, ${rentrant}` });
+    }
+    if (toit === 'bipente') {
+      out.push({ ...travers, id: `${id}PP`, versant: 'pression', abrite: 'pression', cpi: CPI_NEGATIF, court: `${fleche} 2 versants poussés, ${rentrant}` });
+    }
   }
   for (const cpi of [CPI_POSITIF, CPI_NEGATIF]) {
-    out.push({ id: `P${cpi}`, incidence: 'pignon', sens: 1, versant: 'aspiration', cpi, court: `pignon, cpi ${signe(cpi)}` });
+    out.push({ id: `P${cpi}`, incidence: 'pignon', sens: 1, versant: 'aspiration', abrite: 'aspiration', cpi, court: `pignon, cpi ${signe(cpi)}` });
   }
   return out;
 }
@@ -117,18 +133,8 @@ function interpoler<K extends string>(t: readonly Ligne<K>[], pente: number): Re
   return out;
 }
 
-/**
- * Succion de la bande de rive G — le long de l'égout au vent, hors angles F —,
- * la plus forte des vents de travers. C'est celle que reçoit la panne
- * sablière sur toute sa portée ; toutes les pannes ayant le même profil, c'est
- * elle qui les dimensionne. Sur un versant unique, le vent frappant l'égout
- * HAUT (θ = 180°) aspire davantage.
- */
-export function cpePannes(g: GridParams): number {
-  const pente = Math.abs(rad2deg(leftSlopeRad(g)));
-  const auVent = coefficientsToiture(pente).G[0];
-  return g.roofType === 'monopente' ? Math.min(auVent, interpoler(MONOPENTE_HAUT, pente).G) : auVent;
-}
+/** Tableau 7.3a à la pente demandée : toit à une pente, vent frappant l'égout haut. */
+export const egoutHautAuVent = (pente: number): Record<'F' | 'G' | 'H', number> => interpoler(MONOPENTE_HAUT, pente);
 
 /* ------------------------------------------------------------------ */
 /* Moyenne d'un champ de coefficients par zones rectangulaires          */
@@ -170,12 +176,17 @@ export interface VentSurPortique {
  * Coefficients nets que reçoit un portique dont la bande reprise va de x0 à x1
  * (mm, le long du bâtiment, depuis le pignon au vent quand le vent est sur
  * pignon).
+ *
+ * ⚠ Chaque versant porte les coefficients de SA pente. Les deux prenaient ceux
+ * de la pente gauche : sur un toit à 10 et 30 %, le même bâtiment vu de l'autre
+ * côté ne recevait pas le même vent.
  */
 export function ventSurPortique(g: GridParams, cas: CasVent, x0: number, x1: number): VentSurPortique {
   const L = buildingLength(g);
   const B = g.span;
   const h = ridgeHeight(g);
   const pente = Math.abs(rad2deg(leftSlopeRad(g)));
+  const penteDroite = Math.abs(rad2deg(rightSlopeRad(g)));
   const monopente = g.roofType === 'monopente';
   const yr = ridgeY(g);
   const cpi = cas.cpi;
@@ -186,23 +197,26 @@ export function ventSurPortique(g: GridParams, cas: CasVent, x0: number, x1: num
     // Repère du vent : u = distance à l'égout AU VENT.
     const u = (y: number): number => (cas.sens > 0 ? y : B - y);
     const angle = (x: number): boolean => x < e / 4 || x > L - e / 4;
-    const t74 = coefficientsToiture(pente);
+    // Versant au vent, versant sous le vent : le même quand la toiture est symétrique.
+    const frappe = coefficientsToiture(cas.sens > 0 ? pente : penteDroite);
+    const abrite = coefficientsToiture(cas.sens > 0 ? penteDroite : pente);
     const v = (z: readonly [number, number]): number => (cas.versant === 'aspiration' ? z[0] : z[1]);
+    const w = (z: readonly [number, number]): number => (cas.abrite === 'aspiration' ? z[0] : z[1]);
     let cpe: (x: number, y: number) => number;
     if (!monopente) {
       // Faîtage dans le repère du vent.
       const ur = cas.sens > 0 ? yr : B - yr;
       cpe = (x, y) => {
-        const w = u(y);
-        if (w <= ur) return w < e / 10 ? v(angle(x) ? t74.F : t74.G) : v(t74.H);
-        // Versant sous le vent : J sur e/10 au faîtage, I au-delà — valeurs négatives.
-        return w - ur < e / 10 ? t74.J[0] : t74.I[0];
+        const s = u(y);
+        if (s <= ur) return s < e / 10 ? v(angle(x) ? frappe.F : frappe.G) : v(frappe.H);
+        // Versant sous le vent : J sur e/10 au faîtage, I au-delà.
+        return w(s - ur < e / 10 ? abrite.J : abrite.I);
       };
     } else if (cas.sens > 0) {
       // Vent sur l'égout BAS : mêmes F, G, H que le versant au vent d'un deux-versants.
-      cpe = (x, y) => (u(y) < e / 10 ? v(angle(x) ? t74.F : t74.G) : v(t74.H));
+      cpe = (x, y) => (u(y) < e / 10 ? v(angle(x) ? frappe.F : frappe.G) : v(frappe.H));
     } else {
-      const t = interpoler(MONOPENTE_HAUT, pente);
+      const t = egoutHautAuVent(pente);
       cpe = (x, y) => (u(y) < e / 10 ? (angle(x) ? t.F : t.G) : t.H);
     }
     const xs = [e / 4, L - e / 4];
@@ -223,8 +237,12 @@ export function ventSurPortique(g: GridParams, cas: CasVent, x0: number, x1: num
   const murMoyen = moyenne((x) => mur(x), x0, x1, [e / 5, e], 0, 1, []) - cpi;
   let cpe: (x: number, y: number) => number;
   if (!monopente) {
-    const t = interpoler(PIGNON_DEUX_VERSANTS, pente);
-    cpe = (x, y) => (x < e / 10 ? (y < e / 4 || y > B - e / 4 ? t.F : t.G) : x < e / 2 ? t.H : t.I);
+    const gauche = interpoler(PIGNON_DEUX_VERSANTS, pente);
+    const droite = interpoler(PIGNON_DEUX_VERSANTS, penteDroite);
+    cpe = (x, y) => {
+      const t = y < yr ? gauche : droite;
+      return x < e / 10 ? (y < e / 4 || y > B - e / 4 ? t.F : t.G) : x < e / 2 ? t.H : t.I;
+    };
   } else {
     const t = interpoler(PIGNON_MONOPENTE, pente);
     // Égout bas en y = 0, égout haut en y = portée.
@@ -233,6 +251,6 @@ export function ventSurPortique(g: GridParams, cas: CasVent, x0: number, x1: num
   return {
     murGauche: murMoyen,
     murDroit: murMoyen,
-    toit: (ya, yb) => moyenne(cpe, x0, x1, [e / 10, e / 2], Math.min(ya, yb), Math.max(ya, yb), [e / 4, B - e / 4]) - cpi,
+    toit: (ya, yb) => moyenne(cpe, x0, x1, [e / 10, e / 2], Math.min(ya, yb), Math.max(ya, yb), [e / 4, B - e / 4, yr]) - cpi,
   };
 }

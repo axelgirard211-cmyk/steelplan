@@ -226,7 +226,7 @@ describe('ordre de montage', () => {
     expect(cells).toContain(milliers(un.masseUnitaire * un.quantite));
   });
 
-  it('compte aussi les goussets et éclisses, boulonnés au montage et soudés à rien', () => {
+  it('compte aussi les goussets, boulonnés au montage et soudés à rien', () => {
     /*
      * ⚠ Une halle sur fermes se monte avec ses goussets : deux tonnes et demie de
      * tôles qui ne figuraient dans aucune phase, donc sur aucune liste du chantier.
@@ -259,6 +259,19 @@ describe('ordre de montage', () => {
     const ferme = Math.max(...parFile);
     const annonce = /Une ferme assemblée au sol : ([\d\s]+) kg/.exec(t)?.[1]?.replace(/\s/g, '');
     expect(Math.abs(Number(annonce) - ferme)).toBeLessThan(1);
+  });
+
+  it('fait boulonner au sol une traverse livrée en deux tronçons, et donne ce qu’elle pèse entière', () => {
+    // ⚠ Seuls les tronçons étaient pesés : la grue se choisissait sur la moitié de ce qu'elle lève.
+    expect(table).not.toContain('tronçon');
+    const { splice } = P.connections;
+    const p = { ...P, connections: { ...P.connections, splice: { ...splice, enabled: true } } };
+    const m = buildProject(p);
+    const t = ordreDe(sheetsMontage(m, p, { page: 1, total: 60, meta: META })).flatMap(textes);
+    const pese = (id: string): number => elementsAFabriquer(m).find((e) => e.repere === m.members.find((x) => x.id === id)!.assemblage)!.masseUnitaire;
+    const entieres = m.members.filter((x) => x.role === 'traverse' && x.id.endsWith('a')).map((x) => pese(x.id) + pese(`${x.id.slice(0, -1)}b`));
+    expect(entieres.length).toBe(2 * frameStations(p.grid).length);
+    expect(t).toContain(`Une traverse, ses deux tronçons boulonnés au sol : ${milliers(Math.max(...entieres))} kg, à lever d’un bloc.`);
   });
 });
 

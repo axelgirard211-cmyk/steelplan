@@ -32,7 +32,7 @@ const CONFIGURATIONS: [string, ProjectParams][] = [
     },
   ],
   [
-    'traverse éclissée',
+    'traverse en deux tronçons',
     {
       ...DEFAULT_PROJECT,
       connections: {

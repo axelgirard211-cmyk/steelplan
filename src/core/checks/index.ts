@@ -7,17 +7,19 @@ import { casDeVent } from '../climat/zonesVent';
 import { lettresDesPieds } from '../analysis/pieds';
 import { plansDePortique, rassembler } from '../analysis/plans';
 import { barresAssemblees, enMorceaux, supposeesSolidaires } from '../analysis/retouches';
+import { compareReperes } from '../build/marks';
 import type { StructuralModel } from '../build/types';
 import { blocDeplace } from '../edition3d/bloc';
+import { depasse } from '../math/tolerance';
 import type { ProjectParams } from '../model/project';
 import { aLaMain } from '../model/retouches3d';
 import { aAssemblerDepuisLaMain, boutsLibres, sansLesLachees } from './appuis';
 import { maintiensDesPortiques } from './maintiens';
 import { reprises } from './reprises';
 import { ABOUTEE, DEPLACEE_D_UN_BLOC, homologues, retouchesAuRapport, SANS_ASSEMBLAGE, SuiviDesPieces, type Semblable } from './retouches';
-import { lignesDuPortique, releverReactions } from './portique';
 import { effortsAuxNoeuds, verifierAssemblages, type EffortsDuPortique } from './assemblages/index';
 import { sensibilite, type SensibiliteSecondOrdre } from '../analysis/secondOrdre';
+import { lignesDuPortique, releverReactions } from './portique';
 import { EnveloppeReactions } from './reactions';
 import { reactionsDePalees } from './palees';
 import { checkSecondary } from './secondary';
@@ -77,7 +79,7 @@ function verifier(p: ProjectParams, model: StructuralModel, perimetre: Perimetre
    */
   const qp = p.site.mode === 'eurocode' ? chargesClimatiques(p).vent.qp : 0;
   const neiges: CasNeige[] = p.grid.roofType === 'bipente' ? ['uniforme', 'reduitGauche', 'reduitDroite'] : ['uniforme'];
-  const combs = combinations(charges, { neiges, ...(qp > 0 ? { vents: casDeVent() } : {}) });
+  const combs = combinations(charges, { neiges, ...(qp > 0 ? { vents: casDeVent(p.grid.roofType) } : {}) });
   const poids = poidsMort(p, model);
   const q = intensities(charges, poids, qp);
 
@@ -211,7 +213,7 @@ function verifier(p: ProjectParams, model: StructuralModel, perimetre: Perimetre
   for (const ligne of secondaire.lines) retenir(ligne);
 
   const reactions = enveloppe.resultat();
-  const lines = [...meilleures.values()].sort((a, b) => b.ratio - a.ratio);
+  const lines = parTaux([...meilleures.values()], (l) => l.mark);
   const byMark = new Map(lines.map((l) => [l.mark, l.ratio]));
 
   return {
@@ -220,11 +222,14 @@ function verifier(p: ProjectParams, model: StructuralModel, perimetre: Perimetre
     piedsDeFacade: secondaire.piedsDeFacade,
     palees: complet ? reactionsDePalees(p, q, assemblees ? tenu : null) : [],
     assemblages: complet
-      ? [
-          ...verifierAssemblages(p, effortsAssemblages, reactions),
-          ...verifierAttachesDeContreventement(p, tenu, secondaire.tractions),
-          ...verifierTetesDePotelets(p, tenu, secondaire.piedsDeFacade, courses),
-        ].sort((a, b) => b.ratio - a.ratio)
+      ? parTaux(
+          [
+            ...verifierAssemblages(p, effortsAssemblages, reactions),
+            ...verifierAttachesDeContreventement(p, tenu, secondaire.tractions),
+            ...verifierTetesDePotelets(p, tenu, secondaire.piedsDeFacade, courses),
+          ],
+          (a) => a.id,
+        )
       : [],
     nonVerifiables: [...secondaire.exclus, ...(suivi?.nonVerifies(meilleures) ?? [])],
     byMark,
@@ -232,7 +237,12 @@ function verifier(p: ProjectParams, model: StructuralModel, perimetre: Perimetre
     horsCalcul: suivi?.horsCalcul ?? [],
     sansAppui: suivi?.sansAppui ?? [],
     combinations: combs,
-    hypotheses: complet ? [...(suivi ? retouchesAuRapport(p, model, tenu, suivi) : []), ...hypotheses(p, model, poids, q, pireSensibilite, poteauLibre)] : [],
+    hypotheses: complet
+      ? [
+          ...(suivi ? retouchesAuRapport(p, model, tenu, suivi) : []),
+          ...hypotheses(p, model, poids, q, pireSensibilite, poteauLibre, secondaire.piedsDeFacade),
+        ]
+      : [],
     secondOrdre: pireSensibilite,
     chargesSaisies: p.site.mode === 'manuel',
     maxRatio: lines.reduce((m, l) => Math.max(m, l.ratio), 0),
@@ -242,6 +252,19 @@ function verifier(p: ProjectParams, model: StructuralModel, perimetre: Perimetre
 }
 
 /* ------------------------------------------------------------------ */
+
+/**
+ * Du plus chargé au moins chargé ; à taux égal, dans l'ordre des repères.
+ *
+ * ⚠ Les pièces symétriques d'un bâtiment ont le même taux à la douzième décimale près :
+ * c'est elle qui mettait le potelet PT3 devant PT1, et MS5 entre MS1 et MS3.
+ */
+function parTaux<T extends { readonly ratio: number }>(liste: readonly T[], repere: (x: T) => string): T[] {
+  return [...liste].sort((a, b) => {
+    if (depasse(b.ratio, a.ratio)) return 1;
+    return depasse(a.ratio, b.ratio) ? -1 : compareReperes(repere(a), repere(b));
+  });
+}
 
 /**
  * Sens du défaut d'aplomb à examiner. Avec du vent, il le suit ; sans vent, rien

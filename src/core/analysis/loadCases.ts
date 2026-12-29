@@ -1,3 +1,4 @@
+import { succionDAngle } from '../climat/vent';
 import type { CasVent } from '../climat/zonesVent';
 import type { LoadModel } from '../model/loads';
 import type { PoidsMort } from './poidsMort';
@@ -254,6 +255,13 @@ export interface ActionIntensities {
   /** Pression de vent sur la façade au vent, perpendiculaire à la paroi. */
   readonly wMur: number;
   /**
+   * Succion dans l'angle d'une façade que le vent longe (zone A), ou la pression si elle la dépasse.
+   *
+   * ⚠ C'était la succion des PANNES : à 30° de pente, une lisse d'angle perdait un tiers de sa
+   * charge. Le toit n'y est pour rien. Saisie à la main, on n'a que ces deux nombres.
+   */
+  readonly wAngle: number;
+  /**
    * Pression dynamique de pointe qp (kN/m²), quand le vent est appliqué par
    * zones : chaque paroi reçoit alors qp × son coefficient net, et `wToit`,
    * `wMur` ne servent plus qu'à l'ossature secondaire. Nulle en saisie manuelle.
@@ -277,6 +285,7 @@ export function intensities(m: LoadModel, poids: PoidsMort, qp = 0): ActionInten
     sAccToit: l.neigeAccidentelle,
     wToit: l.ventDepression,
     wMur: l.ventPression,
+    wAngle: Math.max(l.ventPression, qp > 0 ? succionDAngle(qp) : l.ventDepression),
     qp,
   };
 }

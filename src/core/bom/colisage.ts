@@ -1,8 +1,9 @@
 import type { Plate, StructuralModel } from '../build/types';
 import { plateMassKg } from '../build/buildProject';
 import { compareReperes } from '../build/marks';
+import { estUnTroncon } from '../build/raccord';
 import { elementsAFabriquer, tolesLibres } from '../drawing/sheets/element';
-import { cutLengths, type MemberRole } from '../geometry/member';
+import { cutLengths, type Member, type MemberRole } from '../geometry/member';
 
 /**
  * COLISAGE — comment l'ouvrage monte sur le camion.
@@ -64,13 +65,17 @@ export interface Colisage {
    * 15 m qu'on aurait glissée dans un colis « parce qu'il restait de la charge »
    * arrive au portail de l'usine et n'en sort pas.
    */
-  readonly horsGabarit: readonly {
-    readonly mark: string;
-    readonly longueur: number;
-    /** Masse du lot écarté : elle manque au camion, elle doit rester comptée. */
-    readonly masse: number;
-  }[];
+  readonly horsGabarit: readonly HorsGabarit[];
   readonly transport: ContraintesTransport;
+}
+
+export interface HorsGabarit {
+  readonly mark: string;
+  readonly longueur: number;
+  /** Masse du lot écarté : elle manque au camion, elle doit rester comptée. */
+  readonly masse: number;
+  /** Le réglage qui la raccourcit, s'il y en a un. */
+  readonly remede: 'en-deux' | 'en-k' | null;
 }
 
 /**
@@ -96,7 +101,7 @@ export const PHASES: readonly { readonly titre: string; readonly roles: readonly
 
 /**
  * Les barres qu'une tôle libre accompagne : celles d'une palée pour son gousset,
- * les traverses éclissées et les fermes pour toutes les autres.
+ * les fermes pour toutes les autres.
  */
 export const roleDeLaTole = (pl: Pick<Plate, 'kind'>): MemberRole => (pl.kind === 'gousset-cv' ? 'contreventement' : 'traverse');
 
@@ -118,12 +123,12 @@ export function colisage(
 
   /*
    * Ce qu'on charge : un repère, combien, quelle longueur, quel poids. Les
-   * TÔLES LIBRES — éclisses, goussets — y entrent comme les éléments : soudées à
+   * TÔLES LIBRES — les goussets — y entrent comme les éléments : soudées à
    * rien, elles n'appartiennent à aucun, et n'étaient donc chargées sur aucun
    * camion. Sur une halle à fermes treillis, c'étaient deux tonnes et demie de
    * goussets qui ne partaient pas.
    */
-  type ACharger = { mark: string; profileId: string; role: MemberRole; quantite: number; longueur: number; unitaire: number };
+  type ACharger = { mark: string; profileId: string; role: MemberRole; quantite: number; longueur: number; unitaire: number; remede: HorsGabarit['remede'] };
   const chargeables: ACharger[] = elements.map((e) => ({
     mark: e.repere,
     profileId: e.membre.profileId,
@@ -131,6 +136,7 @@ export function colisage(
     quantite: e.quantite,
     longueur: cutLengths(e.membre).horsTout,
     unitaire: e.masseUnitaire,
+    remede: remedeDe(e.membre),
   }));
   const libres = new Map<string, ACharger>();
   for (const pl of tolesLibres(model)) {
@@ -148,11 +154,12 @@ export function colisage(
       quantite: 1,
       longueur: Math.max(Math.max(...ys) - Math.min(...ys), Math.max(...zs) - Math.min(...zs)),
       unitaire: plateMassKg(pl),
+      remede: null,
     });
   }
   chargeables.push(...libres.values());
 
-  const horsGabarit: { mark: string; longueur: number; masse: number }[] = [];
+  const horsGabarit: HorsGabarit[] = [];
   const colis: Colis[] = [];
   let numero = 0;
 
@@ -190,7 +197,7 @@ export function colisage(
       const unitaire = e.unitaire;
       // ⚠ Trop longue, ou à elle seule plus lourde que la charge : aucun colis ne la prendra jamais.
       if (longueur > transport.longueurUtile || unitaire > transport.chargeUtile) {
-        horsGabarit.push({ mark: e.mark, longueur, masse: unitaire * n });
+        horsGabarit.push({ mark: e.mark, longueur, masse: unitaire * n, remede: e.remede });
         continue;
       }
 
@@ -228,6 +235,27 @@ export function colisage(
     horsGabarit,
     transport,
   };
+}
+
+/** Une traverse d'une pièce se livre en deux tronçons ; une diagonale raccourcit en K. */
+function remedeDe(m: Member): HorsGabarit['remede'] {
+  if (m.role === 'traverse' && !estUnTroncon(m.id)) return 'en-deux';
+  return m.role === 'contreventement' && /-d\d$/.test(m.id) ? 'en-k' : null;
+}
+
+/**
+ * Que faire des pièces que le véhicule ne reçoit pas : d'abord les réglages qui les raccourcissent.
+ *
+ * ⚠ L'écran les renvoyait toutes « au bureau d'études », même la traverse, dont le logiciel sait
+ * poser le joint et le vérifier.
+ */
+export function remedesHorsGabarit(c: Colisage): string[] {
+  const reste = c.horsGabarit.filter((h) => h.remede === null).map((h) => h.mark);
+  return [
+    ...(c.horsGabarit.some((h) => h.remede === 'en-deux') ? ['Une traverse peut se livrer en deux tronçons (Concevoir → Paramètres, fiche « Assemblages »).'] : []),
+    ...(c.horsGabarit.some((h) => h.remede === 'en-k') ? ['Une diagonale est bien plus courte posée en K (Concevoir → Paramètres, fiche « Contreventements »).'] : []),
+    ...(reste.length > 0 ? [`${reste.join(', ')} : convoi exceptionnel, ou joint à prévoir au bureau d’études.`] : []),
+  ];
 }
 
 /**

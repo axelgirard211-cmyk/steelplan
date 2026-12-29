@@ -4,14 +4,21 @@ import { buildBom } from '../../bom/index';
 import { buildProject } from '../../build/buildProject';
 import type { StructuralModel } from '../../build/types';
 import { runChecks } from '../../checks/index';
+import { contourJarret } from '../../geometry/jarret';
+import { distance } from '../../math/vec3';
+import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
 import { TEMPLATES } from '../../model/templates';
+import { validateProject } from '../../model/validate';
 import { buildSheets } from '../buildSheets';
+import { aPeindre } from '../degagement';
 import { distanceAuSegment, emprise } from '../geometrie2d';
 import { fenetreDe } from '../layout';
 import { chevauche, segmentCoupeBoite, textesDeLaScene } from '../encombrement';
 import type { DrawEntity } from '../scene';
 import type { Sheet } from '../sheet';
+import { zoneDeDetail } from '../sheets/detail';
+import { textesBarres, textesSuperposes } from './textesSuperposes';
 
 /**
  * DÉTAILS D'ASSEMBLAGE — ce que l'atelier regarde pour préfabriquer un nœud.
@@ -30,12 +37,16 @@ interface Cas {
 
 const CAS: Cas[] = [];
 
+const enDeux = (p: ProjectParams): ProjectParams => ({ ...p, connections: { ...p.connections, splice: { ...p.connections.splice, enabled: true } } });
+
 beforeAll(() => {
   for (const t of TEMPLATES) {
-    const p = t.build();
-    const M = buildProject(p);
-    const dossier = buildSheets(M, p, buildBom(p, M), runChecks(p, M));
-    CAS.push({ id: t.id, p, M, dossier, details: dossier.filter((s) => s.kind === 'detail') });
+    const entiere = t.build();
+    for (const [id, p] of [[t.id, entiere], ...(entiere.frame.enabled ? [[`${t.id} en deux`, enDeux(entiere)] as const] : [])] as const) {
+      const M = buildProject(p);
+      const dossier = buildSheets(M, p, buildBom(p, M), runChecks(p, M));
+      CAS.push({ id, p, M, dossier, details: dossier.filter((s) => s.kind === 'detail') });
+    }
   }
 });
 
@@ -106,6 +117,29 @@ describe('détails d’assemblage', () => {
     }
   });
 
+  it('la garde aussi quand tout se rejoint au même nœud : un bâtiment d’une travée', () => {
+    /*
+     * ⚠ Sans travée courante, le nœud détaillé porte les deux contreventements et la
+     * console du pignon : trente-six lignes, dont six sur le cartouche.
+     */
+    const { frame, grid } = DEFAULT_PROJECT;
+    const projets: [string, ProjectParams][] = [
+      ['une travée, HEA 300', { ...DEFAULT_PROJECT, frame: { ...frame, columnProfile: 'HEA 300' }, grid: { ...grid, nBays: 1 } }],
+      ['petit, HEA 300', { ...DEFAULT_PROJECT, frame: { ...frame, columnProfile: 'HEA 300' }, grid: { ...grid, nBays: 1, span: 8000, eaveHeight: 3000, baySpacing: 4000 } }],
+    ];
+    for (const [id, p] of projets) {
+      expect(validateProject(p).filter((i) => i.level === 'erreur'), id).toEqual([]);
+      const M = buildProject(p);
+      const s = buildSheets(M, p, buildBom(p, M), runChecks(p, M)).find((x) => x.id === 'detail-genou') as Sheet;
+      const { min, max } = fenetreDe(s.format);
+      const filets = s.scene.entities.flatMap((e) => (e.kind === 'ligne' && e.layer === 'contour-fin' && e.a.y === e.b.y && e.b.x === max.x ? [e.a.y] : []));
+      expect(filets.length, id).toBeGreaterThan(28);
+      expect(Math.min(...filets), id).toBeGreaterThan(min.y - 1e-6);
+      expect(textesBarres(aPeindre(s.scene.entities)), id).toEqual([]);
+      expect(textesSuperposes(s), id).toEqual([]);
+    }
+  });
+
   it('n’interrompt chaque barre du genou qu’une fois', () => {
     // La traverse d'un grand jarret monte plus haut que le poteau : le cadre la coupait aussi par le dessus.
     for (const c of CAS) {
@@ -139,6 +173,35 @@ describe('détails d’assemblage', () => {
     }
   });
 
+  it('montre en entier les jarrets du nœud', () => {
+    /*
+     * ⚠ Le voisinage du faîtage ne comptait pas les jarrets : au poteau haut d'un toit à une
+     * pente, la pointe du jarret restait hors du dessin, et sa cote sortait de la feuille.
+     */
+    const jarret = { enabled: true, length: 1800, depth: 600 };
+    const { frame, grid } = DEFAULT_PROJECT;
+    const projets: [string, ProjectParams][] = [
+      ...CAS.map((c): [string, ProjectParams] => [c.id, c.p]),
+      ['toit à une pente', { ...DEFAULT_PROJECT, grid: { ...grid, roofType: 'monopente' } }],
+      ['long jarret de faîtage', { ...DEFAULT_PROJECT, frame: { ...frame, ridgeHaunch: jarret } }],
+    ];
+    let vus = 0;
+    for (const [id, p] of projets) {
+      expect(validateProject(p).filter((i) => i.level === 'erreur'), id).toEqual([]);
+      const M = buildProject(p);
+      for (const kind of ['genou', 'faitage'] as const) {
+        const zone = zoneDeDetail(M, p, kind);
+        if (!zone) continue;
+        for (const j of M.haunches.filter((h) => distance(h.root, zone.point) < 1000)) {
+          vus += 1;
+          const { haut, bas, pointe } = contourJarret(j);
+          for (const q of [haut, bas, pointe]) expect(distance(q, zone.point), `${id}, ${kind}, ${j.mark}`).toBeLessThan(zone.rayon);
+        }
+      }
+    }
+    expect(vus).toBeGreaterThan(10);
+  });
+
   it('nomme et compte le jarret du genou', () => {
     // ⚠ Il était dessiné, coté, et absent du tableau comme des bulles.
     const c = cas('vierge');
@@ -164,6 +227,45 @@ describe('détails d’assemblage', () => {
     const reperes = (id: string): string[] => [...new Set(cas(id).M.haunches.map((h) => h.mark))];
     expect(reperes('auvent-monopente')).toEqual(['JA1', 'JA2']);
     expect(reperes('vierge')).toEqual(['JA1']);
+  });
+});
+
+describe('joint d’une traverse en deux tronçons', () => {
+  const portiques = (): Cas[] => CAS.filter((c) => c.id.endsWith(' en deux'));
+
+  it('a sa planche entre le genou et le faîtage, et seulement quand la traverse est en deux', () => {
+    expect(portiques()).toHaveLength(4);
+    for (const c of CAS) {
+      const ids = c.details.map((s) => s.id);
+      expect(ids.includes('detail-raccord'), c.id).toBe(c.id.endsWith(' en deux'));
+      if (!c.id.endsWith(' en deux')) continue;
+      expect(ids.slice(0, 3), c.id).toEqual(['detail-genou', 'detail-raccord', 'detail-faitage']);
+      expect(planche(c, 'detail-raccord').titre).toMatch(/^Détail [A-Z] — joint de la traverse$/);
+    }
+  });
+
+  it('montre la platine du joint, ses deux exemplaires, ses boulons et ses deux tronçons', () => {
+    for (const c of portiques()) {
+      // La file détaillée, et son premier versant : le seul, sous une seule pente.
+      const file = c.M.members.filter((m) => new RegExp(`^${Math.max(1, Math.floor(c.p.grid.nBays / 2))}-T[GR][ab]$`).test(m.id));
+      expect(file, c.id).toHaveLength(2);
+      const platine = c.M.plates.find((pl) => pl.id === `${file[0]?.id}-PLR`);
+      const t = textes(planche(c, 'detail-raccord'));
+      expect(t.some((x) => new RegExp(`^PLATINE D’ABOUT ${platine?.mark} — 1:\\d+$`).test(x)), c.id).toBe(true);
+      for (const m of file) expect(t, c.id).toContain(m.mark);
+      // ⚠ Ses boulons et eux seuls : ceux de la panne voisine, hors du cadre, flottaient sur la feuille.
+      expect(t.filter((x) => x.startsWith('Boulon ')), c.id).toEqual(['Boulon M20 × 70 — cl. 10.9']);
+      expect(t, c.id).toContain(`${c.p.connections.splice.rows * c.p.connections.splice.cols}`);
+    }
+  });
+
+  it('sa lettre est sur la coupe, au joint', () => {
+    for (const c of portiques()) {
+      const lettre = /^Détail ([A-Z])/.exec(planche(c, 'detail-raccord').titre)?.[1] as string;
+      const coupes = c.dossier.filter((s) => s.kind === 'coupe');
+      const bulles = coupes.flatMap((s) => s.scene.entities.filter((e) => e.kind === 'texte' && e.texte === lettre && e.layer === 'reperage'));
+      expect(bulles.length, `${c.id} ${lettre}`).toBe(1);
+    }
   });
 });
 

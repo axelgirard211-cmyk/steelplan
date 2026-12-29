@@ -59,7 +59,7 @@ const EN_TOITURE: ReadonlySet<MemberRole> = new Set<MemberRole>(['panne', 'liern
 /** Barres du portique qui reçoivent la toiture. */
 const RAMPANTS: ReadonlySet<MemberRole> = new Set<MemberRole>(['traverse', 'console', 'membrure-sup']);
 /** Tôles de la toiture ou du genou : au pignon, elles restent à la traverse et non aux potelets. */
-const TOLES_DU_PORTIQUE: ReadonlySet<PlateKind> = new Set<PlateKind>(['platine-about', 'gousset', 'eclisse']);
+const TOLES_DU_PORTIQUE: ReadonlySet<PlateKind> = new Set<PlateKind>(['platine-about', 'gousset']);
 
 type Zone = 'toiture' | 'gauche' | 'droite' | 'pignons';
 

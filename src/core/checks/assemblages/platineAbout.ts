@@ -91,9 +91,19 @@ interface Sens {
   readonly raidisseur: RaidisseurDeNiveau | undefined;
 }
 
+/** Les efforts d'une combinaison, et ce qu'il faut en dire. */
+export interface CasDePlatine extends EffortsAssemblage {
+  readonly lieu?: string;
+  readonly poteau?: { readonly n: number; readonly m: number };
+  /** Ce que le calcul donnait, quand un minimum de la norme prend sa place (N·mm, N). */
+  readonly calcule?: { readonly m?: number; readonly v?: number };
+}
+
 /** Vérificateur d'une platine : ses résistances sont établies une fois pour toutes les combinaisons. */
 export interface VerificateurDePlatine {
-  readonly verifier: (e: EffortsAssemblage & { readonly lieu?: string; readonly poteau?: { readonly n: number; readonly m: number } }) => AssemblageCheck;
+  readonly verifier: (e: CasDePlatine) => AssemblageCheck;
+  /** Traction que tient, seule, la rangée voisine de chacune des deux semelles extrêmes (N). */
+  readonly rangeesDeRive: readonly [haut: number, bas: number];
 }
 
 export function platineAbout(c: ContextePlatine): VerificateurDePlatine {
@@ -105,7 +115,10 @@ export function platineAbout(c: ContextePlatine): VerificateurDePlatine {
   const profondeurs = [...new Set(grilleDePlatine({ ...c.ep, hauteurUtile: c.hauteurAssemblage, semelles: c.semelles }).map((g) => c.hauteurAssemblage / 2 - g.z))].sort((a, b) => a - b);
   const haut = resistances(c, 'haut', profondeurs, tw, tf, cordons.semelle);
   const bas = resistances(c, 'bas', profondeurs, tw, tf, cordons.semelle);
-  return { verifier: (e) => lignes(c, e, e.m >= 0 ? haut : bas, e.m >= 0 ? 'haut' : 'bas', profondeurs, { tf, cordons }) };
+  return {
+    verifier: (e) => lignes(c, e, e.m >= 0 ? haut : bas, e.m >= 0 ? 'haut' : 'bas', profondeurs, { tf, cordons }),
+    rangeesDeRive: [haut.rangees[0]?.ftRd ?? 0, bas.rangees[0]?.ftRd ?? 0],
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -223,7 +236,7 @@ function resistances(
 
 function lignes(
   c: ContextePlatine,
-  e: Parameters<VerificateurDePlatine['verifier']>[0],
+  e: CasDePlatine,
   s: Sens,
   tendu: 'haut' | 'bas',
   profondeurs: readonly number[],
@@ -295,8 +308,8 @@ function lignes(
     libelle: c.libelle,
     boulon: `${ep.rows} × ${ep.cols} ${designationBoulon(ep.bolt)}`,
     sollicitations: [
-      `M = ${dixieme(Math.abs(e.m) / 1e6)} kN·m${tendu === 'bas' ? ' (fibre basse tendue)' : ''}`,
-      `V = ${dixieme(Math.abs(e.v) / 1000)} kN`,
+      `M = ${dixieme(Math.abs(e.m) / 1e6)} kN·m${tendu === 'bas' ? ' (fibre basse tendue)' : ''}${auLieuDe(e.calcule?.m, 1e6)}`,
+      `V = ${dixieme(Math.abs(e.v) / 1000)} kN${auLieuDe(e.calcule?.v, 1e3)}`,
       `N = ${dixieme(e.n / 1000)} kN`,
       ...(e.lieu ? [e.lieu] : []),
     ].join(' · '),
@@ -312,6 +325,9 @@ function lignes(
 }
 
 const dixieme = (v: number): string => decimal(v, 1);
+
+const auLieuDe = (calcule: number | undefined, unite: number): string =>
+  calcule === undefined ? '' : `, minimum de la norme (calculé : ${dixieme(Math.abs(calcule) / unite)})`;
 
 /** Panneau d'âme, écrasement de l'âme et raidisseur du poteau. */
 function duPoteau(

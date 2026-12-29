@@ -3,9 +3,9 @@ import type { Profile } from '../../catalog/types';
 import { sectionOutline } from '../../geometry/section';
 import { add, cross, EX, scale, v3, type Vec3 } from '../../math/vec3';
 import { systemeEnveloppe } from '../../model/enveloppe';
-import { rafterLength, ridgeY, roofNormal, roofZ } from '../../model/grid';
+import { ridgeY, roofNormal, roofZ } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
-import { distribute } from '../../model/secondary';
+import { versantDePannes, versantsDePannes, type CoteDeVersant } from '../../model/versants';
 import { semelleInferieure } from '../connections/attaches';
 import { dessusDuPorteur } from './commun';
 
@@ -17,7 +17,7 @@ import { dessusDuPorteur } from './commun';
  * console s'arrêterait là où la panne n'est pas.
  */
 
-type Cote = 'gauche' | 'droite';
+type Cote = CoteDeVersant;
 
 /**
  * Distance, suivant la normale au versant, de la ligne de toiture à l'axe des pannes (mm).
@@ -212,41 +212,21 @@ function emprisesEnRive(p: ProjectParams): { dedans: number; dehors: number } {
 /* ------------------------------------------------------------------ */
 
 /**
- * Abscisses transversales des pannes sur un versant, de l'égout au faîtage.
- * Le calcul se fait sur la longueur DÉVELOPPÉE du rampant : c'est l'entraxe
- * suivant la pente qui est imposé par la portée admissible du bac, pas sa
- * projection horizontale.
+ * Abscisses transversales des pannes sur un versant, de la panne de rive au sommet.
+ *
+ * PANNE DE RIVE : quand la toiture déborde, la traverse est prolongée en
+ * porte-à-faux et porte une panne à son extrémité, sinon le débord n'aurait
+ * rien pour tenir.
  */
-export function purlinStations(p: ProjectParams, cote: 'gauche' | 'droite'): number[] {
-  const g = p.grid;
-  const pu = p.secondary.purlins;
-  const dev = rafterLength(g, cote);
-  const { intervals } = distribute(dev, pu.mode, pu.spacing, pu.count);
-
-  const yEgout = cote === 'gauche' ? 0 : g.span;
-  const ySommet = g.roofType === 'monopente' ? g.span : ridgeY(g);
-  const yHaut = cote === 'gauche' ? ySommet : ySommet;
-
-  const out: number[] = [];
-  // PANNE DE RIVE : quand la toiture déborde, la traverse est prolongée en
-  // porte-à-faux et porte une panne à son extrémité, sinon le débord n'aurait
-  // rien pour tenir.
+export function purlinStations(p: ProjectParams, cote: Cote): number[] {
   const rive = riveDeToiture(p).panne;
-  if (rive > 0) out.push(yEgout + (yEgout < yHaut ? -rive : rive));
-  const premier = pu.eavePurlin ? 0 : 1;
-  const dernier = pu.ridgePurlin ? intervals : intervals - 1;
-  for (let k = premier; k <= dernier; k++) {
-    out.push(yEgout + ((yHaut - yEgout) * k) / intervals);
-  }
-  return out;
+  const ys = versantDePannes(p, cote).pannes.map((l) => l.y);
+  return rive > 0 ? [cote === 'gauche' ? -rive : p.grid.span + rive, ...ys] : ys;
 }
 
-/** Entraxe réel des pannes suivant le rampant (mm). */
-export function purlinSpacing(p: ProjectParams): number {
-  const g = p.grid;
-  const pu = p.secondary.purlins;
-  const dev = rafterLength(g, 'gauche');
-  return distribute(dev, pu.mode, pu.spacing, pu.count).actualSpacing;
+/** Entraxe réel des pannes suivant le rampant (mm) ; sans préciser le versant, le plus grand des deux. */
+export function purlinSpacing(p: ProjectParams, cote?: Cote): number {
+  return cote ? versantDePannes(p, cote).entraxe : Math.max(...versantsDePannes(p).map((v) => v.entraxe));
 }
 
 /** Axe d'une panne : sa position transversale et son orientation de section. */

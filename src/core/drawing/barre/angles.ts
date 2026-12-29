@@ -2,7 +2,7 @@ import { EQUERRE } from '../../geometry/coupe';
 import { inclinaisonDeCoupe, type Member } from '../../geometry/member';
 import { decimal } from '../../math/nombre';
 import { rad2deg } from '../../math/tolerance';
-import { chevauche, segmentCoupeBoite, textesDeLaScene, traitsDeLaScene, arcEnPoints, Voisinage, type Boite } from '../encombrement';
+import { chevauche, segmentCoupeBoite, textesDeLaScene, traitsDeLaScene, arcEnPoints, Voisinage, type Boite, type Segment } from '../encombrement';
 import { largeurTexte } from '../metriques';
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import type { Face, Vue } from './vue';
@@ -94,7 +94,8 @@ function coterAngle(
   for (const [a0, a1] of secteurs) {
     for (const [rang, rayon] of RAYONS.entries()) {
       const arc = arcEnPoints(sommet, rayon, a0, a1);
-      const surUnTexte = textes.filter((t) => arc.some((q, i) => i > 0 && segmentCoupeBoite(arc[i - 1] as Pt, q, t))).length;
+      const traces = [...arc.slice(1).map((q, i) => [arc[i] as Pt, q] as const), ...rappels(sommet, { rayon, a0, a1 }, trace, metal, bords)];
+      const surUnTexte = textes.filter((t) => traces.some(([p, q]) => segmentCoupeBoite(p, q, t))).length;
       for (const [ecart, part] of LE_LONG_DE_LARC.entries()) {
         const a = a0 + part * (a1 - a0);
         const [c, si] = [Math.cos(a), Math.sin(a)];
@@ -123,16 +124,18 @@ function coterAngle(
   const e = essais.reduce((a, b) => (b.cout < a.cout ? b : a));
   s.arc(sommet, e.rayon, e.a0, e.a1, 'cotation');
   s.texte(e.centre, texte, { hauteur: HAUTEUR, ancrage: 'centre', ligneDeBase: 'milieu' });
-  rappels(s, sommet, e, trace, metal, bords);
+  for (const [p, q] of rappels(sommet, e, trace, metal, bords)) s.ligne(p, q, 'cotation');
 }
 
 /** Les deux côtés de l'angle, prolongés d'un trait fin jusqu'à l'arc là où la pièce s'arrête avant lui. */
-function rappels(s: DrawScene, sommet: Pt, e: Essai, trace: number, metal: 1 | -1, bords: { readonly bas: number; readonly haut: number }): void {
+function rappels(sommet: Pt, e: Pick<Essai, 'rayon' | 'a0' | 'a1'>, trace: number, metal: 1 | -1, bords: { readonly bas: number; readonly haut: number }): Segment[] {
   const enHaut = Math.sin((e.a0 + e.a1) / 2) > 0;
   const sens = enHaut ? 1 : -1;
   const bord = (enHaut ? bords.haut : -bords.bas) / Math.max(0.1, Math.sin(trace));
   const vers = (l: number): Pt => pt(sommet.x + sens * l * Math.cos(trace), sommet.y + sens * l * Math.sin(trace));
-  if (e.rayon + 1 > bord + 1) s.ligne(vers(bord + 1), vers(e.rayon + 1), 'cotation');
   const coteAxe = Math.cos((e.a0 + e.a1) / 2) > 0 ? 1 : -1;
-  if (coteAxe !== metal) s.ligne(pt(sommet.x + coteAxe * 1.5, sommet.y), pt(sommet.x + coteAxe * (e.rayon + 1), sommet.y), 'cotation');
+  return [
+    ...(e.rayon > bord ? [[vers(bord + 1), vers(e.rayon + 1)] as const] : []),
+    ...(coteAxe !== metal ? [[pt(sommet.x + coteAxe * 1.5, sommet.y), pt(sommet.x + coteAxe * (e.rayon + 1), sommet.y)] as const] : []),
+  ];
 }

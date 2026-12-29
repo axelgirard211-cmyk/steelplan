@@ -52,12 +52,14 @@ function derive(patch: {
   gusset?: Partial<ProjectParams['connections']['gusset']>;
 }): ProjectParams {
   const d = DEFAULT_PROJECT;
+  const frame = { ...d.frame, ...patch.frame };
   return {
     ...d,
     // La date est celle du jour où le gabarit est ouvert, pas celle du code.
     meta: { ...d.meta, ...patch.meta, date: new Date().toISOString().slice(0, 10) },
     grid: { ...d.grid, ...patch.grid },
-    frame: { ...d.frame, ...patch.frame },
+    // Le pignon garde en réserve les profils courants, pas ceux du projet vierge.
+    frame: { ...frame, gableColumnProfile: frame.columnProfile, gableRafterProfile: frame.rafterProfile },
     truss: { ...d.truss, ...patch.truss },
     secondary: {
       ...d.secondary,
