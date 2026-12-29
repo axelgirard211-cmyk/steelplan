@@ -57,9 +57,9 @@ export function checkSecondary(
    * reprise.
    */
   const parRepere = new Map<string, Member[][]>();
-  const empreinte = (m: Member): string => JSON.stringify([parts.get(m.id) ?? null, chevetres.get(m.id) ?? null, Math.round(bande(m))]);
+  const empreinte = (m: Member): string => JSON.stringify([parts.get(m.id) ?? null, chevetres.has(m.id), chevetres.get(m.id) ?? null, Math.round(bande(m))]);
   for (const m of model.members) {
-    if (PORTIQUE.includes(m.role)) continue;
+    if (PORTIQUE.includes(m.role) || retouches?.suivi.ecartee(m)) continue;
     const l = parRepere.get(m.mark) ?? [];
     parRepere.set(m.mark, l);
     const parCharge = retouches !== null || chevetres.has(m.id);
@@ -73,13 +73,19 @@ export function checkSecondary(
   const exclus: NonVerifie[] = [];
   const piedsDeFacade: PiedDeFacade[] = [];
   const tractions: TractionDiagonale[] = [];
-  for (const semblables of parRepere.values()) {
-    const m = semblables[0]?.[0] as Member;
+  for (const groupes of parRepere.values()) {
+    const m = groupes[0]?.[0] as Member;
     const raison = RAISONS[m.role];
     if (raison) {
       exclus.push({ mark: m.mark, role: m.role, raison });
       continue;
     }
+    // La main a défait son ouverture : ce que reçoit cette barre ne se lit plus nulle part.
+    const defaite = (x: Member): boolean => retouches !== null && (chevetres.get(x.id) === null || (x.role === 'chevetre' && !chevetres.has(x.id)));
+    for (const x of groupes.flat().filter(defaite)) retouches?.suivi.exclure(x, x.role === 'chevetre' ? CHEVETRE_SEUL : LISSE_DE_TETE_SEULE);
+    const semblables = groupes.filter((l) => !l.some(defaite));
+    if (semblables.length === 0) continue;
+
     let meilleure: CheckLine | null = null;
     let pied: PiedDeFacade | null = null;
     let traction: TractionDiagonale | null = null;
@@ -97,10 +103,11 @@ export function checkSecondary(
       let ligne: CheckLine | null = null;
       const charge = chevetres.get(piece.id);
       for (const sv of sens) {
-        const l = verifier(p, model, q, comb, piece, bande(piece), charge, sv, parts.get(piece.id));
-        if (!l) continue;
+        const brute = verifier(p, model, q, comb, piece, bande(piece), charge ?? undefined, sv, parts.get(piece.id));
+        if (!brute) continue;
+        const l = retouches?.suivi.dite(brute, pareilles) ?? brute;
         ligne = ligne ? fusionner(ligne, l) : l;
-        if (retouches) for (const y of pareilles) retouches.suivi.noter(y, l);
+        if (retouches) for (const y of pareilles) retouches.suivi.noter(y, brute);
       }
       if (ligne) meilleure = meilleure ? fusionner(meilleure, ligne) : ligne;
       // Le pied d'un potelet rend la moitié du vent, V = qL/2 ; celui d'un montant, ce que sa
@@ -155,6 +162,9 @@ const RAISONS: Partial<Record<MemberRole, string>> = {
     'pièce d’assemblage : équerre d’angle soudée, relève du calcul d’attache de la lisse',
   libre: 'barre ajoutée manuellement : son rôle statique n’est pas connu du logiciel',
 };
+
+const CHEVETRE_SEUL = 'un montant de son ouverture manque, ou ne tient plus : ce que cette barre reçoit de la façade n’est pas connu';
+const LISSE_DE_TETE_SEULE = 'un montant de l’ouverture qu’elle tient manque, ou ne tient plus : ce que l’autre lui apporte n’est pas connu';
 
 const PORTIQUE: readonly MemberRole[] = [
   'poteau',

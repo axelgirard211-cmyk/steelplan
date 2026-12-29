@@ -1,5 +1,13 @@
 import { useId, useState } from 'react';
-import { AVERTISSEMENT, RATIO_LABELS, horsDomaineSecondOrdre, resumerVerifications, type CheckLine } from '../../core/checks/types';
+import {
+  AVERTISSEMENT,
+  RATIO_LABELS,
+  direSansAppui,
+  enumerer,
+  horsDomaineSecondOrdre,
+  resumerVerifications,
+  type CheckLine,
+} from '../../core/checks/types';
 import { AssemblagesVerif } from './AssemblagesVerif';
 import { DimensionnementFiche } from './DimensionnementFiche';
 import { Taux } from './Taux';
@@ -8,6 +16,8 @@ import { useProjectStore } from '../../state/store';
 import { useNavigation } from '../../state/navigation';
 import { chargesClimatiques } from '../../core/climat/index';
 import { enPhrase, num } from '../format';
+import { modifierEn3d } from '../edition/modifier';
+import { titreDuVerdict } from '../verdict';
 
 /**
  * VÉRIFICATIONS EUROCODE 3.
@@ -31,7 +41,10 @@ export function VerificationsPanel(): JSX.Element {
   const aReprendre = rapport.nonVerifies + assemblagesKo;
   // Ossature sous αcr = 3 : aucun taux n'y vaut vérification, le verdict le dit d'abord.
   const horsDomaine = horsDomaineSecondOrdre(rapport);
-  const { tombent, horsCalcul, sansTaux } = resumerVerifications(rapport);
+  const resume = resumerVerifications(rapport);
+  const { tombent, sansAppui, sansTaux } = resume;
+  /** Ce que la main a laissé sans rien pour le tenir : c'est là qu'il faut aller, aucun profil n'y change rien. */
+  const aTenir = [...rapport.parPiece].flatMap(([id, r]) => (!r.ligne && r.tombe ? [id] : []));
   // Pièces posées à la main que rien ne vérifie : le verdict des autres ne les couvre pas.
   const aLaMain = rapport.nonVerifiables.filter((x) => x.retouche).length;
   const l = project.loads.loads;
@@ -44,30 +57,20 @@ export function VerificationsPanel(): JSX.Element {
         * mêmes que ceux du projet — et la réponse à la seule question qu'on vient
         * poser ici, « ça tient ? », attendait trois fiches plus bas.
         */}
-      <div className={`verdict ${aReprendre + rapport.horsCalcul.length > 0 || horsDomaine ? 'ko' : sansTaux ? '' : 'ok'}`} role="status">
+      <div className={`verdict ${aReprendre + rapport.horsCalcul.length + sansAppui > 0 || horsDomaine ? 'ko' : sansTaux ? '' : 'ok'}`} role="status">
         <div>
-          <div className="verdict-titre">
-            {tombent > 0
-              ? tombent === 1
-                ? 'Un portique ne tient pas'
-                : `${tombent} portiques ne tiennent pas`
-              : horsDomaine
-                ? 'Ossature hors domaine — non vérifiée'
-                : aReprendre > 0
-                  ? `${aReprendre} élément${aReprendre > 1 ? 's' : ''} à reprendre`
-                  : sansTaux
-                    ? rapport.nonVerifiables.length > 0
-                      ? 'Aucune pièce n’est vérifiée'
-                      : 'Rien à vérifier : la charpente n’a pas de pièce'
-                    : horsCalcul > 0
-                      ? 'Bâtiment vérifié en partie'
-                      : 'Bâtiment vérifié'}
-          </div>
+          <div className="verdict-titre">{titreDuVerdict(resume, rapport.nonVerifiables.length > 0)}</div>
           {rapport.horsCalcul.map((x) => (
             <div key={x.raison} className="verdict-detail">
               {enPhrase(x.raison)} Ses pièces n’ont pas de taux.
             </div>
           ))}
+          {sansAppui > 0 && (
+            <div className="verdict-detail">
+              {tombent > 0 ? direSansAppui(sansAppui) : 'Un bout, ou les deux, dans le vide'} : {enumerer(rapport.sansAppui.map((x) => x.mark))}.{' '}
+              {sansAppui === 1 ? 'Rendez-lui un appui, ou effacez-la.' : 'Rendez-leur un appui, ou effacez-les.'}
+            </div>
+          )}
           {horsDomaine ? <div className="verdict-detail">{horsDomaine}</div> : null}
           {!sansTaux && (
             <div className="verdict-detail">
@@ -83,7 +86,12 @@ export function VerificationsPanel(): JSX.Element {
             </div>
           )}
         </div>
-        {aReprendre > 0 && (
+        {aTenir.length > 0 && (
+          <button type="button" className="primaire" onClick={() => void modifierEn3d(aTenir)}>
+            {aTenir.length === 1 ? 'La montrer en 3D' : 'Les montrer en 3D'}
+          </button>
+        )}
+        {aTenir.length === 0 && aReprendre > 0 && (
           <button type="button" className="primaire" onClick={() => document.getElementById('dimensionnement')?.scrollIntoView({ behavior: 'smooth' })}>
             Dimensionner automatiquement
           </button>

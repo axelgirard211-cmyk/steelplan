@@ -118,6 +118,21 @@ export interface PortiqueHorsCalcul {
   readonly tombe: boolean;
 }
 
+/** Des repères à la suite, sans doublon ; au-delà de douze, on compte les autres. */
+export function enumerer(reperes: Iterable<string>): string {
+  const l = [...new Set(reperes)];
+  return l.length > 12 ? `${l.slice(0, 11).join(', ')} et ${l.length - 11} autres` : l.join(', ');
+}
+
+/** Une panne, une lisse, un potelet… dont un bout, ou les deux, ne tient plus à rien. */
+export interface BarreSansAppui {
+  readonly id: string;
+  readonly mark: string;
+  readonly bouts: 1 | 2;
+}
+
+export const direSansAppui = (n: number): string => (n === 1 ? 'Une barre n’a plus d’appui' : `${n} barres n’ont plus d’appui`);
+
 /** Réaction d'un pied de façade, articulé : potelet de pignon ou montant d'ouverture (kN). */
 export interface PiedDeFacade {
   readonly mark: string;
@@ -191,6 +206,13 @@ export interface ChecksReport {
    * au taux des portiques encore debout.
    */
   readonly horsCalcul: readonly PortiqueHorsCalcul[];
+  /**
+   * Barres dont la main a effacé ou déplacé l'appui, sans taux elles non plus.
+   *
+   * ⚠ Un portique effacé tout entier ne manquait à personne : ses pannes et ses lisses
+   * restaient « vérifiées », un bout dans le vide.
+   */
+  readonly sansAppui: readonly BarreSansAppui[];
   readonly combinations: readonly Combination[];
   /** Hypothèses de calcul, imprimées avec le rapport. */
   readonly hypotheses: readonly string[];
@@ -252,6 +274,8 @@ export interface ResumeDesVerifications {
   readonly tombent: number;
   /** Portiques que le calcul ne sait pas lire : leurs pièces ne sont pas vérifiées. */
   readonly horsCalcul: number;
+  /** Barres de l'ossature secondaire dont un bout ne tient plus à rien. */
+  readonly sansAppui: number;
   /**
    * Ni barre ni assemblage n'a de taux. ⚠ Une charpente effacée, ou redessinée en barres libres,
    * s'annonçait « vérifiée, taux 0,00 » : zéro n'est pas ici un taux, c'est une absence.
@@ -265,6 +289,7 @@ export function resumerVerifications(rapport: ChecksReport): ResumeDesVerificati
   return {
     tombent,
     horsCalcul: rapport.horsCalcul.length - tombent,
+    sansAppui: rapport.sansAppui.length,
     tauxMax: Math.max(rapport.maxRatio, ...assemblages, 0),
     enDefaut: rapport.nonVerifies + assemblages.filter((r) => r > 1).length,
     horsDomaine: horsDomaineSecondOrdre(rapport) !== null,

@@ -17,6 +17,8 @@
   "pastille.horsDomaine.etEnDefaut": " — and {n} member(s) or connection(s) above 1.00",
   "pastille.tombent": "unstable",
   "pastille.tombent.titre": "Frames that do not stand up as drawn: {n}",
+  "pastille.sansAppui": "unsupported",
+  "pastille.sansAppui.titre": "Members with an end that no longer rests on anything: {n}",
   "pastille.horsCalcul": "not checked",
   "pastille.horsCalcul.titre": "Edited frames the analysis cannot read: {n}",
   "pastille.sansTaux": "not checked",

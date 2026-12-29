@@ -17,6 +17,8 @@
   "pastille.horsDomaine.etEnDefaut": " — et {n} repère(s) ou assemblage(s) au-delà de 1,00",
   "pastille.tombent": "ne tient pas",
   "pastille.tombent.titre": "Portiques qui ne tiennent pas, tels qu’ils sont dessinés : {n}",
+  "pastille.sansAppui": "sans appui",
+  "pastille.sansAppui.titre": "Barres dont un bout ne tient plus à rien : {n}",
   "pastille.horsCalcul": "non vérifié",
   "pastille.horsCalcul.titre": "Portiques retouchés que le calcul ne sait pas lire : {n}",
   "pastille.sansTaux": "non vérifié",

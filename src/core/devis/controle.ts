@@ -1,7 +1,7 @@
 import { decimal } from '../math/nombre';
 import { POSTES } from '../bom/valorisation';
 import { ouverturesRefusees } from '../build/secondaire/ouvertures';
-import type { ResumeDesVerifications } from '../checks/types';
+import { direSansAppui, type ResumeDesVerifications } from '../checks/types';
 import { siretValide } from '../model/entreprise';
 import { GRILLE_PAR_DEFAUT } from '../model/prix';
 import type { LotDuDevis, SourcesDevis } from './devis';
@@ -77,6 +77,7 @@ function reserves(r: ResumeDesVerifications): string[] {
   const portiques = (n: number, un: string, des: string): string => (n === 1 ? `Un portique ${un}` : `${n} portiques ${des}`);
   return [
     ...(r.tombent > 0 ? [`${portiques(r.tombent, 'ne tient pas tel qu’il est dessiné', 'ne tiennent pas tels qu’ils sont dessinés')} : à reprendre avant de donner un prix.`] : []),
+    ...(r.sansAppui > 0 ? [`${direSansAppui(r.sansAppui)} : à reprendre avant de donner un prix.`] : []),
     ...(r.tauxMax > 1 ? [`L’ossature ne tient pas (taux de travail ${decimal(r.tauxMax, 2)}) : dimensionnez-la avant de donner un prix.`] : []),
     ...(r.horsDomaine ? ['Ossature hors du domaine de calcul : ses taux de travail ne valent pas vérification.'] : []),
     ...(r.horsCalcul > 0 ? [`${portiques(r.horsCalcul, 'retouché à la main n’est pas vérifié', 'retouchés à la main ne sont pas vérifiés')}.`] : []),

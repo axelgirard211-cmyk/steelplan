@@ -218,12 +218,13 @@ describe('contrôle avant envoi', () => {
   });
 
   it('prévient d’un prix donné sur une charpente qui ne tient pas, ou vendue à prix coûtant', () => {
-    const sain: ResumeDesVerifications = { tauxMax: 0.96, enDefaut: 0, horsDomaine: false, tombent: 0, horsCalcul: 0, sansTaux: false };
+    const sain: ResumeDesVerifications = { tauxMax: 0.96, enDefaut: 0, horsDomaine: false, tombent: 0, horsCalcul: 0, sansAppui: 0, sansTaux: false };
     const alertes = (v: Partial<ResumeDesVerifications>): string => etablirDevis(sources(COMPLET, MAISON, { verification: { ...sain, ...v } })).controle.alertes.join(' ');
     expect(alertes({})).toBe('');
     expect(alertes({ tauxMax: 1.32 })).toContain('1,32');
     // Une charpente redessinée à la main n'a pas toujours de taux : son silence n'est pas un accord.
     expect(alertes({ tombent: 1 })).toContain('Un portique ne tient pas tel qu’il est dessiné');
+    expect(alertes({ sansAppui: 46 })).toBe('46 barres n’ont plus d’appui : à reprendre avant de donner un prix.');
     expect(alertes({ horsCalcul: 2 })).toContain('2 portiques retouchés à la main ne sont pas vérifiés');
     expect(alertes({ horsDomaine: true })).toContain('hors du domaine de calcul');
     expect(alertes({ tauxMax: 0, sansTaux: true })).toBe('Aucune pièce de la charpente n’est vérifiée.');

@@ -261,6 +261,17 @@ describe('après la main', () => {
     expect([sans.projet.secondary.gablePosts.profile, sans.projet.secondary.rails.profile]).toEqual([D.secondary.gablePosts.profile, D.secondary.rails.profile]);
   }, 30_000);
 
+  it('ne condamne pas un poste dont toutes les pièces ont perdu leur appui', () => {
+    // ⚠ Deux travées sans leur portique du milieu : « aucun profil ne tient » pour les pannes, après les avoir tous essayés.
+    const deux: ProjectParams = { ...D, grid: { ...D.grid, nBays: 2 } };
+    const m = buildProject(deux);
+    const r = dimensionner({ ...deux, ...effacerTout(deux, m, m.members.filter((x) => x.id.startsWith('1-')).map((x) => x.id)) });
+    expect(r.insuffisants).toEqual([]);
+    expect(r.projet.secondary.purlins.profile).toBe(deux.secondary.purlins.profile);
+    // Les lisses de pignon, elles, tiennent toujours : elles se règlent.
+    expect(r.changements.map((c) => c.poste)).toContain('Lisses');
+  }, 30_000);
+
   it('dit n’avoir rien réglé quand tout est effacé', () => {
     const m = modeleParDefaut();
     const vide = dimensionner({ ...D, ...effacerTout(D, m, [...m.members, ...m.plates].map((x) => x.id)) }, { assemblages: true });

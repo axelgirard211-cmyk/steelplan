@@ -15,7 +15,9 @@ describe('verdict d’une variante', () => {
     expect(dire({ enDefaut: 2 })).toBe('erreur : 2 en défaut');
     expect(dire({ horsCalcul: 1 })).toBe('erreur : Un portique non vérifié');
     // Ce qui ne tient pas se dit avant ce qui travaille trop.
-    expect(dire({ tombent: 3, enDefaut: 2, horsCalcul: 1 })).toBe('erreur : 3 portiques ne tiennent pas');
+    expect(dire({ tombent: 3, sansAppui: 9, enDefaut: 2, horsCalcul: 1 })).toBe('erreur : 3 portiques ne tiennent pas');
+    expect(dire({ sansAppui: 9, enDefaut: 2, horsCalcul: 1 })).toBe('erreur : 9 barres sans appui');
+    expect(dire({ sansAppui: 1 })).toBe('erreur : Une barre sans appui');
     expect(dire({ erreurs: ['portée nulle'], tombent: 3 })).toBe('erreur : Ne se construit pas');
   });
 

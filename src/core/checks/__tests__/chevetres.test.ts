@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildProject, plateMassKg } from '../../build/buildProject';
 import { ouverturesValides } from '../../build/secondaire/ouvertures';
 import { getProfile } from '../../catalog/index';
+import { effacerTout } from '../../edition3d/ensemble';
 import { memberMassKg } from '../../geometry/member';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { systemeEnveloppe } from '../../model/enveloppe';
@@ -10,6 +11,7 @@ import type { ProjectParams } from '../../model/project';
 import { TEMPLATES } from '../../model/templates';
 import { dimensionner } from '../dimensionner';
 import { runChecks } from '../index';
+import { resultatDe } from '../types';
 
 /**
  * CHEVÊTRES D'OUVERTURE SOUS LE VENT, recalculés à la main.
@@ -257,5 +259,51 @@ describe('dimensionnement automatique des chevêtres', () => {
     const { ratio } = verifier(projet).ligne('P1-MG');
     expect(ratio).toBeGreaterThan(0.1);
     expect(ratio).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('une ouverture défaite à la main', () => {
+  const p = avec([PORTAIL]);
+  const base = buildProject(p);
+  const effacer = (ids: readonly string[]) => {
+    const r = effacerTout(p, base, ids);
+    const x = verifier({ ...p, freeMembers: r.freeMembers, retouches3d: r.retouches3d });
+    return { ...x, de: (id: string) => resultatDe(x.r, x.barre(id)) };
+  };
+  const intact = verifier(p);
+  const taux = (id: string): number => intact.ligne(id).ratio;
+  /** La lisse qui tient la tête des montants. */
+  const tete = base.members.find((m) => m.role === 'lisse' && m.holes.some((h) => h.from === 'P1-MG-ALT'))!.id;
+
+  it('sans son linteau, montants et lisse de tête gardent leur taux : le vent n’a pas changé', () => {
+    const x = effacer(['P1-LT']);
+    expect(x.r.sansAppui).toEqual([]);
+    for (const id of ['P1-MG', 'P1-MD', tete]) expect(x.de(id).ligne?.ratio, id).toBeCloseTo(taux(id), 2);
+  });
+
+  it('sans un de ses montants, ni l’autre ni la lisse de tête ne passent pour vérifiés', () => {
+    // ⚠ La lisse de tête, déchargée du portail, sortait au taux d'une lisse courante.
+    const x = effacer(['P1-MG']);
+    expect(x.r.sansAppui.map((b) => b.id)).toContain('P1-LT');
+    expect(x.de('P1-MD')).toEqual({ ligne: null, raison: expect.stringMatching(/^un montant de son ouverture manque/) });
+    expect(x.de(tete)).toEqual({ ligne: null, raison: expect.stringMatching(/^un montant de l’ouverture qu’elle tient manque/) });
+    // Et le rapport le dit, sous leurs repères.
+    const dits = x.r.nonVerifiables.filter((n) => n.retouche).map((n) => n.mark);
+    for (const id of ['P1-MD', tete]) expect(dits, id).toContain(x.barre(id).mark);
+    expect(new Set(dits).size).toBe(dits.length);
+  });
+
+  it('sans la lisse qui tenait leurs têtes, les deux montants tombent', () => {
+    const x = effacer([tete]);
+    expect(x.r.sansAppui.map((b) => b.id).sort()).toEqual(['P1-MD', 'P1-MG']);
+    expect(x.de('P1-LT').raison).toMatch(/ne tient plus/);
+  });
+
+  it('effacée tout entière, elle laisse sa lisse de tête redevenir une lisse', () => {
+    const x = effacer(base.members.filter((m) => m.id.startsWith('P1-')).map((m) => m.id));
+    expect(x.de(tete).ligne).not.toBeNull();
+    // Les lisses qu'elle interrompait finissent dans le vide.
+    expect(x.r.sansAppui.length).toBeGreaterThan(3);
+    expect(x.r.sansAppui.every((b) => x.barre(b.id).role === 'lisse')).toBe(true);
   });
 });

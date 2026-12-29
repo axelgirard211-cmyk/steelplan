@@ -107,6 +107,7 @@ function ton(l: LigneDuBilan, d: number): Ecart['ton'] {
 export function verdict(b: Bilan): { readonly texte: string; readonly ton: 'ok' | 'erreur' | 'neutre' } {
   if (b.erreurs.length > 0) return { texte: 'Ne se construit pas', ton: 'erreur' };
   if (b.tombent > 0) return { texte: b.tombent === 1 ? 'Un portique ne tient pas' : `${b.tombent} portiques ne tiennent pas`, ton: 'erreur' };
+  if (b.sansAppui > 0) return { texte: b.sansAppui === 1 ? 'Une barre sans appui' : `${b.sansAppui} barres sans appui`, ton: 'erreur' };
   if (b.horsDomaine) return { texte: 'Hors du domaine de calcul', ton: 'erreur' };
   if (b.enDefaut > 0) return { texte: `${b.enDefaut} en défaut`, ton: 'erreur' };
   if (b.horsCalcul > 0) return { texte: b.horsCalcul === 1 ? 'Un portique non vérifié' : `${b.horsCalcul} portiques non vérifiés`, ton: 'erreur' };

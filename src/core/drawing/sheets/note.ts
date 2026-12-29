@@ -226,6 +226,8 @@ function planchesHypotheses(rapport: ChecksReport, opts: NoteOptions): Sheet[] {
   if (horsDomaine) paragraphe(horsDomaine, '⚠');
   const sansTaux = rapport.horsCalcul.length;
   if (sansTaux > 0) paragraphe(`${sansTaux} portique(s) retouché(s) à la main sans aucun taux : la raison est en tête des hypothèses.`, '⚠');
+  const sansAppui = rapport.sansAppui.length;
+  if (sansAppui > 0) paragraphe(`${sansAppui} barre(s) dont un bout ne tient plus à rien, sans taux elles non plus : leurs repères sont en tête des hypothèses.`, '⚠');
 
   section('Hypothèses de calcul');
   for (const h of rapport.hypotheses) paragraphe(h);

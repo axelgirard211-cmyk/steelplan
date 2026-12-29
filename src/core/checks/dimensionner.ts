@@ -15,6 +15,7 @@ import {
   longueurMax,
   minorant,
   proposables,
+  resteARegler,
   tauxDuPoste,
   triParMasse,
 } from './rechercheProfil';
@@ -116,7 +117,7 @@ export function dimensionner(
   const modeleDepart = buildProject(depart);
   const rapportDepart = runChecks(depart, modeleDepart);
   // ⚠ Un poste dont la main a tout effacé travaille à 0,00 : il se voyait proposer le plus léger du catalogue.
-  const postes = postesActifs(depart).filter((x) => modeleDepart.members.some(x.concerne));
+  const postes = postesActifs(depart).filter((x) => resteARegler(x, modeleDepart, rapportDepart));
 
   let projet = depart;
   let evaluations = 0;

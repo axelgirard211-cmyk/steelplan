@@ -37,7 +37,8 @@ describe('note de pré-dimensionnement', () => {
     const p = { ...P, freeMembers: r.freeMembers, retouches3d: r.retouches3d };
     const l = sheetsNote(runChecks(p, buildProject(p)), { page: 1, total: 99, meta: P.meta }).flatMap(textes);
     expect(l.some((t) => t.startsWith('⚠ 1 portique(s) retouché(s) à la main sans aucun taux'))).toBe(true);
-    expect(planches.flatMap(textes).some((t) => t.includes('sans aucun taux'))).toBe(false);
+    expect(l.some((t) => t.startsWith('⚠ 8 barre(s) dont un bout ne tient plus à rien'))).toBe(true);
+    expect(planches.flatMap(textes).some((t) => /sans aucun taux|ne tient plus/.test(t))).toBe(false);
   });
 
   it('dit d’une charpente effacée qu’elle ne vérifie rien, au lieu d’un taux de zéro', () => {

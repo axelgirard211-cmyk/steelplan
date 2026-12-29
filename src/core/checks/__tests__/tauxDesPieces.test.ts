@@ -35,7 +35,10 @@ describe('taux de travail pièce par pièce', () => {
     expect(bilanDesTaux(LUS).tombent).toEqual([]);
     const r = effacerTout(DEFAULT_PROJECT, M, ['2-PG']);
     const b = bilanDesTaux(tauxDuProjet({ ...DEFAULT_PROJECT, freeMembers: r.freeMembers, retouches3d: r.retouches3d }));
-    expect(new Set(b.tombent)).toEqual(new Set(['2-PD', '2-TG', '2-TD', '2-CG', '2-CD']));
+    // Le reste du portique, et les huit lisses qui s'accrochaient à ce poteau.
+    const lisses = M.members.filter((m) => /^LI-0\d-[12]$/.test(m.id)).map((m) => m.id);
+    expect(lisses).toHaveLength(8);
+    expect(new Set(b.tombent)).toEqual(new Set(['2-PD', '2-TG', '2-TD', '2-CG', '2-CD', ...lisses]));
   });
 
   it('compte ce qui dépasse, et nomme la pièce la plus chargée', () => {

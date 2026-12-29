@@ -11,9 +11,10 @@ import type { StructuralModel } from '../build/types';
 import { blocDeplace } from '../edition3d/bloc';
 import type { ProjectParams } from '../model/project';
 import { aLaMain } from '../model/retouches3d';
+import { aAssemblerDepuisLaMain, boutsLibres, sansLesLachees } from './appuis';
 import { maintiensDesPortiques } from './maintiens';
 import { reprises } from './reprises';
-import { DEPLACEE_D_UN_BLOC, homologues, retouchesAuRapport, SANS_ASSEMBLAGE, SuiviDesPieces, type Semblable } from './retouches';
+import { ABOUTEE, DEPLACEE_D_UN_BLOC, homologues, retouchesAuRapport, SANS_ASSEMBLAGE, SuiviDesPieces, type Semblable } from './retouches';
 import { lignesDuPortique, releverReactions } from './portique';
 import { effortsAuxNoeuds, verifierAssemblages, type EffortsDuPortique } from './assemblages/index';
 import { sensibilite, type SensibiliteSecondOrdre } from '../analysis/secondOrdre';
@@ -101,6 +102,14 @@ function verifier(p: ProjectParams, model: StructuralModel, perimetre: Perimetre
   const { plans, isolees } = plansDePortique(p, model);
   const assemblees = aLaMain(p) ? barresAssemblees(model) : null;
   const suivi = assemblees ? new SuiviDesPieces(isolees, assemblees) : null;
+  const libres = assemblees ? boutsLibres(model, assemblees) : null;
+  /** Le modèle que le calcul retient : ce qui n'a plus d'appui ne porte rien, et ne maintient personne. */
+  const tenu = libres ? sansLesLachees(model, libres.laches) : model;
+  if (suivi && libres) {
+    suivi.lacher(libres.laches);
+    for (const m of libres.aboutees) suivi.exclure(m, ABOUTEE);
+    if (complet) suivi.solidaires(aAssemblerDepuisLaMain(p, libres.aAssembler).map((m) => m.id));
+  }
   const groupes = perimetre === 'secondaire' ? [] : rassembler(plans, currentFrameX(p));
 
   const meilleures = new Map<string, CheckLine>();
@@ -120,7 +129,7 @@ function verifier(p: ProjectParams, model: StructuralModel, perimetre: Perimetre
   let pireSensibilite: SensibiliteSecondOrdre | null = null;
   const courses = new Map<string, CoursePotelet>();
   const effortsAssemblages: EffortsDuPortique[] = [];
-  const tenus = maintiensDesPortiques(model, assemblees);
+  const tenus = maintiensDesPortiques(tenu, assemblees);
   /** Plus grande longueur de poteau sans lisse que le calcul ait retenue (mm). */
   let poteauLibre = 0;
 
@@ -175,7 +184,7 @@ function verifier(p: ProjectParams, model: StructuralModel, perimetre: Perimetre
         if (!complet) continue;
         releverReactions(enveloppe, fm, res, `${comb.id} — ${comb.label}`, lettres, semblables);
         // Flèche de la traverse de RIVE au droit des potelets : la course de leurs oblongs.
-        if (comb.kind === 'ELS' && calcule.rive) for (const plan of represente) releverCourses(model, { ...fm, x: plan.x }, res, comb, courses);
+        if (comb.kind === 'ELS' && calcule.rive) for (const plan of represente) releverCourses(tenu, { ...fm, x: plan.x }, res, comb, courses);
         /*
          * ⚠ TOUS les portiques servent aux assemblages. Un seul détail part en
          * atelier pour tous, mais il ne se pose pas sur les mêmes profils : un
@@ -198,7 +207,7 @@ function verifier(p: ProjectParams, model: StructuralModel, perimetre: Perimetre
     }
   }
 
-  const secondaire = perimetre === 'portique' ? { lines: [], piedsDeFacade: [], tractions: [], exclus: [] } : checkSecondary(p, model, q, combinaisonsSecondaires(combs), suivi ? { parts: reprises(p, model), suivi } : null);
+  const secondaire = perimetre === 'portique' ? { lines: [], piedsDeFacade: [], tractions: [], exclus: [] } : checkSecondary(p, tenu, q, combinaisonsSecondaires(combs), suivi ? { parts: reprises(p, tenu), suivi } : null);
   for (const ligne of secondaire.lines) retenir(ligne);
 
   const reactions = enveloppe.resultat();
@@ -209,20 +218,21 @@ function verifier(p: ProjectParams, model: StructuralModel, perimetre: Perimetre
     lines,
     reactions,
     piedsDeFacade: secondaire.piedsDeFacade,
-    palees: complet ? reactionsDePalees(p, q, assemblees ? model : null) : [],
+    palees: complet ? reactionsDePalees(p, q, assemblees ? tenu : null) : [],
     assemblages: complet
       ? [
           ...verifierAssemblages(p, effortsAssemblages, reactions),
-          ...verifierAttachesDeContreventement(p, model, secondaire.tractions),
-          ...verifierTetesDePotelets(p, model, secondaire.piedsDeFacade, courses),
+          ...verifierAttachesDeContreventement(p, tenu, secondaire.tractions),
+          ...verifierTetesDePotelets(p, tenu, secondaire.piedsDeFacade, courses),
         ].sort((a, b) => b.ratio - a.ratio)
       : [],
     nonVerifiables: [...secondaire.exclus, ...(suivi?.nonVerifies(meilleures) ?? [])],
     byMark,
     parPiece: suivi?.parPiece() ?? SANS_PIECE,
     horsCalcul: suivi?.horsCalcul ?? [],
+    sansAppui: suivi?.sansAppui ?? [],
     combinations: combs,
-    hypotheses: complet ? [...(suivi ? retouchesAuRapport(p, model, suivi) : []), ...hypotheses(p, model, poids, q, pireSensibilite, poteauLibre)] : [],
+    hypotheses: complet ? [...(suivi ? retouchesAuRapport(p, model, tenu, suivi) : []), ...hypotheses(p, model, poids, q, pireSensibilite, poteauLibre)] : [],
     secondOrdre: pireSensibilite,
     chargesSaisies: p.site.mode === 'manuel',
     maxRatio: lines.reduce((m, l) => Math.max(m, l.ratio), 0),

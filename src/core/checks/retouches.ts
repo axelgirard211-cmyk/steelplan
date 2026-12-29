@@ -5,8 +5,9 @@ import type { Member } from '../geometry/member';
 import type { StructuralModel } from '../build/types';
 import type { ProjectParams } from '../model/project';
 import { estAjoutee, tientAUneAjoutee } from '../model/retouches3d';
-import { comptesDePalees, type Famille } from './palees';
-import { fusionner, type CheckLine, type NonVerifie, type PortiqueHorsCalcul, type TauxDePiece } from './types';
+import type { BoutsLibres } from './appuis';
+import { comptesDePalees, diagonalesAbsentes, type Famille } from './palees';
+import { enumerer, fusionner, type BarreSansAppui, type CheckLine, type NonVerifie, type PortiqueHorsCalcul, type TauxDePiece } from './types';
 
 /**
  * CE QUE LA MAIN CHANGE AU RAPPORT.
@@ -21,6 +22,9 @@ export const SANS_ASSEMBLAGE =
   'Cette barre en touche une autre sans que rien ne les assemble dans le modèle — ni tôle, ni ' +
   'boulon, ni cordon. Le calcul les suppose solidaires : l’assemblage reste à dessiner.';
 
+export const ABOUTEE =
+  'un de ses bouts n’est tenu que par une barre qui n’est pas un appui : le calcul ne couvre pas cette continuité';
+
 /** D'une pièce du portique calculé à celle qui tient sa place dans un portique semblable. */
 export function homologues(calcule: PlanDePortique, plan: PlanDePortique): (memberId: string) => Member | undefined {
   const [de, vers] = [enOrdre(calcule), enOrdre(plan)];
@@ -34,6 +38,7 @@ export class SuiviDesPieces {
   private readonly lignes = new Map<string, CheckLine>();
   private readonly aAssembler = new Set<string>();
   readonly horsCalcul: PortiqueHorsCalcul[] = [];
+  readonly sansAppui: BarreSansAppui[] = [];
 
   constructor(
     private readonly isolees: readonly Member[],
@@ -42,13 +47,19 @@ export class SuiviDesPieces {
     for (const m of isolees) this.exclure(m, HORS_PLAN);
   }
 
-  private exclure(m: Member, raison: string): void {
+  /** Pourquoi cette pièce n'a pas de taux ; la première raison donnée reste. */
+  exclure(m: Member, raison: string): void {
     if (!this.raisons.has(m.id)) this.raisons.set(m.id, { m, raison });
+  }
+
+  /** Le calcul a-t-il déjà renoncé à cette pièce ? */
+  ecartee(m: Member): boolean {
+    return this.raisons.has(m.id);
   }
 
   /** Le résultat d'une pièce, à rapprocher de ceux des autres combinaisons. */
   noter(m: Member, ligne: CheckLine): void {
-    const sienne = { ...ligne, mark: m.mark, memberId: m.id };
+    const sienne = this.dite({ ...ligne, mark: m.mark, memberId: m.id }, [m]);
     const deja = this.lignes.get(m.id);
     this.lignes.set(m.id, deja ? fusionner(deja, sienne) : sienne);
   }
@@ -77,8 +88,22 @@ export class SuiviDesPieces {
     }
   }
 
-  solidaires(ids: ReadonlySet<string>): void {
+  /** Ces barres n'ont plus d'appui. ⚠ C'est un défaut de l'ouvrage, comme un portique qui tombe : cette raison l'emporte. */
+  lacher(laches: readonly BoutsLibres[]): void {
+    for (const { barre: m, bouts } of laches) {
+      this.sansAppui.push({ id: m.id, mark: m.mark, bouts });
+      this.raisons.set(m.id, { m, raison: bouts === 1 ? UN_BOUT_LIBRE : DEUX_BOUTS_LIBRES, tombe: true });
+    }
+  }
+
+  solidaires(ids: Iterable<string>): void {
     for (const id of ids) this.aAssembler.add(id);
+  }
+
+  /** La ligne d'une de ces pièces, avec ce que le calcul leur a prêté : un assemblage qui n'est pas dessiné. */
+  dite(ligne: CheckLine, pieces: readonly Member[]): CheckLine {
+    if (ligne.avertissements.includes(SANS_ASSEMBLAGE) || !pieces.some((m) => this.aAssembler.has(m.id))) return ligne;
+    return { ...ligne, avertissements: [...ligne.avertissements, SANS_ASSEMBLAGE] };
   }
 
   /** Barres à assembler : elles se touchent, rien ne les tient. */
@@ -109,6 +134,8 @@ export interface Semblable {
 }
 
 const HORS_PLAN = 'posée hors d’un plan de portique : rien ne dit ce qu’elle porte ni ce qui la tient';
+const UN_BOUT_LIBRE = 'un de ses bouts ne tient plus à rien : il lui faut un appui';
+const DEUX_BOUTS_LIBRES = 'ses deux bouts ne tiennent à rien : il lui faut des appuis';
 
 /* ------------------------------------------------------------------ */
 /* En tête du rapport                                                  */
@@ -120,8 +147,12 @@ export const DEPLACEE_D_UN_BLOC =
 
 const FAMILLES: Record<Famille, string> = { toiture: 'poutre au vent', 'long-pan': 'palée de long-pan', pignon: 'palée de pignon' };
 
-/** Ce que le lecteur du rapport doit savoir des retouches, avant les hypothèses ordinaires. */
-export function retouchesAuRapport(p: ProjectParams, model: StructuralModel, suivi: SuiviDesPieces): string[] {
+/**
+ * Ce que le lecteur du rapport doit savoir des retouches, avant les hypothèses ordinaires.
+ *
+ * @param tenu le modèle que le calcul a retenu : sans les barres qui n'ont plus d'appui
+ */
+export function retouchesAuRapport(p: ProjectParams, model: StructuralModel, tenu: StructuralModel, suivi: SuiviDesPieces): string[] {
   const h: string[] = [];
   const r = p.retouches3d;
   const n = Object.keys(r.barres).length + Object.keys(r.jarrets).length + p.freeMembers.length;
@@ -134,12 +165,12 @@ export function retouchesAuRapport(p: ProjectParams, model: StructuralModel, sui
   }
 
   const parId = new Map([...model.members, ...model.plates].map((m) => [m.id, m]));
-  const nommer = (ids: Iterable<string>): string => {
-    const reperes = [...new Set([...ids].map((id) => parId.get(id)?.mark ?? id))];
-    return reperes.length > 12 ? `${reperes.slice(0, 12).join(', ')} et ${reperes.length - 12} autres` : reperes.join(', ');
-  };
+  const nommer = (ids: Iterable<string>): string => enumerer([...ids].map((id) => parId.get(id)?.mark ?? id));
 
   for (const { raison } of suivi.horsCalcul) h.push(`⚠ Hors du calcul : ${raison}. Ses pièces ne sont pas vérifiées, même si d’autres de même repère le sont.`);
+  if (suivi.sansAppui.length > 0) {
+    h.push(`⚠ Barres sans appui : ${enumerer(suivi.sansAppui.map((x) => x.mark))}. Un de leurs bouts, ou les deux, ne tient à rien : elles n’ont pas de taux, et le calcul des autres ne compte pas sur elles.`);
+  }
   if (suivi.enSuspens.size > 0) {
     h.push(`⚠ Barres qui se touchent sans être assemblées : ${nommer(suivi.enSuspens)}. Le calcul les suppose solidaires ; leur assemblage reste à dessiner et à justifier.`);
   }
@@ -162,20 +193,20 @@ export function retouchesAuRapport(p: ProjectParams, model: StructuralModel, sui
     h.push(`⚠ Assemblages retouchés à la main : ${nommer(toles)}. La vérification des assemblages porte sur le détail courant du projet, non sur ces tôles : elles restent à justifier.`);
   }
 
-  for (const c of new Map([...comptesDePalees(p, model).values()].map((x) => [`${x.famille}${x.avant}${x.apres}`, x])).values()) {
+  for (const c of new Map([...comptesDePalees(p, tenu).values()].map((x) => [`${x.famille}${x.avant}${x.apres}`, x])).values()) {
     if (c.avant > 0 && c.apres === 0) h.push(`⚠ Plus aucune ${FAMILLES[c.famille]} d’un côté du bâtiment : rien n’y assure la stabilité.`);
     else if (c.apres < c.avant) h.push(`Il reste ${c.apres} ${FAMILLES[c.famille]} sur ${c.avant} : chacune reprend ${String(Math.round((100 * c.avant) / c.apres))} % de son effort d’origine.`);
   }
-  const seules = diagonalesSeules(p, model);
+  const seules = diagonalesSeules(p, tenu);
   if (seules.length > 0) {
     h.push(`⚠ Croix de contreventement à une seule diagonale : ${nommer(seules)}. Quand le vent tourne, elle travaille en compression, ce qui n’est pas vérifié.`);
   }
   return h;
 }
 
-/** Diagonales dont la main a effacé la croisée. */
+/** Diagonales dont la croisée n'est plus là, ou ne tient plus. */
 function diagonalesSeules(p: ProjectParams, model: StructuralModel): string[] {
   const parPalee = (id: string): string => id.replace(/-[^-]+$/, '');
-  const ouvertes = new Set(Object.entries(p.retouches3d.barres).flatMap(([id, x]) => (x.efface && /^CV[TPG]-/.test(id) ? [parPalee(id)] : [])));
+  const ouvertes = new Set(diagonalesAbsentes(p, model).map(parPalee));
   return model.members.filter((m) => m.role === 'contreventement' && !estAjoutee(m.id) && ouvertes.has(parPalee(m.id))).map((m) => m.id);
 }

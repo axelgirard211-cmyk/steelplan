@@ -46,9 +46,16 @@ export interface Palees {
   readonly apres: number;
 }
 
+/** Diagonales du générateur que la main a effacées, ou qui ne tiennent plus à rien : le modèle du calcul ne les a plus. */
+export function diagonalesAbsentes(p: ProjectParams, model: StructuralModel): string[] {
+  const effacees = Object.entries(p.retouches3d.barres).flatMap(([id, r]) => (r.efface ? [id] : []));
+  const la = new Set(model.members.map((m) => m.id));
+  const lachees = [...model.origines.values()].filter((m) => m.role === 'contreventement' && !la.has(m.id)).map((m) => m.id);
+  return [...effacees, ...lachees].filter((id) => paleeGeneree(id) !== null);
+}
+
 /** Combien de palées, de chaque côté du bâtiment, avant et après la main. */
 export function comptesDePalees(p: ProjectParams, model: StructuralModel): Map<string, Palees> {
-  const effacees = Object.entries(p.retouches3d.barres).flatMap(([id, r]) => (r.efface ? [id] : []));
   const diagonales = model.members.filter((m) => m.role === 'contreventement');
   const generees = diagonales.filter((m) => !estAjoutee(m.id));
   const avant = new Map<string, Set<string>>();
@@ -57,7 +64,7 @@ export function comptesDePalees(p: ProjectParams, model: StructuralModel): Map<s
 
   // Le générateur et la main ne nomment pas les côtés pareil : on les lit tous deux sur la place.
   const parPalee = new Map(generees.map((m) => [m.id.replace(/-[^-]+$/, ''), palee(p, m)]));
-  for (const id of [...generees.map((m) => m.id), ...effacees]) {
+  for (const id of [...generees.map((m) => m.id), ...diagonalesAbsentes(p, model)]) {
     const g = paleeGeneree(id);
     if (!g) continue;
     const q = parPalee.get(id.replace(/-[^-]+$/, ''));
