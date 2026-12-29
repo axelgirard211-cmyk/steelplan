@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getProfile } from '../core/catalog/index';
 import { cordonsDAttache } from '../core/build/connections/chevetres';
 import { fenteDuPlat } from '../core/build/connections/contreventement';
+import { boutDeLAileSur } from '../core/build/connections/contreventementFerme';
 import type { Plate, StructuralModel } from '../core/build/types';
 import { fibreAbscissa, memberFrame, sectionPointAt, type Member } from '../core/geometry/member';
 import { bordsSoudes } from '../core/geometry/raidisseur';
@@ -76,7 +77,15 @@ export function weldBeadGeometry(model: StructuralModel, seg = 6): THREE.BufferG
       const ys = gousset.outline.filter((q) => Math.abs(q.z) < 0.5).map((q) => q.y);
       const p0 = add3(gousset.origin, scale3(u, Math.min(...ys)));
       const p1 = add3(gousset.origin, scale3(u, Math.max(...ys)));
-      deuxCordons(positions, normals, p0, p1, n, gousset.thickness / 2, v, cote);
+      const aile = barre ? boutDeLAileSur(gousset, barre) : null;
+      if (barre && aile !== null) {
+        // À plat sous une aile : un cordon au bout de l'aile, l'autre au fond, sous elle.
+        const versLAile = scale3(memberFrame(barre).az, -1);
+        const face = scale3(versLAile, gousset.thickness / 2);
+        const auBout = add3(face, scale3(v, aile));
+        unCordon(positions, normals, add3(p0, auBout), add3(p1, auBout), v, versLAile, cote);
+        unCordon(positions, normals, add3(p0, face), add3(p1, face), scale3(v, -1), scale3(versLAile, -1), cote);
+      } else deuxCordons(positions, normals, p0, p1, n, gousset.thickness / 2, v, cote);
       rendus.push(w.id);
       continue;
     }
@@ -175,18 +184,18 @@ function deuxCordons(
 ): void {
   for (const signe of [1, -1]) {
     const decal = scale3(lateral, signe * demi);
-    const a0 = vec(add3(p0, decal));
-    const a1 = vec(add3(p1, decal));
-    const dehors = vec(scale3(lateral, signe * cote));
-    const long = vec(scale3(lePongDeLaParoi, cote));
-    const b0 = a0.clone().add(dehors);
-    const b1 = a1.clone().add(dehors);
-    const c0 = a0.clone().add(long);
-    const c1 = a1.clone().add(long);
-    bandeau(positions, normals, a0, a1, b1, b0);
-    bandeau(positions, normals, b0, b1, c1, c0);
-    bandeau(positions, normals, c0, c1, a1, a0);
+    unCordon(positions, normals, add3(p0, decal), add3(p1, decal), scale3(lateral, signe), lePongDeLaParoi, cote);
   }
+}
+
+/** Un cordon dans l'angle p0 → p1 : une jambe vers `dehors`, l'autre vers `monte`. */
+function unCordon(positions: number[], normals: number[], p0: Vec3, p1: Vec3, dehors: Vec3, monte: Vec3, cote: number): void {
+  const [a0, a1] = [vec(p0), vec(p1)];
+  const [b0, b1] = [p0, p1].map((q) => vec(add3(q, scale3(dehors, cote)))) as [THREE.Vector3, THREE.Vector3];
+  const [c0, c1] = [p0, p1].map((q) => vec(add3(q, scale3(monte, cote)))) as [THREE.Vector3, THREE.Vector3];
+  bandeau(positions, normals, a0, a1, b1, b0);
+  bandeau(positions, normals, b0, b1, c1, c0);
+  bandeau(positions, normals, c0, c1, a1, a0);
 }
 
 const vec = (p: Vec3): THREE.Vector3 => new THREE.Vector3(p.x, p.y, p.z);

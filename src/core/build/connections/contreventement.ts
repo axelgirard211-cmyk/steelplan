@@ -32,10 +32,10 @@ import { dispositionSurCorniere } from './contreventementFerme';
  */
 
 /**
- * Où se soude le gousset : sur l'âme ou la semelle d'un profil en I ; contre l'aile dressée d'une
- * cornière d'arbalétrier (`aile`) — voir `contreventementFerme`.
+ * Où se soude le gousset : sur l'âme ou la semelle d'un profil en I ; sous l'aile couchée d'une
+ * cornière d'arbalétrier, ou contre son aile dressée — voir `contreventementFerme`.
  */
-export type TypeDAppui = 'ame' | 'semelle' | 'aile';
+export type TypeDAppui = 'ame' | 'semelle' | 'aile-couchee' | 'aile-dressee';
 
 /**
  * Disposition d'une attache, dans le repère de la maille : les distances λ se
@@ -68,8 +68,9 @@ export interface Disposition {
   /** Abscisse λ du bout libre du plat (mm). */
   readonly bout: number;
   readonly largeurPlat: number;
-  /** Épaisseur du plat, et de son gousset (mm). */
+  /** Épaisseur du plat (mm). */
   readonly epaisseur: number;
+  readonly epaisseurGousset: number;
   readonly bolt: BoltSpec;
   /** Plage permise au gousset le long de la pièce porteuse, depuis le point de travail. */
   readonly limites: readonly [number, number];
@@ -221,6 +222,7 @@ export function dispositionDAttache(
     bout: lambda1 - pince,
     largeurPlat,
     epaisseur: t,
+    epaisseurGousset: t,
     bolt,
     limites: [bas, haut],
   };
@@ -302,7 +304,7 @@ function goussetDuNoeud(ds: readonly Disposition[], suffixe: string, grade: Plat
     id: `${d.appui}-${suffixe}`,
     kind: 'gousset-cv',
     grade,
-    thickness: d.epaisseur,
+    thickness: d.epaisseurGousset,
     outline: contour,
     holes: trous.map((h) => ({ at: h, d: holeDiameter(d.bolt) })),
     pairedWith: null,
@@ -318,7 +320,8 @@ function goussetDuNoeud(ds: readonly Disposition[], suffixe: string, grade: Plat
 const POSE: Readonly<Record<TypeDAppui, string>> = {
   ame: 'soudé sur l’âme',
   semelle: 'soudé sur la semelle',
-  aile: 'soudé contre l’aile dressée de l’arbalétrier',
+  'aile-couchee': 'soudé à plat sous l’aile couchée de l’arbalétrier',
+  'aile-dressee': 'soudé contre l’aile dressée de l’arbalétrier',
 };
 
 /** Longueur du cordon d'un gousset : son bord posé sur la pièce porteuse (z = 0). */

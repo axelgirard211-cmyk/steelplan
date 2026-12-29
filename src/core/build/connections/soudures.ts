@@ -13,6 +13,7 @@ import { faceDuGousset, sousFaces } from '../sousFaces';
 import type { Haunch, Plate } from '../types';
 import { cordonsDAttache } from './chevetres';
 import { fenteDuPlat, longueurSoudeeDuGousset } from './contreventement';
+import { boutDeLAileSur } from './contreventementFerme';
 import { piedDeLAttache, porteeDeLAttache } from './porteurs';
 
 /**
@@ -188,8 +189,10 @@ function souduresDeFermeture(pl: Plate, poteau: Member, profil: IProfile): Weld[
  * Cordons des attaches de contreventement.
  *
  * Le gousset est soudé par un angle double le long de son bord posé sur l'âme
- * ou la semelle. Le plat est soudé sur les DEUX lèvres de la fente, sur ses deux
- * faces : quatre cordons de la longueur engagée — deux angles doubles.
+ * ou la semelle ; à plat sous une aile de cornière, par le bout de l'aile et par
+ * le fond, deux cordons de même longueur. Le plat est soudé sur les DEUX lèvres de
+ * la fente, sur ses deux faces : quatre cordons de la longueur engagée — deux
+ * angles doubles.
  */
 function souduresDeContreventement(pl: Plate, piece: Member): Weld[] {
   const profil = getProfile(piece.profileId);
@@ -208,7 +211,7 @@ function souduresDeContreventement(pl: Plate, piece: Member): Weld[] {
         longueurSoudeeDuGousset(pl),
         [piece.id, pl.id],
         milieuDuBordSoude(pl),
-        `gousset de contreventement soudé sur ${profil.id}`,
+        `gousset de contreventement soudé ${boutDeLAileSur(pl, piece) === null ? 'sur' : 'à plat sous l’aile de'} ${profil.id}`,
       ),
     ];
   }

@@ -37,6 +37,7 @@ const NON_COUVERT = [
   'flambement du gousset comprimé (largeur de Whitmore)',
   'traînage de cisaillement de la section du tube à la fente',
   'excentrement du recouvrement simple plat / gousset',
+  'flexion locale de l’âme ou de l’aile qui porte le gousset',
 ];
 
 /**

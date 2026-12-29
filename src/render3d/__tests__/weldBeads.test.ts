@@ -5,7 +5,7 @@ import { TEMPLATES } from '../../core/model/templates';
 import { weldBeadGeometry } from '../weldBeads';
 import { contourJarret } from '../../core/build/jarret';
 import { getProfile } from '../../core/catalog/index';
-import type { IProfile } from '../../core/catalog/types';
+import type { IProfile, LProfile } from '../../core/catalog/types';
 import { fibreAbscissa, memberFrame } from '../../core/geometry/member';
 import { dot, sub, type Vec3 } from '../../core/math/vec3';
 
@@ -143,6 +143,27 @@ describe('maillage des cordons', () => {
       expect(cordons.length, id).toBeGreaterThan(50);
       for (const q of cordons) expect(Math.abs(q.s - s), id).toBeLessThanOrEqual(pl.thickness / 2 + jambe + 0.01);
     }
+  });
+
+  it('se dépose au bout de l’aile couchée et au fond du gousset, quand il est soudé à plat dessous', () => {
+    const m = buildProject(TEMPLATES.find((t) => t.id === 'ferme-treillis')!.build());
+    const c = m.members.find((x) => x.id === '0-MSGa')!;
+    const pr = getProfile(c.profileId) as LProfile;
+    const f = memberFrame(c);
+    // Du dos de l'aile dressée, et du talon vers le bas.
+    const vu = (q: Vec3): { x: number; d: number } => ({ x: dot(sub(q, c.start), f.ay) + pr.cy, d: dot(sub(q, c.start), f.az) + pr.cz });
+    const g = m.plates.find((x) => x.kind === 'gousset-cv' && x.porteur === c.id && Math.abs(vu(x.origin).d - pr.t - x.thickness / 2) < 0.01)!;
+    const w = m.welds.find((x) => x.between[1] === g.id)!;
+    const jambe = w.throat * Math.SQRT2;
+    const pos = coordonnees(weldBeadGeometry({ ...m, welds: [w] }));
+    const sommets = Array.from({ length: pos.length / 3 }, (_, i) => vu({ x: pos[3 * i] as number, y: pos[3 * i + 1] as number, z: pos[3 * i + 2] as number }));
+    const dans = (v: number, a: number, b: number): boolean => v >= a - 0.01 && v <= b + 0.01;
+    const auBout = sommets.filter((q) => dans(q.x, pr.a2, pr.a2 + jambe) && dans(q.d, pr.t - jambe, pr.t));
+    const fond = vu(g.origin).x;
+    const auFond = sommets.filter((q) => dans(q.x, fond - jambe, fond) && dans(q.d, pr.t, pr.t + jambe));
+    expect(auBout.length).toBeGreaterThan(0);
+    expect(auFond.length).toBe(auBout.length);
+    expect(auBout.length + auFond.length).toBe(sommets.length);
   });
 
   it('a une section à l’échelle de la gorge, non du profil', () => {

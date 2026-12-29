@@ -3,7 +3,7 @@ import { getProfile } from '../../catalog/index';
 import type { LProfile } from '../../catalog/types';
 import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
-import { add, cross, dot, normalize, scale, sub, type Vec3 } from '../../math/vec3';
+import { add, cross, dot, length, normalize, scale, sub, type Vec3 } from '../../math/vec3';
 import type { ProjectParams } from '../../model/project';
 import { getTemplate } from '../../model/templates';
 import type { TrussParams } from '../../model/truss';
@@ -104,7 +104,7 @@ describe('arbalétrier en cornières', () => {
   });
 });
 
-/** Tout ce qui s'attachait sous l'ancienne pose, par une tôle de 15 à 40 mm boulonnée sous l'aile. */
+/** Tout ce qui s'attachait sous l'ancienne pose, par une tôle de 15 à 40 mm boulonnée sous l'aile, et un tube de plus. */
 const COUPLES: [string, string][] = [
   ['L 80x80x8', 'CHS 60.3x4'],
   ['L 90x90x9', 'CHS 60.3x4'],
@@ -112,6 +112,7 @@ const COUPLES: [string, string][] = [
   ['L 100x100x10', 'CHS 76.1x4'],
   ['L 120x120x12', 'CHS 60.3x4'],
   ['L 120x120x12', 'CHS 88.9x4'],
+  ['L 120x120x12', 'CHS 101.6x4'],
   ['L 150x150x15', 'CHS 101.6x4'],
   ['L 100x75x8', 'CHS 76.1x4'],
   ['L 120x80x10', 'CHS 76.1x4'],
@@ -122,7 +123,7 @@ const COUPLES: [string, string][] = [
 /** Trop étroit, trop peu profond pour ce tube, ou sans aile du tout : rien où souder les deux goussets. */
 const SANS_PLACE: [string, string, boolean][] = [
   ['L 70x70x7', 'CHS 60.3x4', true],
-  ['L 120x120x12', 'CHS 101.6x4', true],
+  ['L 120x120x12', 'CHS 114.3x5', true],
   ['L 120x120x12', 'CHS 60.3x4', false],
   ['CHS 114.3x5', 'CHS 60.3x4', false],
   ['UPE 160', 'CHS 60.3x4', false],
@@ -140,7 +141,11 @@ describe('poutre au vent sur un arbalétrier en cornières', () => {
     return m.plates.filter((x) => x.kind === 'gousset-cv' && cornieres.has(x.porteur ?? ''));
   };
 
-  it.each(COUPLES)('%s, %s : chaque tube a son gousset, soudé contre l’aile dressée', (membrure, tube) => {
+  /*
+   * ⚠ Le gousset du haut tenait contre l'aile dressée, à treize millimètres sous l'aile couchée :
+   * aucune torche n'entre dans une fente de cent huit millimètres de fond.
+   */
+  it.each(COUPLES)('%s, %s : chaque tube a son gousset, et la torche atteint ses deux cordons', (membrure, tube) => {
     const { p, m } = batir(membrure, tube);
     expect(validateProject(p).filter((i) => i.level === 'erreur')).toEqual([]);
     expect(tubes(m).length).toBeGreaterThan(0);
@@ -148,27 +153,63 @@ describe('poutre au vent sur un arbalétrier en cornières', () => {
     expect(goussets(m).length).toBe(2 * tubes(m).length);
 
     const { bolt } = p.connections.gusset;
+    let aPlat = 0;
     for (const g of goussets(m)) {
-      const c = m.members.find((x) => x.id === g.porteur)!;
-      const pr = corniere(c);
-      const f = memberFrame(c);
-      const n = normalize(cross(g.u, g.v));
-      expect(Math.abs(dot(n, f.az)), g.id).toBeCloseTo(1, 9);
-      // Son bord soudé est sur la face intérieure de l'aile dressée.
-      expect(dot(sub(g.origin, c.start), f.ay), g.id).toBeCloseTo(pr.t - pr.cy, 6);
-      // Du talon, qui est en haut, à ses deux faces : ni dans le congé, ni sur un écrou, ni hors de l'aile.
-      const talon = dot(sub(g.origin, c.start), f.az) + pr.cz;
-      const [haut, bas] = [talon - g.thickness / 2, talon + g.thickness / 2].map((d) => Math.round(1000 * d) / 1000) as [number, number];
-      const w = m.welds.find((x) => x.between[1] === g.id)!;
-      const ecrou = [trusquinage(pr, bolt) - 0.87 * bolt.d, trusquinage(pr, bolt) + 0.87 * bolt.d] as const;
-      expect(haut, g.id).toBeGreaterThanOrEqual(pr.t + pr.r);
-      expect(bas + Math.SQRT2 * w.throat, g.id).toBeLessThanOrEqual(pr.a + 0.01);
-      expect(bas <= ecrou[0] || haut >= ecrou[1], `${g.id} : de ${haut} à ${bas}, écrous de ${ecrou.join(' à ')}`).toBe(true);
+      const { pr, bord, haut, bas, jambe } = surLaCorniere(m, g);
+      if (haut < trusquinage(pr, bolt)) {
+        // À plat sous l'aile couchée : un cordon au bout de l'aile, l'autre au fond, où elle est encore plate.
+        aPlat++;
+        expect(haut, g.id).toBe(pr.t);
+        expect(pr.a2 - bord, `${g.id} : recouvrement`).toBeGreaterThanOrEqual(4 * Math.min(g.thickness, pr.t));
+        expect(bord - jambe, g.id).toBeGreaterThanOrEqual(pr.t + pr.r);
+      } else {
+        // Debout contre l'aile dressée, entre les écrous et son bout : sous l'aile couchée, la torche entre à 30° au moins.
+        expect(bord, g.id).toBe(pr.t);
+        expect(haut, g.id).toBeGreaterThanOrEqual(trusquinage(pr, bolt) + 0.87 * bolt.d);
+        expect(bas + jambe, g.id).toBeLessThanOrEqual(pr.a + 0.01);
+        expect((haut - pr.t) / (pr.a2 - pr.t), g.id).toBeGreaterThan(Math.tan(Math.PI / 6));
+      }
       expect(g.thickness, g.id).toBe(p.connections.gusset.thickness);
     }
+    expect(aPlat).toBe(tubes(m).length);
     // Rien d'autre ne perce l'arbalétrier que les boulons de ses goussets de nœud.
     for (const c of membrures(m)) expect(c.holes.filter((h) => !h.from.startsWith('GOU-')), c.id).toEqual([]);
   });
+
+  it.each(COUPLES)('%s, %s : le plat du tube ne monte ni sur l’aile couchée, ni sur son cordon', (membrure, tube) => {
+    const { m } = batir(membrure, tube);
+    for (const pl of m.plates.filter((x) => x.kind === 'plat-tube' && x.porteur?.startsWith('CVT-'))) {
+      const trou = add(pl.origin, scale(pl.u, pl.holes[0]!.at.y));
+      const ecart = (g: Plate): number => Math.min(...g.holes.map((h) => length(sub(trou, add(g.origin, add(scale(g.u, h.at.y), scale(g.v, h.at.z)))))));
+      const g = goussets(m).reduce((a, b) => (ecart(b) < ecart(a) ? b : a));
+      expect(ecart(g), pl.id).toBeCloseTo((pl.thickness + g.thickness) / 2, 6);
+      const { c, pr, jambe } = surLaCorniere(m, g);
+      const f = memberFrame(c);
+      const talon = dot(sub(pl.origin, c.start), f.az) + pr.cz;
+      if (talon - pl.thickness / 2 >= pr.t - 1e-6) continue; // il passe dessous
+      const coins = pl.outline.map((q) => add(pl.origin, add(scale(pl.u, q.y), scale(pl.v, q.z))));
+      expect(Math.min(...coins.map((q) => dot(sub(q, c.start), f.ay))) + pr.cy, pl.id).toBeGreaterThanOrEqual(pr.a2 + jambe + 4.9);
+    }
+  });
+
+  /** Un gousset vu du talon de sa cornière, qui est en haut : ses deux faces, son bord soudé, et la jambe de ses cordons. */
+  const surLaCorniere = (m: StructuralModel, g: Plate): { c: Member; pr: LProfile; bord: number; haut: number; bas: number; jambe: number } => {
+    const c = m.members.find((x) => x.id === g.porteur)!;
+    const pr = corniere(c);
+    const f = memberFrame(c);
+    expect(Math.abs(dot(cross(g.u, g.v), f.az)), g.id).toBeCloseTo(1, 9);
+    const auMillieme = (d: number): number => Math.round(1000 * d) / 1000;
+    const d = sub(g.origin, c.start);
+    const talon = dot(d, f.az) + pr.cz;
+    return {
+      c,
+      pr,
+      bord: auMillieme(dot(d, f.ay) + pr.cy),
+      haut: auMillieme(talon - g.thickness / 2),
+      bas: auMillieme(talon + g.thickness / 2),
+      jambe: Math.SQRT2 * m.welds.find((x) => x.between[1] === g.id)!.throat,
+    };
+  };
 
   it.each(COUPLES)('%s, %s : les deux brins se croisent sans se toucher', (membrure, tube) => {
     const { m } = batir(membrure, tube);
@@ -225,5 +266,7 @@ describe('poutre au vent sur un arbalétrier en cornières', () => {
       expect(axe + getProfile(cv.profileId).h / 2, cv.id).toBeLessThanOrEqual(niveau - 4.9);
       expect(m.plates.filter((x) => x.kind === 'plat-tube' && x.porteur === cv.id).length, cv.id).toBe(2);
     }
+    // Le gousset du haut s'épaissit pour descendre le tube : c'est lui qui le sépare de l'aile.
+    expect([...new Set(goussets(m).map((g) => g.thickness))].sort((x, y) => x - y)).toEqual([10, 20]);
   });
 });
