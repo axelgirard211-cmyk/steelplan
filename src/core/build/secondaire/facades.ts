@@ -1,15 +1,14 @@
 import { getProfile } from '../../catalog/index';
 import { squareCut, type Member } from '../../geometry/member';
 import { normalize, sub, v3, EX, EY, type Vec3 } from '../../math/vec3';
-import { buildingLength, frameStations, ridgeHeight, ridgeY, roofNormal, roofZ } from '../../model/grid';
+import { buildingLength, frameStations, roofNormal, roofZ } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { profilsDuPortique } from '../../model/frame';
 import type { FaceOuverture } from '../../model/ouvertures';
 import { minEdgeDistance } from '../../model/connections';
 import { ailesBoulonnees, ligneDeTrace } from '../../model/trusquinage';
 import { tieZ } from '../buildTruss';
-import { dimensionsPlatineDeFaitage } from '../connections/platines';
-import { releveDuPortique } from '../buildFrame';
+import { jeuSousTraverse, placeAupresDuFaitage, teteSousLePortique, type TeteDePotelet } from './coiffe';
 import { axeDevantLAppui, barre, hauteurPorteur } from './commun';
 import { pasDesLisses } from './niveaux';
 import { intervallesInterrompus, lissesDeTravee, profilDeTete, soustraire } from './ouvertures';
@@ -223,7 +222,7 @@ export function gablePostStations(p: ProjectParams): number[] {
     gp.mode === 'entraxe'
       ? Math.max(1, Math.ceil(g.span / Math.max(1, gp.spacing)))
       : Math.max(1, gp.count) + 1;
-  return Array.from({ length: intervals - 1 }, (_, k) => ((k + 1) * g.span) / intervals);
+  return Array.from({ length: intervals - 1 }, (_, k) => placeAupresDuFaitage(p, ((k + 1) * g.span) / intervals));
 }
 
 /**
@@ -247,12 +246,16 @@ export function entraxePotelets(p: ProjectParams): number {
   return p.grid.span / (appuisDePignon(p).length - 1);
 }
 
-/** Altitude de l'axe d'un potelet à sa tête, au pignon ouest (0) ou est (1) : sous la pièce qui porte la toiture. */
-export function teteDePotelet(p: ProjectParams, y: number, pignon: 0 | 1): number {
-  // Sous la traverse du PIGNON, qui peut être d'un autre profil que les courantes.
-  const hPorteur = p.frame.enabled ? getProfile(profilsDuPortique(p, true).traverse).h : hauteurPorteur(p);
-  // Le portique de pignon peut être relevé pour aligner le dessus de sa traverse.
-  return plafondPignon(p, y, hPorteur) + releveDuPortique(p, pignon === 0 ? 0 : p.grid.nBays);
+/**
+ * Tête d'un potelet, au pignon ouest (0) ou est (1) : sous le portique, au jeu près, ou sous
+ * l'entrait de la ferme si c'est une ferme qui coiffe le pignon.
+ */
+export function teteDePotelet(p: ProjectParams, y: number, pignon: 0 | 1): TeteDePotelet {
+  const g = p.grid;
+  if (p.truss.enabled) return { z: tieZ(g, p.truss, y) - getProfile(p.truss.bottomChordProfile).h / 2, pente: 0 };
+  if (p.frame.enabled) return teteSousLePortique(p, y, pignon);
+  const nrm = roofNormal(g, y);
+  return { z: roofZ(g, y) - hauteurPorteur(p) / 2 / Math.max(0.1, nrm.z) - jeuSousTraverse(p), pente: -nrm.y / nrm.z };
 }
 
 /**
@@ -275,11 +278,9 @@ export function buildGablePosts(p: ProjectParams, out: Member[]): void {
     [1, L + deport],
   ] as const) {
     for (const [k, y] of gablePostStations(p).entries()) {
-      const zHaut = teteDePotelet(p, y, c);
-      if (zHaut <= 0) continue;
-      out.push(
-        potelet(p, `PT-${c}${k}`, v3(x, y, 0), v3(x, y, zHaut), y, `potelet ${k + 1} — pignon ${c === 0 ? 'ouest' : 'est'}`),
-      );
+      const tete = teteDePotelet(p, y, c);
+      if (tete.z <= 0) continue;
+      out.push(potelet(p, `PT-${c}${k}`, v3(x, y, 0), tete, `potelet ${k + 1} — pignon ${c === 0 ? 'ouest' : 'est'}`));
     }
   }
 }
@@ -293,15 +294,9 @@ export function buildGablePosts(p: ProjectParams, out: Member[]): void {
  * semelle biseautée ne se soude pas proprement contre une semelle en pente.
  * Sous une ferme, l'entrait est horizontal et la coupe redevient droite.
  */
-function potelet(
-  p: ProjectParams,
-  id: string,
-  pied: Vec3,
-  tete: Vec3,
-  y: number,
-  position: string,
-): Member {
+function potelet(p: ProjectParams, id: string, pied: Vec3, { z, pente }: TeteDePotelet, position: string): Member {
   const gpp = p.secondary.gablePosts;
+  const tete = v3(pied.x, pied.y, z);
   const axe = normalize(sub(tete, pied));
   /*
    * ⚠ INERTIE FORTE PERPENDICULAIRE AU PIGNON : l'âme est orientée selon X, de
@@ -313,37 +308,14 @@ function potelet(
    * inertie quinze fois plus petite que celle annoncée.
    */
   const base = barre(id, 'potelet', gpp.profile, gpp.grade, pied, tete, EX, position);
-  if (p.truss.enabled) return base;
-  // Sous les platines de faîtage, dont le bas est horizontal : tête d'équerre.
-  if (sousLeFaitage(p, y)) return base;
-
-  // Tête coupée suivant le rampant, sous la traverse : c'est sur la LARGEUR de
-  // la semelle, désormais selon Y, que court la pente.
-  const nrm = roofNormal(p.grid, y);
+  // Tête coupée suivant ce qui la coiffe : c'est sur la LARGEUR de la semelle, désormais selon Y,
+  // que court la pente. Sous un entrait ou des platines de faîtage, elle est d'équerre.
+  if (pente === 0) return base;
   return {
     ...base,
-    cutEnd: { point: tete, normal: v3(0, nrm.y, nrm.z) },
+    cutEnd: { point: tete, normal: normalize(v3(0, -pente, 1)) },
     cutStart: squareCut(pied, axe, -1),
   };
-}
-
-/** Course verticale permise par les oblongs de l'attache de tête, de part et d'autre (mm). */
-export function courseDeTete(p: ProjectParams): number {
-  return p.secondary.gablePosts.courseTete;
-}
-
-/**
- * Jeu entre la tête d'un potelet et la traverse qui le coiffe (mm) : la course
- * de ses oblongs, plus 5 mm.
- *
- * ⚠ Le potelet ne PORTE pas la traverse : il lui transmet le vent, et la laisse
- * fléchir. Arrêté au contact, il reprenait la toiture du pignon dès la première
- * neige — et la vérification, qui ne lui donne que son poids propre, ne le savait
- * pas. Un jeu plus court que la course la rendrait inutile : la traverse
- * toucherait le potelet avant le bout des oblongs.
- */
-export function jeuSousTraverse(p: ProjectParams): number {
-  return courseDeTete(p) + 5;
 }
 
 /**
@@ -369,30 +341,4 @@ export function appuiDesLisses(p: ProjectParams, face: FaceOuverture): number {
 export function debordDesLisses(p: ProjectParams, face: FaceOuverture, profil = p.secondary.rails.profile, retourne = false): number {
   const versZ = (face === 'long-pan-gauche' || face === 'pignon-ouest') !== retourne;
   return appuiDesLisses(p, face) + axeDevantLAppui(profil, versZ ? 'avant' : 'arriere');
-}
-
-/**
- * Altitude sous laquelle un potelet doit s'arrêter : sous la traverse en âme
- * pleine, au jeu près, ou sous les platines de faîtage s'il est à leur aplomb ;
- * sous l'entrait de la ferme si c'est une ferme qui coiffe le pignon.
- */
-function plafondPignon(p: ProjectParams, y: number, hPorteur: number): number {
-  if (p.truss.enabled) {
-    return tieZ(p.grid, p.truss, y) - getProfile(p.truss.bottomChordProfile).h / 2;
-  }
-  const nrm = roofNormal(p.grid, y);
-  const sousTraverse = roofZ(p.grid, y) - (hPorteur / 2) / Math.max(0.1, nrm.z) - jeuSousTraverse(p);
-  if (!sousLeFaitage(p, y)) return sousTraverse;
-  const platine = dimensionsPlatineDeFaitage(p, profilsDuPortique(p, true).traverse);
-  return Math.min(sousTraverse, ridgeHeight(p.grid) - platine.dessous - jeuSousTraverse(p));
-}
-
-/**
- * Le potelet est-il à l'aplomb des platines de faîtage ? Sa semelle, large de b,
- * les rencontre dès que son axe en est à moins de b/2 plus leur épaisseur.
- */
-function sousLeFaitage(p: ProjectParams, y: number): boolean {
-  if (!p.frame.enabled || p.grid.roofType === 'monopente') return false;
-  const b = getProfile(p.secondary.gablePosts.profile).b;
-  return Math.abs(y - ridgeY(p.grid)) < b / 2 + p.connections.ridge.thickness + jeuSousTraverse(p);
 }

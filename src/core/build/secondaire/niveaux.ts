@@ -175,8 +175,10 @@ function plafondDAngle(p: ProjectParams, y: number, pignon: 0 | 1, profil: strin
   return dessous - JEU_SOUS_TETE - milieu - longueur / 2;
 }
 
-/** Au potelet, elle reste sous le bord le plus bas de sa tête, sciée suivant le rampant. */
+/** Au potelet, elle reste sous le bord le plus bas de sa tête, sciée suivant le rampant ou le jarret. */
 function plafondDePotelet(p: ProjectParams, y: number, pignon: 0 | 1, profil: string): number {
-  const biais = p.truss.enabled ? 0 : (getProfile(p.secondary.gablePosts.profile).b / 2) * Math.tan(roofSlopeAt(p.grid, y));
-  return teteDePotelet(p, y, pignon) - biais - demiLargeur(profil) - JEU_SOUS_TETE;
+  const { z, pente } = teteDePotelet(p, y, pignon);
+  const rampant = p.truss.enabled ? 0 : Math.tan(roofSlopeAt(p.grid, y));
+  const biais = (getProfile(p.secondary.gablePosts.profile).b / 2) * Math.max(rampant, Math.abs(pente));
+  return z - biais - demiLargeur(profil) - JEU_SOUS_TETE;
 }

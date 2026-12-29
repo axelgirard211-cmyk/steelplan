@@ -64,6 +64,14 @@ export function rightSlopeRad(g: GridParams): number {
 }
 
 /**
+ * Angle sous lequel chaque traverse rencontre les platines du faîtage (rad) : elles sont dans le
+ * plan bissecteur des deux versants. C'est leur pente quand ils sont égaux, la moyenne sinon.
+ */
+export function ridgeAngle(g: GridParams): number {
+  return (leftSlopeRad(g) + rightSlopeRad(g)) / 2;
+}
+
+/**
  * Position du faîtage selon Y (mm), mesurée depuis le poteau gauche.
  * En bipente symétrique c'est le milieu ; en bipente dissymétrique, le point
  * où les deux versants se rencontrent ; en monopente, le poteau de droite.

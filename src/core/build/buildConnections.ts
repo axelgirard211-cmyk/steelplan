@@ -80,7 +80,7 @@ export function buildConnections(
   attachesDeContreventement(p, attachesCV, plates, ajouter);
   // Après les platines de faîtage et les goussets de contreventement, que la
   // tête de potelet doit trouver — et éviter.
-  tetesDePotelets(p, members, plates, ajouter);
+  tetesDePotelets(p, members, haunches, plates, ajouter);
   percerEnSymetrie(members, holes);
   percerPoteauxEnSymetrie(members, holes);
   percerPannesPourLiernes(members, holes);
@@ -91,7 +91,7 @@ export function buildConnections(
   // Les cordons se déduisent des pièces posées et de leurs porteurs : ils ne
   // sont pas saisis séparément.
   const welds = [
-    ...souduresDesToles(p, plates, parId),
+    ...souduresDesToles(p, plates, haunches, parId),
     ...souduresDesJarrets(p, haunches, porteursJarrets, parId, plates),
     ...souduresDesAttaches(members, porteurs, parId),
   ];

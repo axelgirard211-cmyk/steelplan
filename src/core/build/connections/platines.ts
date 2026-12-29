@@ -8,7 +8,7 @@ import type { ProjectParams } from '../../model/project';
 import type { Plate, PlateHole } from '../types';
 import { consoleDeDebord, genou } from '../genou';
 import { releveDuPortique } from '../buildFrame';
-import { leftSlopeRad, ridgeHeight, rightSlopeRad } from '../../model/grid';
+import { ridgeAngle, ridgeHeight } from '../../model/grid';
 import { rectangle, surLAxe } from './geom';
 import { trusquinage } from './goussets';
 
@@ -363,13 +363,14 @@ export function consoles(
 
 /**
  * Assemblage de faîtage : les deux traverses se terminent chacune sur une
- * platine verticale, les deux platines étant boulonnées l'une contre l'autre.
- * Aucune des traverses n'est percée.
+ * platine, les deux platines étant boulonnées l'une contre l'autre. Aucune des
+ * traverses n'est percée. Les platines sont dans le plan bissecteur des deux
+ * versants : d'aplomb quand ils sont égaux, penchées sinon.
  */
 /**
  * Dimensions de la platine de faîtage — largeur selon la semelle, hauteur selon
  * l'âme —, affleurant le dessus de traverse ; `dessous` est sa profondeur sous
- * le point de travail du faîtage.
+ * le point de travail du faîtage, mesurée le long d'elle.
  *
  * ⚠ Exportée parce que le potelet placé sous le faîtage doit s'arrêter sous
  * elle : la platine déborde la traverse de `overhang` vers le bas, et le potelet,
@@ -384,26 +385,19 @@ export function dimensionsPlatineDeFaitage(
   const hauteurUtile = p.frame.ridgeHaunch.enabled ? p.frame.ridgeHaunch.depth : getProfile(profilTraverse).h;
   const sousJarret = p.frame.ridgeHaunch.enabled ? Math.max(0, p.frame.ridgeHaunch.depth - h) : 0;
   /*
-   * Le versant le plus raide donne la platine la plus basse, et la même tôle sert
-   * des deux côtés : boulonnées l'une contre l'autre, leurs trous se font face.
+   * ⚠ Les deux traverses rencontrent leurs platines sous le même angle, même quand les versants
+   * n'ont pas la même pente : la même tôle sert des deux côtés. Réglée sur le plus raide, elle
+   * laissait dépasser les semelles en haut et descendait trop bas.
    */
-  const dessous = Math.ceil(
-    Math.max(
-      ...[leftSlopeRad(p.grid), rightSlopeRad(p.grid)].map(
-        (a) => ep.thickness * Math.tan(a) + h / 2 / Math.cos(a) + sousJarret + ep.overhang,
-      ),
-    ),
-  );
-  const dessus = Math.floor(
-    Math.min(...[leftSlopeRad(p.grid), rightSlopeRad(p.grid)].map((a) => h / 2 / Math.cos(a) - ep.thickness * Math.tan(a))),
-  );
+  const angle = ridgeAngle(p.grid);
+  const aplomb = h / 2 / Math.cos(angle);
+  const retrait = ep.thickness * Math.tan(angle);
+  const dessous = Math.ceil(retrait + aplomb + sousJarret + ep.overhang);
+  const dessus = Math.floor(aplomb - retrait);
   return { largeur: getProfile(profilTraverse).b + 2 * ep.overhang, hauteur: dessus + dessous, hauteurUtile, dessus, dessous };
 }
 
-/**
- * Semelles derrière la platine de faîtage, sous la pente la plus raide : le
- * calcul de l'assemblage lit les mêmes.
- */
+/** Semelles derrière la platine de faîtage : le calcul de l'assemblage lit les mêmes. */
 export function semellesDuFaitage(
   p: ProjectParams,
   hauteur: number,
@@ -411,8 +405,7 @@ export function semellesDuFaitage(
 ): [number, number][] {
   const tr = getProfile(profilTraverse);
   if (tr.shape !== 'I') return [];
-  const cosA = Math.min(Math.cos(leftSlopeRad(p.grid)), Math.cos(rightSlopeRad(p.grid)));
-  return semellesDerrierePlatine(tr.h, tr.tf, cosA, hauteur);
+  return semellesDerrierePlatine(tr.h, tr.tf, Math.cos(ridgeAngle(p.grid)), hauteur);
 }
 
 export function faitages(p: ProjectParams, members: readonly Member[], plates: Plate[]): void {

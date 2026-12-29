@@ -9,7 +9,7 @@ import { designationDeTrou } from '../../geometry/holes';
 import { holeDiameter } from '../../model/connections';
 import { epaisseurParoi, listerBoulons } from '../bolts';
 import { reserveDeTete } from '../connections/potelets';
-import { courseDeTete, jeuSousTraverse } from '../secondaire/facades';
+import { courseDeTete, jeuSousTraverse } from '../secondaire/coiffe';
 import { buildProject } from '../buildProject';
 import type { Plate, StructuralModel } from '../types';
 import { elementsAFabriquer } from '../../drawing/sheets/element';

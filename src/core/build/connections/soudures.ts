@@ -8,6 +8,7 @@ import type { EndPlateParams } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import { epaisseurParoi } from '../bolts';
 import { contourJarret } from '../jarret';
+import { faceDuGousset, sousFaces } from '../sousFaces';
 import type { Haunch, Plate } from '../types';
 import { cordonsDAttache } from './chevetres';
 import { fenteDuPlat, longueurSoudeeDuGousset } from './contreventement';
@@ -41,7 +42,7 @@ function paroiMini(profil: ReturnType<typeof getProfile>): number {
  * boulonnerie. L'ancienne cascade retombait sur h/10 pour tout ce qui n'était
  * pas un I ou un U : 6 mm pour un tube de 4.
  */
-export function souduresDesToles(p: ProjectParams, plates: readonly Plate[], parId: ReadonlyMap<string, Member>): Weld[] {
+export function souduresDesToles(p: ProjectParams, plates: readonly Plate[], haunches: readonly Haunch[], parId: ReadonlyMap<string, Member>): Weld[] {
   const out: Weld[] = [];
   for (const pl of plates) {
     const piece = pl.porteur ? parId.get(pl.porteur) : undefined;
@@ -52,7 +53,7 @@ export function souduresDesToles(p: ProjectParams, plates: readonly Plate[], par
       continue;
     }
     if (pl.kind === 'gousset-tete') {
-      out.push(soudureDeTete(pl, piece, plates));
+      out.push(soudureDeTete(pl, piece, haunches, plates));
       continue;
     }
     if (pl.kind === 'attache-lisse') {
@@ -211,27 +212,21 @@ function souduresDeContreventement(pl: Plate, piece: Member): Weld[] {
 }
 
 /**
- * Cordon du gousset de tête de potelet : angle double sur son bord haut, sous la
- * semelle de la traverse — ou sous la platine de faîtage qui le coiffe, auquel
- * cas c'est sur elle que le cordon est déposé.
+ * Cordon du gousset de tête de potelet : angle double sur son bord haut, déposé sur ce qui le
+ * coiffe — la semelle de la traverse, celle de son jarret, ou sa platine de faîtage.
  */
-function soudureDeTete(pl: Plate, traverse: Member, plates: readonly Plate[]): Weld {
-  const sous = plates.find(
-    (x) =>
-      x.kind === 'platine-about' &&
-      x.porteur === traverse.id &&
-      Math.abs(Math.min(...x.outline.map((q) => x.origin.z + x.u.z * q.y + x.v.z * q.z)) - pl.origin.z) < 0.5,
-  );
+function soudureDeTete(pl: Plate, traverse: Member, haunches: readonly Haunch[], plates: readonly Plate[]): Weld {
   const profil = getProfile(traverse.profileId);
-  const paroi = sous ? sous.thickness : epaisseurParoi(profil, { through: 'z' });
+  const sous = faceDuGousset(sousFaces([traverse], haunches, plates), pl.origin.y, pl.thickness);
+  const nom = { traverse: profil.id, jarret: 'le jarret', faitage: 'la platine de faîtage' }[sous?.quoi ?? 'traverse'];
   return weld(
     `${pl.id}-SO`,
     'angle-double',
-    gorgeUsuelle(paroi, pl.thickness),
+    gorgeUsuelle(sous?.paroi ?? epaisseurParoi(profil, { through: 'z' }), pl.thickness),
     longueurSoudeeDuGousset(pl),
-    [sous ? sous.id : traverse.id, pl.id],
+    [sous?.piece ?? traverse.id, pl.id],
     milieuDuBordSoude(pl),
-    sous ? 'gousset de tête soudé sous la platine de faîtage' : `gousset de tête soudé sous ${profil.id}`,
+    `gousset de tête soudé sous ${nom}`,
   );
 }
 

@@ -2,7 +2,7 @@ import { findProfile } from '../catalog/index';
 import { hauteurOfferte, jarretCouche } from '../geometry/jarret';
 import { v3 } from '../math/vec3';
 import { profilsEmployes } from './frame';
-import { leftSlopeRad, rafterLength, rightSlopeRad } from './grid';
+import { leftSlopeRad, rafterLength, ridgeAngle, rightSlopeRad } from './grid';
 import type { ProjectParams } from './project';
 
 /** Pas de la hauteur conseillée (mm). */
@@ -55,10 +55,10 @@ export function verifierJarrets(
   }
 
   /* --- Hauteurs ------------------------------------------------------ */
-  // Vue depuis la racine du jarret, la traverse monte au genou et descend au faîtage.
+  // Vue depuis la platine où le jarret prend racine, la traverse monte au genou et descend au faîtage.
   for (const [cle, jarret, lieu, pentes] of [
     ['haunch', haunch, 'genou', bipente ? [gauche, droite] : [gauche, -gauche]],
-    ['ridgeHaunch', { ...ridgeHaunch, enabled: faitage }, 'faîtage', [-gauche, -droite]],
+    ['ridgeHaunch', { ...ridgeHaunch, enabled: faitage }, 'faîtage', [-ridgeAngle(g)]],
   ] as const) {
     if (!jarret.enabled || traverses.length === 0) continue;
     const path = `frame.${cle}.depth`;

@@ -2,7 +2,7 @@ import { getProfile } from '../../catalog/index';
 import { dimensionsPlatineDeFaitage, semellesDuFaitage } from '../../build/connections/platines';
 import { semellesDerrierePlatine } from '../../geometry/holes';
 import { raidisseurDuPoteau } from '../../geometry/raidisseur';
-import { leftSlopeRad, rightSlopeRad } from '../../model/grid';
+import { ridgeAngle } from '../../model/grid';
 import { depasse } from '../../math/tolerance';
 import type { HaunchParams } from '../../model/frame';
 import type { ProjectParams } from '../../model/project';
@@ -172,7 +172,7 @@ function contexteDuGenou(p: ProjectParams, g: EffortsDeGenou): ContextePlatine {
 
 function contexteDuFaitage(p: ProjectParams, profilTraverse: string): ContextePlatine {
   const tr = getProfile(profilTraverse);
-  const pente = Math.max(leftSlopeRad(p.grid), rightSlopeRad(p.grid));
+  const pente = ridgeAngle(p.grid);
   const { hauteurUtile } = dimensionsPlatineDeFaitage(p, profilTraverse);
   const semelles = semellesDuFaitage(p, hauteurUtile, profilTraverse);
   const avecJarret = semelles.length > 2;

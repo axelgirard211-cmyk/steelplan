@@ -1,6 +1,7 @@
 import { decimal, milliers } from '../math/nombre';
 import { distance } from '../math/vec3';
 import { hypothesesClimat } from '../climat/index';
+import { compareReperes } from '../build/marks';
 import type { StructuralModel } from '../build/types';
 import type { ProjectParams } from '../model/project';
 import type { ActionIntensities } from '../analysis/loadCases';
@@ -139,8 +140,25 @@ export function hypotheses(
         'devient nécessaire, et SteelPlan ne la construit pas.',
       ...tetesSousLEntrait(facades),
     );
+  } else if (p.frame.enabled) {
+    h.push(...tetesSansGousset(model, facades));
   }
   return h;
+}
+
+/**
+ * Sous un portique, un potelet trop étroit ou trop déporté ne reçoit pas de gousset en tête.
+ * ⚠ Il restait vérifié appuyé là-haut, et le rapport n'en disait rien.
+ */
+function tetesSansGousset(model: StructuralModel, facades: readonly PiedDeFacade[]): string[] {
+  const tenus = new Set(model.plates.filter((pl) => pl.kind === 'gousset-tete').map((pl) => pl.id));
+  const seuls = new Set(model.members.filter((m) => m.role === 'potelet' && !tenus.has(`${m.id}-GT`)).map((m) => m.mark));
+  if (seuls.size === 0) return [];
+  const poussees = facades.filter((x) => seuls.has(x.mark)).map((x) => x.v);
+  return [
+    `Potelets ${[...seuls].sort(compareReperes).join(', ')} vérifiés appuyés en tête, alors que leur gousset n’a pas trouvé de place ` +
+      `sous la traverse : leur attache reste à prévoir au bureau d’études, pour ${decimal(Math.max(0, ...poussees), 1)} kN au plus par potelet.`,
+  ];
 }
 
 /**
