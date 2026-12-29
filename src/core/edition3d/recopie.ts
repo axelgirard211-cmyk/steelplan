@@ -9,7 +9,7 @@ import { buildProject } from '../build/buildProject';
 import { distanceAuSegment, longueurAxe, plateFrame, proche } from '../build/connections/geom';
 import type { Haunch, Plate, StructuralModel } from '../build/types';
 import { placeDe, poserLibre } from './barres';
-import { auMicron, Carnet, micron, type Lacunaire, type Retouche } from './carnet';
+import { auNanometre, Carnet, nanometre, type Lacunaire, type Retouche } from './carnet';
 import { lexique, type Lexique } from './lexique';
 import type { Mouvement } from './mouvement';
 import { ancrer } from './toles';
@@ -109,7 +109,7 @@ export class Recopie {
   }
 
   jarret(h: Haunch, t: Mouvement, noms: Noms): void {
-    const [racine, pointe] = [auMicron(t.point(h.root)), auMicron(t.point(h.tip))];
+    const [racine, pointe] = [auNanometre(t.point(h.root)), auNanometre(t.point(h.tip))];
     const deja = this.m.haunches.find((x) => x.profileId === h.profileId && proche(x.root, racine) && proche(x.tip, pointe) && !this.efface('jarrets', x.id));
     if (deja) {
       noms.set(h.id, deja.id);
@@ -224,7 +224,7 @@ export class Recopie {
       for (const { id, bout, q } of this.tendus) {
         const x = this.c.barres.lire(id);
         if (!x || lx.appuis(id)[bout] !== null) continue;
-        this.c.barres.poser(id, { ...x, [bout]: auMicron(q) });
+        this.c.barres.poser(id, { ...x, [bout]: auNanometre(q) });
         change = true;
       }
     }
@@ -300,7 +300,7 @@ export class Recopie {
         const [a, b] = s.entre.map((x) => noms.get(x));
         if (!a || !b || (a === s.entre[0] && b === s.entre[1])) continue;
         const { id: _, ...reste } = s;
-        this.crees.add(this.c.soudures.ajouter({ ...reste, entre: [a, b], at: auMicron(t.point(s.at)) }));
+        this.crees.add(this.c.soudures.ajouter({ ...reste, entre: [a, b], at: auNanometre(t.point(s.at)) }));
         change = true;
       }
     }
@@ -341,7 +341,7 @@ export function enBarreLibre(b: Member, champs: Partial<FreeMember>): FreeMember
   const coupe = (bout: Bout): CoupeDAbout | undefined => {
     const c = lireCoupe(b, bout);
     const d = coupeDroite(bout);
-    return Math.abs(c.retrait) < 1e-3 && length(sub(c.normale, d.normale)) < 1e-6 ? undefined : { retrait: micron(c.retrait), normale: c.normale };
+    return Math.abs(c.retrait) < 1e-3 && length(sub(c.normale, d.normale)) < 1e-6 ? undefined : { retrait: nanometre(c.retrait), normale: c.normale };
   };
   const [coupeDebut, coupeFin] = [coupe('start'), coupe('end')];
   return {
@@ -364,7 +364,7 @@ export const copie = (position: string): string => (position === '' || position.
 /** Un trou du modèle, écrit comme un trou percé à la main, depuis l'about le plus proche. */
 export function trouDeLaMain(h: Pick<Hole, 's' | 'at' | 'd' | 'through'>, l: number): TrouDeBarre {
   const fin = h.s > l / 2;
-  return { s: micron(fin ? l - h.s : h.s), at: { y: micron(h.at.y), z: micron(h.at.z) }, d: h.d, through: h.through, ...(fin ? { depuis: 'fin' as const } : {}) };
+  return { s: nanometre(fin ? l - h.s : h.s), at: { y: nanometre(h.at.y), z: nanometre(h.at.z) }, d: h.d, through: h.through, ...(fin ? { depuis: 'fin' as const } : {}) };
 }
 
 /** Le trou `k` tient-il lieu de `h` ? Le même, ou celui d'un assemblage reposé à quelques centimètres. */
@@ -378,7 +378,7 @@ function remplace(k: Hole, h: Hole): boolean {
 
 const tournee = (x: RetoucheDeTole, t: Mouvement): RetoucheDeTole => ({
   ...x,
-  ...(x.deplacement ? { deplacement: auMicron(t.direction(x.deplacement)) } : {}),
+  ...(x.deplacement ? { deplacement: auNanometre(t.direction(x.deplacement)) } : {}),
   ...(x.u ? { u: t.direction(x.u) } : {}),
   ...(x.v ? { v: t.direction(x.v) } : {}),
 });

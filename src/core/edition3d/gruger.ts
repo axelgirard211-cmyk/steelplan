@@ -7,7 +7,7 @@ import type { ProjectParams } from '../model/project';
 import type { Entaille } from '../model/retouches3d';
 import { longueurAxe } from '../build/connections/geom';
 import type { StructuralModel } from '../build/types';
-import { Carnet, micron, type Retouche } from './carnet';
+import { Carnet, nanometre, type Retouche } from './carnet';
 
 /**
  * GRUGER un about : retirer une semelle, et ce qu'il faut d'âme, pour qu'une
@@ -55,5 +55,5 @@ export function degruger(p: ProjectParams, id: string, rang?: number): Retouche 
 export function entailleDe(n: Omit<Notch, 'reason'>, l: number): Entaille {
   const fin = (n.s0 + n.s1) / 2 > l / 2;
   const [s0, s1] = fin ? [l - n.s1, l - n.s0] : [n.s0, n.s1];
-  return { s0: micron(s0), s1: micron(s1), depth: micron(n.depth), side: n.side, ...(fin ? { depuis: 'fin' as const } : {}) };
+  return { s0: nanometre(s0), s1: nanometre(s1), depth: nanometre(n.depth), side: n.side, ...(fin ? { depuis: 'fin' as const } : {}) };
 }

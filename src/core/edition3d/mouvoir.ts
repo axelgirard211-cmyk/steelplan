@@ -6,7 +6,7 @@ import { estAjoutee } from '../model/retouches3d';
 import { plateFrame } from '../build/connections/geom';
 import type { StructuralModel } from '../build/types';
 import { attendre, corriger, ecrireBarre, emmenee, LES_DEUX, mener, placeDe, poserLibre, reprisParUnNoeud, type Attendu, type Place } from './barres';
-import { auMicron, Carnet, type Retouche } from './carnet';
+import { auNanometre, Carnet, type Retouche } from './carnet';
 import { lexique, type Lexique } from './lexique';
 import { translation, type Mouvement } from './mouvement';
 import { enBarreLibre, Recopie } from './recopie';
@@ -74,7 +74,7 @@ export function mouvoir(p: ProjectParams, m: StructuralModel, d: Designation, t:
     const x = passees(h.id) ?? soudeSur(lx, places, h.porteur, scale(add(h.root, h.tip), 0.5), h.id);
     if (!x) continue;
     const libre = c.jarrets.lire(h.id);
-    const place = { racine: auMicron(x.point(h.root)), pointe: auMicron(x.point(h.tip)), bas: x.direction(h.down) };
+    const place = { racine: auNanometre(x.point(h.root)), pointe: auNanometre(x.point(h.tip)), bas: x.direction(h.down) };
     if (libre) c.jarrets.poser(h.id, { ...libre, ...place });
     else {
       // Un jarret du générateur n'a pas de place à lui : détaché de sa traverse, il devient une pièce ajoutée.
@@ -95,14 +95,14 @@ export function mouvoir(p: ProjectParams, m: StructuralModel, d: Designation, t:
       const r = c.lire('toles', id) ?? {};
       const f = plateFrame(pl);
       c.completer('toles', id, {
-        deplacement: auMicron(add(r.deplacement ?? NUL, sub(t.point(pl.origin), pl.origin))),
+        deplacement: auNanometre(add(r.deplacement ?? NUL, sub(t.point(pl.origin), pl.origin))),
         ...(t.pas ? {} : { u: t.direction(f.u), v: t.direction(f.v) }),
       });
     }
   }
   for (const [id, s] of [...c.soudures.toutes()]) {
     const w = lx.cordons.get(id);
-    if (w && (prise(id) || w.between.some(prise))) c.soudures.poser(id, { ...s, at: auMicron(t.point(s.at)) });
+    if (w && (prise(id) || w.between.some(prise))) c.soudures.poser(id, { ...s, at: auNanometre(t.point(s.at)) });
   }
   return corriger(p, c, attendus);
 }

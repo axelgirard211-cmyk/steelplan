@@ -6,7 +6,7 @@ import { deportALaMain, redresser, tourner, transporter } from '../build/retouch
 import { cleDAbout } from '../build/retouches/noeuds';
 import { buildProject } from '../build/buildProject';
 import type { StructuralModel } from '../build/types';
-import { auMicron, Carnet, micron, type Retouche } from './carnet';
+import { auNanometre, Carnet, nanometre, type Retouche } from './carnet';
 import type { Mouvement } from './mouvement';
 
 /**
@@ -54,7 +54,7 @@ export function ecrireBarre(c: Carnet, p: ProjectParams, m: StructuralModel, id:
   const tourne = bouts.size === 2 && dot(vers.up, memberFrame(b).az) < 1 - 1e-12;
   const deport = noeud ? v3(0, 0, 0) : deportALaMain(p, o.profileId, { ...o, ...vers, profileId: o.profileId }, r);
   // Emmenée puis ramenée, une barre n'a plus d'écart : ce que laissent deux arrondis n'en est pas un.
-  const net = (d: Vec3): Vec3 => (length(d) < POUSSIERE ? v3(0, 0, 0) : auMicron(d));
+  const net = (d: Vec3): Vec3 => (length(d) < POUSSIERE ? v3(0, 0, 0) : auNanometre(d));
   const ecart = (bout: Bout, deja: Vec3 | undefined): Vec3 | undefined => {
     if (!bouts.has(bout)) return deja;
     if (noeud) return net(add(deja ?? v3(0, 0, 0), sub(vers[bout], b[bout])));
@@ -73,7 +73,7 @@ export function ecrireBarre(c: Carnet, p: ProjectParams, m: StructuralModel, id:
 /** Une barre ajoutée, menée à cette place. */
 export function poserLibre(m: FreeMember, vers: Place): FreeMember {
   const { miroir: _, ...nue } = m;
-  const [start, end] = [auMicron(vers.start), auMicron(vers.end)];
+  const [start, end] = [auNanometre(vers.start), auNanometre(vers.end)];
   return { ...nue, start, end, rotation: rotationPour(sub(end, start), vers.up), ...(vers.mirrored ? { miroir: true as const } : {}) };
 }
 
@@ -171,7 +171,7 @@ export function corriger(p: ProjectParams, c: Carnet, attendus: readonly Attendu
       const la = lireCoupe(b, a.bout);
       const tournee = length(sub(la.normale, a.coupe.normale)) > 1e-4;
       if ((Math.abs(lelong) < 0.05 && !tournee) || length(sub(d, scale(ax, lelong))) > 0.5) continue;
-      const retrait = micron(la.retrait + (a.bout === 'start' ? 1 : -1) * lelong);
+      const retrait = nanometre(la.retrait + (a.bout === 'start' ? 1 : -1) * lelong);
       c.completer('barres', a.id, a.bout === 'start' ? { coupeDebut: { retrait, normale: a.coupe.normale } } : { coupeFin: { retrait, normale: a.coupe.normale } });
       change = true;
     }

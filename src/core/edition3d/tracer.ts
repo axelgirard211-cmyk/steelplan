@@ -9,7 +9,7 @@ import { placeDansLaTole } from '../model/retouches3d';
 import { couperDemiPlan, plateFrame } from '../build/connections/geom';
 import type { Plate, StructuralModel } from '../build/types';
 import type { Face } from './ajuster';
-import { auMicron, Carnet, micron, type Retouche } from './carnet';
+import { auNanometre, Carnet, nanometre, type Retouche } from './carnet';
 import { TRONCON_MINI } from './couper';
 import type { Creation } from './recopie';
 import { ancrer } from './toles';
@@ -39,8 +39,8 @@ export function tracerBarre(p: ProjectParams, b: BarreTracee): Creation | null {
   const id = c.barres.ajouter({
     profile: b.profil,
     grade: b.nuance,
-    start: auMicron(b.start),
-    end: auMicron(b.end),
+    start: auNanometre(b.start),
+    end: auNanometre(b.end),
     rotation: b.rotation ?? 0,
     label: b.libelle ?? '',
     ...(b.role === undefined || b.role === 'libre' ? {} : { role: b.role }),
@@ -101,7 +101,7 @@ export function tracerTole(p: ProjectParams, m: StructuralModel, t: ToleTracee):
   if (refus) return refus;
   const milieu = (k: 'y' | 'z'): number => (Math.min(...brut.map((x) => x[k])) + Math.max(...brut.map((x) => x[k]))) / 2;
   const [cy, cz] = [milieu('y'), milieu('z')];
-  const contour = brut.map((x) => ({ y: micron(x.y - cy), z: micron(x.z - cz) }));
+  const contour = brut.map((x) => ({ y: nanometre(x.y - cy), z: nanometre(x.z - cz) }));
   const origine = add(add(q0, add(scale(u, cy), scale(v, cz))), scale(n, t.epaisseur / 2));
   const c = new Carnet(p);
   const porteur = t.porteur === null ? undefined : m.members.find((x) => x.id === t.porteur);
@@ -131,7 +131,7 @@ export function redessiner(p: ProjectParams, m: StructuralModel, id: string, con
   if (!pl) return 'sommets';
   const refus = contourImpossible(contour);
   if (refus) return refus;
-  const net = contour.map((q) => ({ y: micron(q.y), z: micron(q.z) }));
+  const net = contour.map((q) => ({ y: nanometre(q.y), z: nanometre(q.z) }));
   const c = new Carnet(p);
   const libre = c.toles.lire(id);
   if (libre) {
@@ -191,5 +191,5 @@ export function tracerCordon(p: ProjectParams, m: StructuralModel, s: CordonTrac
   const existe = (id: string): boolean => [m.members, m.haunches, m.plates].some((l) => l.some((x) => x.id === id));
   if (a === b || !existe(a) || !existe(b)) return null;
   const c = new Carnet(p);
-  return creation(c, c.soudures.ajouter({ ...s, at: auMicron(s.at) }));
+  return creation(c, c.soudures.ajouter({ ...s, at: auNanometre(s.at) }));
 }

@@ -11,7 +11,7 @@ import { longueurAxe, plateFrame } from '../build/connections/geom';
 import { perceLaBarre, perceLaTole } from '../build/connections/matiere';
 import { trouAjoute } from '../build/retouches/assemblages';
 import type { Plate, StructuralModel } from '../build/types';
-import { Carnet, micron, type Retouche } from './carnet';
+import { Carnet, nanometre, type Retouche } from './carnet';
 import { trouDeLaMain } from './recopie';
 
 /**
@@ -62,7 +62,7 @@ export function percer(p: ProjectParams, m: StructuralModel, point: Vec3, axe: V
   while (j + 1 < parois.length && (parois[j + 1] as Paroi).de - (parois[j] as Paroi).a < CONTACT) j++;
   const prises = parois.slice(i, j + 1);
   const trous = prises.map((x) => x.percer());
-  return { retouche: c.rendre(), trous, serrage: micron((prises.at(-1) as Paroi).a - (prises[0] as Paroi).de) };
+  return { retouche: c.rendre(), trous, serrage: nanometre((prises.at(-1) as Paroi).a - (prises[0] as Paroi).de) };
 }
 
 function paroisDeBarre(c: Carnet, b: Member, point: Vec3, n: Vec3, d: number): Paroi[] {
@@ -98,7 +98,7 @@ function paroiDeTole(c: Carnet, pl: Plate, point: Vec3, n: Vec3, d: number): Par
   const { u, v, n: normale } = plateFrame(pl);
   if (Math.abs(dot(n, normale)) < 0.9998) return [];
   const q = sub(point, pl.origin);
-  const at = { y: micron(dot(q, u)), z: micron(dot(q, v)) };
+  const at = { y: nanometre(dot(q, u)), z: nanometre(dot(q, v)) };
   if (!contient(pl.outline, at)) return [];
   const t = -dot(q, normale) * Math.sign(dot(n, normale));
   return [
@@ -178,7 +178,7 @@ function reprendreEnTole(c: Carnet, pl: Plate, place: string, quoi: Reprise): vo
   if (quoi !== 'reboucher') {
     const { u, v } = plateFrame(pl);
     const { pas, d = h.d } = quoi;
-    const at = pas ? { y: micron(h.at.y + dot(pas, u)), z: micron(h.at.z + dot(pas, v)) } : h.at;
+    const at = pas ? { y: nanometre(h.at.y + dot(pas, u)), z: nanometre(h.at.z + dot(pas, v)) } : h.at;
     if (!perceLaTole(pl.outline, { at })) throw new RefusDePercage(`Le trou sortirait du métal de ${pl.mark}.`);
     nouveau.push({ ...h, at, d, ...(h.oblong ? { oblong: { ...h.oblong, longueur: h.oblong.longueur + d - h.d } } : {}) });
   }

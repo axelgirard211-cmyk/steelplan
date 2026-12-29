@@ -135,6 +135,11 @@ function nettoyer<T extends object>(fiche: T): T | null {
 
 const nul = (v: Vec3): boolean => Math.abs(v.x) < 5e-4 && Math.abs(v.y) < 5e-4 && Math.abs(v.z) < 5e-4;
 
-/** Au millième de millimètre : ce que le fichier garde, sans la poussière des flottants. */
-export const micron = (v: number): number => Math.round(v * 1000) / 1000 + 0;
-export const auMicron = (q: Vec3): Vec3 => ({ x: micron(q.x), y: micron(q.y), z: micron(q.z) });
+/**
+ * Au millionième de millimètre : ce que le fichier garde, sans la poussière des flottants.
+ *
+ * ⚠ Le micron n'y suffit pas. D'un bâtiment tourné d'un angle quelconque, chaque about s'arrondit
+ * de son côté : deux lisses pareilles, à un trou au demi-millimètre près, prenaient deux repères.
+ */
+export const nanometre = (v: number): number => Math.round(v * 1e6) / 1e6 + 0;
+export const auNanometre = (q: Vec3): Vec3 => ({ x: nanometre(q.x), y: nanometre(q.y), z: nanometre(q.z) });

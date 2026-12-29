@@ -3,6 +3,9 @@ import { fibreAbscissa, memberFrame, type Member } from '../../geometry/member';
 import { add, dot, scale, sub, type Vec3 } from '../../math/vec3';
 import { distanceAuSegment } from './geom';
 
+/** Deux pièces à cela près aussi près l'une que l'autre (mm). */
+const AUSSI_PRES = 0.1;
+
 /**
  * Échantignolle → la pièce qui la porte : la traverse, la console ou la
  * membrure dont le MÉTAL est sous elle — ou la tête de poteau, pour la panne
@@ -22,11 +25,14 @@ export function porteursDesAttaches(members: readonly Member[]): Map<string, str
   for (const at of members.filter((m) => m.role === 'attache')) {
     const milieu = scale(add(at.start, at.end), 0.5);
     const portee = getProfile(at.profileId).h + 20;
-    const meilleur = porteurs
+    const proches = porteurs
       .filter((m) => dansLeMetal(m, milieu))
       .map((m) => ({ m, d: distanceAuSegment(milieu, m) - getProfile(m.profileId).h / 2 }))
-      .filter((x) => x.d < portee)
-      .sort((a, b) => a.d - b.d)[0];
+      .filter((x) => x.d < portee);
+    // ⚠ Les deux cornières d'une membrure sont à la même distance : la première, et non celle
+    // que désigne la poussière du calcul, qui change dès qu'on tourne la ferme.
+    const dMin = Math.min(...proches.map((x) => x.d));
+    const meilleur = proches.find((x) => x.d < dMin + AUSSI_PRES);
     if (meilleur) {
       out.set(at.id, meilleur.m.id);
       continue;

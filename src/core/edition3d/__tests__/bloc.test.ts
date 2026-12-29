@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildBom } from '../../bom/index';
 import { buildProject } from '../../build/buildProject';
 import { gabaritLibre } from '../../build/gabarit';
+import { grouperParRepere } from '../../build/marks';
 import { projetsDEpreuve } from '../../build/retouches/__tests__/outils';
 import type { StructuralModel } from '../../build/types';
 import { runChecks } from '../../checks/index';
@@ -72,8 +73,10 @@ describe('une charpente déplacée d’un bloc', () => {
 
   it.each(PROJETS)('se commande pareil : %s', (_, p) => {
     const liste = (q: ProjectParams): string[] => {
-      const { debit, toles, bolts, welds } = buildBom(q, buildProject(q));
+      const m = buildProject(q);
+      const { debit, toles, bolts, welds } = buildBom(q, m);
       return [
+        ...grouperParRepere(m.members, (b) => b.assemblage).map(([repere, l]) => `${l.length} ${repere} assemblés`),
         ...debit.map((l) => `${l.quantity} ${l.mark} ${l.length.toFixed(1)}`),
         ...toles.map((l) => `${l.quantity} ${l.mark}`),
         ...bolts.map((l) => `${l.count} ${l.designation} ${l.usage}`),
@@ -81,7 +84,9 @@ describe('une charpente déplacée d’un bloc', () => {
       ];
     };
     const avant = liste(p);
-    for (const [nom, t] of GESTES) expect(liste(tout(p, t)), nom).toEqual(avant);
+    // ⚠ D'un angle quelconque, plus rien ne tombe juste : une cote au demi-millimètre changeait de côté.
+    const quelconques = [0.449, 217.383].map((deg) => [`de ${deg}°`, rotation(v3(0, 0, 0), Z, deg)] as const);
+    for (const [nom, t] of [...GESTES, ...quelconques]) expect(liste(tout(p, t)), nom).toEqual(avant);
   }, 30_000);
 
   it('garde la pièce qu’on y a changée, avant ou après', () => {

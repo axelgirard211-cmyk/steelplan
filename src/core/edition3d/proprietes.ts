@@ -11,7 +11,7 @@ import { deportDeProfil, faceDAppui } from '../build/retouches/barres';
 import type { Haunch, Plate, StructuralModel } from '../build/types';
 import { demi } from './ajuster';
 import { blocDeplace } from './bloc';
-import { auMicron, Carnet, type Retouche } from './carnet';
+import { auNanometre, Carnet, type Retouche } from './carnet';
 import { lexique } from './lexique';
 
 /**
@@ -81,8 +81,8 @@ function changerBarre(p: ProjectParams, m: StructuralModel, c: Carnet, b: Member
     profile: profil,
     grade: x.nuance ?? libre.grade,
     label: x.libelle ?? libre.label,
-    start: auMicron(add(libre.start, pas)),
-    end: auMicron(add(libre.end, pas)),
+    start: auNanometre(add(libre.start, pas)),
+    end: auNanometre(add(libre.end, pas)),
     ...(role === 'libre' ? {} : { role }),
   };
   c.barres.poser(b.id, neuve);
@@ -100,7 +100,7 @@ function changerJarret(c: Carnet, h: Haunch, x: Proprietes): void {
       nuance: x.nuance ?? libre.nuance,
       hauteur: x.hauteur ?? libre.hauteur,
       libelle: x.libelle ?? libre.libelle,
-      ...(x.longueur === undefined ? {} : { pointe: auMicron(add(libre.racine, scale(vers, x.longueur))) }),
+      ...(x.longueur === undefined ? {} : { pointe: auNanometre(add(libre.racine, scale(vers, x.longueur))) }),
     });
     return;
   }
@@ -131,7 +131,7 @@ function changerTole(c: Carnet, pl: Plate, m: StructuralModel, x: Proprietes): v
     epaisseur,
     nuance: x.nuance ?? libre.nuance,
     libelle: x.libelle ?? libre.libelle,
-    origine: pas === 0 ? libre.origine : auMicron(add(libre.origine, scale(normalize(n), pas))),
+    origine: pas === 0 ? libre.origine : auNanometre(add(libre.origine, scale(normalize(n), pas))),
   });
 }
 
