@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { getProfile } from '../../catalog/index';
 import { intensities } from '../../analysis/loadCases';
 import { poidsMort } from '../../analysis/poidsMort';
-import { reactionsDePalees } from '../../checks/secondary';
+import { reactionsDePalees } from '../../checks/palees';
 import type { Member } from '../../geometry/member';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { buildingLength } from '../../model/grid';

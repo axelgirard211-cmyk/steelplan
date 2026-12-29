@@ -11,6 +11,7 @@ import { kFlambementPlan } from './buckling';
 import { hypothesesDesOuvertures } from './chevetres';
 import { hypothesesFroid } from './froid';
 import { bandesDesLisses, longueursLibresDesPoteaux } from './lisses';
+import { hypothesesDesPalees } from './palees';
 import type { PiedDeFacade } from './types';
 
 /**
@@ -85,6 +86,7 @@ export function hypotheses(
 
   h.push(
     ...hypothesesDesOuvertures(p, q),
+    ...hypothesesDesPalees(p.bracing),
     'Interaction flambement + flexion : EN 1993-1-1 § 6.3.3, équations 6.61 et 6.62 avec les ' +
       'facteurs kyy, kyz, kzy, kzz de l’annexe B (méthode 2). Cmy est tiré du diagramme de ' +
       'moment des poteaux et traverses (tableau B.3), 0,95 pour les pannes et lisses ; Cmz et ' +
@@ -111,7 +113,7 @@ export function hypotheses(
     'Élancement λ = Lcr/i limité à 200 sur les éléments comprimés principaux, 250 sur les ' +
       'barres de treillis, 350 sur pannes et lisses. Ce n’est PAS une exigence de l’EN 1993-1-1, ' +
       'qui n’en impose plus : c’est un critère de bonne pratique. Les contreventements et les ' +
-      'liernes, tendus seuls, n’en reçoivent aucun.',
+      'liernes n’en reçoivent aucun.',
     `Flèches vérifiées sous combinaisons ELS caractéristiques : traverses L/${p.loads.deflection.rafter}, ` +
       `pannes L/${p.loads.deflection.purlin}, lisses L/${p.loads.deflection.rail}, ` +
       `déplacement en tête de poteau H/${p.loads.deflection.columnDrift}.`,

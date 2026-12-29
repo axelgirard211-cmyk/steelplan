@@ -14,7 +14,8 @@ import { effortsAuxNoeuds, verifierAssemblages, type EffortsDuPortique } from '.
 import { sensibilite, type SensibiliteSecondOrdre } from '../analysis/secondOrdre';
 import { lignesDuPortique, releverReactions } from './portique';
 import { EnveloppeReactions } from './reactions';
-import { checkSecondary, reactionsDePalees } from './secondary';
+import { reactionsDePalees } from './palees';
+import { checkSecondary } from './secondary';
 import { verifierAttachesDeContreventement } from './assemblages/contreventement';
 import { releverCourses, verifierTetesDePotelets, type CoursePotelet } from './assemblages/potelets';
 import { hypotheses } from './hypotheses';

@@ -130,14 +130,7 @@ export function buildBracing(
    */
   if (b.gable.enabled) {
     const L = stations[stations.length - 1] as number;
-    const potelets = p.secondary.gablePosts.enabled ? gablePostStations(p) : [];
-    const mailles: [number, number][] =
-      potelets.length > 0
-        ? [
-            [0, potelets[0] as number],
-            [potelets[potelets.length - 1] as number, g.span],
-          ]
-        : [[0, g.span]];
+    const mailles = maillesDePignon(p);
     /*
      * Tête de maille : sous la traverse, au droit de chaque montant de la maille.
      * ⚠ Sous une FERME, c'est l'entrait qui coiffe le pignon et sur lequel les
@@ -152,7 +145,7 @@ export function buildBracing(
           ? zTeteDroite
           : (p.truss.enabled ? tieZ(g, p.truss, y) : roofZ(g, y)) - hTete / 2;
     // Dans l'axe des potelets, qui peuvent sortir de la file pour tenir leurs lisses.
-    const deport = potelets.length > 0 ? deportDesPotelets(p) : 0;
+    const deport = mailles.length > 1 ? deportDesPotelets(p) : 0;
     for (const [k, x] of [
       [0, 0 - deport],
       [1, L + deport],
@@ -176,6 +169,16 @@ export function buildBracing(
   }
 
   return { members: out, attaches };
+}
+
+/** Mailles contreventées d'un pignon, entre deux abscisses y : celles de rive, ou la seule s'il n'a pas de potelet. */
+export function maillesDePignon(p: ProjectParams): [number, number][] {
+  const potelets = p.secondary.gablePosts.enabled ? gablePostStations(p) : [];
+  if (potelets.length === 0) return [[0, p.grid.span]];
+  return [
+    [0, potelets[0] as number],
+    [potelets[potelets.length - 1] as number, p.grid.span],
+  ];
 }
 
 /**

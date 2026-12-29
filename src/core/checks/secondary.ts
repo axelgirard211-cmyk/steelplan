@@ -1,12 +1,9 @@
 import { getProfile } from '../catalog/index';
-import { tetesDePalee } from '../build/buildBracing';
-import { traveesDePalee } from '../build/palees';
 import { entraxePotelets } from '../build/secondaire/facades';
 import type { StructuralModel } from '../build/types';
 import type { SteelGradeId } from '../catalog/types';
 import { ponderer, surDeuxAppuis, uniforme } from '../analysis/poutre';
 import { cutLengths, type Member, type MemberRole } from '../geometry/member';
-import { ridgeHeight } from '../model/grid';
 import type { ProjectParams } from '../model/project';
 import type { VersantDePannes } from '../model/versants';
 import type { ActionId, ActionIntensities, Combination } from '../analysis/loadCases';
@@ -16,7 +13,8 @@ import { bandesDesLisses } from './lisses';
 import { avecSonVent, chargesDesPannes, enTete, neigeEtExploitation, type ChargeDePanne, type VentDePanne } from './pannes';
 import { semelleLibreComprimee } from './semelleLibre';
 import type { TractionDiagonale } from './assemblages/contreventement';
-import { fusionner, pire, type CheckLine, type NonVerifie, type PiedDeFacade, type ReactionPalee } from './types';
+import { comprimeeAussi, effortDeDiagonale } from './palees';
+import { fusionner, pire, type CheckLine, type NonVerifie, type PiedDeFacade } from './types';
 
 /**
  * OSSATURE SECONDAIRE ET CONTREVENTEMENT.
@@ -86,9 +84,12 @@ export function checkSecondary(
       const vents: readonly (VentDePanne | undefined)[] = (m.role === 'panne' && comb.factors.W && panne?.vents) || [undefined];
       let ligne: CheckLine | null = null;
       const charge = chevetres.get(piece.id);
+      const sens: readonly (1 | -1)[] = comprimeeAussi(p, piece) ? [1, -1] : [1];
       for (const vent of vents) {
-        const l = verifier(p, q, comb, piece, bande(piece), charge, panne, vent);
-        if (l) ligne = ligne ? fusionner(ligne, l) : l;
+        for (const signe of sens) {
+          const l = verifier(p, q, comb, piece, bande(piece), charge, panne, vent, signe);
+          if (l) ligne = ligne ? fusionner(ligne, l) : l;
+        }
       }
       if (ligne) meilleure = meilleure ? fusionner(meilleure, ligne) : ligne;
       // Le pied d'un potelet rend la moitié du vent, V = qL/2 ; celui d'un montant, ce que sa
@@ -169,6 +170,8 @@ function verifier(
   panne: ChargeDePanne | undefined,
   /** Celui de ses vents qu'on examine ici. */
   vent: VentDePanne | undefined,
+  /** −1 : la diagonale comprimée, sous le vent contraire. */
+  signe: 1 | -1 = 1,
 ): CheckLine | null {
   const g = (a: ActionId): number => comb.factors[a] ?? 0;
   const profil = getProfile(m.profileId);
@@ -233,11 +236,16 @@ function verifier(
       break;
     }
 
-    case 'contreventement':
+    // Ni flexion ni flèche à vérifier : ces barres ne travaillent que suivant leur axe.
+    case 'contreventement': {
+      if (els) return null;
+      nEd = g('W') === 0 ? 0 : signe * g('W') * effortDeDiagonale(p, q, m);
+      break;
+    }
+
     case 'lierne': {
-      // Barres tendues : pas de flexion, pas de flèche à vérifier.
-      if (comb.kind === 'ELS') return null;
-      nEd = effortDeTraction(p, q, comb, m, L, panne?.versant ?? undefined);
+      if (els) return null;
+      nEd = tractionDeLierne(p, q, comb, panne?.versant ?? undefined);
       break;
     }
 
@@ -330,72 +338,13 @@ export function reactionLierne(rangees: number): number {
 }
 
 /**
- * Effort de traction dans une diagonale de contreventement ou une lierne.
- *
- * ⚠ CHEMINEMENT SIMPLIFIÉ, à connaître avant d'utiliser le résultat. La force du
- * vent sur un pignon se partage entre le niveau du sol, où les potelets la
- * transmettent directement aux fondations, et le niveau de la toiture, où la
- * poutre au vent la conduit jusqu'aux palées de stabilité des deux long-pans. On
- * retient un partage par moitié, puis une répartition égale entre les palées.
- * Un calcul complet tiendrait compte de la raideur relative des palées.
+ * Traction d'une lierne : la composante parallèle au rampant des pannes qu'elle suspend. Cas le
+ * plus chargé, celle du haut, qui suspend tout le versant.
  */
-function effortDeTraction(
-  p: ProjectParams,
-  q: ActionIntensities,
-  comb: Combination,
-  m: Member,
-  L: number,
-  versant: VersantDePannes | undefined,
-): number {
-  const g = comb.factors.W ?? 0;
-  if (m.role === 'lierne') {
-    // Une lierne reprend la composante parallèle au rampant des pannes qu'elle
-    // suspend. Cas le plus chargé : celle du haut, qui suspend tout le versant.
-    if (!versant) return 0;
-    const panne = p.loads.loads.includeSelfWeight ? (getProfile(p.secondary.purlins.profile).G * 9.81) / 1000 : 0;
-    const gv = (comb.factors.G ?? 0) * ((q.gCouverture * versant.entraxe) / 1000 + panne);
-    const parallele = (gv + neigeEtExploitation(q, comb, versant.entraxe * Math.cos(versant.alpha))) * Math.sin(versant.alpha);
-    return parallele * p.grid.baySpacing * reactionLierne(p.secondary.purlins.sagBars.rows) * versant.intervalles;
-  }
-
-  if (g === 0) return 0;
-  const parPalee = g * ventParPalee(p, q);
-
-  // La diagonale ne reprend que la composante suivant son axe : plus elle est
-  // couchée, plus l'effort augmente.
-  const dx = Math.abs(m.end.x - m.start.x);
-  const cos = L > 0 ? dx / L : 1;
-  return parPalee / Math.max(0.2, cos);
-}
-
-/** Vent de pignon qui remonte à la toiture et descend par UNE palée d'un long-pan, sans coefficient (N). */
-function ventParPalee(p: ProjectParams, q: ActionIntensities): number {
-  // Aire du pignon : rectangle sous l'égout + triangle jusqu'au faîtage.
-  const airePignon =
-    (p.grid.span * p.grid.eaveHeight +
-      (p.grid.span * (ridgeHeight(p.grid) - p.grid.eaveHeight)) / 2) /
-    1e6; // m²
-  const force = q.wMur * airePignon * 1000; // N
-  const nPalees = Math.max(1, traveesDePalee(p).length);
-  return force / 2 / (2 * nPalees);
-}
-
-/**
- * Ce que chaque palée de long-pan rend à ses deux pieds.
- *
- * La diagonale tendue tire son pied le long du long-pan et le soulève ; l'autre
- * poteau est comprimé d'autant. Le couple se lit sur la palée entière : effort
- * en tête × hauteur = N × travée, quelle que soit la forme de la croix.
- */
-export function reactionsDePalees(p: ProjectParams, q: ActionIntensities): ReactionPalee[] {
-  const h = ventParPalee(p, q) / 1000;
-  if (h <= 0) return [];
-  const tetes = tetesDePalee(p);
-  return traveesDePalee(p).flatMap((t) =>
-    (['A', 'B'] as const).map((file, k) => ({
-      pieds: [`${file}${t + 1}`, `${file}${t + 2}`] as const,
-      h,
-      n: (h * (tetes[k] as number)) / p.grid.baySpacing,
-    })),
-  );
+function tractionDeLierne(p: ProjectParams, q: ActionIntensities, comb: Combination, versant: VersantDePannes | undefined): number {
+  if (!versant) return 0;
+  const panne = p.loads.loads.includeSelfWeight ? (getProfile(p.secondary.purlins.profile).G * 9.81) / 1000 : 0;
+  const gv = (comb.factors.G ?? 0) * ((q.gCouverture * versant.entraxe) / 1000 + panne);
+  const parallele = (gv + neigeEtExploitation(q, comb, versant.entraxe * Math.cos(versant.alpha))) * Math.sin(versant.alpha);
+  return parallele * p.grid.baySpacing * reactionLierne(p.secondary.purlins.sagBars.rows) * versant.intervalles;
 }

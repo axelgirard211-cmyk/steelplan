@@ -66,7 +66,7 @@ const ENTREES: readonly Entree[] = [
   { cle: 'Poutre au vent', texte: 'Contreventement dans le plan de la toiture : il ramène le vent des pignons aux palées de stabilité des long-pans.' },
   { cle: 'Palées de stabilité', texte: 'Contreventement vertical des long-pans : il descend aux fondations les efforts longitudinaux : vent sur les pignons et stabilité d’ensemble.' },
   { cle: 'Pignon', fiche: 'Contreventements', texte: 'Contreventement dans le plan du pignon, entre potelets ou poteaux d’angle.' },
-  { cle: 'disposition', fiche: 'Contreventements', texte: 'Croix de Saint-André (deux diagonales tendues), diagonale seule, ou K quand une ouverture doit rester libre.' },
+  { cle: 'disposition', fiche: 'Contreventements', texte: 'Croix de Saint-André (deux diagonales tendues), diagonale seule, ou K quand une ouverture doit rester libre. Les deux dernières sont aussi comprimées par le vent contraire : elles demandent un tube plus fort.' },
   { cle: 'travées', fiche: 'Contreventements', texte: 'Travées contreventées. Sans choix, la première et la dernière ; une palée de long pan laisse sa travée à un portail et prend la plus proche. Sur un bâtiment long, une palée centrale laisse la dilatation se faire vers les pignons.' },
   // Assemblages
   { cle: 'épaisseur', fiche: 'Assemblages', texte: 'Épaisseur de la tôle. Une platine d’about trop mince plie avant que les boulons ne travaillent (effet de levier). Un raidisseur se prend au moins aussi épais que la semelle qui lui fait face.' },
