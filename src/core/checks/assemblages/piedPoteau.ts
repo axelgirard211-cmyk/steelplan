@@ -6,11 +6,10 @@ import {
   FCK,
   positionsDesAncrages,
   type BasePlateParams,
-  type BoltSpec,
   type ClasseTige,
 } from '../../model/connections';
 import { GAMMA_M0 } from '../section';
-import { aireResistante, GAMMA_M2 } from '../boulons';
+import { AIRE_DE_TIGE, GAMMA_M2 } from '../boulons';
 import type { Reaction } from '../reactions';
 import { assembler, verif, type AssemblageCheck, type VerifAssemblage } from './types';
 
@@ -60,9 +59,8 @@ export interface ResistancesTige {
  * le calcul « boulon » surestimait sa résistance au cisaillement de 140 %.
  */
 export function resistancesTige(diametre: number, classe: ClasseTige): ResistancesTige {
-  const d = Math.min(30, Math.max(12, diametre)) as BoltSpec['d'];
   const { fyb, fub } = TIGES[classe] ?? TIGES['4.6'];
-  const as = aireResistante({ d, cls: '8.8' }); // As ne dépend que du diamètre
+  const as = AIRE_DE_TIGE[diametre] ?? 0;
   const alphaBc = 0.44 - 0.0003 * Math.min(640, Math.max(235, fyb));
   return {
     ftRd: (0.9 * fub * as) / GAMMA_M2,

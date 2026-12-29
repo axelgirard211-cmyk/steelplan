@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getProfile } from '../../catalog/index';
-import { positionsDesAncrages, type BasePlateParams } from '../../model/connections';
+import { DIAMETRES_DE_TIGE, positionsDesAncrages, type BasePlateParams } from '../../model/connections';
 import { resistancesTige, verifierPiedPoteau } from '../assemblages/piedPoteau';
 import type { Reaction } from '../reactions';
 
@@ -101,6 +101,13 @@ describe('pied de poteau calculé à la main', () => {
     taux(/^traction des tiges/, 0.641, r46.verifs);
     taux(/^cisaillement des tiges/, 0.26, r46.verifs);
     taux(/traction et cisaillement/, 0.7178, r46.verifs);
+  });
+
+  it('compte la section de chaque tige proposée, au-delà de M30 comme en deçà', () => {
+    // ⚠ Une M36 se vérifiait comme une M30. M36 8.8 : 0,9 × 800 × 817 / 1,25 = 470,6 kN.
+    expect(resistancesTige(36, '8.8').ftRd / 1000).toBeCloseTo(470.59, 2);
+    const ft = DIAMETRES_DE_TIGE.map((d) => resistancesTige(d, '4.6').ftRd);
+    expect(ft).toEqual([...new Set(ft)].sort((a, b) => a - b));
   });
 
   it('rend le plus défavorable des cas, sans mêler leurs efforts', () => {

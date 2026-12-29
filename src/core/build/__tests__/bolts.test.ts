@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { getProfile } from '../../catalog/index';
 import { memberFrame, sectionPointAt } from '../../geometry/member';
+import { tigeDAncrage } from '../../model/connections';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { TEMPLATES } from '../../model/templates';
-import { listerBoulons } from '../bolts';
+import { diametreNominal, listerBoulons } from '../bolts';
 import { buildProject } from '../buildProject';
 
 /**
@@ -110,5 +111,15 @@ describe('tiges d’ancrage', () => {
     const poteaux = model.members.filter((m) => m.role === 'poteau').length;
     expect(ancrages.length % poteaux).toBe(0);
     for (const a of ancrages) expect(a.at.z).toBeLessThan(200);
+  });
+});
+
+describe('diamètre lu sur le trou', () => {
+  it('laisse passer les grosses tiges : le trou d’une M42 n’est pas celui d’une M30', () => {
+    for (const d of [30, 36, 42, 64]) {
+      const { dTrou } = tigeDAncrage({ ...DEFAULT_PROJECT.connections.columnBase, anchorDiameter: d });
+      expect(dTrou).toBe(d + 3 + 4);
+      expect(diametreNominal({ d: dTrou, kind: 'ancrage' })).toBe(d);
+    }
   });
 });

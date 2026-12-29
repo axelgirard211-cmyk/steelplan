@@ -72,7 +72,7 @@ export function FichePiece3d({ m, model, onSupprimee }: { m: Member; model: Stru
       <p className="note" style={{ margin: '8px 0 0' }}>
         {poste
           ? `Le profil s’applique aux ${nombre} pièces du poste : platines, perçages, assemblages, calculs et plans suivent.`
-          : 'Pièce dérivée d’une autre (attache, échantignolle, lierne…) : elle se règle dans l’onglet Projet.'}{' '}
+          : 'Pièce dérivée d’une autre (attache, échantignolle, lierne…) : elle se règle dans Concevoir → Paramètres.'}{' '}
         Pour retirer des pièces générées, changez les paramètres du projet (travées contreventées, potelets, lisses…).
       </p>
       <VoirEn2d debit={m.mark} assemblage={m.assemblage} />

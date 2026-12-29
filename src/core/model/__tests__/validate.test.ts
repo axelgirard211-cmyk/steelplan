@@ -136,6 +136,14 @@ describe('nombres hors de sens', () => {
     );
   });
 
+  it('refuse une tige d’ancrage hors de la série métrique, et nomme ses voisines', () => {
+    const tige = (d: number): string[] => dit(avec('connections.columnBase.anchorDiameter', d), 'connections.columnBase.anchorDiameter').map((i) => i.message);
+    expect(tige(26)).toEqual(['Pas de tige d’ancrage de 26 mm : prendre M24 ou M27.']);
+    expect(tige(0)).toEqual(['Pas de tige d’ancrage de 0 mm : prendre M8.']);
+    expect(tige(150)).toEqual(['Pas de tige d’ancrage de 150 mm : prendre M64.']);
+    for (const d of [12, 18, 24, 36]) expect(tige(d), `M${d}`).toEqual([]);
+  });
+
   it('refuse un rond ou un boulon qui ne se fabrique pas, et dit lesquels existent', () => {
     // ⚠ Un rond de 13 suspendait la génération : « Profil inconnu dans le catalogue : Rond Ø13 ».
     expect(dit(avec('secondary.purlins.sagBars.diameter', 13), 'secondary.purlins.sagBars.diameter')[0]?.message).toMatch(/Ø13.*12, 14, 16/);

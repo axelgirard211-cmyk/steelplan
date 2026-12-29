@@ -10,6 +10,11 @@ import type { SoudureSemelles } from '../geometry/weld';
 export const BOLT_DIAMETERS = [12, 14, 16, 20, 22, 24, 27, 30] as const;
 export type BoltDiameter = (typeof BOLT_DIAMETERS)[number];
 
+/** Série métrique : tout ce qui se vend fileté (mm). */
+export const METRIQUES: readonly number[] = [3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 27, 30, 33, 36, 39, 42, 45, 48, 52, 56, 64, 72, 80, 90, 100];
+/** Ce qui s'en scelle sous un poteau. */
+export const DIAMETRES_DE_TIGE: readonly number[] = METRIQUES.filter((d) => d >= 8 && d <= 64);
+
 /** Classes de qualité courantes en charpente. */
 export type BoltClass = '8.8' | '10.9';
 
@@ -22,7 +27,7 @@ export interface BoltSpec {
  * Jeu au perçage (mm) : diamètre du trou = diamètre du boulon + jeu.
  * EN 1090-2 : 1 mm jusqu'à M14, 2 mm de M16 à M24, 3 mm au-delà.
  */
-export function holeClearance(d: BoltDiameter): number {
+export function holeClearance(d: number): number {
   if (d <= 14) return 1;
   if (d <= 24) return 2;
   return 3;
@@ -160,13 +165,18 @@ export interface BasePlateParams {
 export type ClasseTige = '4.6' | '5.6' | '8.8';
 export const CLASSES_TIGE: readonly ClasseTige[] = ['4.6', '5.6', '8.8'];
 
+/** Ce qu'un trou de platine de pied a de plus qu'un trou de boulon : une tige scellée ne tombe pas au millimètre. */
+export const JEU_DE_SCELLEMENT = 4;
+
 /**
  * Tige d'ancrage d'un pied de poteau, et son trou volontairement généreux. Seul
  * le diamètre compte ici ; la classe commandée est `anchorClass`.
+ *
+ * ⚠ Le trou était borné à celui d'un M30 : une platine à tiges M42 partait percée à 37 mm.
  */
 export function tigeDAncrage(cb: BasePlateParams): { bolt: BoltSpec; dTrou: number } {
-  const bolt: BoltSpec = { d: Math.min(30, Math.max(12, cb.anchorDiameter)) as BoltSpec['d'], cls: '8.8' };
-  return { bolt, dTrou: holeDiameter(bolt) + 4 };
+  const bolt: BoltSpec = { d: cb.anchorDiameter as BoltSpec['d'], cls: '8.8' };
+  return { bolt, dTrou: holeDiameter(bolt) + JEU_DE_SCELLEMENT };
 }
 
 /**

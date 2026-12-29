@@ -134,6 +134,18 @@ describe('réglage des assemblages', () => {
     expect(i?.conseil).toMatch(/jarret plus haut/);
   });
 
+  it('prend des tiges plus grosses que M30 quand la classe 8.8 n’y suffit plus', () => {
+    const p: ProjectParams = {
+      ...DEFAULT_PROJECT,
+      grid: { ...DEFAULT_PROJECT.grid, eaveHeight: 12_000, baySpacing: 8_000 },
+      frame: { ...DEFAULT_PROJECT.frame, columnProfile: 'IPE 450', baseFixity: 'encastre' },
+    };
+    const { projet, insolubles } = dimensionnerAssemblages(p);
+    expect(insolubles.filter((x) => x.assemblage.startsWith('Pied'))).toEqual([]);
+    expect(projet.connections.columnBase.anchorClass).toBe('8.8');
+    expect(projet.connections.columnBase.anchorDiameter).toBe(36);
+  });
+
   it('règle aussi le joint d’une traverse en deux tronçons', () => {
     const c = DEFAULT_PROJECT.connections;
     const p: ProjectParams = { ...DEFAULT_PROJECT, connections: { ...c, splice: { ...c.splice, enabled: true, thickness: 8 } } };

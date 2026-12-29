@@ -1,5 +1,5 @@
 import { getProfile } from '../../core/catalog/index';
-import { CLASSES_TIGE, FCK, type ClasseBeton, type ClasseTige } from '../../core/model/connections';
+import { CLASSES_TIGE, DIAMETRES_DE_TIGE, FCK, type ClasseBeton, type ClasseTige } from '../../core/model/connections';
 import { useProjectStore } from '../../state/store';
 import { Bascule, ChampChoix, ChampNombre, ChampProfil } from '../champs';
 import { dim } from '../format';
@@ -126,16 +126,12 @@ export function AssemblagesFiche(): JSX.Element {
               })
             }
           />
-          {' × Ø'}
-          <ChampNombre
-            valeur={cb.anchorDiameter}
-            pas={2}
-            min={10}
-            largeur={56}
-            unite="mm"
-            onChange={(v) =>
-              edit('Diamètre des tiges', (d) => void (d.connections.columnBase.anchorDiameter = v))
-            }
+          {' × '}
+          <ChampChoix<string>
+            valeur={String(cb.anchorDiameter)}
+            // Un diamètre lu dans un ancien fichier et qui ne se vend pas se montre quand même : la validation dit par quoi le remplacer.
+            options={[...new Set([...DIAMETRES_DE_TIGE, cb.anchorDiameter])].sort((a, b) => a - b).map((d) => [String(d), `M${d}`] as const)}
+            onChange={(v) => edit('Diamètre des tiges', (d) => void (d.connections.columnBase.anchorDiameter = Number(v)))}
           />
         </dd>
         <dt>— classe des tiges</dt>

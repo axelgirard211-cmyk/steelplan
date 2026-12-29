@@ -112,7 +112,7 @@ export function Assistant({
         onCreer(
           r.projet,
           r.insuffisants.length > 0
-            ? `${r.insuffisants.length} élément(s) ne tiennent pas même avec le plus fort profil de leur famille (${r.insuffisants.join(', ')}) : voir l’onglet Vérifications.`
+            ? `${r.insuffisants.length} élément(s) ne tiennent pas même avec le plus fort profil de leur famille (${r.insuffisants.join(', ')}) : voir l’étape Vérifier.`
             : undefined,
         ),
       )

@@ -65,6 +65,8 @@ const EP_PIED = [15, 20, 25, 30, 35, 40, 45, 50, 60];
 const EP_GOUSSET = [6, 8, 10, 12, 15, 20, 25];
 const EP_RAIDISSEUR = [10, 12, 15, 20, 25, 30];
 const TIGES = [16, 20, 24, 27, 30];
+/** Au-delà de M30, en dernier recours : leur platine et leur massif grossissent avec elles. */
+const GROSSES_TIGES = [36, 42, 48];
 
 /** Entraxe de files le plus serré que les poteaux du projet laissent à ce boulon. */
 function entraxeMiniAuGenou(p: ProjectParams, bolt: BoltSpec): number {
@@ -164,9 +166,12 @@ const pied = (champ: 'thickness' | 'anchorDiameter' | 'anchorCount' | 'length' |
   },
 });
 
+const DIAMETRE_DES_TIGES = 'diamètre des tiges d’ancrage';
+
 const PIED = {
   epaisseur: pied('thickness', 'épaisseur de la platine de pied', (v) => audessus(EP_PIED, v), ' mm'),
-  tiges: pied('anchorDiameter', 'diamètre des tiges d’ancrage', (v) => audessus(TIGES, v), ' mm'),
+  tiges: pied('anchorDiameter', DIAMETRE_DES_TIGES, (v) => audessus(TIGES, v), ' mm'),
+  grossesTiges: pied('anchorDiameter', DIAMETRE_DES_TIGES, (v) => audessus(GROSSES_TIGES, v), ' mm'),
   nombre: pied('anchorCount', 'nombre de tiges d’ancrage', (v) => (v < 8 ? v + 2 : null), ''),
   longueur: pied('length', 'longueur de la platine de pied', (v) => (v < 1200 ? v + 50 : null), ' mm'),
   largeur: pied('width', 'largeur de la platine de pied', (v) => (v < 800 ? v + 50 : null), ' mm'),
@@ -274,9 +279,9 @@ function leviersPour(a: AssemblageCheck, p: ProjectParams, model: StructuralMode
   if (a.id === 'pied') {
     if (g.startsWith('flexion')) return [PIED.epaisseur];
     if (g.startsWith('pression sur béton')) return [PIED.longueur, PIED.largeur];
-    // Traction ou cisaillement des tiges : leur diamètre, leur classe, le bras
-    // de levier de la platine, puis leur nombre (qui soulage le cisaillement).
-    return [PIED.tiges, PIED.classe, PIED.longueur, PIED.nombre];
+    // Traction ou cisaillement des tiges : leur diamètre, leur classe, le bras de levier
+    // de la platine, leur nombre (qui soulage le cisaillement), et enfin plus gros que M30.
+    return [PIED.tiges, PIED.classe, PIED.longueur, PIED.nombre, PIED.grossesTiges];
   }
   if (a.id.startsWith('cv-')) {
     if (g.startsWith('section nette du tube')) return leviersTube(p, model, a.id.slice(3));
