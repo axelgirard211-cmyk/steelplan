@@ -1,8 +1,11 @@
 import { getProfile } from '../../catalog/index';
 import { fibreAbscissa, memberFrame, type Member } from '../../geometry/member';
+import { sectionOutline } from '../../geometry/section';
+import { gorgeUsuelle } from '../../geometry/weld';
 import { cross, dot, normalize, scale, sub, type Vec3 } from '../../math/vec3';
 import { entraxeDesBoulons, holeDiameter, minEdgeDistance } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
+import { hauteurDuDessus } from '../sensDesSections';
 import { longueurDeFente, type Disposition } from './contreventement';
 import { trusquinage } from './goussets';
 
@@ -14,68 +17,97 @@ import { trusquinage } from './goussets';
  * plantés dans les diagonales.
  *
  * Les deux brins d'une croix se croisent au milieu de la travée : ils doivent
- * passer l'un au-dessus de l'autre, d'un diamètre au moins. L'arbalétrier en
- * offre deux niveaux, de part et d'autre de son aile couchée :
- *  - DESSUS : un gousset soudé contre la face intérieure de la grande aile,
- *    au-dessus du congé et sous les écrous des boulons membrure–gousset ; le plat
- *    du tube se boulonne dessus ;
- *  - DESSOUS : une tôle boulonnée sous l'aile couchée, d'épaisseur suffisante pour
- *    que le second tube passe sous le premier ; le plat se boulonne dessous.
- * Le treillis s'arrête plus bas sous l'arbalétrier pour laisser cette tôle et ses
- * écrous (voir l'ébout dans `buildTruss`).
+ * passer l'un au-dessus de l'autre, d'un diamètre au moins. L'aile dressée de l'arbalétrier,
+ * qui descend le long des goussets de nœud, leur offre deux niveaux, de part et d'autre des
+ * écrous de ces goussets :
+ *  - en HAUT, un gousset soudé sous le congé, le plat du tube boulonné dessus ;
+ *  - en BAS, un gousset soudé entre les écrous et le bout de l'aile, le plat boulonné dessous.
  *
- * Les cotes se comptent selon la normale au versant depuis l'axe de la cornière.
+ * ⚠ Le brin du bas pendait à une tôle de 15 à 40 mm boulonnée sous l'aile couchée : il fallait
+ * percer l'arbalétrier pour elle, et couper le treillis plus court pour ses écrous.
+ *
+ * Tout se compte depuis le TALON, qui est en haut, vers le bas : c'est de là que l'atelier trace.
  */
 
-export interface NiveauxSurFerme {
-  /** Axe du brin posé au-dessus de l'aile couchée (mm). */
-  readonly dessus: number;
-  /** Axe du brin posé sous l'aile couchée (mm), s'il y en a un. */
-  readonly dessous: number | null;
-  /** Épaisseur de la tôle boulonnée sous l'aile couchée (mm). */
-  readonly epaisseurDessous: number;
+/** Un brin de la croix, et le gousset qui le reçoit : distances du talon à leurs plans moyens (mm). */
+interface Niveau {
+  readonly tube: number;
+  readonly gousset: number;
 }
 
 /** Jeu entre une tôle et ce qu'elle longe sans y être fixée (mm). */
 const JEU = 10;
+/** Jeu mini entre les deux tubes, là où ils se croisent (mm) ; `JEU` quand il y a la place. */
+const JEU_AU_CROISEMENT = 1;
 
-export function niveauxSurFerme(p: ProjectParams): NiveauxSurFerme | null {
+function niveaux(p: ProjectParams): { readonly haut: Niveau; readonly bas: Niveau | null } | null {
   if (!p.truss.enabled || !p.truss.doubleAngles || !p.bracing.roof.enabled) return null;
   const pr = getProfile(p.truss.topChordProfile);
   if (pr.shape !== 'L') return null;
-  const t = p.connections.gusset.thickness;
-  const bolt = p.connections.gusset.bolt;
+  const { thickness: t, bolt } = p.connections.gusset;
   const D = getProfile(p.bracing.roof.profile).h;
-  const cle = (0.75 * bolt.d) / Math.cos(Math.PI / 6);
+  const cle = (0.75 * bolt.d) / Math.cos(Math.PI / 6) + 2;
+  const ligne = trusquinage(pr, bolt);
 
-  // Bande libre contre la grande aile : du congé aux écrous membrure–gousset.
-  const bas = -pr.cz + pr.t + pr.r;
-  const haut = -pr.cz + trusquinage(pr, bolt) - cle - 2;
-  if (haut - bas < t) return null;
-  /*
-   * Le gousset le plus HAUT possible dans la bande, le plat posé dessus : plus le
-   * brin du dessus monte, moins la tôle du dessous doit être épaisse pour que
-   * l'autre brin passe sous lui. Le tube reste sous le dessus de la membrure,
-   * où reposent les pannes.
-   */
-  const dessus = Math.floor(Math.min(haut + 0.5 * t, pr.a - pr.cz - 5 - D / 2));
-  if (dessus < bas + 1.5 * t) return null;
-  if (p.bracing.roof.shape !== 'croix') return { dessus, dessous: null, epaisseurDessous: t };
+  // Le brin du haut reste sous les pannes : au-dessus de l'arbalétrier, il n'a que la hauteur des échantignolles.
+  const { purlins } = p.secondary;
+  const { purlinCleat } = p.connections;
+  const libre = !purlins.enabled ? Infinity : purlinCleat.enabled ? getProfile(purlinCleat.profile).h : 0;
+  const plafond = 5 + D / 2 - libre;
 
-  const voulu = dessus - D - JEU;
-  const epaisseur = Math.max(t, Math.ceil((-pr.cz - t / 2 - voulu) / 5) * 5);
-  if (epaisseur > 40) return null;
-  return { dessus, dessous: -pr.cz - epaisseur - t / 2, epaisseurDessous: epaisseur };
+  // Le plat du tube passe sous l'aile couchée ; plus bas, faute de hauteur, il se boulonne sous son gousset.
+  const surLeGousset = Math.ceil(Math.max(pr.t + pr.r, pr.t + t + 1, plafond + t / 2));
+  const sousLeGousset = Math.ceil(Math.max(pr.t + pr.r, plafond - 1.5 * t));
+  const dernier = ligne - cle - t;
+  const haut =
+    surLeGousset <= dernier
+      ? { tube: surLeGousset - t / 2, gousset: surLeGousset + t / 2 }
+      : sousLeGousset <= dernier
+        ? { tube: sousLeGousset + 1.5 * t, gousset: sousLeGousset + t / 2 }
+        : null;
+  if (!haut) return null;
+  if (p.bracing.roof.shape !== 'croix') return { haut, bas: null };
+
+  // Au plus près des écrous, et au plus loin au bord de l'aile, son cordon compris.
+  const auPlusBas = Math.floor(pr.a - Math.SQRT2 * gorgeUsuelle(t, pr.t) - t + 1e-6);
+  const face = Math.min(auPlusBas, Math.ceil(Math.max(ligne + cle, haut.tube + D + JEU - 1.5 * t)));
+  const bas = { tube: face + 1.5 * t, gousset: face + t / 2 };
+  return face < ligne + cle || bas.tube - haut.tube < D + JEU_AU_CROISEMENT ? null : { haut, bas };
+}
+
+/** Écart des deux brins de la croix à l'axe de l'arbalétrier (mm), selon la normale au versant. */
+export function niveauxSurFerme(p: ProjectParams): { readonly dessus: number; readonly dessous: number | null } | null {
+  const n = niveaux(p);
+  const pr = getProfile(p.truss.topChordProfile);
+  if (!n || pr.shape !== 'L') return null;
+  return { dessus: pr.cz - n.haut.tube, dessous: n.bas && pr.cz - n.bas.tube };
+}
+
+/** Du plan de la ferme au bout de la plus large de ses ailes (mm). */
+function demiLargeurDeFerme(p: ProjectParams): number {
+  const { topChordProfile, diagonalProfile, postProfile } = p.truss;
+  const largeurs = [topChordProfile, diagonalProfile, postProfile].map((id) => {
+    const pr = getProfile(id);
+    // Une cornière se plaque sur le gousset de nœud ; les autres profils sont centrés sur lui.
+    return pr.shape === 'L' ? p.connections.gusset.thickness / 2 + pr.a2 : Math.max(...sectionOutline(pr, 1).outer.map((q) => Math.abs(q.y)));
+  });
+  return Math.max(...largeurs);
 }
 
 /**
- * Hauteur réservée sous l'aile couchée de l'arbalétrier : la tôle d'attache et
- * ses écrous, plus le jeu ordinaire. Zéro sans poutre au vent sous l'aile.
+ * Où passe un tube que l'arbalétrier ne peut pas recevoir : sous lui, et arrêté avant le treillis.
+ *
+ * ⚠ C'est le milieu de la croix qui passait dessous : son brin du haut, écarté d'un demi-diamètre,
+ * rentrait dans la membrure. Et le tube s'arrêtait dans les ailes des montants.
  */
-export function reserveSousArbaletrier(p: ProjectParams): number {
-  const n = niveauxSurFerme(p);
-  if (!n || n.dessous === null) return 0;
-  return n.epaisseurDessous + 0.8 * p.connections.gusset.bolt.d + 3;
+export function tubeSansAttache(p: ProjectParams, diagonale: Vec3): { readonly decalage: number; readonly recul: number } {
+  const pr = getProfile(p.truss.topChordProfile);
+  const D = getProfile(p.bracing.roof.profile).h;
+  const a = normalize(diagonale);
+  return {
+    decalage: hauteurDuDessus('membrure-sup', pr) - pr.h - D - JEU - 5,
+    recul: (demiLargeurDeFerme(p) + JEU + (D / 2) * Math.hypot(a.y, a.z)) / Math.abs(a.x),
+  };
 }
 
 /**
@@ -94,10 +126,13 @@ export function dispositionSurCorniere(
   diametreTube: number,
 ): Disposition | null {
   const pr = getProfile(appui.profileId);
-  const niveaux = niveauxSurFerme(p);
-  if (pr.shape !== 'L' || !niveaux) return null;
+  const lesDeux = niveaux(p);
+  if (pr.shape !== 'L' || !lesDeux) return null;
   const f = memberFrame(appui);
-  if (Math.abs(dot(n, f.az)) < 0.999) return null;
+  const versLeBas = dot(n, f.az);
+  if (Math.abs(versLeBas) < 0.999) return null;
+  const niveau = [lesDeux.haut, lesDeux.bas].find((x) => x && Math.abs(x.tube - pr.cz - Math.sign(versLeBas) * decalage) < 1);
+  if (!niveau) return null;
   const e1 = f.ax;
   let e2 = normalize(cross(n, e1));
   if (dot(a, e2) < 0) e2 = scale(e2, -1);
@@ -113,17 +148,12 @@ export function dispositionSurCorniere(
   const pince = Math.max(1.5 * d0, minEdgeDistance(bolt));
   const entraxe = entraxeDesBoulons(bolt);
   const largeurPlat = Math.ceil((diametreTube + 20) / 10) * 10;
-  const dessous = decalage < -pr.cz;
 
-  // Cotes selon e2 depuis l'axe de la cornière : la grande aile a son dos en −cy.
-  const face = dessous ? 2 - pr.cy : pr.t - pr.cy;
+  // Cotes selon e2 depuis l'axe de la cornière : l'aile dressée a son dos en −cy.
+  const face = pr.t - pr.cy;
   const obstacle = pr.a2 - pr.cy;
   // Le tube passe aussi à hauteur du treillis : il dégage les ailes des barres.
-  const ailes = [p.truss.diagonalProfile, p.truss.postProfile].map((id) => {
-    const w = getProfile(id);
-    return w.shape === 'L' ? w.a : w.h / 2;
-  });
-  const encombrement = Math.max(obstacle, ...ailes.map((x) => x - pr.cy));
+  const encombrement = demiLargeurDeFerme(p) - p.connections.gusset.thickness / 2 - pr.cy;
 
   const sTravail = dot(sub(travail, appui.start), e1);
   const axe = { y: 0, z: 0 };
@@ -149,26 +179,17 @@ export function dispositionSurCorniere(
   const about = arrondi5(
     Math.max(lambda2 + Math.max(1.1 * pince + 5, 0.9 * bolt.d + 10), (encombrement + 5 + (diametreTube / 2) * Math.abs(c1)) / c2),
   );
-  const epaisseurGousset = dessous ? niveaux.epaisseurDessous : t;
-  // Sous l'aile couchée, la tôle se boulonne sur elle, sur sa ligne de trusquinage.
-  const g2 = trusquinage({ a: pr.a2, t: pr.t, r: pr.r }, bolt) - pr.cy;
-  // Centrés sur le nœud ; au faîtage, où l'arbalétrier s'arrête, ramenés dans son métal.
-  let ys = [-entraxe / 2, entraxe / 2];
-  if ((ys[1] as number) > haut - pince) ys = [haut - pince - entraxe, haut - pince];
-  if ((ys[0] as number) < bas + pince) ys = [bas + pince, bas + pince + entraxe];
-  if (dessous && ys.some((y) => y < bas + pince - 1e-6 || y > haut - pince + 1e-6)) return null;
-  const boulonsDAppui = dessous ? ys.map((y) => ({ y, z: g2 - face })) : [];
 
   return {
     appui: appui.id,
-    type: dessous ? 'sous-aile' : 'aile',
+    type: 'aile',
     travail,
     a,
     n,
     e1,
     e2,
     decalage,
-    gousset: dessous ? -pr.cz - epaisseurGousset / 2 : decalage - (t + epaisseurGousset) / 2,
+    gousset: Math.sign(versLeBas) * (niveau.gousset - pr.cz),
     face,
     boulons: [lambda1, lambda2],
     about,
@@ -176,9 +197,6 @@ export function dispositionSurCorniere(
     bout: lambda1 - pince,
     largeurPlat,
     epaisseur: t,
-    epaisseurGousset,
-    boulonsDAppui,
-    ligneDAppui: { y: -pr.cy + trusquinage({ a: pr.a2, t: pr.t, r: pr.r }, bolt), z: -pr.cz + pr.t / 2, s: sTravail },
     bolt,
     limites: [bas, haut],
   };

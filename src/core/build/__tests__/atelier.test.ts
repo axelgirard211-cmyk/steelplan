@@ -253,6 +253,8 @@ describe('invariant — jarrets et échantignolles font partie de leur traverse'
         const contour = sectionOutline(getProfile(at.profileId)).outer;
         const milieu = scale(add(at.start, at.end), 0.5);
         const versLeHaut = plat && scale(plateFrame(plat).n, Math.sign(plateFrame(plat).n.z));
+        // La cornière d'un arbalétrier a son talon en haut : l'axe z de sa section regarde le sol.
+        const sens = Math.sign(fPo.az.z);
         const face =
           plat && versLeHaut
             ? { point: add(plat.origin, scale(versLeHaut, plat.thickness / 2)), normal: versLeHaut }
@@ -260,9 +262,9 @@ describe('invariant — jarrets et échantignolles font partie de leur traverse'
                 point: add(
                   add(porteur!.start, scale(fPo.ax, dot(sub(milieu, porteur!.start), fPo.ax))),
                   // Le dessus RÉEL de la section : une cornière n'est pas centrée sur son axe.
-                  scale(fPo.az, Math.max(...sectionOutline(getProfile(porteur!.profileId)).outer.map((q) => q.z))),
+                  scale(fPo.az, sens * Math.max(...sectionOutline(getProfile(porteur!.profileId)).outer.map((q) => sens * q.z))),
                 ),
-                normal: fPo.az,
+                normal: scale(fPo.az, sens),
               };
         const hauteurs = contour.map((q) =>
           dot(sub(add(milieu, add(scale(fAt.ay, q.y), scale(fAt.az, q.z))), face.point), face.normal),

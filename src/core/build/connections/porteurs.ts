@@ -3,6 +3,7 @@ import { fibreAbscissa, memberFrame, type Member, type MemberFrame } from '../..
 import { sectionOutline } from '../../geometry/section';
 import { add, cross, dot, length, scale, sub, type Vec3 } from '../../math/vec3';
 import { boutDeLAileDressee } from '../secondaire/pannes';
+import { hauteurDuDessus, sensDeLaSection } from '../sensDesSections';
 import type { Plate } from '../types';
 
 /** Jour, ou recouvrement de dessin, qu'un cordon sait encore franchir (mm). */
@@ -56,10 +57,30 @@ export function piedDeLAttache(at: Member): Vec3 {
   return add(scale(add(at.start, at.end), 0.5), add(scale(f.ay, (a.y + b.y) / 2), scale(f.az, (a.z + b.z) / 2)));
 }
 
+/**
+ * Longueur du pied d'une échantignolle qui pose sur son porteur (mm) : celle de son cordon.
+ *
+ * ⚠ Sur un IPE 200, le plan demandait 120 mm de cordon là où la semelle n'en a que 100. Sur les
+ * deux cornières d'un arbalétrier, chacune n'en reçoit que sa moitié, au bord du gousset.
+ */
+export function porteeDeLAttache(at: Member, hote: Member): number {
+  const profil = getProfile(hote.profileId);
+  const contour = sectionOutline(profil, 1).outer;
+  const sens = sensDeLaSection(hote.role, profil);
+  const haut = hauteurDuDessus(hote.role, profil);
+  // Un tube rond ne se touche que sur une génératrice : l'échantignolle s'y ajuste, sur son diamètre.
+  const face = profil.shape === 'CHS' ? contour : contour.filter((q) => sens * q.z > haut - 0.5);
+  const ys = face.map((q) => q.y);
+  const y = dot(sub(piedDeLAttache(at), hote.start), memberFrame(hote).ay);
+  const demi = length(sub(at.end, at.start)) / 2;
+  return Math.max(0, Math.min(y + demi, Math.max(...ys)) - Math.max(y - demi, Math.min(...ys)));
+}
+
 /** La face haute d'une pièce porteuse : où elle est, et d'où à où il y a du métal. */
 interface Dessus {
   readonly m: Member;
   readonly f: MemberFrame;
+  /** Son niveau sur l'axe z de la section. */
   readonly haut: number;
   readonly large: number;
   readonly s0: number;
@@ -73,8 +94,9 @@ interface Dessus {
  */
 function dessusDe(m: Member, plates: readonly Plate[]): Dessus {
   const f = memberFrame(m);
-  const contour = sectionOutline(getProfile(m.profileId), 1).outer;
-  const haut = Math.max(...contour.map((x) => x.z));
+  const profil = getProfile(m.profileId);
+  const contour = sectionOutline(profil, 1).outer;
+  const haut = sensDeLaSection(m.role, profil) * hauteurDuDessus(m.role, profil);
   const bouts = [m.cutStart, m.cutEnd].map((c) => fibreAbscissa(f, m.start, c, { y: 0, z: haut }));
   const platine = Math.max(
     0,

@@ -13,7 +13,7 @@ import { faceDuGousset, sousFaces } from '../sousFaces';
 import type { Haunch, Plate } from '../types';
 import { cordonsDAttache } from './chevetres';
 import { fenteDuPlat, longueurSoudeeDuGousset } from './contreventement';
-import { piedDeLAttache } from './porteurs';
+import { piedDeLAttache, porteeDeLAttache } from './porteurs';
 
 /**
  * CORDONS DE SOUDURE : gorge, longueur et point d'amorce de chacun.
@@ -306,11 +306,7 @@ export function souduresDesJarrets(
   return out;
 }
 
-/**
- * L'aile dressée de l'échantignolle est soudée sur la semelle haute du porteur, ou sur le plat
- * qui ferme la tête du poteau. ⚠ Pas plus longtemps que cette semelle n'est large : sur un
- * IPE 200, le plan demandait 120 mm de cordon là où il n'y en a que 100.
- */
+/** L'aile dressée de l'échantignolle est soudée sur le dessus du porteur, ou sur le plat qui ferme la tête du poteau. */
 export function souduresDesAttaches(
   members: readonly Member[],
   porteurs: ReadonlyMap<string, string>,
@@ -324,8 +320,8 @@ export function souduresDesAttaches(
     if (!hote) continue;
     const profil = getProfile(hote.profileId);
     const gorge = gorgeUsuelle(paroiMini(getProfile(at.profileId)), paroiMini(profil));
-    const l = length(sub(at.end, at.start));
     if (at.role === 'equerre') {
+      const l = length(sub(at.end, at.start));
       out.push(weld(`${at.id}-SO`, 'angle-double', gorge, l, [hote.id, at.id], scale(add(at.start, at.end), 0.5), `équerre de lisse soudée dans ${profil.id}`));
       continue;
     }
@@ -335,10 +331,10 @@ export function souduresDesAttaches(
         `${at.id}-SO`,
         'angle-double',
         gorge,
-        profil.shape === 'I' || profil.shape === 'U' ? Math.min(l, profil.b) : l,
+        porteeDeLAttache(at, hote),
         [plat ?? hote.id, at.id],
         piedDeLAttache(at),
-        `échantignolle soudée sur ${plat ? 'le plat de fermeture du poteau' : 'la semelle supérieure'}`,
+        `échantignolle soudée sur ${plat ? 'le plat de fermeture du poteau' : profil.shape === 'L' ? 'l’aile couchée' : 'la semelle supérieure'}`,
       ),
     );
   }

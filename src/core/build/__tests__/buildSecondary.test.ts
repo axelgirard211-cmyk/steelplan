@@ -329,11 +329,11 @@ describe('ossature secondaire — cohérence d’ensemble', () => {
     };
     const m = buildProject(treillis);
     const panne = parRole('panne', m.members).find((b) => Math.abs(b.start.y) < 100) as Member;
-    // Sur le dessus RÉEL de l'arbalétrier : l'aile dressée d'une cornière monte
-    // au-dessus de son axe de a − cz, pas de a / 2.
-    const chord = getProfile(treillis.truss.topChordProfile) as { a: number; cz: number };
+    // Sur le dessus RÉEL de l'arbalétrier : l'aile couchée d'une cornière, talon en haut,
+    // est au-dessus de son axe de cz, pas de a / 2.
+    const chord = getProfile(treillis.truss.topChordProfile) as { cz: number };
     const recul =
-      chord.a - chord.cz +
+      chord.cz +
       getProfile(P.connections.purlinCleat.profile).h +
       getProfile(P.secondary.purlins.profile).h / 2;
     const a = leftSlopeRad(G);

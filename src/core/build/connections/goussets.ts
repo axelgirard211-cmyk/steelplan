@@ -201,16 +201,12 @@ export function goussets(
         const r = add(scale(f.ax, sb - sNoeud), scale(f.az, fibre.z));
         brut.push({ at: { y: r.y, z: r.z }, d: dTrou });
       }
-      // Le gousset ne dépasse pas la membrure du côté opposé au treillis : ni
-      // au-dessus de l'arbalétrier — où sont les pannes —, ni sous l'entrait.
+      // Le gousset ne dépasse pas la membrure du côté opposé au treillis : en retrait de
+      // l'arbalétrier, sur lequel les pannes se posent, à fleur sous l'entrait.
       const haut = { y: f.az.y, z: f.az.z };
       const cote = Math.sign(vers.reduce((t, u) => t + u.y * haut.y + u.z * haut.z, 0)) || -1;
-      const hauteurs = sectionOutline(getProfile(c.profileId), 1).outer.map((x) => x.z);
-      rognures.push(
-        cote < 0
-          ? { n: haut, c: Math.max(...hauteurs) - 5 }
-          : { n: { y: -haut.y, z: -haut.z }, c: -Math.min(...hauteurs) },
-      );
+      const hauteurs = sectionOutline(getProfile(c.profileId), 1).outer.map((x) => -cote * x.z);
+      rognures.push({ n: { y: -cote * haut.y, z: -cote * haut.z }, c: Math.max(...hauteurs) - (c.role === 'membrure-sup' ? 5 : 0) });
     }
 
     // Les deux cornières d'une barre double percent le MÊME trou du gousset :

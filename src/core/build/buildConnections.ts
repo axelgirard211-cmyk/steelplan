@@ -75,7 +75,7 @@ export function buildConnections(
   const porteursEquerres = attachesDeLisses(p, members, ajouter);
   attachesDeChevetres(p, members, plates, ajouter);
   passagesDeLiernes(p, members, ajouter);
-  attachesDeContreventement(p, attachesCV, plates, ajouter);
+  attachesDeContreventement(p, attachesCV, plates);
   // Après les platines de faîtage et les goussets de contreventement, que la
   // tête de potelet doit trouver — et éviter.
   tetesDePotelets(p, members, haunches, plates, ajouter);

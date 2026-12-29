@@ -16,7 +16,7 @@ import { lignesDuPortique, releverReactions } from './portique';
 import { EnveloppeReactions } from './reactions';
 import { reactionsDePalees } from './palees';
 import { checkSecondary } from './secondary';
-import { verifierAttachesDeContreventement } from './assemblages/contreventement';
+import { diagonalesSansAttache, verifierAttachesDeContreventement } from './assemblages/contreventement';
 import { releverCourses, verifierTetesDePotelets, type CoursePotelet } from './assemblages/potelets';
 import { hypotheses } from './hypotheses';
 import { fusionner, type CheckLine, type ChecksReport } from './types';
@@ -172,9 +172,9 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
         retenir(ligne);
         /*
          * ⚠ Le portique analysé vaut pour les files qu'il REPRÉSENTE, mais leurs
-         * pièces n'ont pas toujours son repère : un arbalétrier percé pour la
-         * poutre au vent en prend un autre. Chacun reçoit la ligne de sa pièce
-         * homologue, sans quoi il sortirait du rapport sans vérification.
+         * pièces n'ont pas toujours son repère : un trou de plus, et l'une d'elles en
+         * prend un autre. Chacun reçoit la ligne de sa pièce homologue, sans quoi il
+         * sortirait du rapport sans vérification.
          */
         for (const autre of autresReperes(ligne.memberId, represente)) retenir({ ...ligne, mark: autre });
       }
@@ -233,7 +233,9 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
     nonVerifiables: secondaire.exclus,
     byMark,
     combinations: combs,
-    hypotheses: complet ? hypotheses(p, model, poids, q, pireSensibilite, secondaire.piedsDeFacade) : [],
+    hypotheses: complet
+      ? [...hypotheses(p, model, poids, q, pireSensibilite, secondaire.piedsDeFacade), ...diagonalesSansAttache(model, secondaire.tractions)]
+      : [],
     secondOrdre: pireSensibilite,
     chargesSaisies: p.site.mode === 'manuel',
     maxRatio: lines.reduce((m, l) => Math.max(m, l.ratio), 0),

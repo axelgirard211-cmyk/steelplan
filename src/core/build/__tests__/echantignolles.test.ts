@@ -74,11 +74,13 @@ function jour(q: Vec3, porteur: Member, platines: number, m: StructuralModel): n
   const profil = getProfile(porteur.profileId);
   const f = memberFrame(porteur);
   const d = sub(q, porteur.start);
-  const haut = Math.max(...sectionOutline(profil, 1).outer.map((x) => x.z));
-  const abouts = [porteur.cutStart, porteur.cutEnd].map((c) => fibreAbscissa(f, porteur.start, c, { y: 0, z: haut }));
+  // La cornière d'un arbalétrier a son talon en haut : l'axe z de sa section regarde le sol.
+  const sens = Math.sign(f.az.z);
+  const haut = Math.max(...sectionOutline(profil, 1).outer.map((x) => sens * x.z));
+  const abouts = [porteur.cutStart, porteur.cutEnd].map((c) => fibreAbscissa(f, porteur.start, c, { y: 0, z: sens * haut }));
   const s = dot(d, f.ax);
   // Sa platine d'about est soudée sur lui et affleure son dessus : elle porte comme lui.
-  return s >= Math.min(...abouts) - platines && s <= Math.max(...abouts) + platines ? dot(d, f.az) - haut : null;
+  return s >= Math.min(...abouts) - platines && s <= Math.max(...abouts) + platines ? sens * dot(d, f.az) - haut : null;
 }
 
 const attaches = (m: StructuralModel): Member[] => m.members.filter((x) => x.role === 'attache');
