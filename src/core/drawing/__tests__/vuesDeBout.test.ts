@@ -189,7 +189,8 @@ describe('vues de bout', () => {
     expect(echelles('vierge PO1A')).toEqual(['1:10', '1:10', '1:10']);
     // Quatre cases de front : la platine de pied, plus large, prend sur ses voisines au lieu de tomber au 1:50.
     expect(echelles('batiment-industriel PO1C')).toEqual(['1:20', '1:20', '1:20', '1:20']);
-    expect(echelles('vierge PO1C')).toEqual(['1:20', '1:20', '1:10', '1:10']);
+    // La vue de tête nomme deux pièces, le plat et l'échantignolle : son titre prend la place d'une coupe au 1:10.
+    expect(echelles('vierge PO1C')).toEqual(['1:20', '1:20', '1:20', '1:10']);
   });
 
   /*
@@ -205,6 +206,65 @@ describe('vues de bout', () => {
   it('laissent sa place à la vue 3D de l’élément', () => {
     const vues3D = (nom: string): DrawEntity[] => (PLANCHES.find((x) => x.nom === nom)?.entites ?? []).filter((e) => e.kind === 'texte' && e.texte.startsWith('VUE 3D'));
     for (const nom of ['vierge PO1C', 'HEA 300 PO1C', 'HEB 300 PO1C', 'HEA 340 PO1C']) expect(vues3D(nom), nom).toHaveLength(1);
+  });
+
+  /*
+   * ⚠ Ce qui est posé sur la tête d'un poteau est au-delà de sa coupe : la « coupe » de
+   * l'échantignolle montrait, tranché et hachuré, un poteau qui n'y est plus, et son trait
+   * tombait sur la flèche de la vue de bout. Elle se voit d'en haut, posée sur son plat.
+   */
+  it('montrent sur le plat de tête l’échantignolle qui y est soudée, sans la couper', () => {
+    let tetes = 0;
+    for (const [id, p] of PROJETS) {
+      for (const e of elementsAFabriquer(buildProject(p))) {
+        const plat = e.toles.find((pl) => pl.kind === 'plat-tete');
+        const attaches = e.pieces.filter((x) => x.role === 'attache');
+        if (!plat || attaches.length === 0) continue;
+        tetes += 1;
+        const nom = `${id} ${e.repere}`;
+        const plan = planDeVues(e);
+        expect(plan.coupes.map((c) => c.repere), nom).not.toContain(attaches[0]!.mark);
+        const vue = plan.droite!;
+        expect([vue.repere, vue.posees.map((x) => x.id)], nom).toEqual([plat.mark, attaches.map((x) => x.id)]);
+
+        const s = new DrawScene();
+        const { largeur, hauteur } = caseDeCoupe(e, vue, 10);
+        const echelle = dessinerCoupe(s, e, vue, { min: pt(0, 0), max: pt(largeur, hauteur) });
+        expect(echelle, nom).toBe(10);
+        const textes = s.entities.flatMap((x) => (x.kind === 'texte' ? [x.texte] : []));
+        expect(textes.some((t) => t.includes(`${plat.mark}, ${attaches[0]!.mark} — 1:10`)), nom).toBe(true);
+        // Le plat, puis ce qui est dessus.
+        const contours = s.entities.flatMap((x) => (x.kind === 'polyligne' && x.layer === 'contour' && x.fermee ? [x.points] : []));
+        expect(contours.length, nom).toBe(1 + attaches.length);
+        const [duPlat, ...poses] = contours.map((c) => emprise([{ kind: 'polyligne', points: c, fermee: true, layer: 'contour' }]));
+        for (const c of poses) {
+          expect((c.max.x - c.min.x) * echelle, nom).toBeCloseTo(p.connections.purlinCleat.length, 3);
+          expect(Math.min(c.min.x - duPlat!.min.x, duPlat!.max.x - c.max.x), `${nom} : déborde du plat`).toBeGreaterThan(-0.01);
+        }
+        // Sa cote en travers et son cordon, désigné au bout de sa ligne.
+        expect(textes, nom).toContain(String(p.connections.purlinCleat.length / 2));
+        expect(textes, nom).toContain(`2 × ${p.connections.purlinCleat.length}`);
+        const traits = fleches({ entites: s.entities });
+        expect(traits.some(([q]) => poses.some((c) => Math.abs(q.x - c.max.x) < 0.01 && q.y > c.min.y - 0.01 && q.y < c.max.y + 0.01)), `${nom} : flèche`).toBe(true);
+        // Une bulle par repère : à côté du dessin, l'une sous l'autre, et leurs traits sans croiser une flèche.
+        const bulles = s.entities.flatMap((x) => (x.kind === 'cercle' && x.layer === 'reperage' ? [x] : []));
+        expect(bulles.length, nom).toBe(1 + new Set(attaches.map((x) => x.mark)).size);
+        for (const [i, b] of bulles.entries()) {
+          expect(b.c.x - b.r, `${nom} : bulle sur le plat`).toBeGreaterThan(duPlat!.max.x + 0.5);
+          expect(b.c.y - b.r, `${nom} : bulle hors de la case`).toBeGreaterThan(0);
+          for (const c of bulles.slice(0, i)) expect(Math.hypot(b.c.x - c.c.x, b.c.y - c.c.y), nom).toBeGreaterThan(b.r + c.r + 0.5);
+        }
+        const reperages = s.entities.flatMap((x) => (x.kind === 'ligne' && x.layer === 'reperage' ? [x] : []));
+        for (const [i, r] of reperages.entries()) {
+          for (const [q, c] of traits) expect(seCroisent(q, c, r.a, r.b), `${nom} : trait de bulle sur une flèche`).toBe(false);
+          for (const autre of reperages.slice(0, i)) expect(seCroisent(autre.a, autre.b, r.a, r.b), `${nom} : traits de bulles croisés`).toBe(false);
+          for (const b of bulles.filter((x) => Math.min(Math.hypot(r.a.x - x.c.x, r.a.y - x.c.y), Math.hypot(r.b.x - x.c.x, r.b.y - x.c.y)) > x.r + 0.01)) {
+            expect(distanceAuSegment(b.c, r.a, r.b), `${nom} : trait sur une autre bulle`).toBeGreaterThan(b.r);
+          }
+        }
+      }
+    }
+    expect(tetes).toBeGreaterThan(20);
   });
 
   it('gardent leur titre dans leur case, même quand une coupe vaut pour plusieurs repères', () => {

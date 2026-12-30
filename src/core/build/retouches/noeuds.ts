@@ -2,12 +2,13 @@ import { getProfile } from '../../catalog/index';
 import { lireCoupe, poserCoupe, type CoupeDAbout } from '../../geometry/coupeDAbout';
 import { memberFrame, squareCut, type CutPlane, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
-import { add, cross, distance, dot, length, normalize, scale, sub, type Vec3 } from '../../math/vec3';
+import { add, cross, distance, dot, EZ, length, normalize, scale, sub, type Vec3 } from '../../math/vec3';
 import type { ProjectParams } from '../../model/project';
-import { epaisseurDeTole, seSuivent } from '../connections/liaisons';
-import { leftSlopeRad, rightSlopeRad } from '../../model/grid';
-import { dimensionsPlatineDeFaitage, sousLEntrait } from '../connections/platines';
+import { epaisseurDeTole, reglagesDuGenou, seSuivent } from '../connections/liaisons';
+import { sousLEntrait } from '../connections/platines';
 import { consoleDeDebord, genou } from '../genou';
+import { facesDuPortique, jeuSousTraverse, teteSous } from '../secondaire/coiffe';
+import { dansLePignon, pignonAuDessus } from '../sousFaces';
 import type { Constat, Haunch } from '../types';
 
 /**
@@ -74,7 +75,7 @@ export function fermerLesNoeuds(p: ProjectParams, o: Ossature, aReprendre: (id: 
     let ferme = false;
     if (getProfile(po.profileId).shape === 'I') {
       for (const tr of traverses) {
-        if (!aReprendre(po.id) && !aReprendre(tr.id) && !aReprendre(`${po.id}-PLA`)) continue;
+        if (![po.id, tr.id, `${po.id}-PLA`, `${po.id}-PF`].some(aReprendre)) continue;
         if (fermerLeGenou(ctx, po.id, tr.id)) {
           ferme = true;
           fermes.add(`${po.id}|${tr.id}`);
@@ -95,7 +96,7 @@ export function fermerLesNoeuds(p: ProjectParams, o: Ossature, aReprendre: (id: 
     }
   }
 
-  for (const pt of avant.members) if (pt.role === 'potelet') coifferLePotelet(ctx, pt, avant.members, aReprendre);
+  for (const pt of avant.members) if (pt.role === 'potelet') coifferLePotelet(ctx, pt, avant, aReprendre);
 
   for (const [x, bx, y, by] of pairesAssemblees(avant)) {
     const [px, py] = [pieces.get(x.id), pieces.get(y.id)];
@@ -138,10 +139,7 @@ function fermerLeGenou(ctx: Contexte, idPoteau: string, idTraverse: string): boo
   const vers = normalize(sub(about === 'start' ? tr.end : tr.start, w));
   const axePoteau = normalize(sub(w, po.start));
   const jarret = jarretAuBout(ctx, tr, about);
-  const g = genou(ctx.p, w, vers, po.profileId, tr.profileId, jarret?.rootDepth ?? 0, {
-    epaisseur: epaisseurDeTole(ctx.p, `${po.id}-PLA`, ctx.p.connections.rafterToColumn.thickness),
-    axePoteau,
-  });
+  const g = genou(ctx.p, w, vers, po.profileId, tr.profileId, jarret?.rootDepth ?? 0, { ...reglagesDuGenou(ctx.p, po), axePoteau });
   ctx.pieces.set(po.id, abouter(ctx, po, 'end', w, g.coupePoteau));
   ctx.pieces.set(tr.id, abouter(ctx, tr, about, w, g.coupeTraverse));
   // Un jarret est soudé sous la traverse : raccourcie, elle l'emmène.
@@ -156,10 +154,7 @@ function fermerLaConsole(ctx: Contexte, idConsole: string, idPoteau: string): bo
   const w = croisement(po, co);
   if (!w || distance(co.start, w) > portee(po, co) || distance(po.end, w) > portee(po, co) || ctx.detache(co.id, 'start')) return false;
   if (!atteint(co, 'start', w) || !atteint(po, 'end', w)) return false;
-  const c = consoleDeDebord(ctx.p, w, normalize(sub(co.end, w)), po.profileId, co.profileId, {
-    epaisseur: epaisseurDeTole(ctx.p, `${co.id}-PLC`, ctx.p.connections.rafterToColumn.thickness),
-    axePoteau: memberFrame(po).ax,
-  });
+  const c = consoleDeDebord(ctx.p, w, normalize(sub(co.end, w)), po.profileId, co.profileId, reglagesDuGenou(ctx.p, po, `${co.id}-PLC`));
   ctx.pieces.set(co.id, abouter(ctx, co, 'start', w, c.coupe));
   return true;
 }
@@ -179,36 +174,54 @@ function poserSousLEntrait(ctx: Contexte, idPoteau: string, entraits: readonly M
 }
 
 /**
- * Tête d'un potelet de pignon : au même JEU sous la pièce qui le coiffe. Une
- * traverse de pignon plus haute descendrait dans le potelet ; plus basse, elle
- * laisserait un vide que son attache de tête n'est pas faite pour franchir.
+ * Tête d'un potelet de pignon : au même JEU sous ce qui le coiffe. Une traverse de
+ * pignon plus haute descendrait dans le potelet ; plus basse, elle laisserait un
+ * vide que son attache de tête n'est pas faite pour franchir.
  */
-function coifferLePotelet(ctx: Contexte, avant: Member, generees: readonly Member[], aReprendre: (id: string) => boolean): void {
+function coifferLePotelet(ctx: Contexte, avant: Member, generee: Ossature, aReprendre: (id: string) => boolean): void {
   const po = ctx.pieces.get(avant.id);
   if (!po || ctx.coupee(po.id, 'end')) return;
-  const coiffes = generees.filter((m) => m.role === 'traverse' || m.role === 'membrure-inf');
-  const dessus0 = pieceAuDessus(avant, coiffes);
-  const dessus1 = pieceAuDessus(po, coiffes.flatMap((m) => ctx.pieces.get(m.id) ?? []));
-  if (!dessus0 || !dessus1 || (!aReprendre(po.id) && !aReprendre(dessus0.piece.id) && !aReprendre(dessus1.piece.id))) return;
-  const axe = memberFrame(po).ax;
-  // Coupée suivant la pente, elle la reste ; d'équerre sous le faîtage, aussi.
-  const suivantLaPente = Math.abs(dot(avant.cutEnd.normal, memberFrame(dessus0.piece).az)) > 0.99999;
-  const platine = suivantLaPente ? 0 : sousLaTraverse(ctx.p, dessus1.piece) - sousLaTraverse(ctx.p, dessus0.piece);
-  const tete = sub(dessus1.q, scale(axe, distance(dessus0.q, avant.end) + platine));
-  if (distance(tete, po.end) > portee(po, dessus1.piece) || !atteint(po, 'end', tete)) return;
-  const n = memberFrame(dessus1.piece).az;
-  const coupe = suivantLaPente ? { point: tete, normal: scale(n, dot(n, axe) >= 0 ? 1 : -1) } : squareCut(tete, axe, 1);
-  ctx.pieces.set(po.id, abouter(ctx, po, 'end', tete, coupe));
+  const tete = ctx.p.truss.enabled ? teteSousLEntrait(ctx, avant, po, generee, aReprendre) : teteSousLesTraverses(ctx, avant, po, generee, aReprendre);
+  if (tete) ctx.pieces.set(po.id, abouter(ctx, po, 'end', tete.point, tete));
 }
 
-/**
- * De combien la platine de faîtage descend sous sa traverse (mm). ⚠ Coupée au
- * millimètre, elle ne dépasse pas tout à fait d'autant sous tous les profils.
- */
-function sousLaTraverse(p: ProjectParams, m: Member): number {
-  if (m.role !== 'traverse') return 0;
-  const cosA = Math.min(Math.cos(leftSlopeRad(p.grid)), Math.cos(rightSlopeRad(p.grid)));
-  return dimensionsPlatineDeFaitage(p, m.profileId).dessous - getProfile(m.profileId).h / 2 / cosA;
+/** Sous un portique, jarrets et platines de faîtage compris : la règle du générateur, sur les pièces que la main a laissées. */
+function teteSousLesTraverses(ctx: Contexte, avant: Member, po: Member, generee: Ossature, aReprendre: (id: string) => boolean): CutPlane | null {
+  const tete = teteDansSonPignon(ctx.p, po, { members: [...ctx.pieces.values()], haunches: [...ctx.jarrets.values()] });
+  if (!tete) return null;
+  const etait = aReprendre(po.id) ? null : teteDansSonPignon(ctx.p, avant, generee);
+  if (etait && distance(etait.coupe.point, tete.coupe.point) < 1e-6 && distance(etait.coupe.normal, tete.coupe.normal) < 1e-9) return null;
+  return distance(tete.coupe.point, po.end) > tete.portee || !atteint(po, 'end', tete.coupe.point) ? null : tete.coupe;
+}
+
+/** Sa coupe de tête, et jusqu'où la suivre avant de dire que le nœud s'est défait (mm). */
+function teteDansSonPignon(p: ProjectParams, po: Member, o: Ossature): { readonly coupe: CutPlane; readonly portee: number } | null {
+  const { ax, ay, az } = memberFrame(po);
+  const pignon = ax.z < 0.5 ? null : pignonAuDessus(po, o.members);
+  if (!pignon) return null;
+  const faces = facesDuPortique(p, pignon, o.haunches);
+  const pr = getProfile(po.profileId);
+  const demi = (pr.b * Math.abs(dot(ay, pignon.axe)) + pr.h * Math.abs(dot(az, pignon.axe))) / 2;
+  let [point, pente] = [po.end, 0];
+  // Un potelet d'aplomb garde sa place le long du pignon ; penché, il en change en montant.
+  for (let k = 0; k < 4; k++) {
+    const t = teteSous(faces, dansLePignon(point, pignon.axe).y, demi, jeuSousTraverse(p));
+    if (!Number.isFinite(t.z)) return null;
+    [point, pente] = [add(po.start, scale(ax, (t.z - po.start.z) / ax.z)), t.pente];
+  }
+  const normal = pente === 0 ? ax : normalize(sub(EZ, scale(pignon.axe, pente)));
+  return { coupe: { point, normal }, portee: Math.max(...pignon.traverses.map((t) => portee(po, t))) };
+}
+
+/** Sous une ferme : à la même distance du dessous de l'entrait. */
+function teteSousLEntrait(ctx: Contexte, avant: Member, po: Member, generee: Ossature, aReprendre: (id: string) => boolean): CutPlane | null {
+  const entraits = generee.members.filter((m) => m.role === 'membrure-inf');
+  const dessus0 = pieceAuDessus(avant, entraits);
+  const dessus1 = pieceAuDessus(po, entraits.flatMap((m) => ctx.pieces.get(m.id) ?? []));
+  if (!dessus0 || !dessus1 || ![po.id, dessus0.piece.id, dessus1.piece.id].some(aReprendre)) return null;
+  const axe = memberFrame(po).ax;
+  const tete = sub(dessus1.q, scale(axe, distance(dessus0.q, avant.end)));
+  return distance(tete, po.end) > portee(po, dessus1.piece) || !atteint(po, 'end', tete) ? null : squareCut(tete, axe, 1);
 }
 
 /** La pièce que l'axe du potelet rencontre au-dessus de sa tête, et le point de sa sous-face qu'il touche. */
@@ -278,9 +291,16 @@ function boulonnerBoutABout(ctx: Contexte, idA: string, ba: 'start' | 'end', idB
     // ⚠ Entre deux tronçons, le jarret trouvé sur leur axe est celui du genou : il n'a pas à venir ici.
     const jarret = suffixe === '-PLF' ? jarretAuBout(ctx, m, bout) : undefined;
     ctx.pieces.set(m.id, abouter(ctx, m, bout, about, coupe));
-    if (jarret) enraciner(ctx, jarret, add(surLePlan(about, vers, coupe.point, n) ?? about, scale(vers, recul(ctx, m.id, bout, coupe))), vers, jarret.down);
+    if (jarret) enraciner(ctx, jarret, add(surLePlan(about, vers, coupe.point, n) ?? about, scale(vers, recul(ctx, m.id, bout, coupe))), vers, versLeBas(m, n));
   }
   return true;
+}
+
+/** Ce qui descend dans le plan de sa coupe : la racine du jarret s'applique contre la platine. */
+function versLeBas(m: Member, n: Vec3): Vec3 {
+  const { ay, az } = memberFrame(m);
+  const v = normalize(cross(ay, n));
+  return dot(v, az) * (az.z >= 0 ? 1 : -1) <= 0 ? v : scale(v, -1);
 }
 
 /** Point du dessus de la barre au droit d'un de ses abouts. */

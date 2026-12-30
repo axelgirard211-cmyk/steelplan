@@ -13,6 +13,7 @@ import { barresEstimees, PLAFONDS } from './plafonds';
 import type { ProjectParams } from './project';
 import { sansObjet } from './sansObjet';
 import { distribute } from './secondary';
+import { premiereRangeeSousLePlat } from './teteDePoteau';
 import { CLASSES_EXECUTION } from './atelier';
 import { verifierChiffrage } from './validationChiffrage';
 import { verifierEnveloppe } from './validationEnveloppe';
@@ -279,12 +280,16 @@ export function validateProject(p: ProjectParams): Issue[] {
    * de M20 sur un IPE 240 se touchaient, et rien ne le disait.
    */
   const traverses = profilsEmployes(p, 'traverse').map(findProfile);
-  const pente = Math.cos(leftSlopeRad(p.grid));
-  for (const [path, e, cosA, jarret] of [
-    ['connections.rafterToColumn', p.connections.rafterToColumn, pente, p.frame.haunch],
-    ['connections.ridge', p.connections.ridge, pente, p.frame.ridgeHaunch],
+  const pentes = p.grid.roofType === 'monopente' ? [leftSlopeRad(p.grid)] : [leftSlopeRad(p.grid), rightSlopeRad(p.grid)];
+  const pente = Math.max(...pentes.map(Math.cos));
+  // Au genou, la première rangée se serre sous le plat qui ferme le poteau.
+  const poteauxEnI = insense('connections.raidisseurs') ? [] : profilsEmployes(p, 'poteau').flatMap((id) => findProfile(id) ?? []).filter((po) => po.shape === 'I');
+  const sousLePlat = Math.max(0, ...poteauxEnI.flatMap((po) => pentes.map((a) => premiereRangeeSousLePlat(p, po, Math.tan(a)))));
+  for (const [path, e, cosA, jarret, premiere] of [
+    ['connections.rafterToColumn', p.connections.rafterToColumn, pente, p.frame.haunch, sousLePlat],
+    ['connections.ridge', p.connections.ridge, pente, p.frame.ridgeHaunch, 0],
     // Le joint est d'équerre, en pleine barre : rien ne lui donne plus de hauteur que la traverse.
-    ['connections.splice', p.connections.splice, 1, null],
+    ['connections.splice', p.connections.splice, 1, null, 0],
   ] as const) {
     // Une grille démesurée est déjà refusée plus haut : ne pas la construire.
     const grille = Number.isInteger(e.rows) && e.rows <= PLAFONDS.rangees && e.cols <= PLAFONDS.filesBoulons;
@@ -292,7 +297,7 @@ export function validateProject(p: ProjectParams): Issue[] {
     for (const [i, rafter] of traverses.entries()) {
       if (rafter?.shape !== 'I') continue;
       const hauteur = Math.max(jarret?.enabled ? jarret.depth : 0, rafter.h / cosA);
-      const boulons = grilleDePlatine({ ...e, hauteurUtile: hauteur, semelles: semellesDerrierePlatine(rafter.h, rafter.tf, cosA, hauteur) });
+      const boulons = grilleDePlatine({ ...e, hauteurUtile: hauteur, semelles: semellesDerrierePlatine(rafter.h, rafter.tf, cosA, hauteur), premiere });
       const bas = Math.min(...boulons.map((q) => q.z));
       if (hauteur / 2 + bas >= e.edgeDistance - 1) continue;
       err(

@@ -120,7 +120,7 @@ describe('niveaux des lisses', () => {
     const faces = (Object.keys(PREFIXE) as FaceOuverture[]).flatMap((f) => niveaux(m, f));
     expect(new Set(faces.map((l) => l.join(' '))).size).toBe(1);
     const l = faces[0] as number[];
-    expect(l.slice(0, 3)).toEqual([1000, 2310, 3620]);
+    expect(l.slice(0, 3)).toEqual([1000, 2300, 3600]);
     expect(l).toHaveLength(4);
     // Le poteau s'arrête sous l'entrait, à 4 557.
     const tete = Math.min(...m.members.filter((x) => x.role === 'poteau').map((x) => x.end.z)) - 43.2;

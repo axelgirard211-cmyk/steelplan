@@ -1,11 +1,12 @@
 import { getProfile } from '../../catalog/index';
 import { dimensionsPlatineDeFaitage, semellesDuFaitage } from '../../build/connections/platines';
 import { semellesDerrierePlatine } from '../../geometry/holes';
-import { raidisseurDuPoteau } from '../../geometry/raidisseur';
-import { leftSlopeRad, rightSlopeRad } from '../../model/grid';
+import { platDeFermeture, raidisseurDuPoteau } from '../../geometry/raidisseur';
+import { ridgeAngle } from '../../model/grid';
 import { depasse } from '../../math/tolerance';
 import type { HaunchParams } from '../../model/frame';
 import type { ProjectParams } from '../../model/project';
+import { premiereRangeeSousLePlat, teteFermee } from '../../model/teteDePoteau';
 import type { EnveloppeAppui } from '../reactions';
 import type { EffortsDeGenou, EffortsDuPortique } from './efforts';
 import { verifierPiedPoteau } from './piedPoteau';
@@ -59,7 +60,7 @@ export function verifierAssemblages(
     };
     for (const e of efforts) {
       for (const g of e.genoux) {
-        const cle = `genou|${g.profilPoteau}|${g.profilTraverse}|${g.cosinus.toFixed(4)}`;
+        const cle = `genou|${g.profilPoteau}|${g.profilTraverse}|${g.montee.toFixed(4)}`;
         retenir(platine(cle, () => contexteDuGenou(p, g)).verifier(g));
       }
       const f = e.faitage;
@@ -149,7 +150,7 @@ function contexteDuGenou(p: ProjectParams, g: EffortsDeGenou): ContextePlatine {
       ? {
           profil: po,
           nuance: p.frame.grade,
-          ...(r.haut ? { haut: raidisseurDuPoteau(po, r.epaisseur, p.frame.grade) } : {}),
+          ...(teteFermee(p) ? { haut: platDeFermeture(po, r.epaisseur, p.frame.grade) } : {}),
           ...(r.bas ? { bas: raidisseurDuPoteau(po, r.epaisseur, p.frame.grade) } : {}),
         }
       : undefined;
@@ -163,6 +164,7 @@ function contexteDuGenou(p: ProjectParams, g: EffortsDeGenou): ContextePlatine {
     profilBarre: g.profilTraverse,
     nuance: p.frame.grade,
     semelles,
+    ...(po.shape === 'I' ? { premiereRangee: premiereRangeeSousLePlat(p, po, g.montee) } : {}),
     axe: hTraverse / 2,
     cosinus: { haut: g.cosinus, bas: avecJarret ? cosinusDuJarret(jarret, tr.h, pente) : g.cosinus },
     jarret: avecJarret,
@@ -172,7 +174,7 @@ function contexteDuGenou(p: ProjectParams, g: EffortsDeGenou): ContextePlatine {
 
 function contexteDuFaitage(p: ProjectParams, profilTraverse: string): ContextePlatine {
   const tr = getProfile(profilTraverse);
-  const pente = Math.max(leftSlopeRad(p.grid), rightSlopeRad(p.grid));
+  const pente = ridgeAngle(p.grid);
   const { hauteurUtile } = dimensionsPlatineDeFaitage(p, profilTraverse);
   const semelles = semellesDuFaitage(p, hauteurUtile, profilTraverse);
   const avecJarret = semelles.length > 2;

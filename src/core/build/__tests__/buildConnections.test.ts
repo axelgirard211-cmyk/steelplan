@@ -134,16 +134,19 @@ describe('genou traverse-poteau', () => {
      *   racine du jarret : 6000 + 220 × 0,1           = 6022,0
      *   dessus           : 6022 + 180 / 0,99504       = 6202,9
      *   dessous          : 6022 − 180,9 − (700 − 360) = 5501,1
-     *   entraxe          : (701,8 − 2 × 45) / 5 = 122,36, tracé à 122
-     *   rangées          : 6157,9 en tête, 5547,9 en bas.
+     * La première rangée se serre sous le plat qui ferme le poteau. Au droit de la rondelle,
+     * 33,5 mm derrière le nu de la platine, son dessous est à 33,5 × 0,1 + 15 / 0,99504 = 18,4 ;
+     * un cordon a9 y ajoute 12,7 et la rondelle d'un M20 18,5 : 50 mm, au lieu de la pince de 45.
+     *   entraxe          : (701,8 − 50 − 45) / 5 = 121,36, tracé à 121
+     *   rangées          : 6152,9 en tête, 5547,9 en bas.
      * ⚠ Ce n'est plus « sous la tête du poteau » : la grille était calée sous
      * une tête coupée sous la traverse, et la moitié des rangées tombait sous
      * le jarret, face à rien.
      */
-    expect(ss).toEqual([5548, 5670, 5792, 5914, 6036, 6158]);
+    expect(ss).toEqual([5548, 5669, 5790, 5911, 6032, 6153]);
     // L'entraxe se déduit de la bande utile, au millimètre inférieur.
-    const bande = 6202.9 - 5501.1;
-    expect(Math.floor(pitchFor(bande, ep.rows, ep.edgeDistance))).toBe(122);
+    const bande = 6202.9 - 5501.1 - 5;
+    expect(Math.floor(pitchFor(bande, ep.rows, ep.edgeDistance))).toBe(121);
   });
 
   it('respecte les entraxes minimaux de l’EN 1993-1-8', () => {
@@ -328,11 +331,10 @@ describe('repérage et masses des assemblages', () => {
   it('regroupe les tôles identiques et sépare les perçages différents', () => {
     const marques = new Set(M.plates.map((pl) => pl.mark));
     // Trois tôles d'assemblage distinctes seulement : pied, genou, faîtage.
-    const assemblage = M.plates.filter((pl) => pl.kind !== 'raidisseur').map((pl) => pl.mark);
+    const assemblage = M.plates.filter((pl) => pl.kind === 'platine-pied' || pl.kind === 'platine-about').map((pl) => pl.mark);
     expect(new Set(assemblage)).toEqual(new Set(['PP1', 'PL1', 'PL2']));
-    // Et UN raidisseur : à 10 %, celui de tête, incliné, ne fait qu'un tiers de
-    // millimètre de plus que celui du jarret. C'est la même tôle à découper.
-    expect(marques).toEqual(new Set(['PP1', 'PL1', 'PL2', 'RD1']));
+    // Et deux que le poteau porte soudées : le raidisseur du jarret, le plat qui ferme sa tête.
+    expect(marques).toEqual(new Set(['PP1', 'PL1', 'PL2', 'RD1', 'PF1']));
   });
 
   it('donne le même repère aux poteaux gauche et droit', () => {
@@ -361,8 +363,8 @@ describe('repérage et masses des assemblages', () => {
   });
 
   it('compte la boulonnerie du projet sans doubler le faîtage', () => {
-    // 12 pieds + 12 genoux + 12 faîtages, et 4 raidisseurs par poteau.
-    expect(M.stats.plateCount).toBe(36 + 12 * 4);
+    // 12 pieds + 12 genoux + 12 faîtages, et par poteau 2 raidisseurs et le plat qui le ferme.
+    expect(M.stats.plateCount).toBe(36 + 12 * 3);
     // 12 × 4 tiges + 12 × 12 boulons de genou + 6 × 8 boulons de faîtage.
     // ⚠ Six jeux de faîtage et non douze : les DEUX platines d'un faîtage
     // portent chacune la totalité des trous, pour un seul jeu de boulons.

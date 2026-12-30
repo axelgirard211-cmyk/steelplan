@@ -57,7 +57,7 @@ const longueur = (c: Cordon): number => {
   return Math.round((max[0] - min[0]) * 10) / 10;
 };
 
-const raidisseur = piece(M.plates, '1-PG-RDHb').outline;
+const raidisseur = piece(M.plates, '1-PG-RDBb').outline;
 const oreille: ToleLibre = {
   id: 'A',
   nature: 'libre',
@@ -79,8 +79,8 @@ describe('cordons d’un modèle changé à la main', () => {
   });
 
   it.each<[string, Partial<Retouches3d>]>([
-    ['raidisseur recoupé à mi-hauteur', { toles: { '1-PG-RDHb': { contour: raidisseur.map((q) => ({ y: q.y, z: Math.min(q.z, 0) })) } } }],
-    ['raidisseur qui ne touche plus rien', { toles: { '1-PG-RDHb': { contour: rectangle(30, 30) } } }],
+    ['raidisseur recoupé à mi-hauteur', { toles: { '1-PG-RDBb': { contour: raidisseur.map((q) => ({ y: q.y, z: Math.min(q.z, 0) })) } } }],
+    ['raidisseur qui ne touche plus rien', { toles: { '1-PG-RDBb': { contour: rectangle(30, 30) } } }],
     ['platine de pied glissée', { toles: { '2-PG-PLP': { deplacement: v3(0, 40, 0) } } }],
     ['plat de diagonale sorti de son tube', { toles: { 'CVT-0-0-d1-PC0': { deplacement: scale(tube, -400) } } }],
     ['échantignolle et équerre changées de profil', { barres: { 'AT-g3-1': { profil: 'IPE 120' }, 'ATL-00-g': { profil: 'SHS 80x80x4' } } }],

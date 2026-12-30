@@ -1,4 +1,5 @@
 import { decimal } from '../../math/nombre';
+import { compareReperes } from '../../build/marks';
 import type { Plate, StructuralModel } from '../../build/types';
 import { getGrade, getProfile } from '../../catalog/index';
 import type { Pt2 } from '../../geometry/section';
@@ -36,11 +37,12 @@ const NON_COUVERT = [
   'flambement du gousset comprimé (largeur de Whitmore)',
   'traînage de cisaillement de la section du tube à la fente',
   'excentrement du recouvrement simple plat / gousset',
+  'flexion locale de l’âme ou de l’aile qui porte le gousset',
 ];
 
 /**
- * ⚠ Une même diagonale se boulonne ici sur un gousset soudé, là sur une tôle
- * tenue sous l'aile couchée d'un arbalétrier : le repère dit que la pièce est la
+ * ⚠ Une même diagonale se boulonne ici sur le gousset d'un poteau, là sur celui
+ * d'un potelet plus mince ou d'un arbalétrier : le repère dit que la pièce est la
  * même, pas que son attache l'est. On passe donc par TOUTES les diagonales du
  * repère, et chaque point vérifié est retenu au pire de leurs attaches. Seule la
  * première rencontrée était regardée.
@@ -88,6 +90,22 @@ export function verifierAttachesDeContreventement(
   return out;
 }
 
+/**
+ * Les diagonales dont un about n'a pas d'attache dans le modèle.
+ * ⚠ Leur assemblage manquait simplement à la liste, et leur taux de barre se lisait sans réserve.
+ */
+export function diagonalesSansAttache(model: StructuralModel, tractions: readonly TractionDiagonale[]): string[] {
+  const plats = new Map<string | null, number>();
+  for (const pl of model.plates) if (pl.kind === 'plat-tube') plats.set(pl.porteur, (plats.get(pl.porteur) ?? 0) + 1);
+  const seules = new Set(model.members.filter((m) => m.role === 'contreventement' && (plats.get(m.id) ?? 0) < 2).map((m) => m.mark));
+  if (seules.size === 0) return [];
+  const efforts = tractions.filter((t) => seules.has(t.mark)).map((t) => Math.abs(t.n));
+  return [
+    `Diagonales ${[...seules].sort(compareReperes).join(', ')} vérifiées en barre, alors que leurs abouts n’ont pas trouvé d’attache sur les ` +
+      `pièces qu’ils rejoignent : plats, goussets et boulons restent à prévoir au bureau d’études, pour ${decimal(Math.max(0, ...efforts), 1)} kN au plus par diagonale.`,
+  ];
+}
+
 /** « contreventement de pignon » pour une diagonale posée au pignon ouest et au pignon est. */
 function debutCommun(textes: readonly string[]): string {
   const [premier, ...autres] = textes.map((t) => t.split(' '));
@@ -117,8 +135,7 @@ function verifierUneAttache(
     (pl) => pl.kind === 'gousset-cv' && pl.holes.some((h) => trous.some((q) => coaxial(point(pl, h.at), q))),
   );
   if (!gousset) return null;
-  // Gousset soudé : sa pièce porteuse ; boulonné sous l'aile d'un arbalétrier : la pièce percée pour lui.
-  const appui = model.members.find((m) => (gousset.porteur ? m.id === gousset.porteur : m.holes.some((h) => h.from === gousset.id)));
+  const appui = model.members.find((m) => m.id === gousset.porteur);
   if (!appui) return null;
   const nB = plat.holes.length;
   const verifs: VerifAssemblage[] = [];
@@ -147,24 +164,7 @@ function verifierUneAttache(
       .filter((w) => w.between[1] === id)
       .reduce((s, w) => s + longueurDeposee(w) * resistanceParMm(w.throat, nuance), 0);
   verifs.push(verif('cordons du plat dans la fente', N / 1000, cordons(plat.id, plat.grade) / 1000, 'kN'));
-  if (gousset.porteur) {
-    verifs.push(verif('cordons du gousset sur la pièce porteuse', N / 1000, cordons(gousset.id, gousset.grade) / 1000, 'kN'));
-  } else {
-    // Tôle boulonnée sur la pièce : ses boulons d'appui reprennent tout l'effort.
-    const trousA = appui.holes.filter((h) => h.from === gousset.id);
-    const nA = Math.max(1, trousA.length);
-    verifs.push(verif('cisaillement des boulons sur la pièce porteuse', N / nA / 1000, fvRd(bolt) / 1000, 'kN'));
-    const pr = getProfile(appui.profileId);
-    if (pr.shape === 'L' && trousA.length >= 2) {
-      // Aile couchée continue : pince longitudinale non limitante ; transversale jusqu'au bord de l'aile.
-      const ss = trousA.map((h) => h.s).sort((a, b) => a - b);
-      const p1 = (ss[ss.length - 1] as number) - (ss[0] as number);
-      const e2 = pr.a2 - pr.cy - (trousA[0] as (typeof trousA)[number]).at.y;
-      verifs.push(
-        verif('pression diamétrale sur l’aile de la pièce porteuse', N / nA / 1000, fbRd(bolt, pr.t, appui.grade, { e1: 3 * p1, p1, e2 }) / 1000, 'kN'),
-      );
-    }
-  }
+  verifs.push(verif('cordons du gousset sur la pièce porteuse', N / 1000, cordons(gousset.id, gousset.grade) / 1000, 'kN'));
 
   // Section nette du tube, amputée des deux lèvres de la fente (EN 1993-1-1, 6.2.3).
   const prTube = getProfile(tube.profileId);

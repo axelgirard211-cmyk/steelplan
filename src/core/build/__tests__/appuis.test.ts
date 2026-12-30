@@ -6,9 +6,9 @@ import { add, cross, distance, dot, normalize, scale, sub, v3, type Vec3 } from 
 import { DEFAULT_PROJECT as D } from '../../model/defaults';
 import type { ToleLibre } from '../../model/retouches3d';
 import { buildProject } from '../buildProject';
-import { appuiEntre, coiffe, type Appui, type BordSoude } from '../connections/appuis';
+import { appuiEntre, coiffe, type Appui, type BordSoude, type PieceSoudee } from '../connections/appuis';
 import { longueurAxe, plateFrame, rectangle } from '../connections/geom';
-import { cordonEntre } from '../connections/soudures';
+import { brinsAPlat, cordonEntre } from '../connections/soudures';
 import { piece, projetsDEpreuve, retoucher } from '../retouches/__tests__/outils';
 import type { Plate, StructuralModel } from '../types';
 
@@ -221,7 +221,7 @@ describe('une tôle sur une autre', () => {
   it('se soude aussi par le chant', () => {
     // Un raidisseur debout, une tôle posée sur sa tranche : quinze millimètres de large.
     const m = buildProject(D);
-    const [r, base] = [piece(m.plates, '1-PG-RDHb'), piece(m.plates, '2-PG-PLA')];
+    const [r, base] = [piece(m.plates, '1-PG-RDBb'), piece(m.plates, '2-PG-PLA')];
     const { u, v, n } = plateFrame(r);
     const bord = Math.max(...r.outline.map((q) => q.y));
     const pl: Plate = { ...base, thickness: 8, outline: [{ y: 0, z: -30 }, { y: 50, z: -30 }, { y: 50, z: 30 }, { y: 0, z: 30 }], u, v: n, origin: add(r.origin, scale(u, bord)) };
@@ -257,9 +257,10 @@ describe('un jarret', () => {
 describe('ce que pose le générateur', () => {
   it('touche là où il le soude : chaque raidisseur aux deux semelles et à l’âme, chaque gousset à sa paroi', () => {
     let vus = 0;
+    let aPlat = 0;
     for (const [nom, p] of projetsDEpreuve()) {
       const m = buildProject(p);
-      const parId = new Map([...m.members, ...m.plates].map((x) => [x.id, x]));
+      const parId = new Map<string, PieceSoudee>([...m.members, ...m.plates, ...m.haunches].map((x) => [x.id, x]));
       for (const w of m.welds) {
         const pl = m.plates.find((x) => x.id === w.between[1]);
         const sur = parId.get(w.between[0]);
@@ -270,7 +271,13 @@ describe('ce que pose le générateur', () => {
         }
         if (pl.kind === 'gousset-cv' || pl.kind === 'gousset-tete') {
           vus += 1;
-          const { bords } = appuiEntre(sur, pl);
+          const { bords, rives } = appuiEntre(sur, pl);
+          // Sous l'aile couchée d'un arbalétrier, à plat : par le bout de l'aile et par le fond.
+          if (rives.length > 0) {
+            expect('role' in sur ? brinsAPlat(pl, sur) : [], `${nom} ${pl.id}`).toHaveLength(2);
+            aPlat += 1;
+            continue;
+          }
           expect(bords.length, `${nom} ${pl.id}`).toBeGreaterThan(0);
           const { n } = plateFrame(pl);
           for (const b of bords) expect(Math.abs(dot(cross(sub(b.b, b.a), b.monte), n)) / distance(b.a, b.b), pl.id).toBeCloseTo(1, 6);
@@ -278,5 +285,6 @@ describe('ce que pose le générateur', () => {
       }
     }
     expect(vus).toBeGreaterThan(500);
+    expect(aPlat).toBeGreaterThan(0);
   });
 });

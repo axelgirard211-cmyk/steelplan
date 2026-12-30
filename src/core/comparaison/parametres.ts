@@ -240,8 +240,8 @@ export const LIBELLES: Readonly<Record<string, { readonly libelle: string; reado
         ] as const;
       }),
       ['connections.raidisseurs.bas', 'raidisseurs au pied du jarret', ''],
-      ['connections.raidisseurs.haut', 'raidisseurs en tête', ''],
-      ['connections.raidisseurs.epaisseur', 'épaisseur des raidisseurs', 'mm'],
+      ['connections.raidisseurs.haut', 'plat de fermeture en tête', ''],
+      ['connections.raidisseurs.epaisseur', 'épaisseur des raidisseurs et du plat de tête', 'mm'],
       ['connections.columnBase.thickness', 'platine de pied, épaisseur', 'mm'],
       ['connections.columnBase.width', 'platine de pied, largeur', 'mm'],
       ['connections.columnBase.length', 'platine de pied, longueur', 'mm'],

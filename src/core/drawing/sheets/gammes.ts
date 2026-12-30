@@ -28,6 +28,7 @@ export function sheetsGammes(
   elements: readonly ElementFabrication[],
   finition: FinitionParams,
   meta: CartoucheData['meta'],
+  aLaMain?: ReadonlySet<string>,
 ): Sheet[] {
   const fenetre = fenetreDe('A3');
   const k = new Curseur(fenetre);
@@ -47,7 +48,7 @@ export function sheetsGammes(
   };
 
   for (const e of elements) {
-    const etapes = gammeDeFabrication(e, finition);
+    const etapes = gammeDeFabrication(e, finition, aLaMain);
     const blocs = etapes.map((g) => ({
       titre: `${g.numero}. ${g.poste}`,
       lignes: g.lignes.flatMap((t) => couperEnLignes(t, largeur - 6, H_TEXTE)),

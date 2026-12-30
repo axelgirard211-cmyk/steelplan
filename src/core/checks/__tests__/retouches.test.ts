@@ -8,6 +8,7 @@ import { piedsDuBatiment } from '../../bom/scellements';
 import { buildProject } from '../../build/buildProject';
 import { avecRetouches, projetsDEpreuve } from '../../build/retouches/__tests__/outils';
 import type { StructuralModel } from '../../build/types';
+import { getProfile } from '../../catalog/index';
 import { copier } from '../../edition3d/copier';
 import { couper } from '../../edition3d/couper';
 import { deplacer } from '../../edition3d/mouvoir';
@@ -335,12 +336,19 @@ describe('poutre au vent d’un toit à un seul versant', () => {
 });
 
 describe('dimensionnement automatique d’un projet retouché', () => {
+  /*
+   * ⚠ Ce test prenait un IPE 200, et ne passait que par un défaut du calcul : des HEB 600 sur des
+   * IPE 330 étaient refusés comme instables, et le poteau courant restait plus lourd. Aucune
+   * traverse du catalogue ne retient la tête d'un IPE 200 sur ce portique-là.
+   */
   it('ne cherche pas à régler le profil que la main a choisi', () => {
-    const p = avec(D, changer(D, M, ['2-PG'], { profil: 'IPE 200' }));
+    const p = avec(D, changer(D, M, ['2-PG'], { profil: 'IPE 240' }));
     const x = dimensionner(p);
     expect(x.insuffisants).toEqual([]);
-    expect(x.projet.frame.columnProfile).toBe(dimensionner(D).projet.frame.columnProfile);
-    expect(x.projet.retouches3d.barres['2-PG']?.profil).toBe('IPE 200');
+    // Les autres poteaux ne s'alourdissent pas pour lui : c'est la traverse qui raidit son portique.
+    const sansLui = dimensionner(D).projet.frame.columnProfile;
+    expect(getProfile(x.projet.frame.columnProfile).G).toBeLessThanOrEqual(getProfile(sansLui).G);
+    expect(x.projet.retouches3d.barres['2-PG']?.profil).toBe('IPE 240');
   }, 30_000);
 });
 

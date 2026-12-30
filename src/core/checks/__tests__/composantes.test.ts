@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { getProfile } from '../../catalog/index';
 import type { IProfile } from '../../catalog/types';
-import { raidisseurDuPoteau } from '../../geometry/raidisseur';
+import { hauteurDroite, platDeFermeture, raidisseurDuPoteau } from '../../geometry/raidisseur';
 import { ftRd } from '../boulons';
 import {
   ameComprimee,
   ameTendue,
   elancementDuRaidisseur,
   facteurOmega,
-  hauteurDroite,
   panneauCisaille,
   semelleComprimee,
 } from '../assemblages/composantes';
@@ -231,6 +230,38 @@ describe('ce que les composants doivent respecter', () => {
     const plastique = facteurOmega(nue.beff, poteau) * nue.beff * poteau.tw * 235;
     expect(kN(raidie.rd)).toBeCloseTo(kN(plastique) + 387.75, 1);
     expect(raidie.ameSeule).toBe(nue.rd);
+  });
+
+  it('ne compte du plat de fermeture que ce que lui passe son seul cordon', () => {
+    /*
+     * IPE 400, plat de 15 : 180 − 8,6 − 2 × 21 = 129,4 mm sous la semelle, à a9 (0,7 × 13,5).
+     * fvw,d = 360 / (√3 × 0,8 × 1,25) = 207,8 : 129,4 × 9 × 207,8 = 242,1 kN. Sa section en
+     * porterait 129,4 × 15 × 235 = 456 : les deux cordons d'un raidisseur, eux, la passent.
+     */
+    const plat = platDeFermeture(poteau, 15, 'S235');
+    expect([plat.cordons, plat.gorge]).toEqual([1, 9]);
+    const nue = ameComprimee(poteau, 'S235', appui, 0);
+    const plastique = facteurOmega(nue.beff, poteau) * nue.beff * poteau.tw * 235;
+    expect(kN(ameComprimee(poteau, 'S235', appui, 0, plat).rd)).toBeCloseTo(kN(plastique) + 242.1, 0);
+    expect(kN(ameTendue(poteau, 'S235', 150, plat) - ameTendue(poteau, 'S235', 150))).toBeCloseTo(242.1, 0);
+  });
+
+  it('articule les angles du panneau contre une tôle soudée d’une seule face', () => {
+    // Quatre rotules de semelle avec deux paires de raidisseurs ; deux, sous le plat qui ne tient aucun moment.
+    const paire = raidisseurDuPoteau(poteau, 15, 'S235');
+    const plat = platDeFermeture(poteau, 15, 'S235');
+    const nu = panneauCisaille(poteau, 'S235');
+    const apport = (haut: typeof paire): number => panneauCisaille(poteau, 'S235', { entraxe: 690, raidisseurs: [haut, paire] }) - nu;
+    const rotule = 0.25 * poteau.b * poteau.tf ** 2 * 235;
+    expect(apport(paire)).toBeCloseTo((4 * rotule) / 690, 3);
+    expect(apport(plat)).toBeCloseTo((2 * rotule) / 690, 3);
+  });
+
+  it('ne compte que l’âme qu’il y a au-dessous, quand l’about est tout près', () => {
+    // La croix qui flambe : 15ε·tw d'âme de chaque côté de la tôle, et rien au-delà de la coupe.
+    const r = raidisseurDuPoteau(I('HEB 300'), 12, 'S235');
+    const loin = ameComprimee(I('HEB 300'), 'S235', { ...appui, tfb: 60 }, 0, r).rd;
+    expect(ameComprimee(I('HEB 300'), 'S235', { ...appui, tfb: 60, about: 6 }, 0, r).rd).toBeLessThan(loin);
   });
 
   it('refuse d’appeler raidisseur une tôle qui voile', () => {

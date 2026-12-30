@@ -270,11 +270,20 @@ export function goussets(
       const sNoeud = dot(q, f.ax);
       const ecart = sub(q, scale(f.ax, sNoeud));
       if (Math.hypot(ecart.x, ecart.y, ecart.z) > 1) continue;
+      /** Où commence et où finit le métal de la membrure, à cette hauteur de sa section. */
+      const etendue = (q: { y: number; z: number }): [number, number] => {
+        const [a, b] = [fibreAbscissa(f, c.start, c.cutStart, q), fibreAbscissa(f, c.start, c.cutEnd, q)];
+        return [Math.min(a, b), Math.max(a, b)];
+      };
+      /*
+       * ⚠ Le nœud est sur l'AXE : c'est là qu'on lit si la membrure y va. À hauteur des
+       * trous, sous un arbalétrier talon en haut, la coupe d'aplomb du faîtage arrête
+       * le métal avant le nœud : les deux moitiés de la ferme n'y étaient plus boulonnées.
+       */
+      const [debut, fin] = etendue({ y: 0, z: 0 });
+      if (sNoeud < debut - 1 || sNoeud > fin + 1) continue;
       const fibre = fibreDeBoulonnage(getProfile(c.profileId), bolt);
-      const a = fibreAbscissa(f, c.start, c.cutStart, fibre);
-      const b = fibreAbscissa(f, c.start, c.cutEnd, fibre);
-      const [sMin, sMax] = [Math.min(a, b), Math.max(a, b)];
-      if (sNoeud < sMin - 1 || sNoeud > sMax + 1) continue;
+      const [sMin, sMax] = etendue(fibre);
       let abscisses = [sNoeud - entraxe / 2, sNoeud + entraxe / 2];
       if ((abscisses[0] as number) < sMin + pince) abscisses = [sMin + pince, sMin + pince + entraxe];
       if ((abscisses[1] as number) > sMax - pince) abscisses = [sMax - pince - entraxe, sMax - pince];
@@ -282,16 +291,12 @@ export function goussets(
       for (const sb of abscisses) {
         brut.push({ at: aPlat(add(scale(f.ax, sb - sNoeud), scale(f.az, fibre.z))), d: dTrou });
       }
-      // Le gousset ne dépasse pas la membrure du côté opposé au treillis : ni
-      // au-dessus de l'arbalétrier — où sont les pannes —, ni sous l'entrait.
+      // Le gousset ne dépasse pas la membrure du côté opposé au treillis : en retrait de
+      // l'arbalétrier, sur lequel les pannes se posent, à fleur sous l'entrait.
       const haut = aPlat(f.az);
       const cote = Math.sign(vers.reduce((t, u) => t + u.y * haut.y + u.z * haut.z, 0)) || -1;
-      const hauteurs = sectionOutline(getProfile(c.profileId), 1).outer.map((x) => x.z);
-      rognures.push(
-        cote < 0
-          ? { n: haut, c: Math.max(...hauteurs) - 5 }
-          : { n: { y: -haut.y, z: -haut.z }, c: -Math.min(...hauteurs) },
-      );
+      const hauteurs = sectionOutline(getProfile(c.profileId), 1).outer.map((x) => -cote * x.z);
+      rognures.push({ n: { y: -cote * haut.y, z: -cote * haut.z }, c: Math.max(...hauteurs) - (c.role === 'membrure-sup' ? 5 : 0) });
     }
 
     // Les deux cornières d'une barre double percent le MÊME trou du gousset :

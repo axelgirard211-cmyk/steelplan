@@ -6,7 +6,7 @@ import { holeDiameter, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import type { Plate } from '../types';
 import { rectangle } from './geom';
-import { epaisseurDeTole, sousJarretAuBout, type JarretsParTraverse } from './liaisons';
+import { epaisseurDeTole, jarretAuBout, type JarretsParTraverse } from './liaisons';
 
 /**
  * DEUX TRAVERSES BOUT À BOUT : une platine soudée sur la coupe de chacune, les deux
@@ -75,8 +75,10 @@ export function platineEnRegard(p: ProjectParams, a: AssemblageEnRegard, ici: Ab
       const q = add(t.start, scale(haut, (k * pr.h) / 2));
       return dot(sub(add(q, scale(f.ax, dot(sub(nu, q), nt) / dot(f.ax, nt))), o), vHaut);
     };
-    const sousJarret = sousJarretAuBout(jarrets, t, t[x.bout]);
-    return { dessus: auNu(1), dessous: sousJarret / Math.max(0.2, vHaut.z) + ep.overhang - auNu(-1), profil: t.profileId, sousJarret };
+    // Le long de la tôle, où sa racine descend. ⚠ Un jarret posé à la main peut ne pas la suivre.
+    const jarret = jarretAuBout(jarrets, t, t[x.bout]);
+    const sousJarret = jarret ? Math.max(0, jarret.rootDepth) / Math.max(0.2, -dot(normalize(jarret.down), vHaut)) : 0;
+    return { dessus: auNu(1), dessous: sousJarret + ep.overhang - auNu(-1), profil: t.profileId, sousJarret };
   };
   const [bIci, bFace] = [bande(ici), bande(enFace)];
   /*

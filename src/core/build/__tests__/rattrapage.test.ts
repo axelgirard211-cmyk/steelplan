@@ -271,8 +271,9 @@ describe('planches de détail d’assemblage', () => {
     expect(t.some((x) => /GRANDEUR/.test(x))).toBe(false);
     expect(t.some((x) => /^PLATINE D’ABOUT PL\d+ — 1:\d+$/.test(x))).toBe(true);
     expect(t.some((x) => /^\d+ × Ø\d+ — éch\. 1:\d+$/.test(x))).toBe(true);
-    // Les ordonnées cumulées des rangées, depuis le bord bas : 742 − 45 − 5 × 122.
-    expect(t).toEqual(expect.arrayContaining(['0', '87', '209', '331', '453', '575', '697']));
+    // Les ordonnées cumulées des rangées, depuis le bord bas : 742 − 50 − 5 × 121. La première est à
+    // 50 du haut, non à la pince de 45 : elle se serre sous le plat qui ferme le poteau.
+    expect(t).toEqual(expect.arrayContaining(['0', '87', '208', '329', '450', '571', '692']));
   });
 
   it('repère les tôles par une bulle', () => {

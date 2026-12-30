@@ -41,9 +41,9 @@ export interface Poste {
   /**
    * Le taux décroît-il avec la masse, dans une même famille ? Vrai pour les
    * poutrelles et les U, dont toutes les caractéristiques croissent ensemble,
-   * et pour les contreventements, tendus : leur taux ne dépend que de l'aire.
-   * FAUX pour les barres de ferme, comprimées : à masse égale, un tube plus
-   * large et plus mince flambe moins. C'est ce qui autorise une recherche
+   * et pour les croix de contreventement, tendues : leur taux ne dépend que de l'aire.
+   * FAUX pour les barres de ferme et les diagonales seules, comprimées : à masse
+   * égale, un tube plus large et plus mince flambe moins. C'est ce qui autorise une recherche
    * LOCALE autour du profil actuel au lieu de tout le catalogue.
    */
   readonly monotone: boolean;
@@ -221,7 +221,7 @@ export function postesActifs(p: ProjectParams): Poste[] {
         bracing: { ...x.bracing, [cle]: { ...x.bracing[cle], profile: v } },
       }),
       concerne: (m) => m.role === 'contreventement' && m.position.startsWith(motif),
-      monotone: true,
+      monotone: p.bracing[cle].shape === 'croix',
       perimetre: 'secondaire',
     });
   }

@@ -3,7 +3,8 @@ import { memberFrame, squareCut, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { add, distance, dot, length, normalize, scale, sub, v3, type Vec3 } from '../../math/vec3';
 import { distanceAuSegment } from '../connections/geom';
-import { porteursDesAttaches } from '../connections/porteurs';
+import { surLaTete } from '../connections/porteurs';
+import { hauteurDuDessus } from '../sensDesSections';
 import { replacer, tourner, translater, transporter } from './barres';
 import type { Remplacante } from './remplacantes';
 
@@ -24,7 +25,8 @@ export type Devenir = ReadonlyMap<string, Member | null>;
 /** Suiveur → ce qui le remplace : rien, lui-même déplacé, ou plusieurs pièces. */
 export type Remplacements = Map<string, Member[]>;
 
-export function suivre(avant: readonly Member[], devenir: Devenir, remplacee: Remplacante): Remplacements {
+/** `platEnTete` : l'épaisseur du plat qui ferme un poteau, sur lequel pose l'échantignolle de la sablière (mm). */
+export function suivre(avant: readonly Member[], devenir: Devenir, remplacee: Remplacante, platEnTete: (po: Member) => number): Remplacements {
   const out: Remplacements = new Map();
   const de = (...roles: Member['role'][]): Member[] => avant.filter((m) => roles.includes(m.role));
   const touche = (l: readonly Member[]): boolean => l.some((m) => devenir.has(m.id));
@@ -38,8 +40,12 @@ export function suivre(avant: readonly Member[], devenir: Devenir, remplacee: Re
       portees: pannes,
       porteurs: rampants,
       portee: (at) => getProfile(at.profileId).h + 40, // du dessous de la panne à l'axe de sa cornière
-      face: dessusDeSection,
-      appuyee: (c) => porteursDesAttaches([c, ...poteaux.flatMap((m) => (devenir.has(m.id) ? (devenir.get(m.id) ?? []) : m))]).size > 0,
+      // Son dessus : c'est là que se soude l'échantignolle.
+      face: (m) => hauteurDuDessus(m.role, getProfile(m.profileId)),
+      appuyee: (c) => poteaux.some((m) => {
+        const po = devenir.has(m.id) ? devenir.get(m.id) : m;
+        return po ? surLaTete(po, platEnTete(po), c) : false;
+      }),
     });
   }
   if (touche(pannes)) liernes(out, avant, devenir, remplacee, pannes.filter((m) => devenir.has(m.id)));
@@ -51,10 +57,7 @@ export function suivre(avant: readonly Member[], devenir: Devenir, remplacee: Re
   return out;
 }
 
-/** Face de la pièce porteuse où se soude l'échantignolle : son dessus. */
-const dessusDeSection = (m: Member): number => Math.max(...sectionOutline(getProfile(m.profileId), 1).outer.map((q) => q.z));
-
-/** Et l'équerre d'angle : la face intérieure de la semelle du poteau. */
+/** Face du poteau où se soude l'équerre d'angle : l'intérieur de sa semelle. */
 function dansLaSemelle(m: Member): number {
   const pr = getProfile(m.profileId);
   return pr.h / 2 - (pr.shape === 'I' || pr.shape === 'U' ? pr.tf : 10);

@@ -143,13 +143,15 @@ function percer<H extends { readonly d: number }, T>(
 /* Tôles                                                               */
 /* ------------------------------------------------------------------ */
 
+const EN_BOUT: ReadonlySet<Plate['kind']> = new Set(['platine-about', 'platine-pied', 'plat-tete']);
+
 /**
  * Une platine soudée au bout d'une barre reste contre SA COUPE. La main qui
  * raccourcit la traverse de deux cents millimètres emmène la platine avec elle —
  * laissée contre le poteau, elle n'y serait plus soudée à rien.
  */
 function auBoutDeSaBarre(p: ProjectParams, pl: Plate, parId: ReadonlyMap<string, Member>): Plate {
-  const r = pl.porteur && (pl.kind === 'platine-about' || pl.kind === 'platine-pied') ? p.retouches3d.barres[pl.porteur] : undefined;
+  const r = pl.porteur && EN_BOUT.has(pl.kind) ? p.retouches3d.barres[pl.porteur] : undefined;
   if (!r?.coupeDebut && !r?.coupeFin) return pl;
   const m = parId.get(pl.porteur as string) as Member;
   const f = memberFrame(m);

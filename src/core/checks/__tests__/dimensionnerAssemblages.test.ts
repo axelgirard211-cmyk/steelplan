@@ -95,24 +95,31 @@ describe('réglage des assemblages', () => {
 
   it('pose les raidisseurs qui manquent au genou d’un projet ancien', () => {
     /*
-     * ⚠ Un fichier d'avant les raidisseurs s'ouvre sans eux, et son genou sort
-     * à 1,20 sous le vent de soulèvement : la compression arrive en tête d'un
-     * poteau qui s'arrête là. Celle du jarret, sous la neige, dépasse de 1 %
-     * l'âme nue. Des raidisseurs aux deux niveaux suffisent, sans toucher aux boulons.
+     * ⚠ Un fichier d'avant les raidisseurs s'ouvre sans eux, et la compression du jarret,
+     * sous la neige, dépasse de 2 % ce que tient l'âme nue du poteau. En tête, le plat où se
+     * pose la première panne raidit déjà : la paire du bas suffit, sans toucher aux boulons.
      */
     const c = DEFAULT_PROJECT.connections;
     const ancien: ProjectParams = { ...DEFAULT_PROJECT, connections: { ...c, raidisseurs: { ...c.raidisseurs, bas: false, haut: false } } };
-    const genou = runChecks(ancien, buildProject(ancien)).assemblages.find((a) => a.id === 'genou');
-    expect(genou?.gouverne).toMatch(/écrasement de l’âme du poteau/);
-    expect(genou?.ratio).toBeGreaterThan(1);
-    const r3 = dimensionnerAssemblages(ancien);
-    expect(r3.insolubles).toEqual([]);
-    expect(r3.tauxMax).toBeLessThanOrEqual(1);
-    expect(r3.reglages.map((x) => [x.reglage, x.avant, x.apres])).toEqual([
-      ['raidisseurs du poteau en tête', 'aucun', 'soudés'],
-      ['raidisseurs du poteau au droit du jarret', 'aucun', 'soudés'],
-    ]);
-    expect(r3.projet.connections.rafterToColumn).toEqual(c.rafterToColumn);
+    /*
+     * Sans panne sur le poteau, sa tête est ouverte. Le genou y sort à 1,34 sous le vent de
+     * soulèvement : la compression arrive en haut d'un poteau qui s'arrête là.
+     */
+    const { purlins } = DEFAULT_PROJECT.secondary;
+    const ouvert: ProjectParams = { ...ancien, secondary: { ...ancien.secondary, purlins: { ...purlins, enabled: false } } };
+    for (const [p, attendu] of [
+      [ancien, ['raidisseurs du poteau au droit du jarret', 'aucun', 'soudés']],
+      [ouvert, ['plat de fermeture en tête du poteau', 'aucun', 'soudé']],
+    ] as const) {
+      const genou = runChecks(p, buildProject(p)).assemblages.find((a) => a.id === 'genou');
+      expect(genou?.gouverne).toMatch(/écrasement de l’âme du poteau/);
+      expect(genou?.ratio).toBeGreaterThan(1);
+      const r3 = dimensionnerAssemblages(p);
+      expect(r3.insolubles).toEqual([]);
+      expect(r3.tauxMax).toBeLessThanOrEqual(1);
+      expect(r3.reglages.map((x) => [x.reglage, x.avant, x.apres])).toEqual([attendu]);
+      expect(r3.projet.connections.rafterToColumn).toEqual(c.rafterToColumn);
+    }
   });
 
   it('rapproche les files de boulons avant d’en ajouter, sans mordre le congé du poteau', () => {
@@ -132,6 +139,18 @@ describe('réglage des assemblages', () => {
     const i = r5.insolubles.find((x) => x.assemblage.includes('genou'));
     expect(i?.gouverne).toMatch(/cisaillement de l’âme du poteau/);
     expect(i?.conseil).toMatch(/jarret plus haut/);
+  });
+
+  it('prend des tiges plus grosses que M30 quand la classe 8.8 n’y suffit plus', () => {
+    const p: ProjectParams = {
+      ...DEFAULT_PROJECT,
+      grid: { ...DEFAULT_PROJECT.grid, eaveHeight: 12_000, baySpacing: 8_000 },
+      frame: { ...DEFAULT_PROJECT.frame, columnProfile: 'IPE 450', baseFixity: 'encastre' },
+    };
+    const { projet, insolubles } = dimensionnerAssemblages(p);
+    expect(insolubles.filter((x) => x.assemblage.startsWith('Pied'))).toEqual([]);
+    expect(projet.connections.columnBase.anchorClass).toBe('8.8');
+    expect(projet.connections.columnBase.anchorDiameter).toBe(36);
   });
 
   it('règle aussi le joint d’une traverse en deux tronçons', () => {

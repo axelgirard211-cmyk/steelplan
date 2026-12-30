@@ -42,6 +42,35 @@ describe('poser au mieux', () => {
     expect(abscisseDe(s)).toBe(31);
   });
 
+  /*
+   * ⚠ La cote d'un gousset s'écrivait au bout de la barre : ses lignes d'attache passaient à travers le
+   * gousset voisin et la platine, et l'on croyait lire la cote de l'un sur l'autre.
+   */
+  it('ne tire pas ses traits en travers d’une pièce quand une autre place est libre', () => {
+    const cote = (x: number) => (b: DrawScene): void => {
+      b.ligne(pt(20, 0), pt(x, 0), 'cotation');
+      b.texte(pt(x + 1, 0), '120', { hauteur: 2 });
+    };
+    const tole = [pt(24, -5), pt(26, -5), pt(26, 5), pt(24, 5)];
+    const avec = (s: DrawScene): number | undefined => {
+      poserAuMieux(s, [cote(30), cote(10)]);
+      return abscisseDe(s);
+    };
+    expect(avec(new DrawScene().polyligne(tole, true, 'contour'))).toBe(11);
+    // Le bord de la barre qu'on mesure, un axe ou une arête cachée se barrent.
+    expect(avec(new DrawScene().ligne(pt(25, -5), pt(25, 5), 'contour'))).toBe(31);
+    expect(avec(new DrawScene().polyligne(tole, true, 'cachee'))).toBe(31);
+  });
+
+  it('aime mieux passer en travers d’une pièce que barrer un nombre', () => {
+    const s = new DrawScene().polyligne([pt(24, -5), pt(26, -5), pt(26, 5), pt(24, 5)], true, 'contour').ligne(pt(12, -5), pt(12, 5));
+    poserAuMieux(s, [
+      (b) => b.ligne(pt(20, 0), pt(10, 0)).texte(pt(11, 0), '120', { hauteur: 2 }),
+      (b) => b.ligne(pt(20, 0), pt(30, 0)).texte(pt(31, 0), '120', { hauteur: 2 }),
+    ]);
+    expect(abscisseDe(s)).toBe(31);
+  });
+
   it('reste dans la fenêtre donnée', () => {
     const s = new DrawScene();
     poserAuMieux(s, [ecrire(98, 0), ecrire(30, 0)], { min: pt(0, -10), max: pt(100, 10) });

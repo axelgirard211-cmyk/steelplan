@@ -2,7 +2,7 @@ import { getProfile } from '../../catalog/index';
 import { memberFrame, type Member } from '../../geometry/member';
 import { distance, dot, normalize, sub, type Vec3 } from '../../math/vec3';
 import type { ProjectParams } from '../../model/project';
-import { genou } from '../genou';
+import { genou, type ReglagesDuNoeud } from '../genou';
 import type { Haunch } from '../types';
 import { surLAxe } from './geom';
 
@@ -31,12 +31,15 @@ export function jarretsParTraverse(haunches: readonly Haunch[], members: readonl
   return out;
 }
 
-/** Hauteur, sous la traverse, du jarret dont la racine est à cet about (mm) ; 0 s'il n'y en a pas. */
-export function sousJarretAuBout(jarrets: JarretsParTraverse, traverse: Member, about: Vec3): number {
+/** Le jarret dont la racine est à cet about de la traverse. */
+export function jarretAuBout(jarrets: JarretsParTraverse, traverse: Member, about: Vec3): Haunch | undefined {
   const portee = 2 * getProfile(traverse.profileId).h;
-  const h = jarrets.get(traverse.id)?.find((x) => distance(x.root, about) < Math.max(portee, 1000) && distance(x.root, about) < distance(x.tip, about));
-  return h ? Math.max(0, h.rootDepth) : 0;
+  return jarrets.get(traverse.id)?.find((x) => distance(x.root, about) < Math.max(portee, 1000) && distance(x.root, about) < distance(x.tip, about));
 }
+
+/** Sa hauteur sous la traverse (mm) ; 0 s'il n'y en a pas. */
+export const sousJarretAuBout = (jarrets: JarretsParTraverse, traverse: Member, about: Vec3): number =>
+  Math.max(0, jarretAuBout(jarrets, traverse, about)?.rootDepth ?? 0);
 
 /** La traverse posée sur la tête d'un poteau, et sa direction depuis lui. */
 export interface TraverseDuPoteau {
@@ -62,15 +65,22 @@ export function traverseDuPoteau(po: Member, traverses: readonly Member[]): Trav
 export function basDuGenou(p: ProjectParams, po: Member, traverses: readonly Member[], jarrets: JarretsParTraverse): number | null {
   const t = p.frame.enabled ? traverseDuPoteau(po, traverses) : null;
   if (!t) return null;
-  const { platine } = genou(p, po.end, t.vers, po.profileId, t.traverse.profileId, sousJarretAuBout(jarrets, t.traverse, po.end), {
-    epaisseur: epaisseurDeTole(p, `${po.id}-PLA`, p.connections.rafterToColumn.thickness),
-    axePoteau: axeDuPoteau(po),
-  });
+  const { platine } = genou(p, po.end, t.vers, po.profileId, t.traverse.profileId, sousJarretAuBout(jarrets, t.traverse, po.end), reglagesDuGenou(p, po));
   return platine.centre.z - (platine.hauteur / 2) * axeDuPoteau(po).z;
 }
 
 /** Axe d'un poteau, de son pied vers sa tête. */
 export const axeDuPoteau = (po: Member): Vec3 => memberFrame(po).ax;
+
+/** Ce que la main a changé en tête d'un poteau : son axe, l'épaisseur de son plat, et celle de la platine qui s'y boulonne. */
+export const reglagesDuGenou = (p: ProjectParams, po: Member, platine = `${po.id}-PLA`): ReglagesDuNoeud => ({
+  epaisseur: epaisseurDeTole(p, platine, p.connections.rafterToColumn.thickness),
+  epaisseurDuPlat: epaisseurDuPlatDeTete(p, po),
+  axePoteau: axeDuPoteau(po),
+});
+
+/** Épaisseur du plat qui ferme un poteau en tête, quand le réglage du projet le demande (mm). */
+export const epaisseurDuPlatDeTete = (p: ProjectParams, po: Member): number => epaisseurDeTole(p, `${po.id}-PF`, p.connections.raidisseurs.epaisseur);
 
 /**
  * Traverse dont l'about est en face de celui-ci au faîtage : même plan, versants

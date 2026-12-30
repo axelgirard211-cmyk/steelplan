@@ -86,7 +86,8 @@ describe('ordre des repères', () => {
       return montage.map(lettres).filter((f, i, l) => f !== l[i - 1]);
     };
     expect(familles('vierge')).toEqual(['PO', 'PT', 'TR', 'CO', 'CV', 'PA', 'LI', 'LN']);
-    expect(familles('ferme-treillis')).toEqual(['PO', 'PT', 'MS', 'MI', 'MO', 'DI', 'GO', 'CV', 'GC', 'PA', 'LI', 'LN']);
+    // Les goussets de la poutre au vent partent soudés sur les membrures : ils ne se montent pas à part.
+    expect(familles('ferme-treillis')).toEqual(['PO', 'PT', 'MS', 'MI', 'MO', 'DI', 'GO', 'CV', 'PA', 'LI', 'LN']);
   });
 
   it('commence par la famille la plus lourde : elle occupe l’atelier le plus longtemps', () => {

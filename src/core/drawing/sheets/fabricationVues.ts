@@ -24,7 +24,7 @@ import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import { etendue, interetsDeLaBarre } from './debit';
 import { ordonnees, type Coupe, type PlanDeVues } from './coupes';
 import { bulleRepere, rayonDeBulle } from '../dimension';
-import { contourDansBarre, implantations, type ElementFabrication } from './element';
+import { contourDansBarre, implantations, piecesSur, type ElementFabrication } from './element';
 import { engageDansSonTube, fenteDuPlat } from '../../build/connections/contreventement';
 
 /**
@@ -53,6 +53,8 @@ const MARGE_GAUCHE = 24;
 interface AccessoireRepere extends Accessoire {
   /** Abscisse cotée en implantation, ou `null` pour une tôle posée sur un about. */
   readonly sCote: number | null;
+  /** La vue qui ne montre d'une tôle que sa tranche, dans la longueur de la barre. */
+  readonly tranche: Face | null;
   /** Identifiant de la pièce, pour retrouver son cordon. */
   readonly id: string;
   /** Où sa bulle de repère la désigne : un point de son métal. */
@@ -222,31 +224,38 @@ export function dessinerVuesAssemblage(
       undefined,
       { de: zone.min.x + 1, a: zone.max.x - 3 },
     );
-    if (face === 'o') {
-      /*
-       * Position EN TRAVERS, depuis la ligne de trace, de chaque repère qui se voit
-       * d'en haut : une fois par repère et par place, à côté de sa première occurrence.
-       */
-      const t0 = transversale(face, ligneDeTrace(getProfile(m.profileId)));
-      s.ligne(v.P(sOrigine, t0), v.P(sFin, t0), 'axe');
-      const vus = new Set<string>();
-      // Les platines d'about ont leur vue de bout : on ne les recote pas ici.
-      const deBout = new Set([plan.gauche?.repere, plan.droite?.repere].filter((x): x is string => !!x));
-      for (const a of accessoires) {
-        if (deBout.has(a.repere)) continue;
-        const tt = a.points.map((q) => transversale(face, q));
-        if (!plan.enTravers.has(a.id) && !tt.some((t) => Math.abs(t) > enc.yMax + 1)) continue;
-        const valeurs = [...new Set([Math.min(...tt), Math.max(...tt)].map((t) => aTracer(t - t0)))];
-        const place = [a.repere, ...valeurs.map(Math.abs).sort((p, q) => p - q)].join('|');
-        if (vus.has(place)) continue;
-        vus.add(place);
-        const [sG, sD] = [Math.min(...a.points.map((q) => q.s)), Math.max(...a.points.map((q) => q.s))];
-        const echelleA = (bord: number, cote: 1 | -1, ecart: number) => (b: DrawScene): void =>
-          ordonnees(b, valeurs, (t) => v.P(bord, t0 + t), v.P(bord, t0), v.P(bord, 0).x + cote * ecart, 'v', cote);
-        // À droite de la pièce, sinon à gauche, sinon un cran plus loin : deux
-        // goussets voisins s'écrivaient leurs cotes l'un sur l'autre.
-        poserAuMieux(s, [3, 9, 15].flatMap((ecart) => [echelleA(sD, 1, ecart), echelleA(sG, -1, ecart)]), zone);
-      }
+    /*
+     * Position EN TRAVERS, depuis la ligne de trace, une fois par repère et par place : ce qui
+     * déborde du profil vu d'en haut, et dans les deux vues la tôle qu'on ne voit que par la tranche.
+     *
+     * ⚠ Un gousset de contreventement se soude à 25 mm de l'axe, d'un côté ou de l'autre selon le
+     * brin de la croix qu'il tient, et rien ne le cotait.
+     */
+    const t0 = transversale(face, ligneDeTrace(getProfile(m.profileId)));
+    if (face === 'o') s.ligne(v.P(sOrigine, t0), v.P(sFin, t0), 'axe');
+    const [bas0, haut0] = face === 'v' ? [enc.zMin, enc.zMax] : [enc.yMin, enc.yMax];
+    const enTravers = accessoires.map((a) => {
+      const tt = a.points.map((q) => transversale(face, q));
+      const [t1, t2] = [Math.min(...tt), Math.max(...tt)];
+      const deborde = face === 'o' && (plan.enTravers.has(a.id) || Math.max(-t1, t2) > enc.yMax + 1);
+      const parLaTranche = a.tranche === face && t1 > bas0 - 0.5 && t2 < haut0 + 0.5 && Math.abs((t1 + t2) / 2 - t0) > 1;
+      const valeurs = [...new Set([t1, t2].map((t) => aTracer(t - t0)))];
+      // Une tranche, tout près de l'axe, se cote contre elle ou se lit mal : elle prend sa place la première.
+      return { a, valeurs, cle: [a.repere, ...valeurs].join(' '), rang: parLaTranche ? 0 : deborde ? 1 : 2 };
+    });
+    // Les platines d'about ont leur vue de bout, et ce que montre une coupe s'y cote : on ne le répète pas ici.
+    const deBout = new Set([plan.gauche?.repere, plan.droite?.repere]);
+    const enCoupe = new Set(coupes.map((c) => (c.objet.kind === 'tole' ? c.objet.pl.id : c.objet.m.id)));
+    const cotees = new Set(enTravers.filter((x) => enCoupe.has(x.a.id)).map((x) => x.cle));
+    for (const { a, valeurs, cle, rang } of [...enTravers].sort((x, y) => x.rang - y.rang)) {
+      if (rang === 2 || deBout.has(a.repere) || cotees.has(cle)) continue;
+      cotees.add(cle);
+      const [sG, sD] = [Math.min(...a.points.map((q) => q.s)), Math.max(...a.points.map((q) => q.s))];
+      const echelleA = (bord: number, cote: 1 | -1, ecart: number) => (b: DrawScene): void =>
+        ordonnees(b, valeurs, (t) => v.P(bord, t0 + t), v.P(bord, t0), v.P(bord, 0).x + cote * ecart, 'v', cote);
+      // À droite de la pièce, sinon à gauche, sinon un cran plus loin : deux
+      // goussets voisins s'écrivaient leurs cotes l'un sur l'autre.
+      poserAuMieux(s, [3, 9, 15].flatMap((ecart) => [echelleA(sD, 1, ecart), echelleA(sG, -1, ecart)]), zone);
     }
     for (const essais of lettres) poserAuMieux(s, essais);
     coterBiais(s, m, v, ax.echelle, zone);
@@ -373,6 +382,7 @@ function accessoiresDe(e: ElementFabrication): AccessoireRepere[] {
       faces,
       coeur: dansLaBarre(f, m.start, add(pl.origin, add(scale(pl.u, milieu.y), scale(pl.v, milieu.z)))),
       sCote: im && im.about === null ? im.s : null,
+      tranche: Math.abs(dot(n, f.az)) > 0.9 ? 'v' : Math.abs(dot(n, f.ay)) > 0.9 ? 'o' : null,
     });
   }
 
@@ -384,10 +394,12 @@ function accessoiresDe(e: ElementFabrication): AccessoireRepere[] {
       dansLaBarre(f, m.start, add(q, scale(f.ay, -b))),
     ]);
     // On cote la POINTE du jarret : sa racine est contre la platine d'about.
-    out.push({ id: j.id, repere: j.mark, points, coeur: centre(points), sCote: dansLaBarre(f, m.start, c.pointe).s });
+    out.push({ id: j.id, repere: j.mark, points, coeur: centre(points), sCote: dansLaBarre(f, m.start, c.pointe).s, tranche: null });
   }
 
-  for (const x of e.pieces) out.push(pieceSoudee(m, x));
+  // Ce qui est posé sur une tôle se cote sur elle, depuis l'axe : sa vue de bout le fait.
+  const surTole = new Set(e.toles.flatMap((pl) => piecesSur(e, pl)));
+  for (const x of e.pieces) out.push({ ...pieceSoudee(m, x), ...(surTole.has(x) ? { sCote: null } : {}) });
   return out;
 }
 
@@ -407,5 +419,5 @@ function pieceSoudee(m: Member, x: Member): AccessoireRepere {
   // Implantation à l'AXE de la pièce soudée : c'est l'axe de la panne qu'elle
   // reçoit, la cote que le monteur retrouvera sur le plan de repérage.
   const milieu = dansLaBarre(fm, m.start, scale(add(x.start, x.end), 0.5));
-  return { id: x.id, repere: x.mark, points, coeur: centre(points), sCote: milieu.s };
+  return { id: x.id, repere: x.mark, points, coeur: centre(points), sCote: milieu.s, tranche: null };
 }

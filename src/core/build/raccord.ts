@@ -84,7 +84,7 @@ function longueursPrises(p: ProjectParams, cote: CoteDeVersant, L: number): Band
     const { b, h } = getProfile(s.gablePosts.profile);
     for (const y of gablePostStations(p).filter((q) => Math.abs(q - egout) < L * cosA)) {
       // ⚠ La tête est SOUS la traverse : la pente la ramène vers l'égout.
-      const tete = teteDePotelet(p, y, 0) - releveDuPortique(p, 0) - g.eaveHeight;
+      const tete = teteDePotelet(p, y, 0).z - releveDuPortique(p, 0) - g.eaveHeight;
       out.push(autour(Math.abs(y - egout) * cosA + tete * sinA, Math.max(b, h) / 2));
     }
   }

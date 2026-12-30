@@ -2,12 +2,14 @@ import { getProfile } from '../../catalog/index';
 import type { IProfile } from '../../catalog/types';
 import { hole, type Hole } from '../../geometry/holes';
 import { fibreAbscissa, memberFrame, type Member } from '../../geometry/member';
-import { add, cross, dot, normalize, scale, sub, v3, type Vec3 } from '../../math/vec3';
+import { add, dot, scale, v3, type Vec3 } from '../../math/vec3';
 import { holeDiameter, minEdgeDistance, type BoltSpec } from '../../model/connections';
 import { profilsDuPortique } from '../../model/frame';
 import type { ProjectParams } from '../../model/project';
-import { courseDeTete, deportDesPotelets } from '../secondaire/facades';
-import type { Plate } from '../types';
+import { courseDeTete } from '../secondaire/coiffe';
+import { deportDesPotelets } from '../secondaire/facades';
+import { altitudeDe, dansLePignon, faceDuGousset, pignonAuDessus, sousFaces, type SousFace } from '../sousFaces';
+import type { Haunch, Plate } from '../types';
 
 /**
  * ATTACHE DE TÊTE DE POTELET — un gousset soudé sous ce qui coiffe le potelet,
@@ -23,7 +25,7 @@ import type { Plate } from '../types';
  *
  * Sous le faîtage, la traverse n'existe plus — ses deux tronçons s'arrêtent sur
  * leurs platines. Le gousset se soude alors sous la platine de faîtage dont
- * l'épaisseur le contient.
+ * l'épaisseur le contient ; sous un jarret, c'est à sa semelle.
  */
 
 /** Distance du rang de boulons de tête sous le haut du potelet (mm). */
@@ -47,17 +49,13 @@ export function reserveDeTete(p: ProjectParams): number {
   return rangDeTete(p) + courseDeTete(p) + holeDiameter(bolt) / 2 + pinceDeTete(bolt) + 10;
 }
 
-/** Ce qui coiffe le potelet, côté gousset. */
-interface Coiffe {
-  readonly porteur: Member;
-  /** Altitude de la face inférieure qui reçoit le gousset. */
-  readonly zSous: number;
-  /** Où court cette face en travers du pignon, depuis l'axe du potelet (mm). */
-  readonly face: Plage;
-  readonly libelle: string;
-}
-
 type Plage = readonly [de: number, a: number];
+
+const SOUS: Readonly<Record<SousFace['quoi'], string>> = {
+  traverse: 'sous la traverse',
+  jarret: 'sous le jarret',
+  faitage: 'sous la platine de faîtage',
+};
 
 /**
  * Le gousset de tête en travers du pignon, depuis l'axe du potelet (mm) : sur le plat de son âme
@@ -92,6 +90,7 @@ export function teteBoulonnable(p: ProjectParams, profil: string): boolean {
 export function tetesDePotelets(
   p: ProjectParams,
   members: readonly Member[],
+  haunches: readonly Haunch[],
   plates: Plate[],
   ajouter: (memberId: string, h: Hole[]) => void,
 ): void {
@@ -100,34 +99,38 @@ export function tetesDePotelets(
   const d0 = holeDiameter(bolt);
   const pince = pinceDeTete(bolt);
   const t = p.connections.gusset.thickness;
-  const traverses = members.filter((m) => m.role === 'traverse');
 
   for (const po of members.filter((m) => m.role === 'potelet')) {
     const pr = getProfile(po.profileId);
     const f = memberFrame(po);
-    // Couché à la main, il n'a plus de tête sous la traverse.
+    // Couché à la main, il n'a plus de tête sous la traverse ; tourné sur lui-même, son gousset ne serait plus en travers d'elle.
     if (pr.shape !== 'I' || f.ax.z < 0.5) continue;
+    const pignon = pignonAuDessus(po, members);
+    if (!pignon || Math.abs(dot(f.ay, pignon.axe)) < D_EQUERRE) continue;
+    const faces = sousFaces(pignon.traverses, haunches, plates, pignon.axe);
     const haut = add(po.start, scale(f.ax, fibreAbscissa(f, po.start, po.cutEnd, { y: 0, z: 0 })));
 
     /*
-     * Côté de l'âme : à l'opposé du gousset de contreventement posé en tête, s'il
-     * y en a un — les écrous de l'un viendraient sur l'autre.
+     * Côté de l'âme : de préférence à l'opposé du gousset de contreventement posé en
+     * tête, s'il y en a un, pour ne pas serrer les écrous de l'un au-dessus de l'autre.
      */
     const cv = plates.find(
       (pl) => pl.kind === 'gousset-cv' && pl.porteur === po.id && pl.origin.z > (po.start.z + haut.z) / 2,
     );
-    const cotes = cv ? [-(Math.sign(dot(cv.v, f.ay)) || 1)] : [1, -1];
+    const prefere = cv ? -(Math.sign(dot(cv.v, f.ay)) || 1) : 1;
 
-    for (const cote of cotes) {
+    for (const cote of [prefere, -prefere]) {
       const decalage = cote * (pr.tw / 2 + t / 2);
-      const plan = add(haut, scale(f.ay, decalage));
-      const coiffe = coiffeSousLaquelle(plates, traverses, plan, f.ay, f.az, t, haut.z);
-      const place = coiffe && gousset(pr, coiffe.face, bolt);
+      const axe = add(haut, scale(f.ay, decalage));
+      const plan = dansLePignon(axe, pignon.axe);
+      const coiffe = coiffeDuGousset(faces, plan, t);
+      const place = coiffe && gousset(pr, enTravers(coiffe, plan, dansLePignon(f.az, pignon.axe)), bolt);
       if (!coiffe || !place) continue;
 
       const { centre, largeur } = place;
+      const zSous = altitudeDe(coiffe, plan.y);
       const zB = haut.z - rangDeTete(p);
-      const hauteur = Math.ceil((coiffe.zSous - zB + courseDeTete(p) + d0 / 2 + pince) / 10) * 10;
+      const hauteur = Math.ceil((zSous - zB + courseDeTete(p) + d0 / 2 + pince) / 10) * 10;
       const id = `${po.id}-GT`;
 
       const sBoulons = (zB - po.start.z) / f.ax.z;
@@ -138,7 +141,7 @@ export function tetesDePotelets(
       plates.push({
         id,
         kind: 'gousset-tete',
-        grade: coiffe.porteur.grade,
+        grade: coiffe.traverse.grade,
         thickness: t,
         outline: [
           { y: -largeur / 2, z: 0 },
@@ -148,79 +151,41 @@ export function tetesDePotelets(
         ],
         holes: place.trous.map((x) => ({
           // Au millimètre : l'oblong reprend le reste.
-          at: { y: x, z: Math.round(coiffe.zSous - zB) },
+          at: { y: x, z: Math.round(zSous - zB) },
           d: d0,
           oblong: { longueur: d0 + 2 * courseDeTete(p), sens: 'z' as const },
         })),
         pairedWith: null,
-        porteur: coiffe.porteur.id,
-        origin: v3(plan.x + f.az.x * centre, plan.y, coiffe.zSous),
+        porteur: coiffe.traverse.id,
+        origin: { ...add(axe, scale(f.az, centre)), z: zSous },
         u: f.az,
         v: v3(0, 0, -1),
         mark: '',
-        position: `gousset de tête de potelet, soudé ${coiffe.libelle} — oblongs ±${courseDeTete(p)} mm — ${po.position}`,
+        position: `gousset de tête de potelet, soudé ${SOUS[coiffe.quoi]} — oblongs ±${courseDeTete(p)} mm — ${po.position}`,
       });
       break;
     }
   }
 }
 
-/** Au-delà, une traverse n'est plus celle du pignon (mm) : la demi-semelle du plus large des poteaux. */
-const DEPORT_MAXI = 160;
+/** Cosinus au-dessus duquel un gousset est encore en travers de la traverse. */
+const D_EQUERRE = 0.95;
+/** Au-delà, ce qui passe au-dessus de la tête ne la coiffe plus (mm). */
+const HAUTEUR_MAXI = 200;
 
 /**
- * La face inférieure qui coiffe le gousset : d'abord une platine de faîtage dont
- * l'épaisseur contient celle du gousset, sinon la semelle inférieure de la
- * traverse du pignon, là où son métal existe.
+ * La face sous laquelle se soude un gousset d'épaisseur `t` centré sur `plan`, à l'altitude de la
+ * tête du potelet, dans le repère du pignon.
  */
-function coiffeSousLaquelle(
-  plates: readonly Plate[],
-  traverses: readonly Member[],
-  plan: Vec3,
-  normale: Vec3,
-  largeurAxe: Vec3,
-  t: number,
-  zHaut: number,
-): Coiffe | null {
-  const parId = new Map(traverses.map((m) => [m.id, m]));
-  for (const pl of plates) {
-    if (pl.kind !== 'platine-about' || !pl.porteur) continue;
-    const n = normalize(cross(pl.u, pl.v));
-    if (Math.abs(dot(n, normale)) < 0.999) continue;
-    const ecart = Math.abs(dot(sub(pl.origin, plan), normale));
-    if (ecart + t / 2 > pl.thickness / 2 + 0.5) continue;
-    const coins = pl.outline.map((q) => add(pl.origin, add(scale(pl.u, q.y), scale(pl.v, q.z))));
-    const zSous = Math.min(...coins.map((c) => c.z));
-    const xs = coins.map((c) => dot(sub(c, plan), largeurAxe));
-    const porteur = parId.get(pl.porteur);
-    if (!porteur || zSous < zHaut || zSous > zHaut + 200 || Math.min(...xs) > 0 || Math.max(...xs) < 0) continue;
-    return {
-      porteur,
-      zSous,
-      face: [Math.min(...xs), Math.max(...xs)],
-      libelle: 'sous la platine de faîtage',
-    };
-  }
-  for (const tr of traverses) {
-    const f = memberFrame(tr);
-    // Dans le plan vertical de la traverse — celui du pignon, ou d'un pignon que la main a
-    // tourné —, dont le potelet peut s'écarter pour tenir ses lisses.
-    const aPlat = Math.hypot(f.ax.x, f.ax.y);
-    if (aPlat < 1e-6) continue;
-    const d = sub(plan, tr.start);
-    if (Math.abs(d.x * f.ax.y - d.y * f.ax.x) / aPlat > DEPORT_MAXI) continue;
-    const s = (d.x * f.ax.x + d.y * f.ax.y) / (aPlat * aPlat);
-    const axe = { y: 0, z: 0 };
-    const s0 = fibreAbscissa(f, tr.start, tr.cutStart, axe);
-    const s1 = fibreAbscissa(f, tr.start, tr.cutEnd, axe);
-    if (s < Math.min(s0, s1) + 10 + t || s > Math.max(s0, s1) - 10 - t) continue;
-    const pr = getProfile(tr.profileId);
-    const haut = f.az.z >= 0 ? f.az : scale(f.az, -1);
-    const q = sub(add(tr.start, scale(f.ax, s)), scale(haut, pr.h / 2));
-    const zSous = q.z - (haut.y * (plan.y - q.y) + haut.x * (plan.x - q.x)) / haut.z;
-    if (zSous < zHaut || zSous > zHaut + 200) continue;
-    const ecart = (f.ax.x * s - d.x) * largeurAxe.x + (f.ax.y * s - d.y) * largeurAxe.y;
-    return { porteur: tr, zSous, face: [ecart - pr.b / 2, ecart + pr.b / 2], libelle: 'sous la traverse' };
-  }
-  return null;
+function coiffeDuGousset(faces: readonly SousFace[], plan: Vec3, t: number): SousFace | null {
+  const f = faceDuGousset(faces, plan.y, t);
+  if (!f) return null;
+  const jeu = altitudeDe(f, plan.y) - plan.z;
+  return jeu < 0 || jeu > HAUTEUR_MAXI ? null : f;
+}
+
+/** Où court une face en travers du pignon, depuis l'axe du potelet et dans le sens de son âme (mm). */
+function enTravers(f: SousFace, plan: Vec3, ame: Vec3): Plage {
+  const milieu = (f.de.x - plan.x) * ame.x;
+  return [milieu - f.largeur / 2, milieu + f.largeur / 2];
 }

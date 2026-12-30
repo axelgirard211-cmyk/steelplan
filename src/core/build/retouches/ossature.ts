@@ -5,9 +5,10 @@ import { sectionOutline } from '../../geometry/section';
 import { add, distance, dot, length, normalize, scale, sub, type Vec3 } from '../../math/vec3';
 import type { ProjectParams } from '../../model/project';
 import { PREFIXE, type JarretLibre, type RetoucheDeJarret } from '../../model/retouches3d';
+import { teteFermee } from '../../model/teteDePoteau';
 import { enPlace, type SuiviDUnNoeud } from '../buildBracing';
 import { surLAxe } from '../connections/geom';
-import { jarretsParTraverse } from '../connections/liaisons';
+import { epaisseurDuPlatDeTete, jarretsParTraverse } from '../connections/liaisons';
 import type { Constat, Haunch } from '../types';
 import { retoucherBarre, tourner, transporter } from './barres';
 import { fermerLesNoeuds } from './noeuds';
@@ -56,7 +57,7 @@ export function retoucherOssature(
   for (const m of avant.ossature) if (barres[m.id]) devenir.set(m.id, appliquer(m));
   const libres = avant.libres.flatMap((m) => appliquer(m) ?? []);
   const remplacee = remplacantes([...libres, ...[...devenir.values()].filter((m) => m !== null)]);
-  const suiveurs = suivre(avant.ossature, devenir, remplacee);
+  const suiveurs = suivre(avant.ossature, devenir, remplacee, (po) => (teteFermee(p) ? epaisseurDuPlatDeTete(p, po) : 0));
   const ossature = avant.ossature.flatMap((m): Member[] => {
     // Une pièce qui en suit une autre part de là où celle-ci l'a menée.
     const menes = suiveurs.get(m.id);

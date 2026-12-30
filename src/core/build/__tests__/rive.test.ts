@@ -9,6 +9,7 @@ import { systemeEnveloppe } from '../../model/enveloppe';
 import { TEMPLATES } from '../../model/templates';
 import { buildProject } from '../buildProject';
 import { buildEnveloppe, nuDeFacade } from '../enveloppe';
+import { piedDeLAttache } from '../connections/porteurs';
 import { riveDeToiture } from '../secondaire/pannes';
 import type { Plate } from '../types';
 
@@ -108,10 +109,20 @@ describe('rive de toiture et bardage', () => {
   });
 
   it('ne pose ni panne ni console de rive là où elles ne tiennent pas', () => {
-    // Une lisse de 80 ne laisse que huit centimètres derrière le bac.
-    const p = profils(DEFAULT_PROJECT, 'IPE 400', 'UPE 80', 'IPE 160');
+    // Une lisse de 80 ne laisse que huit centimètres derrière le bac, et la tête d'un IPE 240 n'en offre pas douze.
+    const p = debord(profils(DEFAULT_PROJECT, 'IPE 240', 'UPE 80', 'IPE 160'), 250);
     expect(riveDeToiture(p)).toMatchObject({ panne: 0, porteur: 0, place: 'serree' });
     expect(buildProject(p).members.some((m) => m.role === 'console')).toBe(false);
+    // Le pied, dessiné pour un IPE 400, dépasse sous ce poteau-là : la rive, non.
+    expect(Object.keys(depassements(p)).filter((x) => !x.endsWith('platine-pied'))).toEqual([]);
+  });
+
+  it('pose la panne de rive sur la tête d’un poteau assez profond, sans console', () => {
+    const p = profils(DEFAULT_PROJECT, 'IPE 400', 'UPE 80', 'IPE 160');
+    expect(riveDeToiture(p)).toMatchObject({ panne: 185, porteur: 0, place: 'logee' });
+    const m = buildProject(p).members;
+    expect(m.some((x) => x.role === 'console')).toBe(false);
+    expect(m.find((x) => x.id === 'AT-g0-1')?.porteur).toBe('1-PG');
     expect(depassements(p)).toEqual({});
   });
 
@@ -125,6 +136,33 @@ describe('rive de toiture et bardage', () => {
     const pied = Math.min(...s.filter((v) => v.z < bas + 3).map((v) => v.y));
     const boutDeSemelle = Math.min(...sommetsDeBarre(console).map((v) => v.y));
     expect(boutDeSemelle).toBeLessThan(pied - 10);
+  });
+
+  /*
+   * ⚠ La console se démonte du poteau : une échantignolle à cheval sur leur joint, ou dont le
+   * cordon le déborde, soude ensemble deux pièces livrées séparément, ou empêche la console de
+   * plaquer. À 20 % sur le projet livré, son aile tombait cinq millimètres de chaque côté.
+   */
+  const EN_PENTE = (d: ProjectParams, pente: number): ProjectParams => ({ ...d, grid: { ...d.grid, slope: pente, slopeRight: pente } });
+
+  it('pose l’échantignolle de rive d’un seul côté du joint de la console, cordon compris', () => {
+    for (const poteau of ['IPE 330', 'IPE 400', 'HEA 200', 'HEB 260']) {
+      for (let pente = 4; pente <= 32; pente += 2) {
+        const p = avec((d) => EN_PENTE(profils(d, poteau, 'UPE 160', 'IPE 160'), pente));
+        const { panne, porteur } = riveDeToiture(p);
+        if (panne === 0) continue;
+        const m = buildProject(p).members;
+        for (const cote of ['g', 'd'] as const) {
+          const pied = Math.abs(piedDeLAttache(m.find((x) => x.id === `AT-${cote}0-1`)!).y - (cote === 'g' ? 0 : p.grid.span));
+          const auJoint = pied - getProfile(poteau).h / 2;
+          // Cinq millimètres de demi-aile, sept de cordon au moins.
+          expect(Math.abs(auJoint), `${poteau}, ${pente} %, ${cote}`).toBeGreaterThan(12);
+          // Sur la tête du poteau, elle n'a que faire d'une console ; au-delà, il lui en faut une.
+          expect(porteur > 0, `${poteau}, ${pente} %`).toBe(auJoint > 0);
+          expect(m.some((x) => x.role === 'console'), `${poteau}, ${pente} %`).toBe(auJoint > 0);
+        }
+      }
+    }
   });
 
   it('couvre la panne de rive en entier, même sans bardage', () => {

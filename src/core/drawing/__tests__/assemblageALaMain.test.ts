@@ -10,6 +10,7 @@ import { bordDeTole, enveloppeConvexe } from '../bord';
 import { aireDe } from '../geometrie2d';
 import { pt, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
+import { buildSheets } from '../buildSheets';
 import { planDeVues } from '../sheets/coupes';
 import { elementsAFabriquer, implantations, type ElementFabrication } from '../sheets/element';
 import { sheetFabrication } from '../sheets/fabrication';
@@ -75,8 +76,11 @@ describe('une équerre posée à la main sur un poteau', () => {
 
   it('montre sa vraie forme en élévation, et dans sa coupe quand elle est en travers', () => {
     const { planche } = poteau({ tolesLibres: [DE_FACE, EN_TRAVERS] });
-    expect(equerres(planche, planche.echelle)).toHaveLength(2);
-    expect(titres(planche).filter((t) => t.includes('TO1'))).toEqual(['VUE B — TO1 — 1:20']);
+    // L'élévation au 1:20, et sa coupe au 1:10 : la feuille en a la place.
+    expect(planche.echelle).toBe(20);
+    expect(equerres(planche, 20)).toHaveLength(1);
+    expect(equerres(planche, 10)).toHaveLength(1);
+    expect(titres(planche).filter((t) => t.includes('TO1'))).toEqual(['VUE B — TO1 — 1:10']);
   });
 
   it('se cote au milieu de ce qu’elle occupe sur la barre', () => {
@@ -115,16 +119,51 @@ describe('une pièce redessinée ne passe pas pour une autre', () => {
     expect(planche.format).not.toBe('A3');
   });
 
-  it('un raidisseur encoché sur quatre a la sienne', () => {
+  it('un raidisseur encoché, face à un autre qui ne l’est pas, a la sienne', () => {
     const { e, aLaMain } = poteau({ toles: { '2-PG-RDBa': { contour: [{ y: -40, z: -186 }, { y: 40, z: -186 }, { y: 40, z: 0 }, { y: 0, z: 0 }, { y: 0, z: 186 }, { y: -40, z: 186 }] } } });
     const vues = planDeVues(e, aLaMain).coupes.filter((c) => c.objet.kind === 'tole' && c.objet.pl.kind === 'raidisseur');
-    expect(vues.map((c) => [c.repere, c.idem])).toEqual([['RD1', []], ['RD2', []]]);
+    expect(new Map(vues.map((c) => [c.repere, c.idem]))).toEqual(new Map([['RD1', []], ['RD2', []]]));
   });
 
   it('la même tôle posée autrement a la sienne aussi', () => {
     const [a, b] = [tole('T1', { origine: { x: 2000, y: NU, z: -180 }, u: Y as Vec3, v: Z as Vec3 }), tole('T2', { origine: { x: 3500, y: NU, z: -60 }, u: Y as Vec3, v: Z as Vec3 })];
     const { e, aLaMain } = poteau({ tolesLibres: [a, b] });
     expect(planDeVues(e, aLaMain).coupes.filter((c) => c.repere === 'TO1')).toHaveLength(2);
+  });
+});
+
+describe('la gamme et le plan parlent de la même coupe', () => {
+  // La ferme a des équerres de lisse entre les semelles du poteau : cachées, elles ont leur coupe.
+  const ferme = TEMPLATES.find((t) => t.id === 'ferme-treillis')!.build();
+  const equerresDe = (retouches: Partial<Retouches3d>): { plan: string[]; gamme: string[] } => {
+    const p = { ...ferme, retouches3d: { ...ferme.retouches3d, ...retouches } };
+    const m = buildProject(p);
+    const repere = elementsAFabriquer(m).find((e) => e.membre.id === '0-PG')!.repere;
+    const planches = buildSheets(m, p);
+    const [plan, gammes] = [planches.find((s) => s.id === `fabrication-${repere}`)!, planches.filter((s) => s.id.startsWith('gammes'))];
+    const lignes = gammes.flatMap(textes);
+    const debut = lignes.findIndex((t) => t.startsWith(`Assemblage ${repere} `));
+    const fin = lignes.findIndex((t, i) => i > debut && t.startsWith('Assemblage '));
+    return {
+      plan: titres(plan).filter((t) => t.includes('EQ1')),
+      gamme: lignes.slice(debut, fin < 0 ? undefined : fin).filter((t) => /^— EQ1 × .*implantées/.test(t)),
+    };
+  };
+  const nommee = ({ plan, gamme }: { plan: string[]; gamme: string[] }): void => {
+    expect(plan).toHaveLength(1);
+    expect(gamme).toHaveLength(1);
+    expect(gamme[0]).toContain(`coupe ${/^COUPE (\S+)/.exec(plan[0]!)![1]}`);
+  };
+
+  it('sans retouche', () => nommee(equerresDe({})));
+
+  // Les coupes se nomment du pied vers la tête : trois goussets différents sous la première équerre.
+  it('et quand des goussets posés à la main ont pris chacun une lettre avant elle', () => {
+    const gousset = (id: string, l: number, x: number): ToleLibre => tole(id, {
+      porteur: '0-PG', contour: [{ y: 0, z: 0 }, { y: l, z: 0 }, { y: l, z: 60 }, { y: 0, z: 200 }],
+      origine: { x, y: NU, z: -100 }, u: Y as Vec3, v: Z as Vec3,
+    });
+    nommee(equerresDe({ tolesLibres: [gousset('T1', 60, 300), gousset('T2', 80, 500), gousset('T3', 70, 700)] }));
   });
 });
 

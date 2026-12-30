@@ -267,6 +267,53 @@ describe('robustesse du solveur', () => {
   });
 });
 
+describe('traverse lourde sur poteaux légers', () => {
+  /*
+   * ⚠ Le seuil qui reconnaît un mécanisme se lisait sur la plus forte raideur de l'ossature — la
+   * ROTATION de la console de rive, trente centimètres de HEB 600, en N·mm — et jugeait avec elle
+   * la raideur latérale du portique, en N/mm. Sur des IPE 330, il passait pour une structure non
+   * tenue : aucune combinaison ne sortait, et le rapport ne donnait de taux à aucune de ses pièces.
+   */
+  const portique = (troncons: number): Frame2dInput => {
+    const nodes = [{ y: 0, z: 0 }, { y: 0, z: 6000 }];
+    const elements = [elem(0, 1, { I: 11_770e4, A: 6261 })];
+    const traverse = { I: 171_000e4, A: 27_000 };
+    for (const [y0, z0, y1, z1] of [[0, 6000, 10_000, 7000], [10_000, 7000, 20_000, 6000]] as const) {
+      for (let i = 1; i <= troncons; i++) {
+        nodes.push({ y: y0 + ((y1 - y0) * i) / troncons, z: z0 + ((z1 - z0) * i) / troncons });
+        elements.push(elem(nodes.length - 2, nodes.length - 1, traverse));
+      }
+    }
+    nodes.push({ y: 20_000, z: 0 });
+    const pied = nodes.length - 1;
+    elements.push(elem(pied - 1, pied, { I: 11_770e4, A: 6261 }));
+    nodes.push({ y: -285, z: 5971.5 }, { y: 20_285, z: 5971.5 });
+    elements.push(elem(1, pied + 1, traverse), elem(pied - 1, pied + 2, traverse));
+    return {
+      nodes,
+      elements,
+      supports: new Map([[0, APPUI_ROTULE], [pied, APPUI_ROTULE]]),
+      nodalLoads: new Map([[1, [10_000, 0, 0] as const]]),
+    };
+  };
+
+  it('se calcule, et la découpe de la traverse n’y change rien', () => {
+    const enTete = (troncons: number): number => solveFrame2d(portique(troncons)).d[3] as number;
+    const entiere = enTete(1);
+    // Deux poteaux articulés en pied, tenus en tête par une traverse presque rigide : H·h³ / 6EI, à quelques pour cent.
+    const theorie = (10_000 * 6000 ** 3) / (6 * E * 11_770e4);
+    expect(entiere / theorie).toBeGreaterThan(1);
+    expect(entiere / theorie).toBeLessThan(1.2);
+    for (const troncons of [2, 8, 20]) expect(enTete(troncons) / entiere, `${troncons} tronçons`).toBeCloseTo(1, 6);
+  });
+
+  it('reste refusée dès qu’elle ne tient plus : ni appui latéral, ni nœud rigide', () => {
+    const p = portique(8);
+    const surRouleaux = new Map([...p.supports].map(([i]) => [i, { uy: false, uz: true, rot: false }]));
+    expect(() => solveFrame2d({ ...p, supports: surRouleaux })).toThrow(/singulier|tenue/);
+  });
+});
+
 describe('rigidité factorisée une fois pour tous les cas de charge', () => {
   /*
    * ⚠ La factorisation est gardée d'un cas de charge à l'autre : c'est ce qui

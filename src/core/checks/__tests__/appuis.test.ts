@@ -70,9 +70,11 @@ const OUVERT: ProjectParams = {
 describe('un bâtiment dont on n’a rien effacé', () => {
   it.each([['par défaut', D] as const, ['percé d’ouvertures', OUVERT] as const, ...projetsDEpreuve()])('n’a aucune barre sans appui : %s', (_, p) => {
     const m = buildProject(p);
-    const { laches, aboutees } = boutsLibres(m, barresAssemblees(m));
+    const { laches, aboutees, aAssembler } = boutsLibres(m, barresAssemblees(m));
     expect(laches.map((x) => x.barre.id)).toEqual([]);
     expect(aboutees).toEqual([]);
+    // Seule la tête d'un potelet sous une ferme reste à dessiner : le rapport en donne la poussée.
+    expect(aAssembler.filter((x) => !(p.truss.enabled && x.role === 'potelet')).map((x) => x.id)).toEqual([]);
   });
 
   it('n’en a pas davantage quand la main laisse tout assemblé', () => {

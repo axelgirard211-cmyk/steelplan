@@ -405,6 +405,17 @@ describe('rapport de vérification', () => {
     }
   });
 
+  it('donne un taux aux poteaux et aux traverses, si lourde que soit la traverse', () => {
+    for (const columnProfile of ['IPE 270', 'IPE 330', 'HEA 200']) {
+      for (const rafterProfile of ['HEB 500', 'HEB 600', 'HEM 600']) {
+        const q = projet({ frame: { ...DEFAULT_PROJECT.frame, columnProfile, rafterProfile, gableColumnProfile: columnProfile, gableRafterProfile: rafterProfile } });
+        const lignes = runChecks(q, buildProject(q), 'portique').lines;
+        const roles = new Set(lignes.map((l) => l.role));
+        expect([roles.has('poteau'), roles.has('traverse')], `${rafterProfile} sur ${columnProfile}`).toEqual([true, true]);
+      }
+    }
+  });
+
   it('nomme la vérification qui gouverne, et elle est bien la plus élevée', () => {
     for (const l of rapport.lines) {
       expect(l.ratios[l.gouverne]).toBeCloseTo(l.ratio, 9);

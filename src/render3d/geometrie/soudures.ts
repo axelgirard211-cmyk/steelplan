@@ -1,7 +1,7 @@
 import { appuiEntre, boutDuCote, ordreDeSoudage, surLaCoupe, type Appui, type PieceSoudee } from '../../core/build/connections/appuis';
 import { cordonsDAttache } from '../../core/build/connections/chevetres';
 import { fenteDuPlat, traversDeFente } from '../../core/build/connections/contreventement';
-import { aSaPlace, brinsDAttache } from '../../core/build/connections/soudures';
+import { aSaPlace, brinsAPlat, brinsDAttache } from '../../core/build/connections/soudures';
 import type { Plate, StructuralModel } from '../../core/build/types';
 import { getProfile } from '../../core/catalog/index';
 import type { Profile } from '../../core/catalog/types';
@@ -69,7 +69,7 @@ export function cordonsDe(model: Pick<StructuralModel, 'members' | 'plates' | 'h
       formes.map((f) => ({ ...f, soudures: de.map((x) => x.id), entre: w.between }));
 
     // Le générateur pose le jarret sous sa traverse, puis sa racine sur la platine.
-    const h = ajoute(w) ? undefined : (jarrets.get(b) ?? jarrets.get(a));
+    const h = ajoute(w) ? undefined : (jarrets.get(b) ?? (toles.get(b)?.kind === 'platine-about' ? jarrets.get(a) : undefined));
     if (h) {
       const j = lireJarret(h);
       if (!j) return [];
@@ -80,9 +80,13 @@ export function cordonsDe(model: Pick<StructuralModel, 'members' | 'plates' | 'h
     if (sur && pl && !ajoute(w) && pl.kind !== 'libre' && aSaPlace(pl, sur)) {
       if (pl.kind === 'attache-lisse') return rendre(platRapporte(pl, sur, w));
       if (pl.kind === 'plat-tube') return soudures.flatMap((x) => rendre(levreDeFente(pl, sur, x), [x]));
+      if (pl.kind === 'plat-tete') return soudures.flatMap((x) => rendre(sousLePlat(pl, sur, x), [x]));
       if (pl.kind === 'platine-about' || pl.kind === 'platine-pied') return rendre([tourDeSection(sur, boutDuCote(sur, pl.origin), soudures)]);
     }
-    const brins = piece && sur && !ajoute(w) && (piece.role === 'attache' || piece.role === 'equerre') ? brinsDAttache(piece, sur) : [];
+    // Le plat qui ferme un poteau affleure sa coupe : l'échantignolle y prend comme sur le poteau.
+    const hote = sur ?? barres.get(toles.get(a)?.porteur ?? '');
+    const enCorniere = piece && hote && (piece.role === 'attache' || piece.role === 'equerre');
+    const brins = ajoute(w) ? [] : enCorniere ? brinsDAttache(piece, hote) : pl && sur ? brinsAPlat(pl, sur) : [];
     if (brins.length > 0) return rendre(brins.flatMap((x) => couvrir([x], w)).flatMap((r) => trait(r.a, r.b, r.dehors, r.monte, cote(w))));
 
     const porteuse: PieceSoudee | undefined = sur ?? toles.get(a) ?? jarrets.get(a);
@@ -204,19 +208,53 @@ function racineDeJarret(j: Jarret, c: number): Forme {
  * court que ce tour, un cordon ajouté à la main n'en couvre qu'une part.
  */
 function tourDeSection(m: Member, about: Bout, soudures: readonly Weld[]): Forme {
+  // La semelle est toujours plus épaisse que l'âme : sa gorge est la plus forte.
+  const ranges = [...soudures].sort((x, y) => y.throat - x.throat);
+  const tour = sectionDe(m.profileId, m.mirrored).exterieur;
+  const seul = soudures.length === 1 ? (soudures[0] as Weld) : null;
+  return surLaSection(m, about, seul ? partDe(tour, poseDeBarre(m), seul, true) : tour, cote(ranges[0] as Weld), cote(ranges[ranges.length - 1] as Weld));
+}
+
+/**
+ * Plat qui ferme un poteau : par-dessous, de chaque côté de l'âme. ⚠ Il ne déborde pas du
+ * profil : dehors, un cordon n'aurait rien où se poser. Le congé compte avec l'âme.
+ */
+function sousLePlat(pl: Plate, poteau: Member, w: Weld): Forme[] {
+  const profil = getProfile(poteau.profileId);
+  if (profil.shape !== 'I') return [];
+  const sousSemelle = profil.h / 2 - profil.tf;
+  const hauteurs = (k: Cote): [number, number] => [Math.abs(k.a.z), Math.abs(k.b.z)];
+  const tour = sectionDe(poteau.profileId, poteau.mirrored).exterieur;
+  // Compté depuis le dessus d'une semelle : d'un côté de l'âme, la ligne est d'un seul tenant.
+  const depart = tour.findIndex((k) => Math.min(...hauteurs(k)) > sousSemelle + 0.5);
+  const dedans = [...tour.slice(depart), ...tour.slice(0, depart)].filter(
+    (k) => Math.max(...hauteurs(k)) < sousSemelle + 0.5 && Math.min(...hauteurs(k)) < sousSemelle - 0.5 === (w.lieu === 'ame'),
+  );
+  return (w.type === 'angle' ? [1] : [1, -1]).flatMap((k) => {
+    const part = partDe(dedans.filter((x) => k * (x.a.y + x.b.y) > 0), poseDeBarre(poteau), w, false);
+    return suites(part).map((ligne) => surLaSection(poteau, boutDuCote(poteau, pl.origin), ligne, cote(w), cote(w)));
+  });
+}
+
+/** Une ligne coupée là où un côté ne reprend pas au bout du précédent. */
+function suites(ligne: Cycle): Cycle[] {
+  const out: Cote[][] = [];
+  for (const k of ligne) {
+    const avant = out[out.length - 1]?.at(-1);
+    if (avant && Math.hypot(avant.b.y - k.a.y, avant.b.z - k.a.z) < 1e-6) out[out.length - 1]?.push(k);
+    else out.push([k]);
+  }
+  return out;
+}
+
+/** Cordon contre la tôle d'un about, le long de tout ou partie de la section. */
+function surLaSection(m: Member, about: Bout, part: Cycle, semelle: number, ame: number): Forme {
   const sens = about === 'start' ? -1 : 1;
   const pose: Pose = poseDeBarre(m);
   const bout = boutDe(pose, about === 'start' ? m.cutStart : m.cutEnd);
-  // La semelle est toujours plus épaisse que l'âme : sa gorge est la plus forte.
-  const ranges = [...soudures].sort((x, y) => y.throat - x.throat);
-  const semelle = cote(ranges[0] as Weld);
-  const ame = cote(ranges[ranges.length - 1] as Weld);
   const profil = getProfile(m.profileId);
   const jambe = (k: Cote): number => (surLAme(profil, k) ? ame : semelle);
-  const tour = sectionDe(m.profileId, m.mirrored).exterieur;
-  const seul = soudures.length === 1 ? (soudures[0] as Weld) : null;
-  const part = seul ? partDuTour(tour, pose, seul) : tour;
-  const entier = part.length === tour.length;
+  const entier = part.length === sectionDe(m.profileId, m.mirrored).exterieur.length;
   const cle = entier ? '' : `|${[part[0], part[part.length - 1]].map((k) => (k ? `${mm(k.a.y)},${mm(k.a.z)},${mm(k.b.y)},${mm(k.b.z)}` : '')).join('>')}`;
   return {
     cle: `cs|${m.profileId}|${m.mirrored ? 'm' : ''}|${sens}|${mm(bout.x)},${pente(bout.py)},${pente(bout.pz)}|${mm(semelle)}|${mm(ame)}${cle}`,
@@ -226,11 +264,11 @@ function tourDeSection(m: Member, about: Bout, soudures: readonly Weld[]): Forme
 }
 
 /** Les côtés de la section, ou leurs bouts, que couvre un cordon de cette longueur autour de son point d'amorce. */
-function partDuTour(tour: Cycle, pose: Pose, w: Weld): Cycle {
+function partDe(cotes: Cycle, pose: Pose, w: Weld, ferme: boolean): Cycle {
   const d = sub(w.at, pose.o);
   const at = v3(0, dot(d, pose.y), dot(d, pose.z));
-  const lignes = tour.map((k) => ({ k, a: v3(0, k.a.y, k.a.z), b: v3(0, k.b.y, k.b.z) }));
-  return couvrir(lignes, { ...w, at }, true).map(({ k, a, b }) => ({ ...k, a: { y: a.y, z: a.z }, b: { y: b.y, z: b.z } }));
+  const lignes = cotes.map((k) => ({ k, a: v3(0, k.a.y, k.a.z), b: v3(0, k.b.y, k.b.z) }));
+  return couvrir(lignes, { ...w, at }, ferme).map(({ k, a, b }) => ({ ...k, a: { y: a.y, z: a.z }, b: { y: b.y, z: b.z } }));
 }
 
 function surLAme(p: Profile, k: Cote): boolean {

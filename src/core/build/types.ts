@@ -49,6 +49,7 @@ export type PlateKind =
   | 'gousset-tete'
   | 'attache-lisse'
   | 'raidisseur'
+  | 'plat-tete'
   /** Tôle dessinée à la main : elle ne vient d'aucun assemblage. */
   | 'libre';
 
@@ -67,6 +68,7 @@ export const LIBELLE_TOLE: Readonly<Record<PlateKind, string>> = {
   'gousset-tete': 'Gousset de tête de potelet',
   'attache-lisse': 'Plat d’attache de chevêtre',
   raidisseur: 'Raidisseur de poteau',
+  'plat-tete': 'Plat de fermeture de poteau',
   libre: 'Tôle',
 };
 

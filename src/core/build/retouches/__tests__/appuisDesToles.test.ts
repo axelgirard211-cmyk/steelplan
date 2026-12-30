@@ -56,7 +56,7 @@ describe('pannes et lisses qui portent les tôles', () => {
 
   it('un rang de pannes effacé : la portée s’allonge et ses vis ne se commandent plus', () => {
     const e = commande(effacer(D, M, rang('PA-g4-')));
-    expect(portee(O, 'couverture')).toBe(1711);
+    expect(portee(O, 'couverture')).toBe(1710);
     expect(portee(e, 'couverture')).toBe(3350);
     const bacs = O.poses.filter((x) => x.pan === 'versant-gauche').length;
     const parBac = (vis(O) - vis(e)) / bacs;

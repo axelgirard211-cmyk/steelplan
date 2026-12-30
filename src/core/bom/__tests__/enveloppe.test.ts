@@ -167,8 +167,8 @@ describe('calepinage de l’enveloppe', () => {
 
   it('donne la plus grande portée de chaque lot, à comparer à celle du fabricant', () => {
     const portee = (p: ProjectParams, n: 'couverture' | 'bardage') => enveloppeBom(p).lots.find((l) => l.nature === n)?.portee;
-    // Pannes à 1 675 d'équerre au rampant, sauf la faîtière, posée d'aplomb : 36 mm de plus sous elle.
-    expect(portee(DEFAULT_PROJECT, 'couverture')).toBeCloseTo(1711, 0);
+    // Pannes à 1 675 d'équerre au rampant, sauf la faîtière, posée d'aplomb : 35 mm de plus sous elle.
+    expect(portee(DEFAULT_PROJECT, 'couverture')).toBeCloseTo(1710.4, 1);
     // Au long pan, de la dernière lisse à 5 020 jusqu'à la rive à 6 406 ; au pignon, le mur monte jusqu'au
     // premier potelet, où la tête du poteau d'angle ne laisse pas de place à une lisse de plus.
     const b = DEFAULT_PROJECT.enveloppe.bardage;

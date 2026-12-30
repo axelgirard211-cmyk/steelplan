@@ -129,7 +129,11 @@ describe('diamètre lu sur le trou', () => {
   });
 
   it('laisse passer les grosses tiges : le trou d’une M42 n’est pas celui d’une M30', () => {
-    for (const d of [30, 36, 42, 64]) expect(tigeDAncrage({ ...P.connections.columnBase, anchorDiameter: d }).dTrou).toBe(d + 3 + 4);
+    for (const d of [30, 36, 42, 64]) {
+      const { dTrou } = tigeDAncrage({ ...P.connections.columnBase, anchorDiameter: d });
+      expect(dTrou).toBe(d + 3 + 4);
+      expect(diametreNominal({ d: dTrou, kind: 'ancrage' })).toBe(d);
+    }
   });
 });
 

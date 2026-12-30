@@ -2,16 +2,17 @@ import { getProfile } from '../../catalog/index';
 import { grilleDePlatine, hole, semellesDerrierePlatine, type Hole } from '../../geometry/holes';
 import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline, type Pt2 } from '../../geometry/section';
-import { add, distance, dot, length, normalize, scale, sub } from '../../math/vec3';
+import { add, distance, dot, length, normalize, scale, sub, type Vec3 } from '../../math/vec3';
 import { holeDiameter, minEdgeDistance, positionsDesAncrages, tigeDAncrage, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
+import { premiereRangeeSousLePlat } from '../../model/teteDePoteau';
 import type { Plate, PlateHole } from '../types';
 import { consoleDeDebord, genou, type Genou } from '../genou';
-import { leftSlopeRad, rightSlopeRad } from '../../model/grid';
+import { ridgeAngle } from '../../model/grid';
 import { platineEnRegard, type AssemblageEnRegard } from './enRegard';
 import { ecartALAxe, longueurAxe, rectangle, surLAxe } from './geom';
 import { trusquinage } from './goussets';
-import { axeDuPoteau, epaisseurDeTole, lelongDe, sousJarretAuBout, traverseDEnFace, traverseDuPoteau, type JarretsParTraverse } from './liaisons';
+import { epaisseurDeTole, lelongDe, reglagesDuGenou, sousJarretAuBout, traverseDEnFace, traverseDuPoteau, type JarretsParTraverse } from './liaisons';
 
 /**
  * Platines : pieds de poteaux, genoux traverse-poteau, faîtages.
@@ -239,23 +240,23 @@ export function genoux(
   const traverses = members.filter((m) => m.role === 'traverse');
 
   for (const po of members.filter((m) => m.role === 'poteau')) {
-    if (getProfile(po.profileId).shape !== 'I') continue;
+    const profilPoteau = getProfile(po.profileId);
+    if (profilPoteau.shape !== 'I') continue;
     // La traverse assemblée sur ce poteau est celle dont un about est au point
     // de travail de sa tête.
     const t = traverseDuPoteau(po, traverses);
     if (!t) continue;
     const id = `${po.id}-PLA`;
     const sousJarret = sousJarretAuBout(jarrets, t.traverse, po.end);
-    const g = genou(p, po.end, t.vers, po.profileId, t.traverse.profileId, sousJarret, {
-      epaisseur: epaisseurDeTole(p, id, ep.thickness),
-      axePoteau: axeDuPoteau(po),
-    });
+    const reglages = reglagesDuGenou(p, po);
+    const g = genou(p, po.end, t.vers, po.profileId, t.traverse.profileId, sousJarret, reglages);
     const tr = getProfile(t.traverse.profileId);
     const grille = grilleDePlatine({
       ...ep,
       hauteurUtile: g.platine.hauteurUtile,
       semelles:
         tr.shape === 'I' ? semellesDerrierePlatine(tr.h, tr.tf, Math.max(0.2, dot(t.vers, g.vers)), g.platine.hauteurUtile) : [],
+      premiere: premiereRangeeSousLePlat(p, profilPoteau, montee(t.vers, po, g), reglages),
     });
     ajouter(po.id, percerLaSemelle(po, g, grille, ep.bolt, id));
     plates.push({
@@ -274,6 +275,9 @@ export function genoux(
     });
   }
 }
+
+/** Pente d'une barre qui part du poteau, comptée sur lui (tangente) : positive quand elle monte. */
+const montee = (d: Vec3, po: Member, { vers }: Pick<Genou, 'vers'>): number => dot(d, memberFrame(po).ax) / Math.max(1e-9, dot(d, vers));
 
 /**
  * Trous de la semelle du poteau en face d'une platine. L'abscisse se compte
@@ -329,13 +333,14 @@ export function consoles(
      */
     const portee = getProfile(co.profileId).h;
     const po = poteaux.find((m) => surLAxe(co.start, m, 2) || (distance(m.end, co.start) < portee && ecartALAxe(co.start, m) < 2));
-    if (!po) continue;
+    const profilPoteau = getProfile(po?.profileId ?? co.profileId);
+    if (!po || profilPoteau.shape !== 'I') continue;
     const id = `${co.id}-PLC`;
-    const c = consoleDeDebord(p, co.start, normalize(sub(co.end, co.start)), po.profileId, co.profileId, {
-      epaisseur: epaisseurDeTole(p, id, ep.thickness),
-      axePoteau: axeDuPoteau(po),
-    });
-    const grille = grilleDePlatine({ ...ep, rows: 2, hauteurUtile: c.platine.hauteurUtile });
+    const dir = normalize(sub(co.end, co.start));
+    const reglages = reglagesDuGenou(p, po, id);
+    const c = consoleDeDebord(p, co.start, dir, po.profileId, co.profileId, reglages);
+    const premiere = premiereRangeeSousLePlat(p, profilPoteau, montee(dir, po, c), reglages);
+    const grille = grilleDePlatine({ ...ep, rows: 2, hauteurUtile: c.platine.hauteurUtile, premiere });
     ajouter(po.id, percerLaSemelle(po, c, grille, ep.bolt, id));
     plates.push({
       ...toleDuNoeud(po, c, grille, ep.bolt),
@@ -353,13 +358,14 @@ export function consoles(
 
 /**
  * Assemblage de faîtage : les deux traverses se terminent chacune sur une
- * platine verticale, les deux platines étant boulonnées l'une contre l'autre.
- * Aucune des traverses n'est percée.
+ * platine, les deux platines étant boulonnées l'une contre l'autre. Aucune des
+ * traverses n'est percée. Les platines sont dans le plan bissecteur des deux
+ * versants : d'aplomb quand ils sont égaux, penchées sinon.
  */
 /**
  * Dimensions de la platine de faîtage — largeur selon la semelle, hauteur selon
  * l'âme —, affleurant le dessus de traverse ; `dessous` est sa profondeur sous
- * le point de travail du faîtage.
+ * le point de travail du faîtage, mesurée le long d'elle.
  *
  * ⚠ Exportée parce que le potelet placé sous le faîtage doit s'arrêter sous
  * elle : la platine déborde la traverse de `overhang` vers le bas, et le potelet,
@@ -375,20 +381,18 @@ export function dimensionsPlatineDeFaitage(
   /*
    * Le joint suit la BISSECTRICE des deux versants : ils le rencontrent sous le même
    * angle, quelle que soit la différence de leurs pentes, et la même tôle sert des deux
-   * côtés — boulonnées l'une contre l'autre, leurs trous se font face.
+   * côtés — boulonnées l'une contre l'autre, leurs trous se font face. ⚠ Réglée sur le
+   * versant le plus raide, elle laissait dépasser les semelles en haut et descendait trop bas.
    */
-  const [g, d] = [leftSlopeRad(p.grid), rightSlopeRad(p.grid)];
-  const a = (g + d) / 2;
-  const pente = ep.thickness * Math.tan(a);
-  const dessous = Math.ceil(pente + h / 2 / Math.cos(a) + sousJarret / Math.cos((d - g) / 2) + ep.overhang);
-  const dessus = Math.floor(h / 2 / Math.cos(a) - pente);
+  const angle = ridgeAngle(p.grid);
+  const aplomb = h / 2 / Math.cos(angle);
+  const retrait = ep.thickness * Math.tan(angle);
+  const dessous = Math.ceil(retrait + aplomb + sousJarret + ep.overhang);
+  const dessus = Math.floor(aplomb - retrait);
   return { largeur: getProfile(profilTraverse).b + 2 * ep.overhang, hauteur: dessus + dessous, hauteurUtile: h + sousJarret, dessus, dessous };
 }
 
-/**
- * Semelles derrière la platine de faîtage, sous la pente la plus raide : le
- * calcul de l'assemblage lit les mêmes.
- */
+/** Semelles derrière la platine de faîtage : le calcul de l'assemblage lit les mêmes. */
 export function semellesDuFaitage(
   p: ProjectParams,
   hauteur: number,
@@ -396,8 +400,7 @@ export function semellesDuFaitage(
 ): [number, number][] {
   const tr = getProfile(profilTraverse);
   if (tr.shape !== 'I') return [];
-  const cosA = Math.min(Math.cos(leftSlopeRad(p.grid)), Math.cos(rightSlopeRad(p.grid)));
-  return semellesDerrierePlatine(tr.h, tr.tf, cosA, hauteur);
+  return semellesDerrierePlatine(tr.h, tr.tf, Math.cos(ridgeAngle(p.grid)), hauteur);
 }
 
 export function faitages(p: ProjectParams, members: readonly Member[], jarrets: JarretsParTraverse, plates: Plate[]): void {

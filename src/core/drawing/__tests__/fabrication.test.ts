@@ -143,13 +143,28 @@ describe('gamme de fabrication', () => {
       'Coupe de l’about extrémité : 84,3° dans l’âme, recul 36 mm',
     ]);
     expect(debit('PO1A').slice(1)).toEqual([
-      'Longueur hors tout : 6201 mm — petit côté 6161',
+      'Longueur hors tout : 6186 mm — petit côté 6146',
       'Coupe de l’about origine : d’équerre',
       'Coupe de l’about extrémité : 84,3° dans l’âme, recul 40 mm',
     ]);
     // ⚠ La tête d'un potelet se scie dans l'autre plan : âme à plat sur la table.
     expect(debit('PT1')).toContain('Coupe de l’about extrémité : 84,3° dans les semelles, recul 12 mm');
     expect(debit('PA1')).toContain('Coupes d’équerre aux deux abouts');
+  });
+
+  it('dit où se pose l’échantignolle : sur la semelle d’une traverse, sur le plat qui ferme un poteau', () => {
+    /*
+     * ⚠ « AT1 sur la semelle supérieure, vue de dessus » : le poteau n'a ni l'une ni l'autre.
+     * Elle y est au bout, sur son plat, et c'est la vue de bout qui la cote.
+     */
+    const pointage = (repere: string): readonly string[] =>
+      gammeDeFabrication(ELEMENTS.find((e) => e.repere === repere)!, P.finition).find((x) => x.poste === 'ASSEMBLAGE ET POINTAGE')!.lignes;
+    expect(pointage('TR1A')).toContain('AT1 × 5 sur la semelle supérieure — implantées en cotes cumulées, vue de dessus');
+    expect(pointage('PO1A')).toContain('AT1 × 1 sur PF1 — cotes sur la vue de bout');
+    expect(pointage('PO1A').filter((x) => x.startsWith('AT1'))).toHaveLength(1);
+    const t = sheetsControle(M, P.atelier, P.finition, META).flatMap(textes);
+    const poteau = t.slice(t.findIndex((x) => x.startsWith('PO1A ×')), t.indexOf('Marquage du repère PO1A'));
+    expect(poteau[poteau.indexOf('Implantation AT1') + 1]).toBe('sur PF1, vue de bout du plan');
   });
 
   it('mesure un grugeage depuis l’about, comme le plan de pièce', () => {
@@ -239,7 +254,10 @@ describe('cordons de soudure, pièce par pièce', () => {
     ]);
     const poteau = ELEMENTS.find((e) => e.repere === 'PO1A')!;
     expect(cordonsDesPieces(poteau)).toContainEqual({ repere: 'PP1', avec: null, nombre: 1, texte: 'a6 sur le pourtour (1467)' });
-    expect(cordonsDesPieces(poteau)).toContainEqual({ repere: 'RD1', avec: null, nombre: 4, texte: 'a9 2 × 110 sur les semelles, a6 2 × 323 sur l’âme' });
+    expect(cordonsDesPieces(poteau)).toContainEqual({ repere: 'RD1', avec: null, nombre: 2, texte: 'a9 2 × 110 sur les semelles, a6 2 × 323 sur l’âme' });
+    // Le plat qui le ferme, et l'échantignolle posée dessus.
+    expect(cordonsDesPieces(poteau)).toContainEqual({ repere: 'PF1', avec: null, nombre: 1, texte: 'a9 2 × 129 sur les semelles, a6 2 × 397 sur l’âme' });
+    expect(cordonsDesPieces(poteau)).toContainEqual({ repere: 'AT1', avec: 'PF1', nombre: 1, texte: 'a6 2 × 120' });
     const tube = ELEMENTS.find((e) => e.toles.some((x) => x.kind === 'plat-tube'))!;
     expect(cordonsDesPieces(tube).map((c) => c.texte)).toEqual(['a3 2 × 100 par lèvre de fente']);
   });
@@ -281,7 +299,7 @@ describe('fiche de contrôle', () => {
     const t = sheetsControle(M, P.atelier, P.finition, META).flatMap(textes);
     const poteau = t.slice(t.findIndex((x) => x.startsWith('PO1A ×')), t.indexOf('Marquage du repère PO1A'));
     const raidisseurs = poteau.filter((x) => x.startsWith('Implantation RD1'));
-    expect(raidisseurs).toEqual(['Implantation RD1 × 2', 'Implantation RD1 × 2']);
+    expect(raidisseurs).toEqual(['Implantation RD1 × 2']);
   });
 });
 

@@ -2,6 +2,7 @@ import { getProfile } from '../catalog/index';
 import type { CutPlane } from '../geometry/member';
 import { add, dot, EZ, normalize, scale, sub, type Vec3 } from '../math/vec3';
 import type { ProjectParams } from '../model/project';
+import { teteFermee } from '../model/teteDePoteau';
 
 /**
  * GÉOMÉTRIE DU GENOU — poteau, traverse, jarret et platine d'about.
@@ -45,19 +46,32 @@ export interface Genou {
   /** Racine du jarret : sur l'axe de la traverse, dans ce même plan. */
   readonly racineJarret: Vec3;
   /**
-   * Plan de coupe en tête du poteau : DANS LE PLAN DU DESSUS DE TRAVERSE. La
-   * panne sablière s'y pose, à l'aplomb du poteau, comme sur la traverse.
+   * Plan de coupe en tête du poteau : parallèle au dessus de la traverse, et sous le
+   * plat qui le ferme. La panne sablière se pose à son aplomb, comme sur la traverse.
    */
   readonly coupePoteau: CutPlane;
+  /** Le plat soudé sur cette coupe, qui affleure le dessus de traverse ; `null` : tête ouverte. */
+  readonly platDeTete: PlatDeTete | null;
   /** Du poteau vers la travée, perpendiculairement à son axe : le côté de la semelle boulonnée. */
   readonly vers: Vec3;
   readonly platine: PlatineDuNoeud;
+}
+
+export interface PlatDeTete {
+  /** À mi-épaisseur, sur l'axe du poteau. */
+  readonly centre: Vec3;
+  readonly epaisseur: number;
+  /** Le long du rampant, du poteau vers la travée (unitaire). */
+  readonly sens: Vec3;
+  readonly longueur: number;
 }
 
 /** Ce que la main peut changer à un nœud ; à défaut, les réglages du projet. */
 export interface ReglagesDuNoeud {
   /** Épaisseur de la platine d'about (mm). */
   readonly epaisseur?: number;
+  /** Épaisseur du plat qui ferme la tête du poteau (mm). */
+  readonly epaisseurDuPlat?: number;
   /** Axe du poteau, vers sa tête ; vertical à défaut. */
   readonly axePoteau?: Vec3;
 }
@@ -117,12 +131,24 @@ export function genou(
   // Milieu de la tôle, à mi-épaisseur, au niveau de la racine ; tout s'y compte le long du poteau.
   const surLaTole = (k: number): Vec3 => add(racine, add(scale(vers, -t / 2), scale(c, k)));
   const haut = normalize(sub(c, scale(d, dot(c, d))));
+  const plat = po.shape === 'I' && teteFermee(p) ? (reglages.epaisseurDuPlat ?? p.connections.raidisseurs.epaisseur) : 0;
 
   return {
     // Vers l'extérieur de la traverse, c'est-à-dire vers le poteau.
     coupeTraverse: { point: racine, normal: scale(vers, -1) },
     racineJarret: racine,
-    coupePoteau: { point: add(travail, scale(haut, tr.h / 2)), normal: haut },
+    coupePoteau: { point: add(travail, scale(haut, tr.h / 2 - plat)), normal: haut },
+    platDeTete:
+      plat > 0
+        ? {
+            centre: add(travail, scale(c, (tr.h - plat) / 2 / cosA)),
+            epaisseur: plat,
+            sens: d,
+            // Ses bouts sont d'équerre : couché sur la pente, il dépasserait des semelles, où se
+            // plaquent les platines. Au millimètre inférieur, comme on le découpe.
+            longueur: Math.floor((po.h - plat * Math.abs(dot(d, c))) / cosA + 1e-6),
+          }
+        : null,
     vers,
     platine: {
       centre: surLaTole(demiTraverse - hauteur / 2),

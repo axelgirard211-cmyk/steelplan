@@ -6,7 +6,7 @@ import type { Combination } from '../../analysis/loadCases';
 import type { StructuralModel } from '../../build/types';
 import { getProfile } from '../../catalog/index';
 import { longueurDeposee } from '../../geometry/weld';
-import { courseDeTete } from '../../build/secondaire/facades';
+import { courseDeTete } from '../../build/secondaire/coiffe';
 import type { ProjectParams } from '../../model/project';
 import { designationBoulon, fbRd, fvRd } from '../boulons';
 import { resistanceParMm } from '../soudures';

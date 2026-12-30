@@ -111,6 +111,9 @@ export function semellesDerrierePlatine(
  * Les rangées sont à des millimètres ENTIERS depuis le haut : l'entraxe s'arrondit
  * vers le bas, et la dernière pince prend le reste.
  *
+ * `premiere` : profondeur mini de la première, quand autre chose que sa pince la repousse (le plat
+ * qui ferme un poteau, sous lequel elle se serre).
+ *
  * C'est la SEULE écriture : la platine, le perçage du porteur et le calcul de
  * l'assemblage la lisent tous ici.
  */
@@ -122,17 +125,19 @@ export function grilleDePlatine(o: {
   readonly gauge: number;
   readonly bolt: BoltSpec;
   readonly semelles?: readonly (readonly [number, number])[];
+  readonly premiere?: number;
 }): Pt2[] {
   const H = o.hauteurUtile;
-  const pas = Math.floor(pitchFor(H, o.rows, o.edgeDistance) + 1e-6);
+  const tete = Math.max(o.edgeDistance, o.premiere ?? 0);
+  const pas = Math.floor(pitchFor(H - (tete - o.edgeDistance), o.rows, o.edgeDistance) + 1e-6);
   const cle = (0.75 * o.bolt.d) / Math.cos(Math.PI / 6) + 2;
   const pasMini = 2.2 * holeDiameter(o.bolt);
   const interdits = (o.semelles ?? []).map(([a, b]) => [Math.floor(a - cle), Math.ceil(b + cle)] as const);
   const dans = (d: number): (readonly [number, number]) | undefined => interdits.find(([a, b]) => d > a && d < b);
   const rangees: number[] = [];
   for (let i = 0; i < o.rows; i++) {
-    const voulu = o.edgeDistance + i * pas;
-    const mini = i > 0 ? (rangees[i - 1] as number) + pasMini : o.edgeDistance;
+    const voulu = tete + i * pas;
+    const mini = i > 0 ? (rangees[i - 1] as number) + pasMini : tete;
     let d = Math.max(voulu, mini);
     for (let k = 0; k < 4; k++) {
       const bande = dans(d);

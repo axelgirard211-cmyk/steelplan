@@ -82,28 +82,27 @@ export function buildConnections(
   const porteursEquerres = attachesDeLisses(p, members, ajouter);
   attachesDeChevetres(p, members, plates, ajouter);
   passagesDeLiernes(p, members, ajouter);
-  attachesDeContreventement(p, attachesCV, plates, ajouter);
+  attachesDeContreventement(p, attachesCV, plates);
   // Après les platines de faîtage et les goussets de contreventement, que la
   // tête de potelet doit trouver — et éviter.
-  tetesDePotelets(p, members, plates, ajouter);
+  tetesDePotelets(p, members, haunches, plates, ajouter);
   percerEnSymetrie(members, holes);
   percerPoteauxEnSymetrie(members, holes);
   percerPannesPourLiernes(members, holes);
-
-  const porteurs = new Map([...porteursDesAttaches(members), ...porteursEquerres]);
-  const porteursJarrets = new Map([...jarrets].flatMap(([t, l]) => l.map((h) => [h.id, t] as const)));
 
   // La main passe après les assemblages et avant les cordons : une tôle épaissie
   // ou déplacée reçoit les siens, une tôle effacée n'en a pas.
   const retouchees = rienDeRetouche(p.retouches3d) ? null : retoucherLesToles(p, members, plates, holes);
   const posees = retouchees?.plates ?? plates;
+  const porteurs = new Map([...porteursDesAttaches(members, posees), ...porteursEquerres]);
+  const porteursJarrets = new Map([...jarrets].flatMap(([t, l]) => l.map((h) => [h.id, t] as const)));
 
   // Les cordons se déduisent des pièces posées et de leurs porteurs : ils ne
   // sont pas saisis séparément.
   const welds = [
-    ...souduresDesToles(p, posees, parId),
+    ...souduresDesToles(p, posees, haunches, parId),
     ...souduresDesJarrets(p, haunches, porteursJarrets, parId, posees),
-    ...souduresDesAttaches(members, porteurs, parId),
+    ...souduresDesAttaches(members, porteurs, parId, posees),
   ];
   if (!retouchees) return { plates, holes, welds, porteurs, porteursJarrets, constats: [] };
   const cordons = retoucherLesCordons(p, welds, piecesDuModele(members, haunches, posees));

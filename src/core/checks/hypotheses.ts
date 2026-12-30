@@ -1,7 +1,9 @@
 import { decimal, milliers } from '../math/nombre';
 import { hypothesesClimat } from '../climat/index';
+import { compareReperes } from '../build/marks';
 import type { StructuralModel } from '../build/types';
 import type { ProjectParams } from '../model/project';
+import { teteFermee } from '../model/teteDePoteau';
 import type { ActionIntensities } from '../analysis/loadCases';
 import type { PoidsMort } from '../analysis/poidsMort';
 import type { SensibiliteSecondOrdre } from '../analysis/secondOrdre';
@@ -9,6 +11,7 @@ import { kFlambementPlan } from './buckling';
 import { hypothesesDesOuvertures } from './chevetres';
 import { hypothesesFroid } from './froid';
 import { bandesDesLisses, niveauxDesLisses } from './lisses';
+import { hypothesesDesPalees } from './palees';
 import type { PiedDeFacade } from './types';
 
 /**
@@ -85,6 +88,7 @@ export function hypotheses(
 
   h.push(
     ...hypothesesDesOuvertures(p, q),
+    ...hypothesesDesPalees(p.bracing),
     'Interaction flambement + flexion : EN 1993-1-1 § 6.3.3, équations 6.61 et 6.62 avec les ' +
       'facteurs kyy, kyz, kzy, kzz de l’annexe B (méthode 2). Cmy est tiré du diagramme de ' +
       'moment des poteaux et traverses (tableau B.3), 0,95 pour les pannes et lisses ; Cmz et ' +
@@ -111,19 +115,22 @@ export function hypotheses(
     'Élancement λ = Lcr/i limité à 200 sur les éléments comprimés principaux, 250 sur les ' +
       'barres de treillis, 350 sur pannes et lisses. Ce n’est PAS une exigence de l’EN 1993-1-1, ' +
       'qui n’en impose plus : c’est un critère de bonne pratique. Les contreventements et les ' +
-      'liernes, tendus seuls, n’en reçoivent aucun.',
+      'liernes n’en reçoivent aucun.',
     `Flèches vérifiées sous combinaisons ELS caractéristiques : traverses L/${p.loads.deflection.rafter}, ` +
       `pannes L/${p.loads.deflection.purlin}, lisses L/${p.loads.deflection.rail}, ` +
       `déplacement en tête de poteau H/${p.loads.deflection.columnDrift}.`,
   );
   if (p.frame.enabled) {
-    const { haut, bas, epaisseur } = p.connections.raidisseurs;
-    const ou = haut && bas ? 'en tête et au pied du jarret' : haut ? 'en tête' : 'au pied du jarret';
+    const { bas, epaisseur } = p.connections.raidisseurs;
+    const raidi = [
+      ...(teteFermee(p) ? ['fermé en tête par un plat soudé'] : []),
+      ...(bas ? [`raidi ${p.frame.haunch.enabled ? 'au pied du jarret' : 'face à la semelle basse de la traverse'}`] : []),
+    ];
     h.push(
       'Genou et faîtage : méthode des composants (EN 1993-1-8 § 6.2), dans les deux sens de ' +
         'flexion. Platine et semelle du poteau fléchies, rangée par rangée et par groupes ; âmes ' +
         'tendues ; âme du poteau écrasée et cisaillée ; semelle comprimée, boulons et cordons. ' +
-        (haut || bas ? `Poteau raidi ${ou}, plats de ${epaisseur} mm. ` : 'Poteau sans raidisseur. ') +
+        (raidi.length > 0 ? `Poteau ${raidi.join(' et ')}, en ${epaisseur} mm. ` : 'Poteau sans raidisseur. ') +
         'La rigidité des nœuds (§ 5.2) et la pointe du jarret ne sont pas vérifiées.',
     );
   }
@@ -140,8 +147,25 @@ export function hypotheses(
         'devient nécessaire, et SteelPlan ne la construit pas.',
       ...tetesSousLEntrait(facades),
     );
+  } else if (p.frame.enabled) {
+    h.push(...tetesSansGousset(model, facades));
   }
   return h;
+}
+
+/**
+ * Sous un portique, un potelet trop étroit ou trop déporté ne reçoit pas de gousset en tête.
+ * ⚠ Il restait vérifié appuyé là-haut, et le rapport n'en disait rien.
+ */
+function tetesSansGousset(model: StructuralModel, facades: readonly PiedDeFacade[]): string[] {
+  const tenus = new Set(model.plates.filter((pl) => pl.kind === 'gousset-tete').map((pl) => pl.id));
+  const seuls = new Set(model.members.filter((m) => m.role === 'potelet' && !tenus.has(`${m.id}-GT`)).map((m) => m.mark));
+  if (seuls.size === 0) return [];
+  const poussees = facades.filter((x) => seuls.has(x.mark)).map((x) => x.v);
+  return [
+    `Potelets ${[...seuls].sort(compareReperes).join(', ')} vérifiés appuyés en tête, alors que leur gousset n’a pas trouvé de place ` +
+      `sous la traverse : leur attache reste à prévoir au bureau d’études, pour ${decimal(Math.max(0, ...poussees), 1)} kN au plus par potelet.`,
+  ];
 }
 
 /**

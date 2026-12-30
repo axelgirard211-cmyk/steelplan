@@ -296,10 +296,10 @@ describe('une vérification vaut pour toutes les pièces du repère', () => {
     });
   }
 
-  it('regarde les deux attaches d’une diagonale de ferme : gousset soudé, et tôle boulonnée sous l’aile', () => {
+  it('regarde l’attache d’une diagonale sur une ferme : tous ses goussets sont soudés', () => {
     const p = TEMPLATES.find((t) => t.id === 'ferme-treillis')!.build();
     const noms = runChecks(p, buildProject(p)).assemblages.find((a) => a.id === 'cv-CV1')!.verifs.map((v) => v.nom);
-    expect(noms).toEqual(expect.arrayContaining(['cordons du gousset sur la pièce porteuse', 'cisaillement des boulons sur la pièce porteuse']));
+    expect(noms).toEqual(expect.arrayContaining(['cisaillement des boulons', 'cordons du gousset sur la pièce porteuse']));
     expect(new Set(noms).size).toBe(noms.length);
   });
 });

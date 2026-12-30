@@ -39,18 +39,22 @@ export function AssemblagesFiche(): JSX.Element {
         <Platine titre="Platine traverse–poteau" cle="rafterToColumn" />
 
         {/* ---------------- Raidisseurs du poteau ---------------- */}
-        {montre('connections.raidisseurs.haut') && (
+        {montre('connections.raidisseurs.bas') && (
           <>
             <dt>
               <strong>Raidisseurs du poteau</strong>
             </dt>
             <dd />
-            <dt>— en tête</dt>
+            <dt>— plat de fermeture en tête</dt>
             <dd>
-              <Bascule
-                valeur={c.raidisseurs.haut}
-                onChange={(v) => edit('Raidisseurs en tête', (d) => void (d.connections.raidisseurs.haut = v))}
-              />
+              {montre('connections.raidisseurs.haut') ? (
+                <Bascule
+                  valeur={c.raidisseurs.haut}
+                  onChange={(v) => edit('Plat de fermeture en tête', (d) => void (d.connections.raidisseurs.haut = v))}
+                />
+              ) : (
+                <span className="derive">soudé : la première panne s’y pose</span>
+              )}
             </dd>
             <dt>— au pied du jarret</dt>
             <dd>

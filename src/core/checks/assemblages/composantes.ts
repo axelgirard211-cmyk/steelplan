@@ -1,9 +1,10 @@
 import { getGrade } from '../../catalog/index';
 import type { IProfile, SteelGradeId } from '../../catalog/types';
-import type { RaidisseurDeNiveau } from '../../geometry/raidisseur';
+import { hauteurDroite, type RaidisseurDeNiveau } from '../../geometry/raidisseur';
 import { reductionFlambement } from '../buckling';
 import { GAMMA_M0, GAMMA_M1 } from '../coefficients';
 import { aireCisaillement } from '../section';
+import { resistanceParMm } from '../soudures';
 
 /**
  * COMPOSANTS D'UN ASSEMBLAGE PAR PLATINE D'ABOUT — EN 1993-1-8 § 6.2.6.
@@ -25,15 +26,27 @@ import { aireCisaillement } from '../section';
 
 const eps = (nuance: SteelGradeId): number => getGrade(nuance).epsilon;
 
-/** Hauteur droite de l'âme, entre congés (mm). */
-export const hauteurDroite = (po: IProfile): number => po.h - 2 * (po.tf + po.r);
-
 /**
  * Réduction pour l'interaction avec le cisaillement du panneau (tableau 6.3,
  * β = 1) : une âme déjà cisaillée s'écrase et se déchire plus tôt.
  */
 export function facteurOmega(beff: number, po: IProfile): number {
   return 1 / Math.sqrt(1 + 1.3 * ((beff * po.tw) / aireCisaillement(po)) ** 2);
+}
+
+/** Longueur sur laquelle une tôle touche UNE semelle du poteau, ses deux côtés compris (mm). */
+export const contactDuRaidisseur = (r: RaidisseurDeNiveau): number => 2 * Math.max(0, r.largeur - r.coin);
+
+/**
+ * Ce qu'une tôle reçoit de la semelle du poteau : sa section au contact, ou ce que ses
+ * cordons lui passent quand c'est moins.
+ *
+ * ⚠ Le plat qui ferme le poteau n'est soudé que d'une face : il prend à peine plus de la
+ * moitié de ce que porterait sa section. Compté entier, il aurait tenu ce que son cordon lâche.
+ */
+export function apportDuRaidisseur(r: RaidisseurDeNiveau): number {
+  const section = (r.epaisseur * getGrade(r.nuance).fy) / GAMMA_M0;
+  return contactDuRaidisseur(r) * Math.min(section, r.cordons * resistanceParMm(r.gorge, r.nuance));
 }
 
 /* ------------------------------------------------------------------ */
@@ -45,7 +58,8 @@ export function facteurOmega(beff: number, po: IProfile): number {
  *
  * Raidi aux DEUX niveaux, le panneau devient un cadre : quatre rotules
  * plastiques dans les semelles du poteau ajoutent `Vwp,add,Rd`. Un seul niveau
- * raidi n'ajoute rien.
+ * raidi n'ajoute rien. Une tôle soudée d'une seule face ferme le cadre, mais n'y
+ * encastre rien : ses angles sont des articulations.
  *
  * ⚠ La formule vaut pour d/tw ≤ 69ε. Au-delà l'âme voile avant de plastifier :
  * la résistance est réduite dans le rapport des élancements, comme le fait
@@ -63,7 +77,7 @@ export function panneauCisaille(
   if (!cadre || cadre.raidisseurs.length < 2 || cadre.entraxe <= 0) return base;
   const semelle = (0.25 * po.b * po.tf ** 2 * fy) / GAMMA_M0;
   const raidisseur = Math.min(
-    ...cadre.raidisseurs.map((r) => (0.25 * (2 * r.largeur + po.tw) * r.epaisseur ** 2 * getGrade(r.nuance).fy) / GAMMA_M0),
+    ...cadre.raidisseurs.map((r) => (r.cordons < 2 ? 0 : (0.25 * (2 * r.largeur + po.tw) * r.epaisseur ** 2 * getGrade(r.nuance).fy) / GAMMA_M0)),
   );
   return base + Math.min(4 * semelle, 2 * semelle + 2 * raidisseur) / cadre.entraxe;
 }
@@ -104,7 +118,8 @@ export interface CompressionDAme {
  *  - la SECTION au contact de la semelle, coins abattus déduits, qui s'ajoute à
  *    l'âme sur sa largeur efficace ;
  *  - le FLAMBEMENT de la croix formée par les deux tôles et 15ε·tw d'âme de part
- *    et d'autre (EN 1993-1-5 § 9.4), courbe c.
+ *    et d'autre (EN 1993-1-5 § 9.4), courbe c. Près de l'about, il n'y a d'âme que
+ *    d'un côté.
  */
 export function ameComprimee(
   po: IProfile,
@@ -131,11 +146,11 @@ export function ameComprimee(
 
   const r = raidisseur;
   const fyr = getGrade(r.nuance).fy;
-  const net = 2 * Math.max(0, r.largeur - r.coin) * r.epaisseur;
-  const section = (plastique + net * fyr) / GAMMA_M0;
+  const section = plastique / GAMMA_M0 + apportDuRaidisseur(r);
 
   const hauteurAme = po.h - 2 * po.tf;
-  const croix = 2 * r.largeur * r.epaisseur + (30 * eps(nuance) * po.tw + r.epaisseur) * po.tw;
+  const dUnCote = 15 * eps(nuance) * po.tw;
+  const croix = 2 * r.largeur * r.epaisseur + (dUnCote + Math.min(dUnCote, a.about ?? Infinity) + r.epaisseur) * po.tw;
   const inertie = (r.epaisseur * (2 * r.largeur + po.tw) ** 3) / 12;
   const fyMin = Math.min(fy, fyr);
   const lambdaCroix = (hauteurAme / Math.sqrt(inertie / croix) / Math.PI) * Math.sqrt(fyMin / E);
@@ -151,10 +166,7 @@ export function ameComprimee(
 /** Âme du poteau tirée par une rangée ou un groupe, sur la longueur `beff`. */
 export function ameTendue(po: IProfile, nuance: SteelGradeId, beff: number, raidisseur?: RaidisseurDeNiveau): number {
   const ame = facteurOmega(beff, po) * beff * po.tw * getGrade(nuance).fy;
-  const renfort = raidisseur
-    ? 2 * Math.max(0, raidisseur.largeur - raidisseur.coin) * raidisseur.epaisseur * getGrade(raidisseur.nuance).fy
-    : 0;
-  return (ame + renfort) / GAMMA_M0;
+  return ame / GAMMA_M0 + (raidisseur ? apportDuRaidisseur(raidisseur) : 0);
 }
 
 /* ------------------------------------------------------------------ */

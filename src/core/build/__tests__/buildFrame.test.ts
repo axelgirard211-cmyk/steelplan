@@ -34,17 +34,18 @@ const parRole = (ms: readonly Member[], r: Member['role']): Member[] =>
 
 /*
  * GENOU — détail retenu : le poteau MONTE jusqu'au plan du dessus de
- * traverse ; la traverse s'arrête sur sa platine d'about, plaquée sur la
- * semelle intérieure du poteau ; au faîtage, elle s'arrête à une épaisseur de
- * platine de faîtage du point de travail. Recalcul à la main, IPE 400 / IPE 360,
- * pente de 10 % (cos α = 0,99504), platines de 20 mm :
- *   poteau   : 6000 + 180 / 0,99504               = 6180,9 mm à l'axe
+ * traverse, qu'affleure le plat soudé qui le ferme ; la traverse s'arrête sur
+ * sa platine d'about, plaquée sur la semelle intérieure du poteau ; au
+ * faîtage, elle s'arrête à une épaisseur de platine de faîtage du point de
+ * travail. Recalcul à la main, IPE 400 / IPE 360, pente de 10 %
+ * (cos α = 0,99504), plat de 15 mm, platines de 20 mm :
+ *   poteau   : 6000 + (180 − 15) / 0,99504        = 6165,8 mm à l'axe
  *   traverse : (10 000 − 200 − 20 − 20) / 0,99504 = 9808,7 mm à l'axe
  */
 const COS = Math.cos(leftSlopeRad(P.grid));
 const PLATINE = P.connections.rafterToColumn.thickness;
 const PLATINE_FAITAGE = P.connections.ridge.thickness;
-const HPOTEAU = P.grid.eaveHeight + getProfile(P.frame.rafterProfile).h / 2 / COS;
+const HPOTEAU = P.grid.eaveHeight + (getProfile(P.frame.rafterProfile).h / 2 - P.connections.raidisseurs.epaisseur) / COS;
 const LTRAVERSE = (10000 - getProfile(P.frame.columnProfile).h / 2 - PLATINE - PLATINE_FAITAGE) / COS;
 
 describe('génération du portique', () => {
@@ -81,7 +82,7 @@ describe('génération du portique', () => {
     }
   });
 
-  it('monte le poteau jusqu’au plan du dessus de traverse', () => {
+  it('monte le poteau jusque sous le plat qui le ferme, dans le plan du dessus de traverse', () => {
     /*
      * ⚠ Le détail précédent arrêtait le poteau SOUS une traverse continue, tout
      * en boulonnant une platine sur sa semelle intérieure : le jarret
@@ -89,7 +90,7 @@ describe('génération du portique', () => {
      */
     const poteau = parRole(buildProject(P).members, 'poteau')[0] as Member;
     expect(cutLengths(poteau).axis).toBeCloseTo(HPOTEAU, 3);
-    expect(cutLengths(poteau).axis).toBeCloseTo(6180.9, 1);
+    expect(cutLengths(poteau).axis).toBeCloseTo(6165.8, 1);
   });
 
   it('arrête la traverse au nu de ses platines de genou et de faîtage', () => {
@@ -160,9 +161,10 @@ describe('repérage automatique', () => {
     const assemblages = new Set(m.members.filter((x) => x.role === 'traverse').map((x) => x.assemblage));
     expect(assemblages).toEqual(new Set(['TR1']));
     // Repères du modèle : 2 barres + le jarret JA1 + les 3 tôles d'assemblage
-    // (platine de pied, platine de genou, platine de faîtage) + le raidisseur.
-    expect(m.stats.markCount).toBe(7);
-    expect(new Set(m.plates.map((pl) => pl.mark))).toEqual(new Set(['PP1', 'PL1', 'PL2', 'RD1']));
+    // (platine de pied, platine de genou, platine de faîtage) + le raidisseur et
+    // le plat de tête du poteau.
+    expect(m.stats.markCount).toBe(8);
+    expect(new Set(m.plates.map((pl) => pl.mark))).toEqual(new Set(['PP1', 'PL1', 'PL2', 'RD1', 'PF1']));
   });
 
   it('distingue les portiques de pignon quand ils changent de profil', () => {

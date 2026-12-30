@@ -12,10 +12,11 @@ import { getProfile } from '../../catalog/index';
  * Vérifier un assemblage sur le moment maximal de la pièce qu'il tient reviendrait
  * à le surdimensionner sans savoir de combien.
  *
- * Ils sont rendus dans le repère de la PLATINE. Au genou et au faîtage elle est
- * d'aplomb : effort normal horizontal, tranchant vertical. Sur une toiture à 35 %
- * les confondre avec ceux de la barre inclinée échange un tiers du tranchant contre
- * de l'effort normal. Au joint de deux tronçons, elle est d'équerre sur la barre.
+ * Ils sont rendus dans le repère de la PLATINE. Au genou elle est d'aplomb : effort
+ * normal horizontal, tranchant vertical. Sur une toiture à 35 % les confondre avec ceux
+ * de la barre inclinée échange un tiers du tranchant contre de l'effort normal. Au
+ * faîtage, elle est dans le plan bissecteur des deux versants, qui penche quand leurs
+ * pentes diffèrent. Au joint de deux tronçons, elle est d'équerre sur la barre.
  */
 
 export interface EffortsAssemblage {
@@ -32,7 +33,9 @@ export interface EffortsAssemblage {
 export interface EffortsDeGenou extends EffortsAssemblage {
   readonly profilPoteau: string;
   readonly profilTraverse: string;
-  /** Cosinus de la pente de la traverse au genou. */
+  /** Pente (tangente) de la traverse, du poteau vers la travée ; négative au poteau haut d'un toit à une pente. */
+  readonly montee: number;
+  /** Son cosinus. */
   readonly cosinus: number;
   /** Effort normal (positif en traction) et moment du poteau en tête (N, N·mm). */
   readonly poteau: { readonly n: number; readonly m: number };
@@ -94,6 +97,7 @@ export function effortsAuxNoeuds(
       combinaison,
       profilPoteau: poteau.seg.profileId,
       profilTraverse: traverse.seg.profileId,
+      montee: ((traverse.cote === 'a' ? 1 : -1) * traverse.seg.s) / Math.max(1e-9, Math.abs(traverse.seg.c)),
       cosinus: Math.abs(traverse.seg.c),
       poteau: { n: a * (poteau.cote === 'a' ? poteau.f.N1 : poteau.f.N2), m: a * Math.abs(poteau.m) },
       lieu: `${options.portique}, poteau ${(fm.nodes[noeud]?.y ?? 0) < milieu ? 'gauche' : 'droit'}`,
@@ -121,7 +125,7 @@ export function effortsAuxNoeuds(
 
   const traverse = sommet === null ? null : plusFlechi(fm, res, sommet, 'traverse');
   if (!traverse) return { genoux, faitage: null, raccords };
-  const e = enRepereDePlatine(traverse, 0);
+  const e = enRepereDePlatine(traverse, 0, inclinaisonAuFaitage(fm, sommet as number));
   return {
     genoux,
     faitage: { m: a * e.m, v: a * e.v, n: a * e.n, combinaison, profilTraverse: traverse.seg.profileId },
@@ -209,16 +213,28 @@ function plusFlechi(fm: FrameAnalysisModel, res: Frame2dResult, noeud: number, r
   return meilleur;
 }
 
+/** De combien le plan bissecteur des deux traverses penche au faîtage (rad), positif quand son pied va vers la droite. */
+function inclinaisonAuFaitage(fm: FrameAnalysisModel, sommet: number): number {
+  // Directions qui descendent du faîtage : leur somme suit les platines vers le bas.
+  const bras = fm.segments
+    .filter((x) => x.role === 'traverse' && (x.a === sommet || x.b === sommet))
+    .map((x) => (x.a === sommet ? { y: x.c, z: x.s } : { y: -x.c, z: -x.s }));
+  return Math.atan2(
+    bras.reduce((t, x) => t + x.y, 0),
+    -bras.reduce((t, x) => t + x.z, 0),
+  );
+}
+
 /**
  * Moment, tranchant et effort normal d'une traverse à la distance `s` de son
- * about, dans le repère d'aplomb de la platine.
+ * about, dans le repère de la platine, qui penche de `inclinaison`.
  *
  * ⚠ Le moment du calcul est celui du POINT DE TRAVAIL, à l'axe du poteau. La
  * platine est à une demi-hauteur de poteau de là, où il a déjà baissé de V·h/2 :
  * une dizaine de pour cent sur un portique courant. C'est à son nu que la norme
  * demande de vérifier l'assemblage (EN 1993-1-8 § 5.3, figure 5.6).
  */
-function enRepereDePlatine(t: About, s: number): { m: number; v: number; n: number } {
+function enRepereDePlatine(t: About, s: number, inclinaison = 0): { m: number; v: number; n: number } {
   const { seg, f, cote } = t;
   const [m0, m1, v0] = cote === 'a' ? [f.M1, f.M2, f.V1] : [f.M2, f.M1, f.V2];
   // Diagramme parabolique du tronçon, exact sous charge répartie.
@@ -230,10 +246,11 @@ function enRepereDePlatine(t: About, s: number): { m: number; v: number; n: numb
   const fy = seg.c * fx - seg.s * v0;
   const fz = seg.s * fx + seg.c * v0;
   const versPortee = (cote === 'a' ? 1 : -1) * Math.sign(seg.c || 1);
+  const [c, si] = [Math.cos(inclinaison), Math.sin(inclinaison)];
   return {
     // Le repère local d'une barre dessinée de droite à gauche a son z vers le bas.
     m: -m * Math.sign(seg.c || 1),
-    v: Math.abs(fz),
-    n: -fy * versPortee,
+    v: Math.abs(fz * c - fy * si),
+    n: -(fy * c + fz * si) * versPortee,
   };
 }

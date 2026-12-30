@@ -11,7 +11,8 @@ import {
   type FinitionParams,
 } from '../../model/finition';
 import { cordonsDesPieces, DES_DEUX_COTES, phraseDesCordons } from './cordons';
-import { implantations, tolesDistinctes, type ElementFabrication } from './element';
+import { planDeVues, vueDuRepere } from './coupes';
+import { implantations, posesDesPieces, tolesDistinctes, type ElementFabrication } from './element';
 
 /**
  * GAMME DE FABRICATION — l'ordre des postes, du débit à la peinture.
@@ -44,6 +45,8 @@ const COTE_GRUGE: Readonly<Record<NotchSide, string>> = {
 export function gammeDeFabrication(
   e: ElementFabrication,
   finition: FinitionParams,
+  /** Les pièces posées à la main : elles ont leur coupe à elles, et décalent les lettres du plan. */
+  aLaMain?: ReadonlySet<string>,
 ): EtapeGamme[] {
   const etapes: EtapeGamme[] = [];
   const pousser = (poste: string, lignes: string[]): void => {
@@ -142,10 +145,10 @@ export function gammeDeFabrication(
   for (const j of e.jarrets) {
     assemblage.push(`${j.mark} — jarret ${getProfile(j.profileId).id}, découpé dans le profil`);
   }
-  const pieces = new Map<string, number>();
-  for (const x of e.pieces) pieces.set(x.mark, (pieces.get(x.mark) ?? 0) + 1);
-  for (const [mark, n] of pieces) {
-    assemblage.push(`${mark} × ${n} sur la semelle supérieure — implantées en cotes cumulées, vue de dessus`);
+  const plan = planDeVues(e, aLaMain);
+  for (const { mark, ou, nombre } of posesDesPieces(e)) {
+    const vue = vueDuRepere(plan, mark);
+    assemblage.push(`${mark} × ${nombre} ${ou} — ${vue === 'vue de bout' ? 'cotes sur la' : 'implantées en cotes cumulées,'} ${vue}`);
   }
   if (assemblage.length > 0) {
     assemblage.push('Pointer, contrôler l’équerrage, puis souder');

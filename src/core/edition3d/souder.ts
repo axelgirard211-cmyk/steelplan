@@ -55,7 +55,7 @@ export function souder(p: ProjectParams, m: StructuralModel, s: CordonTrace): So
   if (libre && libre.porteur === null && barre) {
     c.toles.poser(soudee, positionLibre({ ...libre, porteur: barre.id }, ancrer(barre, libre.origine, libre.u, libre.v)));
     const pl = m.plates.find((x) => x.id === soudee);
-    const poses = pl ? souduresDesToles(p, [{ ...pl, porteur: barre.id }], new Map([[barre.id, barre]])) : [];
+    const poses = pl ? souduresDesToles(p, [{ ...pl, porteur: barre.id }], m.haunches, new Map([[barre.id, barre]])) : [];
     const [w] = poses;
     if (!w) return null;
     const champs = {

@@ -154,7 +154,7 @@ const defauts = (membres: readonly Member[]): [string, number][] =>
   [...interpenetrations(membres).entries()].filter(([cle]) => !TRAVERSEES_LEGITIMES.has(cle));
 
 describe('projet par défaut', () => {
-  const membres = buildProject(DEFAULT_PROJECT).members;
+  const { members: membres, plates } = buildProject(DEFAULT_PROJECT);
 
   it('ne laisse AUCUNE pièce enfoncée dans une autre', () => {
     expect(
@@ -166,8 +166,9 @@ describe('projet par défaut', () => {
   it('arase la tête de poteau dans le plan du dessus de traverse', () => {
     /*
      * La traverse s'arrête contre le poteau ; le poteau, lui, monte jusqu'au
-     * plan de la couverture — ni au-dessous, où la traverse le dominerait sans
-     * appui, ni au-dessus, où il heurterait l'échantignolle de la sablière.
+     * plan de la couverture, le plat qui le ferme compris — ni au-dessous, où la
+     * traverse le dominerait sans appui, ni au-dessus, où il heurterait
+     * l'échantignolle de la sablière.
      */
     for (const poteau of membres.filter((m) => m.role === 'poteau')) {
       const traverse = membres.find(
@@ -176,8 +177,10 @@ describe('projet par défaut', () => {
       const f = memberFrame(traverse);
       const dessus = add(poteau.end, scale(f.az, getProfile(traverse.profileId).h / 2));
       const plan = poteau.cutEnd;
+      const plat = plates.find((pl) => pl.kind === 'plat-tete' && pl.porteur === poteau.id)!;
       expect(Math.abs(dot(plan.normal, f.az)), poteau.position).toBeCloseTo(1, 6);
-      expect(dot(sub(dessus, plan.point), plan.normal), poteau.position).toBeCloseTo(0, 6);
+      expect(Math.abs(dot(sub(dessus, plan.point), plan.normal)), poteau.position).toBeCloseTo(plat.thickness, 6);
+      expect(Math.abs(dot(sub(dessus, plat.origin), plan.normal)), `${poteau.position} : plat`).toBeCloseTo(plat.thickness / 2, 6);
     }
   });
 

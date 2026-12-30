@@ -8,7 +8,7 @@ import type { RetoucheDeBarre } from '../model/retouches3d';
 import { releveDuPortique } from './buildFrame';
 import { tieLevel, tieZ } from './buildTruss';
 import { aboutDuTube, dispositionDAttache, type AttacheCV, type Disposition, type TypeDAppui } from './connections/contreventement';
-import { niveauxSurFerme } from './connections/contreventementFerme';
+import { niveauxSurFerme, tubeSansAttache } from './connections/contreventementFerme';
 import { aboutScie, basDuGenou, jarretsParTraverse, type JarretsParTraverse } from './connections/liaisons';
 import { reserveDeTete } from './connections/potelets';
 import { replacer } from './retouches/barres';
@@ -39,8 +39,8 @@ import type { Constat, Haunch } from './types';
  * les semelles, et l'effort passe par l'axe.
  *
  * L'ébout de chaque diagonale est celui que fixe son attache (voir
- * `connections/contreventement`) ; à défaut d'attache possible — membrures de
- * ferme en cornières —, la diagonale s'arrête à la face de la pièce.
+ * `connections/contreventement`) ; à défaut d'attache possible, la diagonale
+ * s'arrête à la face de la pièce, et le rapport la nomme.
  */
 export function buildBracing(
   p: ProjectParams,
@@ -84,14 +84,13 @@ export function buildBracing(
         bas1,
         haut0,
         `poutre au vent — travée ${t + 1}, versant ${k + 1}`,
-        // Dans le plan des axes de traverses, attachée sur leur âme. Sur des
-        // membrures de ferme en cornières, rien ne la reçoit dans ce plan : elle
-        // reste sous les membrures.
         {
           normale: v3(0, nrm.y, nrm.z),
-          recul: hPorteur(p) / 2,
-          decalage: p.frame.enabled ? nrm.z * plusHautDesDeux(p, t) : -degagement(hPorteur(p), b.roof.profile),
-          // Sur ferme : deux niveaux de part et d'autre de l'aile couchée de l'arbalétrier.
+          ...(p.frame.enabled
+            ? // Dans le plan des axes de traverses, attachée sur leur âme.
+              { recul: getProfile(p.frame.rafterProfile).h / 2, decalage: nrm.z * plusHautDesDeux(p, t) }
+            : tubeSansAttache(p, sub(haut1, bas0))),
+          // Sur ferme : deux niveaux contre l'aile dressée de l'arbalétrier.
           niveaux: niveaux ? { d1: niveaux.dessus, d2: niveaux.dessous ?? niveaux.dessus } : undefined,
         },
       );
@@ -134,14 +133,7 @@ export function buildBracing(
    */
   if (b.gable.enabled) {
     const L = stations[stations.length - 1] as number;
-    const potelets = p.secondary.gablePosts.enabled ? gablePostStations(p) : [];
-    const mailles: [number, number][] =
-      potelets.length > 0
-        ? [
-            [0, potelets[0] as number],
-            [potelets[potelets.length - 1] as number, g.span],
-          ]
-        : [[0, g.span]];
+    const mailles = maillesDePignon(p);
     /*
      * Tête de maille : sous la traverse, au droit de chaque montant de la maille.
      * ⚠ Sous une FERME, c'est l'entrait qui coiffe le pignon et sur lequel les
@@ -156,7 +148,7 @@ export function buildBracing(
           ? zTeteDroite
           : (p.truss.enabled ? tieZ(g, p.truss, y) : roofZ(g, y)) - hTete / 2;
     // Dans l'axe des potelets, qui peuvent sortir de la file pour tenir leurs lisses.
-    const deport = potelets.length > 0 ? deportDesPotelets(p) : 0;
+    const deport = mailles.length > 1 ? deportDesPotelets(p) : 0;
     for (const [k, x] of [
       [0, 0 - deport],
       [1, L + deport],
@@ -180,6 +172,16 @@ export function buildBracing(
   }
 
   return ctx;
+}
+
+/** Mailles contreventées d'un pignon, entre deux abscisses y : celles de rive, ou la seule s'il n'a pas de potelet. */
+export function maillesDePignon(p: ProjectParams): [number, number][] {
+  const potelets = p.secondary.gablePosts.enabled ? gablePostStations(p) : [];
+  if (potelets.length === 0) return [[0, p.grid.span]];
+  return [
+    [0, potelets[0] as number],
+    [potelets[potelets.length - 1] as number, p.grid.span],
+  ];
 }
 
 /**
@@ -616,26 +618,6 @@ function plafondDe({ p, traverses, jarrets }: Contexte, m: Member): ((type: Type
   if (m.role !== 'poteau') return undefined;
   const genou = basDuGenou(p, m, traverses, jarrets) ?? undefined;
   return (type) => (type === 'semelle' ? genou : undefined);
-}
-
-/**
- * Distance dont il faut écarter le plan d'une maille pour qu'elle dégage la
- * pièce qu'elle longe.
- *
- * ⚠ Ce n'est pas la demi-hauteur de cette pièce. Il faut y ajouter le
- * demi-écartement des deux brins de la croix : le brin le plus proche est décalé
- * vers la pièce, et un dégagement calculé sans lui remettait la diagonale
- * descendante dans le poteau qu'on venait juste de libérer.
- */
-function degagement(hauteurPiece: number, profilBarre: string): number {
-  return hauteurPiece / 2 + getProfile(profilBarre).h / 2 + 15;
-}
-
-/** Hauteur de la pièce qui porte la toiture : traverse ou arbalétrier. */
-function hPorteur(p: ProjectParams): number {
-  return p.frame.enabled
-    ? getProfile(p.frame.rafterProfile).h
-    : getProfile(p.truss.topChordProfile).h;
 }
 
 /** Vecteur unitaire, ou l'axe Z si la direction fournie est dégénérée. */

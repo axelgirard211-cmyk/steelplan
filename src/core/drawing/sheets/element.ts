@@ -20,6 +20,7 @@ import type { Weld } from '../../geometry/weld';
 import { dot, sub, type Vec3 } from '../../math/vec3';
 import { plateFrame } from '../../build/connections/geom';
 import { engageDansSonTube, fenteDuPlat } from '../../build/connections/contreventement';
+import { getProfile } from '../../catalog/index';
 
 /**
  * L'ÉLÉMENT À FABRIQUER : une pièce complète, telle qu'elle quitte l'atelier.
@@ -135,6 +136,29 @@ export function piecesDeDebit(model: StructuralModel): PieceDeDebit[] {
  */
 export function tolesLibres(model: StructuralModel): Plate[] {
   return model.plates.filter((pl) => pl.porteur === null);
+}
+
+/** Ce qui se soude sur une tôle de l'élément, et non sur sa barre : l'échantignolle du plat qui ferme un poteau. */
+export function piecesSur(e: ElementFabrication, pl: Plate): Member[] {
+  return e.pieces.filter((x) => e.soudures.some((w) => w.between[0] === pl.id && w.between[1] === x.id));
+}
+
+/**
+ * Où se pose chaque pièce soudée, un repère après l'autre, telle que la gamme et la fiche de
+ * contrôle le disent.
+ *
+ * ⚠ Toutes étaient « sur la semelle supérieure » : l'échantignolle d'un poteau est sur le plat
+ * qui le ferme, et l'équerre d'une lisse d'angle entre les semelles.
+ */
+export function posesDesPieces(e: ElementFabrication): { readonly mark: string; readonly ou: string; readonly nombre: number }[] {
+  const profil = getProfile(e.membre.profileId).shape;
+  const surTole = new Map(e.toles.flatMap((pl) => piecesSur(e, pl).map((x) => [x.id, `sur ${pl.mark}`] as const)));
+  const ou = (x: Member): string =>
+    surTole.get(x.id) ?? (x.role === 'equerre' ? 'entre les semelles' : profil === 'I' || profil === 'U' ? 'sur la semelle supérieure' : 'sur le dessus');
+  return grouperParRepere(e.pieces, (x) => `${x.mark} ${ou(x)}`).map(([, l]) => {
+    const x = l[0] as Member;
+    return { mark: x.mark, ou: ou(x), nombre: l.length };
+  });
 }
 
 /* ------------------------------------------------------------------ */

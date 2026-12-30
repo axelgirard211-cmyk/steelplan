@@ -199,7 +199,7 @@ export function buildSheets(
     sheets.push(sheetFabrication(e, { ...sansNumero, finition: p.finition, aLaMain }));
   }
   // La gamme de chaque élément, sur sa fiche : un plan dit où, la gamme dans quel ordre.
-  if (assemblages.length > 0) sheets.push(...sheetsGammes(assemblages, p.finition, p.meta));
+  if (assemblages.length > 0) sheets.push(...sheetsGammes(assemblages, p.finition, p.meta, aLaMain));
   /*
    * Puis la pièce quitte l'assemblage dans l'ordre de l'atelier : traitement de
    * surface, contrôle — qui mesure aussi l'épaisseur du revêtement —, et

@@ -306,11 +306,11 @@ describe('plan de débit', () => {
     const t = textes(parRepere('PO1'));
     expect(t).toContain(`${roundMm(l.horsTout)}`);
     expect(t).toContain(`petit côté ${roundMm(l.min)}`);
-    // ⚠ Le poteau ne fait PAS la hauteur d'égout : il monte jusqu'au plan du
-    // dessus de traverse, 6000 + 180 / cos α sur son axe, et 20 mm de plus sur sa
-    // semelle intérieure — celle où l'on accroche le mètre.
-    expect(roundMm(l.axis)).toBe(6181);
-    expect(roundMm(l.horsTout)).toBe(6201);
+    // ⚠ Le poteau ne fait PAS la hauteur d'égout : il monte sous le plat de 15 qui
+    // affleure le dessus de traverse, 6000 + 165 / cos α sur son axe, et 20 mm de plus
+    // sur sa semelle intérieure — celle où l'on accroche le mètre.
+    expect(roundMm(l.axis)).toBe(6166);
+    expect(roundMm(l.horsTout)).toBe(6186);
   });
 
   it('porte l’angle de coupe tel qu’il se règle sur la scie', () => {
@@ -346,7 +346,7 @@ describe('plan de débit', () => {
     expect(t).toContain('S235');
     expect(t).toContain('12'); // 12 poteaux identiques
     // Une pièce, puis les douze : ce que lève le pontier, ce que porte le chariot.
-    expect(t.some((x) => /^409,8 kg — lot de 12 : 4\s918 kg$/u.test(x))).toBe(true);
+    expect(t.some((x) => /^408,8 kg — lot de 12 : 4\s906 kg$/u.test(x))).toBe(true);
   });
 
   it('nomme ce que montre l’élévation : l’âme d’un I, l’aile d’une cornière', () => {

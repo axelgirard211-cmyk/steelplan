@@ -24,7 +24,7 @@ const cordons = (m: StructuralModel, tole: string): Record<string, number> =>
 const signalees = (m: StructuralModel): string[] => m.constats.filter((c) => c.nature === 'volante').map((c) => c.piece);
 
 describe('un raidisseur recoupé à la main', () => {
-  const RAIDISSEUR = '1-PG-RDHb';
+  const RAIDISSEUR = '1-PG-RDBb';
   const entier = piece(M.plates, RAIDISSEUR).outline;
   const recoupe = (contour: readonly Pt2[]): StructuralModel => retoucher(D, { toles: { [RAIDISSEUR]: { contour } } });
   const aMiHauteur = entier.map((q) => ({ y: q.y, z: Math.min(q.z, 0) }));

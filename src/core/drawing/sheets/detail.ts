@@ -167,14 +167,17 @@ export function sheetDetail(
     ).values(),
   ];
   reperesEnMarge(s, occupe, cibles);
+  // Le cordon d'une pièce hors du dessin n'est pas de ce nœud : l'échantignolle de la panne
+  // voisine se soude encore dans le cadre quand elle-même n'y est déjà plus.
+  const montrees = new Set([...vue.ancres.keys(), ...jarrets.map((j) => j.id)]);
+  const duNoeud = cordons.filter((w) => dansLeCadre(w.at) && w.between.every((id) => montrees.has(id)));
   poserSoudures(
     s,
     zoneVue,
     // Un symbole par désignation, au cordon le plus proche du nœud.
     [
       ...new Map(
-        cordons
-          .filter((w) => dansLeCadre(w.at))
+        [...duNoeud]
           .sort((a, b) => distance(b.at, noeud) - distance(a.at, noeud))
           .map((w) => [designationSoudure(w), w]),
       ).values(),
@@ -187,7 +190,7 @@ export function sheetDetail(
     jarrets,
     toles: toles.filter((pl) => vue.ancres.has(pl.id)),
     boulons: vue.boulons,
-    cordons: cordons.filter((w) => dansLeCadre(w.at)),
+    cordons: duNoeud,
   });
 
   /* --- Platine principale vue de face, en haut à droite --- */

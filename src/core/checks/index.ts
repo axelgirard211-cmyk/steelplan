@@ -24,7 +24,7 @@ import { lignesDuPortique, releverReactions } from './portique';
 import { EnveloppeReactions } from './reactions';
 import { reactionsDePalees } from './palees';
 import { checkSecondary } from './secondary';
-import { verifierAttachesDeContreventement } from './assemblages/contreventement';
+import { diagonalesSansAttache, verifierAttachesDeContreventement } from './assemblages/contreventement';
 import { releverCourses, verifierTetesDePotelets, type CoursePotelet } from './assemblages/potelets';
 import { hypotheses } from './hypotheses';
 import { fusionner, type CheckLine, type ChecksReport, type TauxDePiece } from './types';
@@ -243,6 +243,7 @@ function verifier(p: ProjectParams, model: StructuralModel, perimetre: Perimetre
       ? [
           ...(suivi ? retouchesAuRapport(p, model, tenu, suivi) : []),
           ...hypotheses(p, model, poids, q, pireSensibilite, poteauLibre, secondaire.piedsDeFacade),
+          ...diagonalesSansAttache(tenu, secondaire.tractions),
         ]
       : [],
     secondOrdre: pireSensibilite,

@@ -29,7 +29,8 @@ describe('nœuds refermés après une retouche', () => {
   it('donnent aux profils changés à la main la géométrie du réglage « portique de pignon distinct »', () => {
     const [poteau, traverse] = ['IPE 330', 'IPE 300'];
     // À 10 %, la dernière lisse du pignon se cale sous la traverse : le réglage la remonterait, pas la main.
-    const p: ProjectParams = { ...D, grid: { ...D.grid, slope: 20 } };
+    // Dès 15 %, la panne de rive se pose sur la tête des poteaux ; plus étroits au pignon, ils gardent leurs consoles au réglage.
+    const p: ProjectParams = { ...D, grid: { ...D.grid, slope: 14 } };
     const n = p.grid.nBays;
     const voulu = buildProject({ ...p, frame: { ...p.frame, distinctGableFrame: true, gableColumnProfile: poteau, gableRafterProfile: traverse } });
     const barres: Record<string, RetoucheDeBarre> = {};
