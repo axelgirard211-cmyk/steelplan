@@ -36,6 +36,11 @@ vérifications suivent. L'éditeur de planches, qui travaille déjà ainsi, reç
 - **Un profil changé garde sa face d'appui** (dessous de panne, dessus de traverse, nu extérieur de poteau), sauf demande.
 - **Une copie est la même pièce** : même repère, mêmes trous. Elle garde son rôle : copier un portique donne un portique
   assemblé.
+- **Une ouverture se mène par son cadre** (`core/edition3d/ouvertures.ts`). Montants, linteau et traverse basse ne sont pas
+  quatre barres : les lisses s'y arrêtent, le bardage s'y interrompt, le vent s'y reporte. Les déplacer, les étirer, les
+  copier ou les effacer change donc l'ouverture du projet, et le générateur refait la façade autour d'elle. Elle glisse dans
+  sa façade, passe sur une autre, et n'est pas posée là où elle ne tient pas : on dit pourquoi. Sortie de là, tournée de
+  biais, prise avec autre chose, ou sur demande (« ces barres seules »), ce ne sont plus que des barres.
 - **Le calcul dit vrai.** Un portique retouché est analysé pour lui-même. Ce qui n'a plus de rôle connu est déclaré non
   vérifié.
 - **Tout s'annule**, et chaque pièce se rend au générateur d'un geste.

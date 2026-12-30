@@ -5,6 +5,7 @@ import {
   LIBELLE_FACE,
   LIBELLE_TYPE,
   longueurFacade,
+  numeroDOuverture,
   type FaceOuverture,
   type Ouverture,
   type TypeOuverture,
@@ -220,10 +221,8 @@ export function OuverturesFiche(): JSX.Element {
 
 /** Ouverture neuve : une porte au quart de la façade, repère non employé. */
 function nouvelle(existantes: readonly Ouverture[], entraxe: number): Ouverture {
-  let n = existantes.length + 1;
-  while (existantes.some((x) => x.id === `OU${n}`)) n += 1;
   return {
-    id: `OU${n}`,
+    id: numeroDOuverture(existantes),
     face: 'long-pan-gauche',
     type: 'porte',
     // Au milieu de la première travée : entre deux poteaux, jamais devant.

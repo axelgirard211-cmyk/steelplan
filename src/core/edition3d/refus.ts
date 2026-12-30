@@ -2,6 +2,9 @@ import { lireFacultatifsDeBarre, lireRetouches3d } from '../io/lireRetouches3d';
 import { validateProject } from '../model/validate';
 import type { ProjectParams } from '../model/project';
 
+/** Le geste n'écrit rien, et dit pourquoi à celui qui l'a fait. */
+export class Refus extends Error {}
+
 /**
  * POURQUOI une retouche ne peut pas être gardée ; vide si elle le peut.
  *

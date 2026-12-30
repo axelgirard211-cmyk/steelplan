@@ -56,9 +56,7 @@ export function attachesDeChevetres(
     (m) => (m.role === 'lisse' || m.role === 'chevetre') && Math.abs(memberFrame(m).ax.z) < 0.01,
   );
   const centre = v3(buildingLength(p.grid) / 2, p.grid.span / 2, 0);
-  // Même façade : leurs axes sont dans le même plan, à l'écart près entre les
-  // centres de gravité d'un Z et d'un U de même hauteur.
-  const memePlan = (h: Member, mo: Member, interieur: Vec3): boolean => Math.abs(dot(sub(h.start, mo.start), interieur)) <= 10;
+  const arrivees = arriveesDe(montants, horizontales);
   const bolt = p.connections.secondaryBolt;
   const d0 = holeDiameter(bolt);
   const pince = Math.max(2 * d0, minEdgeDistance(bolt));
@@ -74,23 +72,8 @@ export function attachesDeChevetres(
 
     plates.push(piedDeMontant(p, mo));
 
-    // Abouts de lisses, de linteau et de traverse basse arrivant sur ce montant.
-    const arrivees: Arrivee[] = [];
-    for (const h of horizontales) {
-      if (!memePlan(h, mo, facade.interieur)) continue;
-      for (const bout of ['start', 'end'] as const) {
-        const e = bout === 'start' ? h.start : h.end;
-        if (e.z < mo.start.z || e.z > mo.end.z) continue;
-        const le = dot(sub(e, mo.start), f.ay);
-        if (Math.abs(le) > Math.max(-ext.yMin, ext.yMax) + JEU + 15) continue;
-        // Hauteur : celle de la semelle de la pièce, entre ses rives.
-        const eh = etendue(h.profileId);
-        const rives = [eh.yMin, eh.yMax].map((y) => e.z + memberFrame(h).ay.z * y);
-        arrivees.push({ h, bout, cote: le >= 0 ? 1 : -1, zBas: Math.min(...rives), zHaut: Math.max(...rives) });
-      }
-    }
     let hautDesPlats = -Infinity;
-    for (const groupe of parPlat(arrivees)) {
+    for (const groupe of parPlat(arrivees.get(mo) ?? [])) {
       const pl = platLateral(mo, groupe, facade, faceInterieure, { pince, entraxe, d0, t, bolt });
       if (!pl) continue;
       plates.push(pl.plat);
@@ -121,6 +104,45 @@ export function attachesDeChevetres(
       break;
     }
   }
+}
+
+/**
+ * Même façade : leurs axes sont dans le même plan, à l'écart près entre les centres de gravité
+ * d'un Z et d'un U de même hauteur.
+ */
+const memePlan = (h: Member, mo: Member, normale: Vec3): boolean => Math.abs(dot(sub(h.start, mo.start), normale)) <= 10;
+
+/**
+ * Les abouts de lisses, de linteau et de traverse basse qui arrivent sur chaque montant.
+ *
+ * ⚠ Un about n'est reçu que par UN montant, le plus proche. Copié à la main à quelques centimètres
+ * du sien, un montant en recevait une seconde attache, du même nom, et la lisse quatre trous pour
+ * deux boulons.
+ */
+function arriveesDe(montants: readonly Member[], horizontales: readonly Member[]): ReadonlyMap<Member, readonly Arrivee[]> {
+  const portees = montants.map((mo) => {
+    const ext = etendue(mo.profileId);
+    return { mo, f: memberFrame(mo), portee: Math.max(-ext.yMin, ext.yMax) + JEU + 15 };
+  });
+  const out = new Map<Member, Arrivee[]>();
+  for (const h of horizontales) {
+    for (const bout of ['start', 'end'] as const) {
+      const e = h[bout];
+      let recu: { readonly mo: Member; readonly le: number } | null = null;
+      for (const { mo, f, portee } of portees) {
+        if (!memePlan(h, mo, f.az) || e.z < mo.start.z || e.z > mo.end.z) continue;
+        const le = dot(sub(e, mo.start), f.ay);
+        if (Math.abs(le) <= Math.min(portee, recu ? Math.abs(recu.le) - 1e-6 : Infinity)) recu = { mo, le };
+      }
+      if (!recu) continue;
+      // Hauteur : celle de la semelle de la pièce, entre ses rives.
+      const eh = etendue(h.profileId);
+      const rives = [eh.yMin, eh.yMax].map((y) => e.z + memberFrame(h).ay.z * y);
+      const a: Arrivee = { h, bout, cote: recu.le >= 0 ? 1 : -1, zBas: Math.min(...rives), zHaut: Math.max(...rives) };
+      out.set(recu.mo, [...(out.get(recu.mo) ?? []), a]);
+    }
+  }
+  return out;
 }
 
 /** Étendue d'une section dans son repère (mm). */

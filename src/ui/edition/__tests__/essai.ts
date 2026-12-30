@@ -32,7 +32,8 @@ export class DepotDEssai implements Depot {
   }
 
   private avec(r: Retouche): ProjectParams {
-    return { ...this.p, freeMembers: r.freeMembers, retouches3d: r.retouches3d };
+    const { freeMembers, retouches3d, ouvertures = this.p.ouvertures } = r;
+    return { ...this.p, freeMembers, retouches3d, ouvertures };
   }
 
   refus(r: Retouche): string[] {

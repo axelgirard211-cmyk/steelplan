@@ -1,44 +1,28 @@
-import { add, distance, normalize, scale, sub } from '../math/vec3';
+import { add, distance, normalize, scale, sub, type Vec3 } from '../math/vec3';
 import type { ProjectParams } from '../model/project';
-import { listerBoulons, type BoltPlacement } from '../build/bolts';
+import type { BoltPlacement } from '../build/bolts';
 import { buildProject } from '../build/buildProject';
 import type { StructuralModel } from '../build/types';
+import { boulonsDe, estUnBoulon, idDuBoulon } from './boulons';
 import type { Retouche } from './carnet';
 import { copier } from './copier';
-import { effacer } from './effacer';
+import { effacer, sansOrphelines } from './effacer';
 import { lexique } from './lexique';
-import type { Mouvement } from './mouvement';
-import { deplacer } from './mouvoir';
+import { translation, type Mouvement } from './mouvement';
+import { deplacer, etirer, type Designation } from './mouvoir';
+import { copierLesOuvertures, effacerLesOuvertures, menerLesOuvertures } from './ouvertures';
 import { percer, reprendreTrous, trousDuBoulon, type TrouDesigne, type TrouSitue } from './percer';
 import { changer, type Proprietes } from './proprietes';
 import type { Creation } from './recopie';
 
 /**
- * TOUTE UNE SÉLECTION : des pièces, des cordons, et des boulons.
+ * TOUTE UNE SÉLECTION : des pièces, des cordons, des boulons (`boulons.ts`), ou le cadre d'une
+ * ouverture, qui l'emmène avec lui (`ouvertures.ts`).
  *
- * Un boulon n'est écrit nulle part dans le projet : il vient de trous qui se font
- * face. On le désigne pourtant comme une pièce, par l'endroit où porte sa tête, et
- * ce que l'on en fait s'écrit dans ses trous.
- *
- * ⚠ Pris avec une des pièces qu'il serre, il la suit de lui-même : il ne se déplace
- * pas une seconde fois.
+ * ⚠ Pris avec une des pièces qu'il serre, un boulon la suit de lui-même : il ne se déplace pas une
+ * seconde fois.
  */
-const PREFIXE_BOULON = 'BOULON@';
-
-export const estUnBoulon = (id: string): boolean => id.startsWith(PREFIXE_BOULON);
-
-const dixieme = (v: number): string => String(Math.round(v * 10) / 10 + 0);
-
-export const idDuBoulon = ({ at }: Pick<BoltPlacement, 'at'>): string => `${PREFIXE_BOULON}${dixieme(at.x)}|${dixieme(at.y)}|${dixieme(at.z)}`;
-
-const BOULONS = new WeakMap<StructuralModel, ReadonlyMap<string, BoltPlacement>>();
-
-/** Les boulons du modèle, par identifiant. */
-export function boulonsDe(m: StructuralModel): ReadonlyMap<string, BoltPlacement> {
-  let l = BOULONS.get(m);
-  if (!l) BOULONS.set(m, (l = new Map(listerBoulons(m.members, m.plates).map((b) => [idDuBoulon(b), b]))));
-  return l;
-}
+export { boulonsDe, estUnBoulon, idDuBoulon } from './boulons';
 
 /**
  * Tous les trous que traverse le boulon de celui-ci ; le trou seul, s'il n'en a pas.
@@ -66,7 +50,10 @@ function trier(m: StructuralModel, ids: Iterable<string>): { readonly pieces: st
 /** Les mêmes boulons, dans un modèle dont les pièces ont bougé ; sans ceux qui les ont suivies. */
 const restes = (n: StructuralModel, l: readonly BoltPlacement[]): BoltPlacement[] => l.flatMap((b) => boulonsDe(n).get(idDuBoulon(b)) ?? []);
 
-export function deplacerTout(p: ProjectParams, m: StructuralModel, ids: Iterable<string>, t: Mouvement): Retouche {
+/** `barresSeules` : le cadre d'une ouverture se déplace sans elle. */
+export function deplacerTout(p: ProjectParams, m: StructuralModel, ids: readonly string[], t: Mouvement, barresSeules = false): Retouche {
+  const ouvertures = barresSeules ? null : menerLesOuvertures(p, m, { pieces: ids }, t);
+  if (ouvertures) return { ...p, ouvertures };
   const { pieces, boulons } = trier(m, ids);
   let q = pieces.length > 0 ? { ...p, ...deplacer(p, m, pieces, t) } : p;
   if (boulons.length > 0) {
@@ -76,12 +63,21 @@ export function deplacerTout(p: ProjectParams, m: StructuralModel, ids: Iterable
   return q;
 }
 
+export function etirerTout(p: ProjectParams, m: StructuralModel, d: Designation, pas: Vec3): Retouche {
+  const ouvertures = menerLesOuvertures(p, m, d, translation(pas));
+  return ouvertures ? { ...p, ouvertures } : etirer(p, m, d, pas);
+}
+
 export interface Copie extends Creation {
   /** Boulons dont la copie tombait à côté de toute pièce. */
   readonly manques: number;
+  /** Pourquoi des ouvertures copiées n'ont pas été posées. */
+  readonly refusees: readonly string[];
 }
 
-export function copierTout(p: ProjectParams, m: StructuralModel, ids: Iterable<string>, mouvements: readonly Mouvement[]): Copie {
+export function copierTout(p: ProjectParams, m: StructuralModel, ids: readonly string[], mouvements: readonly Mouvement[]): Copie {
+  const o = copierLesOuvertures(p, m, { pieces: ids }, mouvements);
+  if (o) return { freeMembers: p.freeMembers, retouches3d: p.retouches3d, doubles: 0, manques: 0, ...o };
   const { pieces, boulons } = trier(m, ids);
   const c = pieces.length > 0 ? copier(p, m, pieces, mouvements) : { freeMembers: p.freeMembers, retouches3d: p.retouches3d, crees: [], doubles: 0 };
   let q = { ...p, freeMembers: c.freeMembers, retouches3d: c.retouches3d };
@@ -99,10 +95,12 @@ export function copierTout(p: ProjectParams, m: StructuralModel, ids: Iterable<s
       }
     }
   }
-  return { freeMembers: q.freeMembers, retouches3d: q.retouches3d, crees: c.crees, doubles: c.doubles, manques };
+  return { freeMembers: q.freeMembers, retouches3d: q.retouches3d, crees: c.crees, doubles: c.doubles, manques, refusees: [] };
 }
 
-export function effacerTout(p: ProjectParams, m: StructuralModel, ids: Iterable<string>): Retouche {
+export function effacerTout(p: ProjectParams, m: StructuralModel, ids: readonly string[]): Retouche {
+  const ouvertures = effacerLesOuvertures(p, m, { pieces: ids });
+  if (ouvertures) return { ...sansOrphelines(p, m, { freeMembers: p.freeMembers, retouches3d: p.retouches3d, ouvertures }), ouvertures };
   const { pieces, boulons } = trier(m, ids);
   let q = pieces.length > 0 ? { ...p, ...effacer(p, m, pieces) } : p;
   if (boulons.length > 0) {
@@ -135,7 +133,9 @@ export function retrouver(ids: Iterable<string>, avant: { readonly p: Retouche; 
   const la = (id: string): boolean => lx.barres.has(id) || lx.jarrets.has(id) || lx.toles.has(id) || lx.cordons.has(id);
   const connues = lexique(avant.m);
   const etait = (id: string): boolean => connues.barres.has(id) || connues.jarrets.has(id) || connues.toles.has(id) || connues.cordons.has(id);
-  const perdues = l.some((id) => !estUnBoulon(id) && !la(id));
+  // ⚠ Une ouverture menée ailleurs y coupe d'autres lisses, qui ne sont pas celles que l'on tenait.
+  const ouverture = apres.p.ouvertures !== undefined && apres.p.ouvertures !== avant.p.ouvertures;
+  const perdues = !ouverture && l.some((id) => !estUnBoulon(id) && !la(id));
   const neuves = perdues ? [...lx.barres.keys(), ...lx.jarrets.keys(), ...lx.toles.keys()].filter((id) => !etait(id)) : [];
   const [boulons, apresBoulons] = [boulonsDe(avant.m), boulonsDe(apres.m)];
   const suivis = l.flatMap((id) => {

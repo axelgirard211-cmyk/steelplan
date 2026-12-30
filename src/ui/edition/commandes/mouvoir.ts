@@ -5,13 +5,14 @@ import { buildingLength } from '../../../core/model/grid';
 import { plateFrame } from '../../../core/build/connections/geom';
 import type { StructuralModel } from '../../../core/build/types';
 import { boutVisible } from '../../../core/edition3d/barres';
-import { copierTout, deplacerTout, retrouver } from '../../../core/edition3d/ensemble';
+import { copierTout, deplacerTout, etirerTout, retrouver } from '../../../core/edition3d/ensemble';
 import { alignement, rotation as tourner, symetrie, translation, type Mouvement } from '../../../core/edition3d/mouvement';
-import { etirer as etirerLesAbouts, type AboutDesigne } from '../../../core/edition3d/mouvoir';
+import type { AboutDesigne, Designation } from '../../../core/edition3d/mouvoir';
+import { apercuDesOuvertures, prendUneOuverture } from '../../../core/edition3d/ouvertures';
 import type { PlanDeTravail } from '../../../core/edition3d/plan';
-import { AXES_DU_BATIMENT, type Suivi, type Visee } from '../../../core/edition3d/visee';
-import { angleAutour, base, choisies, choix, ecrire, nombre, piece, point, pointOuNombre, vers, type Choisie, type Fin, type Nombre, type Point } from './demandes';
-import type { Apercu, BarreDApercu, Commande, Dialogue, Poste, Reponse } from './conversation';
+import { AXES_DU_BATIMENT, type NatureDePoint, type Suivi, type Visee } from '../../../core/edition3d/visee';
+import { angleAutour, base, choisies, choix, ecrire, nombre, piece, point, pointOuNombre, vers, type Choisie, type Fin, type Nombre, type Pas, type Point } from './demandes';
+import type { Apercu, BarreDApercu, Commande, Dialogue, Option, Poste, Reponse } from './conversation';
 
 /**
  * DÉPLACER, COPIER, TOURNER, RETOURNER, ÉTIRER, RÉPÉTER, DÉCALER, ALIGNER.
@@ -20,9 +21,9 @@ import type { Apercu, BarreDApercu, Commande, Dialogue, Poste, Reponse } from '.
 export const combien = (ids: readonly string[]): string => (ids.length === 1 ? '1 objet' : `${ids.length} objets`);
 
 /** Mène la sélection, et la garde : ses pièces ont pu changer de nom. */
-function mener(poste: Poste, nom: string, ids: readonly string[], t: Mouvement): void {
+function mener(poste: Poste, nom: string, ids: readonly string[], t: Mouvement, barresSeules = false): void {
   const avant = { p: poste.projet(), m: poste.modele() };
-  const r = poste.executer(`${nom} ${combien(ids)}`, (p, m) => deplacerTout(p, m, ids, t));
+  const r = poste.executer(`${nom} ${combien(ids)}`, (p, m) => deplacerTout(p, m, ids, t, barresSeules));
   if (r) poste.choisir(retrouver(ids, avant, { p: r, m: poste.modele() }, t));
 }
 
@@ -31,6 +32,7 @@ function recopier(poste: Poste, nom: string, ids: readonly string[], ts: readonl
     const c = copierTout(p, m, ids, ts);
     if (c.crees.length === 0 && c.manques === 0 && c.doubles > 0) poste.dire(`${nom} : ces pièces y sont déjà, rien n’est doublé.`);
     if (c.manques > 0) poste.dire(`${nom} : ${c.manques} boulon(s) tombent à côté de toute pièce, ils ne sont pas percés.`);
+    for (const x of new Set(c.refusees)) poste.dire(`${nom} : une ouverture n’est pas posée. Elle ${x}.`);
     return c;
   });
   return r && r.crees;
@@ -46,19 +48,58 @@ export function axesDe(m: StructuralModel, ids: readonly string[]): readonly Sui
   return AXES_DU_BATIMENT.some((x) => Math.abs(dot(x.dir, ax)) > 0.9999) ? [] : [{ dir: ax, nom: 'axe de la barre', axe: null }];
 }
 
+/** Là où la main ne vise pas un point précis : dans le vide, sur une face, le long d'une barre. */
+const A_PEU_PRES: ReadonlySet<NatureDePoint> = new Set<NatureDePoint>(['libre', 'face', 'axe', 'arete']);
+const auCentimetre = ({ x, y, z }: Vec3): Vec3 => {
+  const rond = (v: number): number => Math.round(v / 10) * 10 + 0;
+  return v3(rond(x), rond(y), rond(z));
+};
+
+/** Ce que l'on tient par le cadre d'une ouverture l'emmène : la demande le dit, et laisse n'en déplacer que les barres. */
+export function tenueDuCadre(poste: Poste, d: Designation) {
+  const tenue = prendUneOuverture(poste.projet(), poste.modele(), d);
+  return {
+    dit: (seules: boolean): string => (tenue && !seules ? ', l’ouverture suit' : ''),
+    options: (seules: boolean): readonly Option[] => (tenue ? [{ mot: 'B', libelle: seules ? 'l’ouverture suit' : 'ces barres seules' }] : []),
+    /** ⚠ Une porte glisse devant ses lisses : accroché à l'une d'elles, le pointeur lui donnait 1 807,3 mm de large. */
+    pas: (de: Vec3, vers: Vec3, visee: Visee | null, seules: boolean): Vec3 => {
+      const pas = sub(vers, de);
+      return tenue && !seules && visee && A_PEU_PRES.has(visee.nature) ? auCentimetre(pas) : pas;
+    },
+    apercu: (pas: Vec3, seules: boolean): { readonly pas: Vec3; readonly texte?: string } => {
+      const o = tenue && !seules ? apercuDesOuvertures(poste.projet(), poste.modele(), d, translation(pas)) : null;
+      return { pas: o?.pas ?? pas, ...(o ? { texte: o.texte } : {}) };
+    },
+  };
+}
+
 export function* deplacer(poste: Poste): Commande {
   const ids = yield* choisies(poste, 'Déplacer');
   if (!ids) return;
-  const a = yield* base(poste, { invite: 'Déplacer — point de base, ou déplacement (@dx,dy,dz)' });
-  if (a.type === 'pas') return mener(poste, 'Déplacer', ids, translation(a.d));
-  if (a.type !== 'point') return;
-  const b = yield* point(poste, {
-    invite: 'Déplacer — point de destination, ou distance',
-    base: a.p,
-    axes: axesDe(poste.modele(), ids),
-    apercu: (v) => ({ mouvements: [translation(sub(v.p, a.p))] }),
-  });
-  if (b.type === 'point') mener(poste, 'Déplacer', ids, translation(sub(b.p, a.p)));
+  const cadre = tenueDuCadre(poste, { pieces: ids });
+  let seules = false;
+  let depuis: Vec3 | null = null;
+  for (;;) {
+    const de: Vec3 | null = depuis;
+    const nom = `Déplacer${cadre.dit(seules)}`;
+    const r: Point | Pas | Choisie | Fin = de
+      ? yield* point(poste, {
+          invite: `${nom} — point de destination, ou distance`,
+          base: de,
+          axes: axesDe(poste.modele(), ids),
+          options: cadre.options(seules),
+          apercu: (v) => {
+            const { pas, ...x } = cadre.apercu(cadre.pas(de, v.p, v, seules), seules);
+            return { mouvements: [translation(pas)], ...x };
+          },
+        })
+      : yield* base(poste, { invite: `${nom} — point de base, ou déplacement (@dx,dy,dz)`, options: cadre.options(seules) });
+    if (r.type === 'fin') return;
+    if (r.type === 'option') seules = !seules;
+    else if (r.type === 'pas') return mener(poste, 'Déplacer', ids, translation(r.d), seules);
+    else if (de) return mener(poste, 'Déplacer', ids, translation(cadre.pas(de, r.p, r.visee, seules)), seules);
+    else depuis = r.p;
+  }
 }
 
 export function* copier(poste: Poste): Commande {
@@ -249,23 +290,30 @@ export function* etirer(poste: Poste): Commande {
   const a = yield* base(poste, { invite: 'Étirer — point de base, ou déplacement (@dx,dy,dz)' });
   if (a.type !== 'point' && a.type !== 'pas') return;
   const seule = bouts.size === 1 && pieces.size === 0 ? axesDe(m, [...bouts.keys()]) : [];
-  const pas =
-    a.type === 'pas'
-      ? a.d
-      : yield* destination(poste, {
-          invite: 'Étirer — point de destination, ou distance',
-          base: a.p,
-          axes: seule,
-          apercu: (d) => ({
-            mouvements: [translation(d)],
-            pieces: [...pieces],
-            barres: [...bouts].flatMap(([id, l]) => {
-              const b = barreDe(m, id);
-              return b ? [barreEtiree(b, l, d)] : [];
-            }),
+  const cadre = tenueDuCadre(poste, { pieces, bouts: abouts });
+  let pas = a.type === 'pas' ? a.d : ZERO;
+  if (a.type === 'point') {
+    const b = yield* point(poste, {
+      invite: `Étirer${cadre.dit(false)} — point de destination, ou distance`,
+      base: a.p,
+      axes: seule,
+      apercu: (v) => {
+        const { pas: d, ...x } = cadre.apercu(cadre.pas(a.p, v.p, v, false), false);
+        return {
+          mouvements: [translation(d)],
+          pieces: [...pieces],
+          barres: [...bouts].flatMap(([id, l]) => {
+            const y = barreDe(m, id);
+            return y ? [barreEtiree(y, l, d)] : [];
           }),
-        });
-  if (pas) poste.executer(`Étirer ${combien([...bouts.keys(), ...pieces])}`, (p, n) => etirerLesAbouts(p, n, { pieces, bouts: abouts }, pas));
+          ...x,
+        };
+      },
+    });
+    if (b.type !== 'point') return;
+    pas = cadre.pas(a.p, b.p, b.visee, false);
+  }
+  poste.executer(`Étirer ${combien([...bouts.keys(), ...pieces])}`, (p, n) => etirerTout(p, n, { pieces, bouts: abouts }, pas));
 }
 
 /** Le déplacement jusqu'à un point, depuis une base. */

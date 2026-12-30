@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildProject, plateMassKg } from '../../build/buildProject';
 import { ouverturesValides } from '../../build/secondaire/ouvertures';
 import { getProfile } from '../../catalog/index';
+import { effacer as effacerLesBarres } from '../../edition3d/effacer';
 import { effacerTout } from '../../edition3d/ensemble';
 import { memberMassKg } from '../../geometry/member';
 import { DEFAULT_PROJECT } from '../../model/defaults';
@@ -299,9 +300,18 @@ describe('une ouverture défaite à la main', () => {
     expect(x.de('P1-LT').raison).toMatch(/ne tient plus/);
   });
 
-  it('effacée tout entière, elle laisse sa lisse de tête redevenir une lisse', () => {
-    const x = effacer(base.members.filter((m) => m.id.startsWith('P1-')).map((m) => m.id));
-    expect(x.de(tete).ligne).not.toBeNull();
+  const cadre = base.members.filter((m) => m.id.startsWith('P1-')).map((m) => m.id);
+
+  it('effacée tout entière, elle quitte le projet : plus rien n’y est interrompu', () => {
+    const q = { ...p, ...effacerTout(p, base, cadre) };
+    const [x, jamais] = [verifier(q), verifier(avec([]))];
+    expect(x.r.sansAppui).toEqual([]);
+    expect(x.r.lines.map((l) => [l.mark, l.ratio])).toEqual(jamais.r.lines.map((l) => [l.mark, l.ratio]));
+  });
+
+  it('ses seules barres effacées, elle laisse sa lisse de tête redevenir une lisse', () => {
+    const x = verifier({ ...p, ...effacerLesBarres(p, base, cadre) });
+    expect(resultatDe(x.r, x.barre(tete)).ligne).not.toBeNull();
     // Les lisses qu'elle interrompait finissent dans le vide.
     expect(x.r.sansAppui.length).toBeGreaterThan(3);
     expect(x.r.sansAppui.every((b) => x.barre(b.id).role === 'lisse')).toBe(true);

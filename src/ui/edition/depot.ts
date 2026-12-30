@@ -23,7 +23,8 @@ export const depotDuProjet: Depot = {
     // Un paramètre fautif ailleurs : les vues montrent le dernier état valide, pas celui que l'on retoucherait.
     const actuel = etatModele(saisi());
     if (!actuel.aJour) return [`Corrigez d’abord le projet : ${actuel.raisons[0] ?? 'un paramètre est en erreur'}`];
-    const candidat: ProjectParams = { ...saisi(), freeMembers: r.freeMembers, retouches3d: r.retouches3d };
+    const { freeMembers, retouches3d, ouvertures = saisi().ouvertures } = r;
+    const candidat: ProjectParams = { ...saisi(), freeMembers, retouches3d, ouvertures };
     const motifs = motifsDeRefus(candidat);
     return motifs.length > 0 ? motifs : essayer(candidat);
   },
@@ -32,6 +33,7 @@ export const depotDuProjet: Depot = {
     useProjectStore.getState().edit(libelle, (d) => {
       d.freeMembers = castDraft(r.freeMembers);
       d.retouches3d = castDraft(r.retouches3d);
+      if (r.ouvertures) d.ouvertures = castDraft(r.ouvertures);
     });
   },
 

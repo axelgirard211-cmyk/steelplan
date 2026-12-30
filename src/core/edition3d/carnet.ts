@@ -2,8 +2,8 @@ import type { Vec3 } from '../math/vec3';
 import type { FreeMember, ProjectParams } from '../model/project';
 import { FAMILLES_DE_FICHES, numeroLibre, PREFIXE, type JarretLibre, type Retouches3d, type SoudureLibre, type ToleLibre } from '../model/retouches3d';
 
-/** Ce qu'une commande change du projet : les barres ajoutées et les retouches. */
-export type Retouche = Pick<ProjectParams, 'freeMembers' | 'retouches3d'>;
+/** Ce qu'une commande change du projet : les barres ajoutées et les retouches ; les ouvertures aussi, quand c'est l'une d'elles que l'on mène. */
+export type Retouche = Pick<ProjectParams, 'freeMembers' | 'retouches3d'> & Partial<Pick<ProjectParams, 'ouvertures'>>;
 
 export type FamilleDeFiches = (typeof FAMILLES_DE_FICHES)[number];
 export type Fiche<K extends FamilleDeFiches> = Retouches3d[K][string];

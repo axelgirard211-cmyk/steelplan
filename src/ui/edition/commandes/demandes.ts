@@ -16,6 +16,7 @@ export { choix, ecrire, nombre, texte, type Choisie, type Fin, type Nombre } fro
 
 type SansAttente = Omit<Demande, 'attend'>;
 export type Point = dao.Point<Vec3, Visee>;
+export type Pas = dao.Pas<Vec3>;
 
 /** Plan où se lisent les coordonnées de cette demande. */
 const planDe = (poste: Poste, d: SansAttente): PlanDeTravail => (d.plan && d.plan !== 'face' ? d.plan : poste.plan());

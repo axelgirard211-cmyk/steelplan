@@ -13,6 +13,7 @@ import { trouAjoute } from '../build/retouches/assemblages';
 import type { Plate, StructuralModel } from '../build/types';
 import { Carnet, nanometre, type Retouche } from './carnet';
 import { trouDeLaMain } from './recopie';
+import { Refus } from './refus';
 
 /**
  * PERCER, et reprendre les trous : les déplacer, changer leur diamètre, les
@@ -131,7 +132,7 @@ function ajouterDansLaTole(c: Carnet, id: string, t: TrouDeTole): void {
 export type Reprise = { readonly pas?: Vec3; readonly d?: number } | 'reboucher';
 
 /** Le trou n'aurait plus rien à percer : la commande n'écrit rien, et dit de quelle pièce il sortirait. */
-export class RefusDePercage extends Error {}
+export class RefusDePercage extends Refus {}
 
 export function reprendreTrous(p: ProjectParams, m: StructuralModel, trous: Iterable<TrouDesigne>, quoi: Reprise): Retouche {
   const c = new Carnet(p);

@@ -17,7 +17,7 @@ import { redessiner, sommetsDe } from '../../../core/edition3d/tracer';
 import type { Apercu, Commande, Poste } from './conversation';
 import { point, type Choisie, type Fin, type Point } from './demandes';
 import { ou } from './faconner';
-import { axesDe, barreEtiree } from './mouvoir';
+import { axesDe, barreEtiree, tenueDuCadre } from './mouvoir';
 
 /**
  * POIGNÉES — les carrés d'une pièce choisie, que l'on attrape et que l'on tire.
@@ -164,28 +164,36 @@ function* tirerLesBouts(poste: Poste, prises: readonly Poignee[]): Commande {
 }
 
 function* tirerLaPiece(poste: Poste, x: Poignee): Commande {
+  const cadre = tenueDuCadre(poste, { pieces: [x.piece] });
   let copie = false;
+  let seules = false;
   for (;;) {
     const enCopie: boolean = copie;
+    // Copié, un montant n'est qu'une barre de plus.
+    const nue: boolean = seules || enCopie;
     const b: Point | Choisie | Fin = yield* point(poste, {
-      invite: `${enCopie ? 'Copier' : 'Déplacer'} — point de destination, ou distance`,
+      invite: `${enCopie ? 'Copier' : `Déplacer${cadre.dit(nue)}`} — point de destination, ou distance`,
       base: x.p,
       axes: axesDe(poste.modele(), [x.piece]),
-      options: [{ mot: 'C', libelle: enCopie ? 'déplacer l’original' : 'garder l’original' }],
-      apercu: (v) => ({ pieces: [x.piece], mouvements: [translation(sub(v.p, x.p))] }),
+      options: [{ mot: 'C', libelle: enCopie ? 'déplacer l’original' : 'garder l’original' }, ...(enCopie ? [] : cadre.options(seules))],
+      apercu: (v) => {
+        const { pas, ...reste } = cadre.apercu(cadre.pas(x.p, v.p, v, nue), nue);
+        return { pieces: [x.piece], mouvements: [translation(pas)], ...reste };
+      },
     });
     if (b.type === 'fin') return;
     if (b.type === 'option') {
-      copie = !copie;
+      if (b.mot === 'C') copie = !copie;
+      else seules = !seules;
       continue;
     }
-    const t = translation(sub(b.p, x.p));
+    const t = translation(cadre.pas(x.p, b.p, b.visee, nue));
     if (enCopie) {
       poste.executer('Copier 1 objet', (p, m) => copierTout(p, m, [x.piece], [t]));
       continue;
     }
     const avant = { p: poste.projet(), m: poste.modele() };
-    const r = poste.executer('Déplacer 1 objet', (p, m) => deplacerTout(p, m, [x.piece], t));
+    const r = poste.executer('Déplacer 1 objet', (p, m) => deplacerTout(p, m, [x.piece], t, seules));
     // La pièce tirée a pu changer de nom ; le reste de la sélection n'a pas bougé.
     if (r) poste.choisir([...poste.selection().filter((id) => id !== x.piece), ...retrouver([x.piece], avant, { p: r, m: poste.modele() }, t)]);
     return;
