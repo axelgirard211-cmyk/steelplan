@@ -188,11 +188,20 @@ export function goussets(
       const sNoeud = dot(q, f.ax);
       const ecart = sub(q, scale(f.ax, sNoeud));
       if (Math.hypot(ecart.x, ecart.y, ecart.z) > 1) continue;
+      /** Où commence et où finit le métal de la membrure, à cette hauteur de sa section. */
+      const etendue = (q: { y: number; z: number }): [number, number] => {
+        const [a, b] = [fibreAbscissa(f, c.start, c.cutStart, q), fibreAbscissa(f, c.start, c.cutEnd, q)];
+        return [Math.min(a, b), Math.max(a, b)];
+      };
+      /*
+       * ⚠ Le nœud est sur l'AXE : c'est là qu'on lit si la membrure y va. À hauteur des
+       * trous, sous un arbalétrier talon en haut, la coupe d'aplomb du faîtage arrête
+       * le métal avant le nœud : les deux moitiés de la ferme n'y étaient plus boulonnées.
+       */
+      const [debut, fin] = etendue({ y: 0, z: 0 });
+      if (sNoeud < debut - 1 || sNoeud > fin + 1) continue;
       const fibre = fibreDeBoulonnage(getProfile(c.profileId), bolt);
-      const a = fibreAbscissa(f, c.start, c.cutStart, fibre);
-      const b = fibreAbscissa(f, c.start, c.cutEnd, fibre);
-      const [sMin, sMax] = [Math.min(a, b), Math.max(a, b)];
-      if (sNoeud < sMin - 1 || sNoeud > sMax + 1) continue;
+      const [sMin, sMax] = etendue(fibre);
       let abscisses = [sNoeud - entraxe / 2, sNoeud + entraxe / 2];
       if ((abscisses[0] as number) < sMin + pince) abscisses = [sMin + pince, sMin + pince + entraxe];
       if ((abscisses[1] as number) > sMax - pince) abscisses = [sMax - pince - entraxe, sMax - pince];

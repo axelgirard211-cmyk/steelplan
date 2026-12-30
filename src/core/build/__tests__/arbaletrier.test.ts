@@ -104,6 +104,38 @@ describe('arbalétrier en cornières', () => {
   });
 });
 
+describe('nœuds de la ferme', () => {
+  /*
+   * ⚠ Au faîtage, les deux demi-arbalétriers ne tenaient plus au gousset : leur coupe d'aplomb
+   * s'arrête, à hauteur des trous, quelques millimètres avant le nœud, et le nœud passait pour
+   * étranger à la membrure. Rien ne reliait plus les deux moitiés de la ferme.
+   */
+  it.each(CAS)('boulonnent chaque membrure qui y passe ou s’y arrête, faîtage compris : %s', (_, p) => {
+    const m = buildProject(p);
+    const cordes = m.members.filter((x) => x.role === 'membrure-sup' || x.role === 'membrure-inf');
+    let auFaitage = 0;
+    for (const g of m.plates.filter((x) => x.kind === 'gousset')) {
+      for (const c of cordes.filter((x) => Math.abs(x.start.x - g.origin.x) < 200)) {
+        const f = memberFrame(c);
+        const d = sub({ ...g.origin, x: c.start.x }, c.start);
+        const s = dot(d, f.ax);
+        const l = length(sub(c.end, c.start));
+        if (Math.abs(dot(d, f.az)) > 1 || s < -1 || s > l + 1) continue; // le nœud n'est pas sur cette membrure
+        if (c.role === 'membrure-sup' && (s < 1 || s > l - 1)) auFaitage++;
+        const percages = (c.holes ?? []).filter((h) => h.from === g.id);
+        expect(percages, `${c.id} au nœud ${g.id}`).toHaveLength(2);
+        // Le gousset a les mêmes trous, au même endroit.
+        for (const h of percages) {
+          const q = add(c.start, add(scale(f.ax, h.s), scale(f.az, h.at.z)));
+          const ecarts = g.holes.map((t) => Math.hypot(g.origin.y + t.at.y - q.y, g.origin.z + t.at.z - q.z));
+          expect(Math.min(...ecarts), `${c.id} au nœud ${g.id}`).toBeLessThan(0.1);
+        }
+      }
+    }
+    if (p.grid.roofType !== 'monopente') expect(auFaitage).toBeGreaterThan(5);
+  });
+});
+
 /** Tout ce qui s'attachait sous l'ancienne pose, par une tôle de 15 à 40 mm boulonnée sous l'aile, et un tube de plus. */
 const COUPLES: [string, string][] = [
   ['L 80x80x8', 'CHS 60.3x4'],
