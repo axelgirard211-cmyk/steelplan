@@ -12,6 +12,7 @@ const TRACES: Readonly<Record<string, { readonly la?: string; readonly fait?: st
   platine: { la: 'M2.5 6.5h10.5M2.5 13.5h10.5M2.5 8.5h10.5M2.5 11.5h10.5', fait: 'M13.5 3.5h3v13h-3Z' },
   raidisseur: { la: 'M4 2.5v15M6 2.5v15M14 2.5v15M16 2.5v15', fait: 'M6 7.5h8M6 12.5h8' },
   souder: { la: 'M3 16.5h14M8.5 16.5V3.5', plein: 'M8.5 16.5v-6l6 6Z' },
+  ouverture: { la: 'M2.5 16.5h15M2.5 12H6M14 12h3.5M2.5 7.5H6M14 7.5h3.5M2.5 3h15', fait: 'M6 16.5V6h8v10.5' },
 
   deplacer: { fait: 'M10 2.8v14.4M2.8 10h14.4M7.9 4.9 10 2.8l2.1 2.1M7.9 15.1 10 17.2l2.1-2.1M4.9 7.9 2.8 10l2.1 2.1M15.1 7.9l2.1 2.1-2.1 2.1' },
   copier: { la: 'M12 6.5V3.5H3.5V12h3', fait: 'M8 8h8.5v8.5H8Z' },

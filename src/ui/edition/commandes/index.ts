@@ -21,6 +21,7 @@ import {
   tout,
   zoom,
 } from './organiser';
+import { ouverture } from './ouvrir';
 import { barre, mesurer, platine, raidisseur, rectangle, souder, tole } from './tracer';
 
 /** LES COMMANDES DE L'ÉDITION 3D. */
@@ -35,6 +36,7 @@ export const COMMANDES: readonly Commande3d[] = [
   { nom: 'platine', libelle: 'Platine', alias: ['PLA', 'PLATINE'], aide: 'Soude une platine en bout de barre, et raccourcit la barre de son épaisseur.', faire: platine },
   { nom: 'raidisseur', libelle: 'Raidisseurs', alias: ['RD', 'RAID', 'RAIDIR'], aide: 'Pose une paire de raidisseurs entre les semelles d’un profil en I.', faire: raidisseur },
   { nom: 'souder', libelle: 'Souder', alias: ['SOU', 'SOUDURE', 'WELD'], aide: 'Dépose un cordon entre deux pièces.', faire: souder },
+  { nom: 'ouverture', libelle: 'Ouverture', alias: ['OU', 'OUV', 'PORTE', 'PORTAIL', 'FENETRE', 'CHASSIS', 'DOOR', 'WINDOW'], aide: 'Perce une façade d’un coin à l’autre : porte, portail ou châssis, avec son cadre.', faire: ouverture },
 
   { nom: 'deplacer', libelle: 'Déplacer', alias: ['D', 'M', 'DEP', 'MOVE'], aide: 'Déplace les pièces choisies ; ce qui tient à elles suit.', faire: deplacer },
   { nom: 'copier', libelle: 'Copier', alias: ['CO', 'CP', 'COPIE', 'COPY'], aide: 'Copie les pièces choisies, autant de fois que l’on clique.', faire: copier },

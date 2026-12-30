@@ -3,14 +3,17 @@ import type { StructuralModel } from '../../../core/build/types';
 import { blocDeplace, estLeBatiment, surSesFiles } from '../../../core/edition3d/bloc';
 import { remettreSurSesFiles, rendreAuGenerateur } from '../../../core/edition3d/effacer';
 import { estUnBoulon } from '../../../core/edition3d/ensemble';
+import { ouverturePrise } from '../../../core/edition3d/ouvertures';
 import { estAjoutee, FAMILLES_DE_FICHES } from '../../../core/model/retouches3d';
 import { useProjetEffectif } from '../../../state/derived';
+import { Rubrique } from '../../dao/Champs';
 import { Choix, usePartie } from '../../dao/Choix';
 import { combien } from '../commandes/mouvoir';
 import type { Session } from '../session';
 import type { SuiviDesTaux } from '../useTaux';
 import { FicheDesBarres } from './FicheDesBarres';
 import { FicheDesBoulons, FicheDesJarrets, FicheDesSoudures, FicheDesToles } from './FichesDAssemblage';
+import { FicheDOuverture } from './FicheDOuverture';
 import { Ensemble } from './Ensemble';
 import { ReglagesDeTrace } from './ReglagesDeTrace';
 import { Retouches, useInventaire } from './Retouches';
@@ -53,6 +56,7 @@ function Proprietes({ session, m, suivi }: { session: Session; m: StructuralMode
   const [partie, regarder] = usePartie(groupes);
   const ids = partie?.ids ?? choisies;
   const tri = useMemo(() => trier(m, ids), [m, ids]);
+  const ouverture = useMemo(() => ouverturePrise(p, m, { pieces: ids }), [p, m, ids]);
 
   if (choisies.length === 0) return <ReglagesDeTrace session={session} />;
 
@@ -103,7 +107,14 @@ function Proprietes({ session, m, suivi }: { session: Session; m: StructuralMode
           </p>
         )}
       </header>
-      {fiche}
+      {ouverture ? (
+        <>
+          <FicheDOuverture key={ouverture.id} session={session} o={ouverture} />
+          <Rubrique titre={ids.length === 1 ? 'Pièce choisie' : 'Pièces choisies'}>{fiche}</Rubrique>
+        </>
+      ) : (
+        fiche
+      )}
     </>
   );
 }

@@ -4,7 +4,7 @@ import type { Choix } from '../dao/MenuDuClicDroit';
 
 /** Où l'écran d'édition 3D range ses commandes : la barre d'outils, et le menu du clic droit. */
 export const RANGEES: readonly Rangee[] = [
-  { titre: 'Dessiner', noms: ['barre', 'tole', 'rectangle', 'platine', 'raidisseur', 'souder'] },
+  { titre: 'Dessiner', noms: ['barre', 'tole', 'rectangle', 'platine', 'raidisseur', 'souder', 'ouverture'] },
   { titre: 'Modifier', noms: ['deplacer', 'copier', 'rotation', 'miroir', 'etirer', 'reseau', 'decaler', 'aligner', 'effacer'] },
   { titre: 'Façonner', noms: ['ajuster', 'raccorder', 'couper', 'joindre', 'longueur', 'percer', 'gruger'] },
   { titre: 'Propriétés', noms: ['changer', 'copierprop', 'rendre'] },
