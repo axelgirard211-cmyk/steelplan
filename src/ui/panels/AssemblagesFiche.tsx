@@ -1,8 +1,10 @@
 import { getProfile } from '../../core/catalog/index';
+import { longueurDEchantignolle } from '../../core/model/attacheDePanne';
 import { CLASSES_TIGE, DIAMETRES_DE_TIGE, FCK, type ClasseBeton, type ClasseTige } from '../../core/model/connections';
+import { useProjetEffectif } from '../../state/derived';
 import { useProjectStore } from '../../state/store';
 import { Bascule, ChampChoix, ChampNombre, ChampProfil } from '../champs';
-import { dim } from '../format';
+import { dim, mm } from '../format';
 import { useMontre } from '../useMontre';
 import { JointDeTraverse } from './JointDeTraverse';
 import { ChoixBoulon, Platine } from './Platine';
@@ -31,6 +33,7 @@ export function AssemblagesFiche(): JSX.Element {
   const cb = c.columnBase;
   const traverse = getProfile(project.frame.rafterProfile);
   const tfTraverse = 'tf' in traverse ? traverse.tf : 0;
+  const echantignolle = longueurDEchantignolle(useProjetEffectif());
 
   return (
     <div className="fiche">
@@ -265,6 +268,10 @@ export function AssemblagesFiche(): JSX.Element {
                   edit('Longueur d’échantignolle', (d) => void (d.connections.purlinCleat.length = v))
                 }
               />
+              {/* ⚠ Une panne en U se boulonne en ligne : la cornière s'allonge d'elle-même pour ses quatre boulons. */}
+              {echantignolle > c.purlinCleat.length && (
+                <span className="derive"> posée à {mm(echantignolle)} mm, pour tenir ses boulons</span>
+              )}
             </dd>
           </>
         )}

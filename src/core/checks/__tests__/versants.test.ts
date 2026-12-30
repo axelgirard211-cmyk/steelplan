@@ -162,10 +162,9 @@ describe('panne faîtière', () => {
     const phrases = (p: ProjectParams): string[] =>
       rapport(p).lines.flatMap((l) => (l.role === 'panne' ? l.avertissements.filter((a) => /^Vent examiné/.test(a)) : []));
     expect(phrases(projet({}))).toEqual([expect.stringMatching(/^Vent examiné dans les deux sens : dépression 0,\d\d et pression descendante 0,\d\d kN\/m² ; faîtière, 0,\d\d et 0,\d\d kN\/m² \(EN/)]);
-    // Penchée, la faîtière d'un toit dissymétrique est une autre pièce : elle a sa ligne.
+    // Penchée, la faîtière d'un toit dissymétrique reste percée comme les autres : la même pièce, une seule ligne.
     expect(phrases(projet({ grid: { asymmetric: true, slope: 10, slopeRight: 30 } }))).toEqual([
-      expect.stringMatching(/ : versant gauche \(5,7°\), dépression .* ; versant droit \(16,7°\), [^;]*$/),
-      expect.stringMatching(/ : faîtière, dépression [^;]*$/),
+      expect.stringMatching(/ : versant gauche \(5,7°\), dépression [^;]* ; faîtière, [^;]* ; versant droit \(16,7°\), [^;]*$/),
     ]);
     // Sans vent, rien à en dire.
     expect(phrases(projet({ charges: NEIGE }))).toEqual([]);

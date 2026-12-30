@@ -1,6 +1,7 @@
 import { createRound, getProfile } from '../catalog/index';
 import type { Member } from '../geometry/member';
-import { add, cross, normalize, scale, sub, v3, EX } from '../math/vec3';
+import { add, cross, distance, normalize, scale, sub, v3, EX, type Vec3 } from '../math/vec3';
+import { longueurDEchantignolle } from '../model/attacheDePanne';
 import { frameStations } from '../model/grid';
 import type { ProjectParams } from '../model/project';
 import { barre } from './secondaire/commun';
@@ -124,11 +125,9 @@ function buildSagBars(
   const saillie = saillieDeLierne(sb.diameter);
   const { yAme, z: zPassage } = passageDesLiernes(panne);
 
-  for (const [cote, axes] of lignes) {
-    for (let k = 0; k < axes.length - 1; k++) {
+  const rangs = [...lignes].flatMap(([cote, axes]) =>
+    axes.slice(1).map((b, k) => {
       const a = axes[k] as PurlinAxis;
-      const b = axes[k + 1] as PurlinAxis;
-      const largeur = cross(a.up, EX);
       /*
        * Deux liernes voisines passent dans des trous DIFFÉRENTS de la panne qui
        * les sépare, l'un au-dessus de l'axe, l'autre au-dessous : dans un même
@@ -137,30 +136,44 @@ function buildSagBars(
       // Alternance inversée sur le versant droit : à la faîtière, les liernes
       // des deux versants arrivent dans les deux trous, pas dans le même.
       const z = ((k % 2 === 0) === (cote === 'gauche') ? 1 : -1) * zPassage;
-      const decal = add(scale(largeur, yAme), scale(a.up, z));
-      const pa = add(v3(0, a.y, a.z), decal);
-      const pb = add(v3(0, b.y, b.z), decal);
-      const u = normalize(sub(pb, pa));
-      for (let t = 0; t < stations.length - 1; t++) {
-        const x0 = stations[t] as number;
-        const travee = (stations[t + 1] as number) - x0;
-        for (let f = 1; f <= sb.rows; f++) {
-          const x = x0 + (travee * f) / (sb.rows + 1);
-          const debut = add(v3(x, pa.y, pa.z), scale(u, -saillie));
-          const fin = add(v3(x, pb.y, pb.z), scale(u, saillie));
-          out.push(
-            barre(
-              `LN-${cote[0]}${k}-${t}-${f}`,
-              'lierne',
-              profil.id,
-              p.secondary.purlins.grade,
-              debut,
-              fin,
-              a.up,
-              `lierne entre pannes ${k + 1} et ${k + 2} — versant ${cote}, travée ${t + 1}`,
-            ),
-          );
-        }
+      // ⚠ Dans le repère de CHAQUE panne : la faîtière est d'aplomb quand sa voisine penche.
+      // Visée depuis la voisine, la lierne la traversait à 36 mm de l'axe au lieu de 40.
+      const passage = (axe: PurlinAxis): Vec3 => add(v3(0, axe.y, axe.z), add(scale(cross(axe.up, EX), yAme), scale(axe.up, z)));
+      const [pa, pb] = [passage(a), passage(b)];
+      return { cote, k, a, b, pa, pb, portee: distance(pa, pb), entraxe: Math.hypot(b.y - a.y, b.z - a.z) };
+    }),
+  );
+
+  for (const rang of rangs) {
+    const { cote, k, a, b, pa, pb } = rang;
+    /*
+     * ⚠ Sous un faîtage symétrique, l'une arrive au-dessus de l'axe de la faîtière et l'autre
+     * au-dessous : 6 mm les séparent à 10 %. Une seule longueur, la plus grande : le surplus
+     * est du filetage, et le chantier n'a pas à distinguer deux ronds presque pareils. Il sort
+     * du côté de la panne voisine, le long du versant ; en rive, il irait vers le bardage.
+     */
+    const jumelle = b.faitiere && k > 0 ? rangs.find((r) => r !== rang && r.b.faitiere && Math.abs(r.entraxe - rang.entraxe) < 0.5) : undefined;
+    const surplus = Math.max(0, (jumelle?.portee ?? 0) - rang.portee);
+    const u = normalize(sub(pb, pa));
+    for (let t = 0; t < stations.length - 1; t++) {
+      const x0 = stations[t] as number;
+      const travee = (stations[t + 1] as number) - x0;
+      for (let f = 1; f <= sb.rows; f++) {
+        const x = x0 + (travee * f) / (sb.rows + 1);
+        const debut = add(v3(x, pa.y, pa.z), scale(u, -saillie - surplus));
+        const fin = add(v3(x, pb.y, pb.z), scale(u, saillie));
+        out.push(
+          barre(
+            `LN-${cote[0]}${k}-${t}-${f}`,
+            'lierne',
+            profil.id,
+            p.secondary.purlins.grade,
+            debut,
+            fin,
+            a.up,
+            `lierne entre pannes ${k + 1} et ${k + 2} — versant ${cote}, travée ${t + 1}`,
+          ),
+        );
       }
     }
   }
@@ -188,6 +201,7 @@ function buildCleats(
   lignes: Map<'gauche' | 'droite', PurlinAxis[]>,
 ): void {
   const cleat = p.connections.purlinCleat;
+  const longueur = longueurDEchantignolle(p);
   const stations = frameStations(p.grid);
 
   for (const [cote, axes] of lignes) {
@@ -203,8 +217,8 @@ function buildCleats(
             'attache',
             cleat.profile,
             p.secondary.purlins.grade,
-            v3(x - (sens * cleat.length) / 2, centre.y, centre.z),
-            v3(x + (sens * cleat.length) / 2, centre.y, centre.z),
+            v3(x - (sens * longueur) / 2, centre.y, centre.z),
+            v3(x + (sens * longueur) / 2, centre.y, centre.z),
             scale(n, -1),
             `cornière d’attache — panne ${k + 1} du versant ${cote}, file ${t + 1}`,
           ),

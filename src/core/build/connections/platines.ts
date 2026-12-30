@@ -124,12 +124,15 @@ export function tetesDePoteauxSousFerme(
       }
     }
     if (trous.length === 0) continue;
+    // ⚠ Aussi large qu'il le faut aux boulons : au nu d'un IPE 240, ceux d'un entrait en L 100
+    // étaient sur la rive même de la platine.
+    const largeur = Math.max(pr.b, 10 * Math.ceil((Math.max(...trous.map((t) => Math.abs(t.at.y))) + minEdgeDistance(bolt)) / 5));
     plates.push({
       id: `${po.id}-PLT`,
       kind: 'platine-about',
       grade: po.grade,
       thickness: EPAISSEUR_PLATINE_DE_TETE,
-      outline: rectangle(pr.b, pr.h),
+      outline: rectangle(largeur, pr.h),
       holes: trous,
       pairedWith: null,
       porteur: po.id,

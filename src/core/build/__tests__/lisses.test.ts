@@ -114,6 +114,52 @@ describe('attaches de lisses', () => {
     }
   });
 
+  it.each([
+    ['IPE 160', 12],
+    ['IPE 180', 12],
+    ['IPE 240', 12],
+    ['IPE 220', 16],
+    ['HEA 140', 16],
+  ] as const)('sur des potelets %s, en M%i : trous à leur pince de la rive, écrous hors du congé', (potelet, d) => {
+    const { secondary } = DEFAULT_PROJECT;
+    const base = lissesEn('UPE 160', d);
+    const p: ProjectParams = { ...base, secondary: { ...base.secondary, gablePosts: { ...secondary.gablePosts, profile: potelet } } };
+    expect(validateProject(p).filter((i) => i.path === 'secondary.gablePosts.profile')).toEqual([]);
+    const pr = getProfile(potelet);
+    if (pr.shape !== 'I') throw new Error(potelet);
+    const m = buildProject(p);
+    const lisses = new Set(m.members.filter((x) => x.role === 'lisse').map((x) => x.id));
+    let vus = 0;
+    for (const pt of m.members.filter((x) => x.role === 'potelet')) {
+      for (const h of pt.holes.filter((x) => lisses.has(x.from))) {
+        vus++;
+        expect(pr.b / 2 - Math.abs(h.at.y), pt.id).toBeGreaterThanOrEqual(minEdgeDistance(p.connections.secondaryBolt) - 0.5);
+        // Demi-diagonale de l'écrou : 0,87 d.
+        expect(Math.abs(h.at.y) - pr.tw / 2 - pr.r, pt.id).toBeGreaterThanOrEqual(0.87 * d);
+      }
+    }
+    expect(vus).toBeGreaterThan(0);
+  });
+
+  it('prévient quand la demi-semelle d’un appui est trop étroite pour le boulon d’une lisse, et dit quoi prendre', () => {
+    const { frame, secondary } = DEFAULT_PROJECT;
+    const avis = (p: ProjectParams): string[] =>
+      validateProject(p).filter((i) => /^frame\..*olumnProfile$|gablePosts\.profile/.test(i.path)).map((i) => `${i.level} ${i.path} : ${i.message}`);
+    const potelets = (profile: string, d: 12 | 16): ProjectParams => {
+      const base = lissesEn('UPE 160', d);
+      return { ...base, secondary: { ...base.secondary, gablePosts: { ...secondary.gablePosts, profile } } };
+    };
+    expect(avis(potelets('IPE 160', 16))).toEqual([
+      expect.stringMatching(/^avertissement secondary\.gablePosts\.profile : Potelets en IPE 160 .* M16.*IPE 220 au moins, ou boulons plus petits\.$/),
+    ]);
+    expect(avis({ ...DEFAULT_PROJECT, frame: { ...frame, columnProfile: 'IPE 140' } })).toEqual([
+      expect.stringMatching(/^avertissement frame\.columnProfile : Poteaux en IPE 140 .*IPE 160 au moins\.$/),
+    ]);
+    // Sans lisse au pignon, un potelet n'en reçoit aucune.
+    const p = potelets('IPE 160', 16);
+    expect(avis({ ...p, secondary: { ...p.secondary, rails: { ...p.secondary.rails, onGables: false } } })).toEqual([]);
+  });
+
   it('assoit les boulons d’équerre sur le plat de la cornière, hors du congé', () => {
     for (const d of [12, 16] as const) {
       const p = lissesEn('UPE 160', d);
@@ -178,7 +224,7 @@ describe('trusquinage des ailes de façade', () => {
     }
   });
 
-  it('garde la pince de l’EN 1993-1-8 et la rondelle hors du congé dès que l’aile le permet', () => {
+  it('garde la pince de l’EN 1993-1-8 et la rondelle hors du congé dès que l’aile le permet, au demi-millimètre près', () => {
     for (const pr of [...profilesByFamily('IPE'), ...profilesByFamily('UPE'), ...profilesByFamily('UPN')]) {
       if (pr.shape !== 'I' && pr.shape !== 'U') throw new Error(pr.id);
       for (const d of [12, 16, 20] as const) {
@@ -188,8 +234,8 @@ describe('trusquinage des ailes de façade', () => {
           for (const y of ys) {
             const deLAme = pr.shape === 'I' ? Math.abs(y) - pr.tw / 2 : y + pr.cy - pr.tw;
             const duBord = pr.shape === 'I' ? pr.b / 2 - Math.abs(y) : pr.b - (y + pr.cy);
-            expect(deLAme, `${pr.id}, M${d}`).toBeGreaterThanOrEqual(pr.r + rayonDeRondelle(bolt) - 1e-9);
-            expect(duBord, `${pr.id}, M${d}`).toBeGreaterThanOrEqual(minEdgeDistance(bolt) - 1e-9);
+            expect(deLAme, `${pr.id}, M${d}`).toBeGreaterThanOrEqual(pr.r + rayonDeRondelle(bolt) - 0.5);
+            expect(duBord, `${pr.id}, M${d}`).toBeGreaterThanOrEqual(minEdgeDistance(bolt) - 0.5);
           }
         }
       }
@@ -197,8 +243,9 @@ describe('trusquinage des ailes de façade', () => {
   });
 
   it('prévient quand l’aile est trop étroite pour le boulon, et dit le profil qui convient', () => {
-    expect(avis(lissesEn('IPE 120'))).toEqual([expect.stringMatching(/^avertissement : Lisses en IPE 120.*boulon M12.*IPE 160 au moins/)]);
-    expect(avis(lissesEn('IPE 160'))).toEqual([]);
+    expect(avis(lissesEn('IPE 120'))).toEqual([expect.stringMatching(/^avertissement : Lisses en IPE 120.*boulon M12.*IPE 140 au moins/)]);
+    // L'IPE 140 en M12 est à 0,45 mm de sa pince : on ne le lui reproche pas.
+    for (const profil of ['IPE 140', 'IPE 160']) expect(avis(lissesEn(profil)), profil).toEqual([]);
     for (const profil of ['UPE 80', 'UPN 80', 'UPE 160', 'C 150x1.5', 'Z 200x2.0']) expect(avis(lissesEn(profil)), profil).toEqual([]);
   });
 

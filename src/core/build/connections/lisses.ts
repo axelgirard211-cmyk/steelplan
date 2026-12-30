@@ -4,7 +4,7 @@ import { memberFrame, sectionPointAt, type Member, type MemberFrame } from '../.
 import { dot, sub, type Vec3 } from '../../math/vec3';
 import { entraxeDesBoulons, holeDiameter, minEdgeDistance, rayonDeRondelle, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
-import { ailesBoulonnees, type AileBoulonnee } from '../../model/trusquinage';
+import { ailesBoulonnees, boulonAuPoteau, type AileBoulonnee } from '../../model/trusquinage';
 
 /**
  * ATTACHES DE LISSES — chaque lisse boulonnée sur ce qui la porte.
@@ -179,24 +179,12 @@ function positionsDesBoulons(
     return traits.map((x) => duTalon - x);
   }
   const demi = pr.b / 2;
-  /*
-   * ⚠ L'about de la lisse est sur l'axe du poteau : à 26 mm de lui, la tête du
-   * boulon tombait dans le congé de l'âme — 4,3 + 21 mm sur un IPE 400 —, ni
-   * posable ni serrable. Le premier boulon s'écarte de l'âme du congé, plus le
-   * rayon de l'écrou, plus un jeu.
-   */
-  const ame = pr.shape === 'I' || pr.shape === 'U' ? pr.tw / 2 + pr.r : 0;
-  const premier = Math.ceil(Math.max(2 * d0, ame + rayonDeCle(bolt) + 2));
+  const { x: premier } = boulonAuPoteau(pr, bolt);
   const out = [premier];
   // Second boulon à 3 d0 si la demi-semelle le loge, jusqu'à l'entraxe mini de 2,2 d0.
   const second = premier + Math.max(2.2 * d0, Math.min(entraxe, demi - 1.2 * d0 - premier));
   if (second + 1.2 * d0 <= demi) out.push(Math.round(second));
   return out;
-}
-
-/** Demi-diagonale d'un écrou hexagonal : 0,87 × le diamètre nominal. */
-function rayonDeCle(bolt: BoltSpec): number {
-  return 0.87 * bolt.d;
 }
 
 /** Le poteau d'angle sur lequel une équerre est soudée : le plus proche. */
