@@ -16,7 +16,8 @@ import type { Remplacante } from './remplacantes';
  * Une cornière soudée ne quitte pas la pièce qui la porte : elle part avec elle,
  * et GLISSE le long d'elle pour rester sous la panne. Quand une seule des deux
  * pannes qu'elle porte s'en va, il en faut deux — celle qui reste, et une autre
- * sous la panne déplacée.
+ * sous la panne déplacée. Et elle s'allonge si la panne prise à la place y met ses
+ * boulons à la suite, comme un U.
  */
 
 /** Ce qu'une pièce est devenue : `null` si elle est effacée, absente si elle n'a pas changé. */
@@ -25,8 +26,14 @@ export type Devenir = ReadonlyMap<string, Member | null>;
 /** Suiveur → ce qui le remplace : rien, lui-même déplacé, ou plusieurs pièces. */
 export type Remplacements = Map<string, Member[]>;
 
-/** `platEnTete` : l'épaisseur du plat qui ferme un poteau, sur lequel pose l'échantignolle de la sablière (mm). */
-export function suivre(avant: readonly Member[], devenir: Devenir, remplacee: Remplacante, platEnTete: (po: Member) => number): Remplacements {
+interface Reglages {
+  /** Épaisseur du plat qui ferme un poteau, sur lequel pose l'échantignolle de la sablière (mm). */
+  readonly platEnTete: (po: Member) => number;
+  /** Ce qu'il faut d'échantignolle aux boulons de cette panne (mm). */
+  readonly longueurSous: (panne: Member) => number;
+}
+
+export function suivre(avant: readonly Member[], devenir: Devenir, remplacee: Remplacante, { platEnTete, longueurSous }: Reglages): Remplacements {
   const out: Remplacements = new Map();
   const de = (...roles: Member['role'][]): Member[] => avant.filter((m) => roles.includes(m.role));
   const touche = (l: readonly Member[]): boolean => l.some((m) => devenir.has(m.id));
@@ -46,13 +53,14 @@ export function suivre(avant: readonly Member[], devenir: Devenir, remplacee: Re
         const po = devenir.has(m.id) ? devenir.get(m.id) : m;
         return po ? surLaTete(po, platEnTete(po), c) : false;
       }),
+      longueurSous,
     });
   }
   if (touche(pannes)) liernes(out, avant, devenir, remplacee, pannes.filter((m) => devenir.has(m.id)));
 
   const lisses = de('lisse');
   if (touche(lisses) || touche(poteaux)) {
-    glisser(out, devenir, remplacee, { cornieres: de('equerre'), portees: lisses, porteurs: poteaux, portee: () => 400, face: dansLaSemelle, appuyee: () => false });
+    glisser(out, devenir, remplacee, { cornieres: de('equerre'), portees: lisses, porteurs: poteaux, portee: () => 400, face: dansLaSemelle, appuyee: () => false, longueurSous: () => 0 });
   }
   return out;
 }
@@ -82,9 +90,11 @@ interface Cornieres {
   readonly face: (porteur: Member) => number;
   /** Privée de la pièce la plus proche, tient-elle encore à une autre ? */
   readonly appuyee: (c: Member) => boolean;
+  /** Longueur qu'il lui faut sous cette pièce (mm). */
+  readonly longueurSous: (portee: Member) => number;
 }
 
-function glisser(out: Remplacements, devenir: Devenir, remplacee: Remplacante, { cornieres, portees, porteurs, portee, face, appuyee }: Cornieres): void {
+function glisser(out: Remplacements, devenir: Devenir, remplacee: Remplacante, { cornieres, portees, porteurs, portee, face, appuyee, longueurSous }: Cornieres): void {
   // Les bouts que reçoit chaque cornière. ⚠ La plus proche seulement : près de
   // l'égout, deux échantignolles peuvent être à vingt centimètres.
   const recus = new Map<Member, { piece: Member; bout: 0 | 1 }[]>();
@@ -112,7 +122,7 @@ function glisser(out: Remplacements, devenir: Devenir, remplacee: Remplacante, {
     const menee = porteur && nouveau ? emmener(c, porteur, nouveau, face) : c;
     const [axe, axe0] = [nouveau ?? porteur, porteur].map((m) => (m ? memberFrame(m).ax : null)) as [Vec3 | null, Vec3 | null];
     // Une place par déplacement distinct, au demi-millimètre ; la plus proche d'abord.
-    const places = new Map<number, Vec3>();
+    const places = new Map<number, { readonly delta: Vec3; readonly longueur: number }>();
     for (const { piece, bout } of bouts) {
       const devenue = devenir.get(piece.id);
       const apres = devenue === null ? remplacee(piece, piece[bout === 0 ? 'start' : 'end']) : devenue;
@@ -120,15 +130,24 @@ function glisser(out: Remplacements, devenir: Devenir, remplacee: Remplacante, {
       // Où la panne repose le long de la pièce porteuse, avant et après, depuis la cornière.
       const de = axe0 ? dot(sub(appuis(piece)[bout], c.start), axe0) : 0;
       const a = axe ? dot(sub(appuis(apres ?? piece)[bout], menee.start), axe) : 0;
-      places.set(Math.round((a - de) * 2), axe ? scale(axe, a - de) : NUL);
+      const place = Math.round((a - de) * 2);
+      places.set(place, { delta: axe ? scale(axe, a - de) : NUL, longueur: Math.max(places.get(place)?.longueur ?? 0, longueurSous(apres ?? piece)) });
     }
-    if (bouts.length === 0) places.set(0, NUL);
+    if (bouts.length === 0) places.set(0, { delta: NUL, longueur: 0 });
     const rangees = [...places].sort((a, b) => Math.abs(a[0]) - Math.abs(b[0]));
     out.set(
       c.id,
-      rangees.map(([, delta], i) => ({ ...translater(menee, delta), id: i === 0 ? c.id : `${c.id}~${i}` })),
+      rangees.map(([, { delta, longueur }], i) => ({ ...allonger(translater(menee, delta), longueur), id: i === 0 ? c.id : `${c.id}~${i}` })),
     );
   }
+}
+
+/** Au moins cette longueur, autant de chaque côté. */
+function allonger(c: Member, longueur: number): Member {
+  const manque = longueur - distance(c.start, c.end);
+  if (manque < 0.5) return c;
+  const u = scale(normalize(sub(c.end, c.start)), manque / 2);
+  return replacer(c, { start: sub(c.start, u), end: add(c.end, u) });
 }
 
 const NUL: Vec3 = v3(0, 0, 0);

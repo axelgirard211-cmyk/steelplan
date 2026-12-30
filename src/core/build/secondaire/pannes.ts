@@ -2,12 +2,12 @@ import { getProfile } from '../../catalog/index';
 import type { Profile } from '../../catalog/types';
 import { sectionOutline, type Pt2 } from '../../geometry/section';
 import { add, cross, dot, EX, scale, v3, type Vec3 } from '../../math/vec3';
+import { attacheDesPannes } from '../../model/attacheDePanne';
 import { systemeEnveloppe } from '../../model/enveloppe';
 import { profilsEmployes } from '../../model/frame';
 import { ridgeY, roofNormal, roofZ } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { versantDePannes, versantsDePannes, type CoteDeVersant } from '../../model/versants';
-import { semelleInferieure } from '../connections/attaches';
 import { dessusDuPorteur } from './commun';
 
 /**
@@ -35,9 +35,7 @@ type Cote = CoteDeVersant;
  * semelle — celle qui repose sur l'échantignolle —, et non depuis h/2.
  */
 function reculDesPannes(p: ProjectParams): number {
-  const panne = getProfile(p.secondary.purlins.profile);
-  const dessous = -(semelleInferieure(panne)?.z ?? -panne.h / 2);
-  return dessusDuPorteur(p) + getProfile(p.connections.purlinCleat.profile).h + dessous;
+  return dessusDuPorteur(p) + getProfile(p.connections.purlinCleat.profile).h - attacheDesPannes(p).z;
 }
 
 /**
@@ -45,9 +43,9 @@ function reculDesPannes(p: ProjectParams): number {
  * l'axe de la panne, et le sens de son axe.
  *
  * Hauteur : le dos de l'aile couchée au contact du dessous de panne.
- * Latéralement : le milieu de la partie plate de l'aile à l'aplomb des deux
- * boulons, qui encadrent l'âme de la panne. Le repère de la cornière est
- * retourné (son « haut » vers la traverse), d'où le signe.
+ * Latéralement : la partie plate de l'aile à l'aplomb des boulons, de part et
+ * d'autre de l'âme d'un I, au milieu de l'aile d'un U ou d'un Z. Le repère de la
+ * cornière est retourné (son « haut » vers la traverse), d'où le signe.
  *
  * ⚠ TALON VERS L'AMONT des deux côtés du faîtage. La cornière n'est pas
  * symétrique : posée dans le même sens sur les deux versants, elle avait son
@@ -57,13 +55,13 @@ function reculDesPannes(p: ProjectParams): number {
  */
 export function corniereSousPanne(p: ProjectParams, cote: Cote, up: Vec3): { readonly centre: Vec3; readonly sens: 1 | -1 } {
   const profil = getProfile(p.connections.purlinCleat.profile);
-  const panne = getProfile(p.secondary.purlins.profile);
-  const semelle = semelleInferieure(panne) ?? { z: -panne.h / 2, yCentre: 0 };
+  const { z, ys, duTalon } = attacheDesPannes(p);
+  const [gauche = 0, droite = gauche] = ys;
   const cz = profil.shape === 'L' ? profil.cz : profil.h / 2;
-  const yBoulons = profil.shape === 'L' ? (-profil.cy + profil.t + profil.r + (profil.a2 - profil.cy)) / 2 : 0;
+  const yBoulons = profil.shape === 'L' ? duTalon - profil.cy : 0;
   const sens = cote === 'droite' ? -1 : 1;
   return {
-    centre: add(scale(up, semelle.z - cz), scale(cross(up, EX), semelle.yCentre + sens * yBoulons)),
+    centre: add(scale(up, z - cz), scale(cross(up, EX), (gauche + droite) / 2 + sens * yBoulons)),
     sens,
   };
 }
@@ -98,9 +96,11 @@ export function saillieDeLierne(diametre: number): number {
 
 /** Où les liernes traversent la section d'une panne : plan de l'âme, et distance à l'axe des deux trous. */
 export function passageDesLiernes(panne: Profile): { readonly yAme: number; readonly z: number } {
-  // Plan de l'âme : au centre pour un I, décalé pour un Z ou un C dont l'âme
-  // n'est pas sur le centre de gravité.
-  return { yAme: panne.shape === 'Z' || panne.shape === 'C' ? -panne.cy + panne.t / 2 : 0, z: panne.h / 5 };
+  // Plan de l'âme : au centre pour un I, décalé pour un U, un Z ou un C, dont l'âme
+  // n'est pas sur le centre de gravité. ⚠ Le U s'oubliait : la lierne n'y dépassait
+  // que de 20 mm d'un côté, et de 60 de l'autre.
+  const yAme = panne.shape === 'U' ? panne.tw / 2 - panne.cy : panne.shape === 'Z' || panne.shape === 'C' ? panne.t / 2 - panne.cy : 0;
+  return { yAme, z: panne.h / 5 };
 }
 
 /* ------------------------------------------------------------------ */

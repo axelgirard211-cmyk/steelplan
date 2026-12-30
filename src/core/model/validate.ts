@@ -22,6 +22,7 @@ import { verifierFerme } from './validationFerme';
 import { verifierGenou } from './validationGenou';
 import { verifierRetouches3d } from './validationRetouches';
 import { verifierJarrets } from './validationJarrets';
+import { verifierPannes } from './validationPannes';
 
 export type IssueLevel = 'erreur' | 'avertissement';
 
@@ -353,6 +354,7 @@ export function validateProject(p: ProjectParams): Issue[] {
   }
 
   verifierFacades(p, err, warn);
+  verifierPannes(p, warn);
   verifierEnveloppe(p, trameValide, err, warn);
 
   /* --- Charges ------------------------------------------------------ */

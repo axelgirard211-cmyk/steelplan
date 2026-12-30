@@ -2,7 +2,7 @@ import { getProfile } from '../../catalog/index';
 import { EN_ATTENTE, hole, type Hole } from '../../geometry/holes';
 import { memberFrame, type Member } from '../../geometry/member';
 import { add, dot, scale, sub, type Vec3 } from '../../math/vec3';
-import { entraxeDesBoulons, holeDiameter, minEdgeDistance } from '../../model/connections';
+import { attacheDePanne } from '../../model/attacheDePanne';
 import type { ProjectParams } from '../../model/project';
 import { estAjoutee } from '../../model/retouches3d';
 import { distanceAuSegment, longueurAxe, pointSurLAxe } from './geom';
@@ -17,81 +17,47 @@ import { aboutScie } from './liaisons';
  */
 
 /**
- * Échantignoles : chaque panne est fixée sur la pièce porteuse par deux boulons,
- * à chaque croisement. La panne est donc percée dans sa semelle inférieure au
- * droit de chaque portique.
+ * Échantignolles : chaque panne est fixée sur la pièce porteuse par deux boulons, à chaque
+ * croisement. Sa semelle inférieure est donc percée au droit de chaque portique, là où
+ * `attacheDePanne` place les boulons ; la cornière l'est en face.
  */
-/**
- * Où percer la semelle inférieure d'une panne, dans le repère de sa section.
- *
- * ⚠ Deux repères à ne pas confondre. `z` est la cote de la semelle depuis le
- * CENTRE DE GRAVITÉ — donc −h/2 sur un profil symétrique, mais −cz sur un Z,
- * dont les ailes inégales décalent le centre de gravité. `yCentre` est le milieu
- * de la semelle : zéro sur un I, dont l'aile est centrée sur l'âme, mais décalé
- * sur un Z ou un C, dont l'aile part d'un seul côté.
- *
- * ⚠⚠ Sans ce décalage, les deux boulons se posaient de part et d'autre de l'axe
- * — soit, sur un Z, l'un dans la semelle et l'AUTRE DANS LE VIDE. Le profil
- * n'était de toute façon pas percé du tout : la génération s'arrêtait aux
- * seules formes en I et en U, et une panne formée à froid serait partie en
- * peinture sans un trou pour la fixer.
- *
- * Renvoie `null` pour une forme sans semelle où poser un boulon vertical.
- */
-export function semelleInferieure(
-  profil: ReturnType<typeof getProfile>,
-): { z: number; yCentre: number } | null {
-  if (profil.shape === 'I' || profil.shape === 'U') {
-    return { z: -profil.h / 2, yCentre: 0 };
-  }
-  if (profil.shape === 'Z' || profil.shape === 'C') {
-    // L'aile basse du catalogue est la plus large, et part vers les y positifs.
-    return { z: -profil.cz, yCentre: Math.round((profil.t + profil.aile) / 2) - profil.cy };
-  }
-  return null;
-}
-
 export function attachesDePannes(
   p: ProjectParams,
   members: readonly Member[],
   ajouter: (memberId: string, h: Hole[]) => void,
 ): void {
   if (!p.secondary.purlins.enabled) return;
-  const bolt = p.connections.secondaryBolt;
-  const entraxe = entraxeDesBoulons(bolt);
-
-  // ⚠ Une pince est indispensable : un boulon posé à l'about même déchirerait la
-  // semelle, et de toute façon aucun outil ne perce à 0 mm du bout d'une barre.
-  const pince = Math.max(2 * holeDiameter(bolt), minEdgeDistance(bolt));
+  const { purlinCleat, secondaryBolt: bolt } = p.connections;
+  const corniere = purlinCleat.enabled ? getProfile(purlinCleat.profile) : undefined;
   const attaches = members.filter((m) => m.role === 'attache');
 
   for (const pa of members.filter((m) => m.role === 'panne')) {
-    const profil = getProfile(pa.profileId);
-    const semelle = semelleInferieure(profil);
-    if (!semelle) continue;
+    const { z, ys, rangs } = attacheDePanne(getProfile(pa.profileId), corniere, bolt);
+    if (ys.length === 0) continue; // sans semelle où percer
+    // D'un about à l'autre, ou d'un about à un appui franchi : de quoi ne pas mêler leurs boulons.
+    const auMoins = 2 * (Math.min(...rangs) + Math.max(...rangs));
     const l = longueurAxe(pa);
-    if (l < 4 * pince) continue; // panne trop courte pour être boulonnée aux deux bouts
+    if (l < auMoins) continue;
 
     const fPanne = memberFrame(pa);
 
-    // Une panne débitée par travée repose sur un appui à chacun de ses abouts,
-    // le boulon étant reculé de sa pince. Jointe à sa voisine, elle passe d'un
-    // trait sur l'appui du milieu, et garde les deux rangées qu'elles y avaient.
+    // Une panne débitée par travée repose sur un appui à chacun de ses abouts. Jointe à sa
+    // voisine, elle passe d'un trait sur l'appui du milieu, et garde les boulons qu'elles y avaient.
     // Tolérance déduite de l'empilage réel des pièces, pas choisie au hasard.
-    const dessous = -semelle.z + getProfile(p.connections.purlinCleat.profile).h + 20;
+    const dessous = -z + getProfile(purlinCleat.profile).h + 20;
     const passages = attaches
       .map((c) => ({ c, s: dot(sub(scale(add(c.start, c.end), 0.5), pa.start), fPanne.ax) }))
-      .filter(({ c, s }) => s > 4 * pince && s < l - 4 * pince && distanceAuSegment(add(pointSurLAxe(pa, s), scale(fPanne.az, semelle.z)), c) < dessous)
-      .flatMap(({ s }) => [s - pince, s + pince]);
-    const debut = aboutScie(p, pa.id, 'start') ? [] : [pince];
-    const fin = aboutScie(p, pa.id, 'end') ? [] : [l - pince];
+      .filter(({ c, s }) => s > auMoins && s < l - auMoins && distanceAuSegment(add(pointSurLAxe(pa, s), scale(fPanne.az, z)), c) < dessous)
+      .flatMap(({ s }) => rangs.flatMap((r) => [s - r, s + r]));
+    const debut = aboutScie(p, pa.id, 'start') ? [] : rangs;
+    const fin = aboutScie(p, pa.id, 'end') ? [] : rangs.map((r) => l - r);
     for (const s of [...debut, ...passages, ...fin]) {
       // ⚠ Le boulon n'est pas sur l'axe de la panne mais dans sa SEMELLE
       // INFÉRIEURE : c'est depuis ce point-là qu'il faut chercher la cornière,
       // sinon on la cherche à 120 mm de sa position réelle et on ne la trouve pas.
       const point = add(
         pointSurLAxe(pa, s),
-        scale(fPanne.az, semelle.z),
+        scale(fPanne.az, z),
       );
       const cleat = laPlusProche(attaches, point, dessous);
       // Sans une cornière dessous alors que les autres pannes en ont, la panne a été
@@ -103,10 +69,9 @@ export function attachesDePannes(
 
       const trousPanne: Hole[] = [];
       const trousCleat: Hole[] = [];
-      for (let k = 0; k < 2; k++) {
-        const y = semelle.yCentre + (k - 0.5) * entraxe;
+      for (const y of ys) {
         trousPanne.push(
-          hole(s, { y, z: semelle.z }, bolt, 'z', 'semelle-inf', provenance),
+          hole(s, { y, z }, bolt, 'z', 'semelle-inf', provenance),
         );
         if (cleat) {
           const profilCleat = getProfile(cleat.profileId);
@@ -119,7 +84,7 @@ export function attachesDePannes(
            */
           const boulon = add(
             add(pointSurLAxe(pa, s), scale(fPanne.ay, y)),
-            scale(fPanne.az, semelle.z),
+            scale(fPanne.az, z),
           );
           const fCleat = memberFrame(cleat);
           const d = sub(boulon, cleat.start);

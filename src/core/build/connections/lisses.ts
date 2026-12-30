@@ -5,7 +5,7 @@ import { dansSaParoi } from '../../geometry/parois';
 import { add, dot, scale, sub, type Vec3 } from '../../math/vec3';
 import { entraxeDesBoulons, holeDiameter, minEdgeDistance, rayonDeRondelle, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
-import { ailesBoulonnees, type AileBoulonnee } from '../../model/trusquinage';
+import { ailesBoulonnees, boulonAuPoteau, type AileBoulonnee } from '../../model/trusquinage';
 import { distanceAuSegment, longueurAxe } from './geom';
 import { aboutScie } from './liaisons';
 
@@ -32,12 +32,9 @@ export function attachesDeLisses(
 ): Map<string, string> {
   const porteurs = new Map<string, string>();
   const appuis = members.filter((m) => m.role === 'poteau' || m.role === 'potelet');
-  const equerres = members.filter((m) => m.role === 'equerre');
+  const equerres = members.filter((m) => m.role === 'equerre').map((e) => ({ e, poteau: poteauDe(e, appuis) }));
   // Soudée sur son poteau, qu'une lisse s'y boulonne ou non : recopié seul, il part avec elle.
-  for (const e of equerres) {
-    const po = poteauDe(e, appuis);
-    if (po) porteurs.set(e.id, po.id);
-  }
+  for (const { e, poteau } of equerres) if (poteau) porteurs.set(e.id, poteau.id);
   const bolt = p.connections.secondaryBolt;
 
   for (const li of members.filter((m) => m.role === 'lisse')) {
@@ -53,17 +50,14 @@ export function attachesDeLisses(
     };
 
     for (const { extremite, s0, sens } of abouts(p, li, f, l, pr.h, appuis)) {
+      const recul = (a: Member): number => Math.abs(dot(sub(a.start, extremite), f.ax));
       /*
        * L'appui à cet about : un poteau ou un potelet dont l'axe vertical est au
        * droit de l'about, et qui monte jusqu'à elle — ou, aux angles de pignon,
-       * l'équerre qui y est posée. Sciée en deux à la main, c'est la moitié que
-       * rencontrent les boulons.
+       * l'équerre soudée à ce poteau pour recevoir la lisse.
        */
-      const equerresAuDroit = equerres.filter((e) => Math.abs(e.start.z - extremite.z) < 400 && horizontale(e.start, extremite) < 260);
-      const equerre = equerresAuDroit.find((e) => aileVers(e).ys.every((y) => auNiveauDe(e, sectionPointAt(f, extremite, 0, { y, z: 0 }), 0))) ?? equerresAuDroit[0];
-      const auDroit = appuis.filter(
-        (a) => Math.abs(dot(sub(a.start, extremite), f.ax)) < 1 && horizontale(a.start, extremite) < getProfile(a.profileId).h / 2 + pr.h + 1,
-      );
+      const equerre = equerres.find(({ e, poteau }) => recul(poteau ?? e) < A_CET_ANGLE && recoitLaLisse(e, f, extremite, aileVers(e)))?.e;
+      const auDroit = appuis.filter((a) => recul(a) < 1 && horizontale(a.start, extremite) < getProfile(a.profileId).h / 2 + pr.h + 1);
       // Un poteau coupé en deux à la main : la moitié qui est en face, avant celle dont le bout n'est pas loin.
       const support = equerre ?? auDroit.find((a) => auNiveauDe(a, extremite, 0)) ?? auDroit.find((a) => auNiveauDe(a, extremite));
       if (!support) continue;
@@ -97,6 +91,37 @@ export function attachesDeLisses(
   }
   return porteurs;
 }
+
+/**
+ * Cette équerre reçoit-elle la lisse ? Son aile à boulonner est plaquée contre celle de la
+ * lisse, à la hauteur de ses boulons.
+ *
+ * ⚠ C'était « la première à moins de 26 cm ». Sur un poteau peu profond, HEA 140 à 200, la
+ * lisse de long pan se perçait en face de l'équerre du pignon, dans le vide, et le poteau
+ * partait sans trou. Sur un poteau de 600, la lisse de pignon ne trouvait plus la sienne ;
+ * et deux lisses à moins de 40 cm l'une de l'autre se partageaient la même.
+ */
+function recoitLaLisse(equerre: Member, lisse: MemberFrame, extremite: Vec3, aile: AileBoulonnee): boolean {
+  const pr = getProfile(equerre.profileId);
+  if (pr.shape !== 'L') return false;
+  const f = memberFrame(equerre);
+  const longueur = dot(sub(equerre.end, equerre.start), f.ax);
+  return aile.ys.every((y) => {
+    const d = sub(sectionPointAt(lisse, extremite, 0, { y, z: aile.z }), equerre.start);
+    const s = dot(d, f.ax);
+    // Le dos de l'aile à boulonner est à −cy de l'axe de la cornière.
+    return s > 0 && s < longueur && Math.abs(dot(d, f.ay) + pr.cy) < EPAISSEUR_D_AILE;
+  });
+}
+
+/** Plus près que cela du dos de l'équerre, l'axe de l'aile d'une lisse est contre lui (mm). */
+const EPAISSEUR_D_AILE = 15;
+
+/**
+ * De l'about d'une lisse au poteau d'angle, le long d'elle-même : au-delà, l'équerre est celle d'un
+ * autre angle (mm). Ils sont au droit l'un de l'autre, sauf si la main a raccourci la lisse.
+ */
+const A_CET_ANGLE = 260;
 
 /**
  * Poteaux PERCÉS À L'IDENTIQUE pour les lisses : chaque trou de lisse reçoit son
@@ -190,31 +215,22 @@ function positionsDesBoulons(
     /*
      * ⚠ Dans la partie PLATE de l'aile, rondelle comprise : à 20 mm du talon
      * d'une L 80, le trou mordait le congé et la rondelle montait dessus.
+     *
+     * ⚠ Et là où la LISSE passe : sur un HEA 140, l'aile dépasse son bout. Le second
+     * boulon, qui tombait au-delà, se reportait à 6 mm du bord et à 22 du premier.
      */
     const debut = Math.ceil(pr.t + pr.r + rayonDeRondelle(bolt));
-    const fin = Math.floor(pr.a - minEdgeDistance(bolt));
-    const traits = fin - debut >= 2.2 * d0 ? [debut, Math.min(fin, debut + entraxe)] : [(debut + fin) / 2];
-    return traits.map((x) => Math.abs(duTalon - x * Math.sign(duTalon || 1)));
+    const fin = Math.floor(Math.min(pr.a, duTalon) - minEdgeDistance(bolt));
+    const traits = fin - debut >= 2.2 * d0 ? [debut, Math.min(fin, debut + entraxe)] : [Math.round((debut + fin) / 2)];
+    return traits.map((x) => duTalon - x);
   }
   const demi = pr.b / 2;
-  /*
-   * ⚠ L'about de la lisse est sur l'axe du poteau : à 26 mm de lui, la tête du
-   * boulon tombait dans le congé de l'âme — 4,3 + 21 mm sur un IPE 400 —, ni
-   * posable ni serrable. Le premier boulon s'écarte de l'âme du congé, plus le
-   * rayon de l'écrou, plus un jeu.
-   */
-  const ame = pr.shape === 'I' || pr.shape === 'U' ? pr.tw / 2 + pr.r : 0;
-  const premier = Math.ceil(Math.max(2 * d0, ame + rayonDeCle(bolt) + 2));
+  const { x: premier } = boulonAuPoteau(pr, bolt);
   const out = [premier];
   // Second boulon à 3 d0 si la demi-semelle le loge, jusqu'à l'entraxe mini de 2,2 d0.
   const second = premier + Math.max(2.2 * d0, Math.min(entraxe, demi - 1.2 * d0 - premier));
   if (second + 1.2 * d0 <= demi) out.push(Math.round(second));
   return out;
-}
-
-/** Demi-diagonale d'un écrou hexagonal : 0,87 × le diamètre nominal. */
-function rayonDeCle(bolt: BoltSpec): number {
-  return 0.87 * bolt.d;
 }
 
 /** Le poteau d'angle sur lequel une équerre est soudée : le plus proche, s'il est à sa portée. */

@@ -273,6 +273,7 @@ describe('tête de potelet sans place', () => {
         .map((i) => i.message);
     expect(messages('IPE 160')).toEqual([]);
     expect(messages('IPE 120')).toEqual([
+      expect.stringMatching(/^Potelets en IPE 120 : la semelle est trop étroite pour y boulonner en M12 une lisse de chaque côté.* IPE 160 au moins\.$/),
       'Potelets IPE 120 trop étroits entre des poteaux HEB 300 : leur tête n’a pas la place de se boulonner sous la traverse. Prendre au moins un IPE 160.',
     ]);
   });

@@ -1,6 +1,8 @@
 import { findProfile, profilesByFamily } from '../catalog/index';
+import { profilsDuPortique } from './frame';
 import type { ProjectParams } from './project';
-import { ailesBoulonnees } from './trusquinage';
+import { ailesBoulonnees, boulonAuPoteau } from './trusquinage';
+import { remedeEtroit } from './validationPannes';
 
 /**
  * CONTRÔLES DES FAÇADES : lisses et chevêtres d'ouverture, qui partagent un plan
@@ -40,9 +42,27 @@ export function verifierFacades(
       const assez = profilesByFamily(pr.family).find((q) => q.h >= pr.h && ailesBoulonnees(q, bolt).every((a) => a.loge));
       warn(
         chemin,
-        `${nom} en ${pr.id} : l’aile est trop étroite pour un boulon M${bolt.d}, dont la rondelle monterait sur le congé ou le trou approcherait trop du bord. ` +
-          (assez ? `${assez.id} au moins, ou boulons plus petits.` : 'Prendre des boulons plus petits.'),
+        `${nom} en ${pr.id} : l’aile est trop étroite pour un boulon M${bolt.d}, dont la rondelle monterait sur le congé ou le trou approcherait trop du bord. ${remedeEtroit(assez?.id, bolt)}`,
       );
     }
+  }
+
+  // Ce qui porte les lisses : chacune n'en prend que la demi-semelle, celle d'à côté l'autre.
+  if (!lisse || ailesBoulonnees(lisse, bolt).length === 0) return;
+  const { frame, secondary } = p;
+  const pignon = profilsDuPortique(p, true).poteau;
+  const appuis: readonly (readonly [chemin: string, nom: string, id: string])[] = [
+    ['frame.columnProfile', 'Poteaux', frame.columnProfile],
+    ...(pignon === frame.columnProfile ? [] : [['frame.gableColumnProfile', 'Poteaux de pignon', pignon] as const]),
+    ...(secondary.gablePosts.enabled && secondary.rails.onGables ? [['secondary.gablePosts.profile', 'Potelets', secondary.gablePosts.profile] as const] : []),
+  ];
+  for (const [chemin, nom, id] of appuis) {
+    const pr = findProfile(id);
+    if (!pr || boulonAuPoteau(pr, bolt).loge) continue;
+    const assez = profilesByFamily(pr.family).find((q) => q.h >= pr.h && boulonAuPoteau(q, bolt).loge);
+    warn(
+      chemin,
+      `${nom} en ${pr.id} : la semelle est trop étroite pour y boulonner en M${bolt.d} une lisse de chaque côté, le trou approcherait trop du bord ou l’écrou de l’âme. ${remedeEtroit(assez?.id, bolt)}`,
+    );
   }
 }

@@ -3,6 +3,7 @@ import { donneUnJarret } from '../../geometry/jarret';
 import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { add, distance, dot, length, normalize, scale, sub, type Vec3 } from '../../math/vec3';
+import { attacheDePanne } from '../../model/attacheDePanne';
 import type { ProjectParams } from '../../model/project';
 import { PREFIXE, type JarretLibre, type RetoucheDeJarret } from '../../model/retouches3d';
 import { teteFermee } from '../../model/teteDePoteau';
@@ -57,7 +58,11 @@ export function retoucherOssature(
   for (const m of avant.ossature) if (barres[m.id]) devenir.set(m.id, appliquer(m));
   const libres = avant.libres.flatMap((m) => appliquer(m) ?? []);
   const remplacee = remplacantes([...libres, ...[...devenir.values()].filter((m) => m !== null)]);
-  const suiveurs = suivre(avant.ossature, devenir, remplacee, (po) => (teteFermee(p) ? epaisseurDuPlatDeTete(p, po) : 0));
+  const { purlinCleat, secondaryBolt } = p.connections;
+  const suiveurs = suivre(avant.ossature, devenir, remplacee, {
+    platEnTete: (po) => (teteFermee(p) ? epaisseurDuPlatDeTete(p, po) : 0),
+    longueurSous: (pa) => attacheDePanne(getProfile(pa.profileId), getProfile(purlinCleat.profile), secondaryBolt).longueur,
+  });
   const ossature = avant.ossature.flatMap((m): Member[] => {
     // Une pièce qui en suit une autre part de là où celle-ci l'a menée.
     const menes = suiveurs.get(m.id);

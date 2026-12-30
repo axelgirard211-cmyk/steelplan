@@ -91,6 +91,108 @@ describe('attaches de lisses', () => {
     }
   });
 
+  /*
+   * ⚠ L'équerre était « la première à moins de 26 cm ». Sur un poteau peu profond, la lisse de long pan
+   * se perçait en face de celle du pignon, dans le vide, et le poteau restait sans trou ; sur un poteau de
+   * 600, celle du pignon ne trouvait plus la sienne ; et deux lisses à moins de 40 cm se la partageaient.
+   */
+  it.each([
+    ['HEA 140', 'IPE 160', 1400],
+    ['HEA 200', 'IPE 240', 1400],
+    ['IPE 400', 'IPE 240', 1400],
+    ['IPE 600', 'IPE 240', 1400],
+    ['IPE 400', 'IPE 240', 350],
+  ])('à l’angle, poteaux %s, potelets %s, lisses tous les %i mm : celle du long pan se boulonne au poteau, celle du pignon à son équerre', (poteau, potelet, pas) => {
+    const { frame, secondary, connections } = DEFAULT_PROJECT;
+    const p: ProjectParams = {
+      ...DEFAULT_PROJECT,
+      frame: { ...frame, columnProfile: poteau },
+      secondary: { ...secondary, rails: { ...secondary.rails, spacing: pas }, gablePosts: { ...secondary.gablePosts, profile: potelet } },
+      connections: { ...connections, columnBase: { ...connections.columnBase, length: 900 } },
+    };
+    expect(validateProject(p).filter((i) => i.level === 'erreur')).toEqual([]);
+    const m = buildProject(p);
+    const poteaux = m.members.filter((x) => x.role === 'poteau');
+    const attaches = m.members
+      .filter((x) => x.role === 'lisse')
+      .flatMap((li) => {
+        const l = Math.hypot(li.end.x - li.start.x, li.end.y - li.start.y);
+        return ([[li.start, 0], [li.end, l]] as const).flatMap(([bout, s]) => {
+          const angle = poteaux.find((po) => /^(0|5)-/.test(po.id) && Math.hypot(po.start.x - bout.x, po.start.y - bout.y) < getProfile(poteau).h / 2 + 200);
+          const surQuoi = [...new Set(li.holes.filter((h) => Math.abs(h.s - s) < 400).map((h) => h.from))];
+          const [, pignon, rang] = /^LIP-(\d)(\d+)-/.exec(li.id) ?? [];
+          return angle ? [{ li: li.id, surQuoi, attendu: [pignon ? `ATL-${pignon}${rang}-${angle.id.endsWith('PG') ? 'g' : 'd'}` : angle.id] }] : [];
+        });
+      });
+    expect(attaches.length).toBeGreaterThan(30);
+    for (const { li, surQuoi, attendu } of attaches) expect(surQuoi, li).toEqual(attendu);
+
+    // Aucun trou n'approche trop de l'about de sa lisse, ni de son voisin.
+    for (const li of m.members.filter((x) => x.role === 'lisse')) {
+      const l = Math.hypot(li.end.x - li.start.x, li.end.y - li.start.y);
+      const s = [...li.holes.map((h) => h.s)].sort((a, b) => a - b);
+      expect(Math.min(s[0] as number, l - (s.at(-1) as number)), li.id).toBeGreaterThanOrEqual(1.2 * 13);
+      for (const [i, x] of s.entries()) if (i > 0 && x - (s[i - 1] as number) > 0.5) expect(x - (s[i - 1] as number), li.id).toBeGreaterThanOrEqual(2.2 * 13);
+    }
+
+    // Et chaque trou d'équerre est dans le métal de l'aile qui reçoit la lisse.
+    for (const e of m.members.filter((x) => x.role === 'equerre')) {
+      const pr = getProfile(e.profileId);
+      if (pr.shape !== 'L') throw new Error('équerre qui n’est pas une cornière');
+      expect(e.holes.length, e.id).toBeGreaterThan(0);
+      for (const h of e.holes) {
+        const [duTalon, dansLAile] = [h.at.z + pr.cz, h.at.y + pr.cy];
+        expect(h.s > h.d && h.s < Math.abs(e.end.z - e.start.z) - h.d && duTalon > pr.t + pr.r && duTalon < pr.a - h.d && Math.abs(dansLAile) < pr.t, `${e.id}, trou de ${h.from}`).toBe(true);
+      }
+    }
+  });
+
+  it.each([
+    ['IPE 160', 12],
+    ['IPE 180', 12],
+    ['IPE 240', 12],
+    ['IPE 220', 16],
+    ['HEA 140', 16],
+  ] as const)('sur des potelets %s, en M%i : trous à leur pince de la rive, écrous hors du congé', (potelet, d) => {
+    const { secondary } = DEFAULT_PROJECT;
+    const base = lissesEn('UPE 160', d);
+    const p: ProjectParams = { ...base, secondary: { ...base.secondary, gablePosts: { ...secondary.gablePosts, profile: potelet } } };
+    expect(validateProject(p).filter((i) => i.path === 'secondary.gablePosts.profile')).toEqual([]);
+    const pr = getProfile(potelet);
+    if (pr.shape !== 'I') throw new Error(potelet);
+    const m = buildProject(p);
+    const lisses = new Set(m.members.filter((x) => x.role === 'lisse').map((x) => x.id));
+    let vus = 0;
+    for (const pt of m.members.filter((x) => x.role === 'potelet')) {
+      for (const h of pt.holes.filter((x) => lisses.has(x.from))) {
+        vus++;
+        expect(pr.b / 2 - Math.abs(h.at.y), pt.id).toBeGreaterThanOrEqual(minEdgeDistance(p.connections.secondaryBolt) - 0.5);
+        // Demi-diagonale de l'écrou : 0,87 d.
+        expect(Math.abs(h.at.y) - pr.tw / 2 - pr.r, pt.id).toBeGreaterThanOrEqual(0.87 * d);
+      }
+    }
+    expect(vus).toBeGreaterThan(0);
+  });
+
+  it('prévient quand la demi-semelle d’un appui est trop étroite pour le boulon d’une lisse, et dit quoi prendre', () => {
+    const { frame, secondary } = DEFAULT_PROJECT;
+    const avis = (p: ProjectParams): string[] =>
+      validateProject(p).filter((i) => /^frame\..*olumnProfile$|gablePosts\.profile/.test(i.path)).map((i) => `${i.level} ${i.path} : ${i.message}`);
+    const potelets = (profile: string, d: 12 | 16): ProjectParams => {
+      const base = lissesEn('UPE 160', d);
+      return { ...base, secondary: { ...base.secondary, gablePosts: { ...secondary.gablePosts, profile } } };
+    };
+    expect(avis(potelets('IPE 160', 16))).toEqual([
+      expect.stringMatching(/^avertissement secondary\.gablePosts\.profile : Potelets en IPE 160 .* M16.*IPE 220 au moins, ou boulons plus petits\.$/),
+    ]);
+    expect(avis({ ...DEFAULT_PROJECT, frame: { ...frame, columnProfile: 'IPE 140' } })).toEqual([
+      expect.stringMatching(/^avertissement frame\.columnProfile : Poteaux en IPE 140 .*IPE 160 au moins\.$/),
+    ]);
+    // Sans lisse au pignon, un potelet n'en reçoit aucune.
+    const p = potelets('IPE 160', 16);
+    expect(avis({ ...p, secondary: { ...p.secondary, rails: { ...p.secondary.rails, onGables: false } } })).toEqual([]);
+  });
+
   it('assoit les boulons d’équerre sur le plat de la cornière, hors du congé', () => {
     for (const d of [12, 16] as const) {
       const p = lissesEn('UPE 160', d);
@@ -155,7 +257,7 @@ describe('trusquinage des ailes de façade', () => {
     }
   });
 
-  it('garde la pince de l’EN 1993-1-8 et la rondelle hors du congé dès que l’aile le permet', () => {
+  it('garde la pince de l’EN 1993-1-8 et la rondelle hors du congé dès que l’aile le permet, au demi-millimètre près', () => {
     for (const pr of [...profilesByFamily('IPE'), ...profilesByFamily('UPE'), ...profilesByFamily('UPN')]) {
       if (pr.shape !== 'I' && pr.shape !== 'U') throw new Error(pr.id);
       for (const d of [12, 16, 20] as const) {
@@ -165,8 +267,8 @@ describe('trusquinage des ailes de façade', () => {
           for (const y of ys) {
             const deLAme = pr.shape === 'I' ? Math.abs(y) - pr.tw / 2 : y + pr.cy - pr.tw;
             const duBord = pr.shape === 'I' ? pr.b / 2 - Math.abs(y) : pr.b - (y + pr.cy);
-            expect(deLAme, `${pr.id}, M${d}`).toBeGreaterThanOrEqual(pr.r + rayonDeRondelle(bolt) - 1e-9);
-            expect(duBord, `${pr.id}, M${d}`).toBeGreaterThanOrEqual(minEdgeDistance(bolt) - 1e-9);
+            expect(deLAme, `${pr.id}, M${d}`).toBeGreaterThanOrEqual(pr.r + rayonDeRondelle(bolt) - 0.5);
+            expect(duBord, `${pr.id}, M${d}`).toBeGreaterThanOrEqual(minEdgeDistance(bolt) - 0.5);
           }
         }
       }
@@ -174,8 +276,9 @@ describe('trusquinage des ailes de façade', () => {
   });
 
   it('prévient quand l’aile est trop étroite pour le boulon, et dit le profil qui convient', () => {
-    expect(avis(lissesEn('IPE 120'))).toEqual([expect.stringMatching(/^avertissement : Lisses en IPE 120.*boulon M12.*IPE 160 au moins/)]);
-    expect(avis(lissesEn('IPE 160'))).toEqual([]);
+    expect(avis(lissesEn('IPE 120'))).toEqual([expect.stringMatching(/^avertissement : Lisses en IPE 120.*boulon M12.*IPE 140 au moins/)]);
+    // L'IPE 140 en M12 est à 0,45 mm de sa pince : on ne le lui reproche pas.
+    for (const profil of ['IPE 140', 'IPE 160']) expect(avis(lissesEn(profil)), profil).toEqual([]);
     for (const profil of ['UPE 80', 'UPN 80', 'UPE 160', 'C 150x1.5', 'Z 200x2.0']) expect(avis(lissesEn(profil)), profil).toEqual([]);
   });
 

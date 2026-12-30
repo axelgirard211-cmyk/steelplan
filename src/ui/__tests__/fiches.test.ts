@@ -199,6 +199,21 @@ describe('la traverse en deux tronçons', () => {
   });
 });
 
+describe('la longueur des échantignolles', () => {
+  const longueur = (panne: string): string => {
+    const p = { ...DEFAULT_PROJECT, secondary: { ...DEFAULT_PROJECT.secondary, purlins: { ...DEFAULT_PROJECT.secondary.purlins, profile: panne } } };
+    const [, ligne] = [...lignes(AssemblagesFiche, p)].find(([cle]) => cle.endsWith('— longueur') && /attache|panne|chantignol/i.test(cle)) ?? [];
+    return ligne ?? '';
+  };
+
+  it('dit celle qui est vraiment posée, quand les boulons en demandent plus', () => {
+    // ⚠ Un U n'a qu'une file : ses quatre boulons se suivent, et 120 mm ne suffisent plus.
+    expect(longueur('UPE 160')).toContain('posée à 170 mm');
+    expect(longueur('IPE 160')).toContain('value="120"');
+    expect(longueur('IPE 160')).not.toContain('posée à');
+  });
+});
+
 describe('ce qui ne se règle pas sur ce bâtiment ne se montre pas', () => {
   it('sous une ferme : ni traverse, ni jarrets, ni platines d’about, ni joint', () => {
     const portique = [...lignes(PortiqueFiche, treillis).keys()];

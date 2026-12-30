@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getProfile } from '../../../catalog/index';
 import { memberFrame, sectionPointAt } from '../../../geometry/member';
-import { add, dot, length, scale, sub, v3, type Vec3 } from '../../../math/vec3';
+import { add, distance, dot, length, lerp, scale, sub, v3, type Vec3 } from '../../../math/vec3';
 import { deserializeProject, serializeProject } from '../../../io/serialize';
 import { DEFAULT_PROJECT } from '../../../model/defaults';
 import { roofNormal } from '../../../model/grid';
@@ -63,6 +63,20 @@ describe('barres changées à la main', () => {
     // Autant de boulons de panne qu'avant : la même panne, sur d'autres cornières.
     const trous = (x: StructuralModel): number => piece(x.members, 'PA-g3-1').holes.filter((h) => h.from.startsWith('AT-')).length;
     expect(trous(m)).toBe(trous(M));
+    expect(m.constats).toEqual([]);
+  });
+
+  it('allongent leur échantignolle quand la panne prise à la place met ses boulons à la suite', () => {
+    // ⚠ Une panne en U n'a qu'une file : dans la cornière d'un IPE, longue de 120, le second boulon tombait dans le vide.
+    const m = retoucher(D, { barres: { 'PA-g3-1': { profil: 'UPE 160', face: 'bas' } } });
+    const trous = piece(m.members, 'PA-g3-1').holes.filter((h) => h.from.startsWith('AT-'));
+    expect(trous).toHaveLength(4);
+    for (const id of new Set(trous.map((h) => h.from))) {
+      const [avant, at] = [piece(M.members, id), piece(m.members, id)];
+      expect(length(sub(at.end, at.start)), id).toBeCloseTo(170, 6);
+      expect(distance(lerp(at.start, at.end, 0.5), lerp(avant.start, avant.end, 0.5)), id).toBeCloseTo(0, 6);
+      expect(at.holes.filter((h) => h.from === 'PA-g3-1'), id).toHaveLength(2);
+    }
     expect(m.constats).toEqual([]);
   });
 

@@ -1,5 +1,5 @@
-import type { Profile } from '../catalog/types';
-import { minEdgeDistance, rayonDeRondelle, type BoltSpec } from './connections';
+import type { IProfile, Profile } from '../catalog/types';
+import { holeDiameter, minEdgeDistance, rayonDeRondelle, type BoltSpec } from './connections';
 
 /**
  * TRUSQUINAGE des pièces de façade : où passent les boulons dans l'aile d'une
@@ -25,13 +25,26 @@ export interface AileBoulonnee {
  */
 const JEU_AU_CONGE = 3;
 
+/** On ne reproche pas à une aile le demi-millimètre qui manque : l'IPE 140 en M12 est à 0,45 de sa pince (mm). */
+export const TOLERANCE = 0.5;
+
 /**
  * Cote entière la plus proche de celle voulue, entre l'assise de la rondelle et la
  * pince du bord ; au milieu des deux quand l'une passe avant l'autre.
  */
-function auMillimetre(voulue: number, assise: number, limite: number): number {
+export function auMillimetre(voulue: number, assise: number, limite: number): number {
   const [mini, maxi] = [Math.ceil(assise), Math.floor(limite)];
   return mini <= maxi ? Math.min(maxi, Math.max(mini, Math.round(voulue))) : Math.round((assise + limite) / 2);
+}
+
+/**
+ * Un boulon de chaque côté de l'âme d'un I : sa distance à l'axe (mm). `place` : ce que la pièce
+ * d'en face laisse au plus.
+ */
+export function boulonDeChaqueCote(pr: IProfile, bolt: BoltSpec, place = Infinity): { readonly y: number; readonly loge: boolean } {
+  const assise = pr.tw / 2 + pr.r + rayonDeRondelle(bolt);
+  const limite = pr.b / 2 - minEdgeDistance(bolt);
+  return { y: auMillimetre(assise + JEU_AU_CONGE, assise, Math.min(limite, place)), loge: assise <= limite + TOLERANCE };
 }
 
 /** Les deux ailes d'un profil de façade, celle des z positifs d'abord ; aucune pour un tube ou une cornière. */
@@ -39,10 +52,7 @@ export function ailesBoulonnees(pr: Profile, bolt: BoltSpec): readonly AileBoulo
   const pince = minEdgeDistance(bolt);
   switch (pr.shape) {
     case 'I': {
-      const assise = pr.tw / 2 + pr.r + rayonDeRondelle(bolt);
-      const limite = pr.b / 2 - pince;
-      const loge = assise <= limite;
-      const y = auMillimetre(assise + JEU_AU_CONGE, assise, limite);
+      const { y, loge } = boulonDeChaqueCote(pr, bolt);
       return [{ z: pr.h / 2, ys: [y, -y], loge }, { z: -pr.h / 2, ys: [y, -y], loge }];
     }
     case 'U': {
@@ -57,7 +67,7 @@ export function ailesBoulonnees(pr: Profile, bolt: BoltSpec): readonly AileBoulo
       // Au milieu du plat, entre l'âme et le bord tombé. La cote se compte du centre
       // de gravité, et l'aile haute d'un Z part à l'opposé de la basse.
       const haute = Math.round(pr.shape === 'C' ? (pr.t + pr.aile2) / 2 : (pr.t - pr.aile2) / 2);
-      const loge = Math.min(pr.aile, pr.aile2) / 2 - pr.t >= rayonDeRondelle(bolt);
+      const loge = Math.min(pr.aile, pr.aile2) / 2 - pr.t - pr.r >= rayonDeRondelle(bolt);
       return [
         { z: pr.h - pr.cz, ys: [haute - pr.cy], loge },
         { z: -pr.cz, ys: [Math.round((pr.t + pr.aile) / 2) - pr.cy], loge },
@@ -66,6 +76,22 @@ export function ailesBoulonnees(pr: Profile, bolt: BoltSpec): readonly AileBoulo
     default:
       return [];
   }
+}
+
+/**
+ * Premier boulon d'une lisse sur le poteau ou le potelet où elle s'arrête, depuis l'axe de
+ * celui-ci (mm). Elle n'en prend que la demi-semelle : la lisse voisine s'appuie sur l'autre.
+ *
+ * ⚠ À deux trous de son bout, la tête du boulon tombait dans le congé de l'âme — 4,3 + 21 mm sur
+ * un IPE 400 —, ni posable ni serrable : il s'écarte de l'âme du congé, du rayon de l'écrou et
+ * d'un jeu. ⚠ Et sans regarder la rive, un M16 passait à 5 mm de celle d'un IPE 160.
+ */
+export function boulonAuPoteau(appui: Profile, bolt: BoltSpec): { readonly x: number; readonly loge: boolean } {
+  const ame = appui.shape === 'I' || appui.shape === 'U' ? appui.tw / 2 + appui.r : 0;
+  // Demi-diagonale d'un écrou hexagonal : 0,87 fois le diamètre nominal.
+  const assise = ame + 0.87 * bolt.d + 2;
+  const limite = appui.b / 2 - minEdgeDistance(bolt);
+  return { x: auMillimetre(2 * holeDiameter(bolt), assise, limite), loge: assise <= limite + TOLERANCE };
 }
 
 /** D'où l'atelier trace les positions en travers d'une barre, dans le repère de sa section. */

@@ -14,7 +14,10 @@ import { surLAxe } from './geom';
  * comme les autres.
  */
 
-/** Traverse → jarrets soudés sous elle : racine ET pointe sur son axe. */
+/**
+ * Traverse → jarrets soudés sous elle : racine ET pointe sur son axe ; la racine seule quand il
+ * passe sous un joint de traverse qui n'a de place nulle part ailleurs.
+ */
 export type JarretsParTraverse = ReadonlyMap<string, readonly Haunch[]>;
 
 export function jarretsParTraverse(haunches: readonly Haunch[], members: readonly Member[]): JarretsParTraverse {
@@ -22,7 +25,7 @@ export function jarretsParTraverse(haunches: readonly Haunch[], members: readonl
   if (haunches.length === 0) return out;
   const traverses = members.filter((m) => m.role === 'traverse');
   for (const h of haunches) {
-    const t = traverses.find((m) => surLAxe(h.root, m, 2) && surLAxe(h.tip, m, 2));
+    const t = traverses.find((m) => surLAxe(h.root, m, 2) && surLAxe(h.tip, m, 2)) ?? traverses.find((m) => surLAxe(h.root, m, 2));
     if (!t) continue;
     const l = out.get(t.id);
     if (l) l.push(h);
