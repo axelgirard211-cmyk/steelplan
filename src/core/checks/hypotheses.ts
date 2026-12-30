@@ -1,7 +1,7 @@
 import { decimal, milliers } from '../math/nombre';
 import { hypothesesClimat } from '../climat/index';
 import { compareReperes } from '../build/marks';
-import type { StructuralModel } from '../build/types';
+import type { Plate, StructuralModel } from '../build/types';
 import type { ProjectParams } from '../model/project';
 import { teteFermee } from '../model/teteDePoteau';
 import type { ActionIntensities } from '../analysis/loadCases';
@@ -154,18 +154,23 @@ export function hypotheses(
 }
 
 /**
- * Sous un portique, un potelet trop étroit ou trop déporté ne reçoit pas de gousset en tête.
- * ⚠ Il restait vérifié appuyé là-haut, et le rapport n'en disait rien.
+ * Sous un portique, un potelet trop étroit ou trop déporté ne reçoit pas de gousset en tête ; et la
+ * main peut effacer celui qu'il a. ⚠ Il restait vérifié appuyé là-haut, et le rapport n'en disait rien.
  */
 function tetesSansGousset(model: StructuralModel, facades: readonly PiedDeFacade[]): string[] {
-  const tenus = new Set(model.plates.filter((pl) => pl.kind === 'gousset-tete').map((pl) => pl.id));
-  const seuls = new Set(model.members.filter((m) => m.role === 'potelet' && !tenus.has(`${m.id}-GT`)).map((m) => m.mark));
-  if (seuls.size === 0) return [];
-  const poussees = facades.filter((x) => seuls.has(x.mark)).map((x) => x.v);
-  return [
-    `Potelets ${[...seuls].sort(compareReperes).join(', ')} vérifiés appuyés en tête, alors que leur gousset n’a pas trouvé de place ` +
-      `sous la traverse : leur attache reste à prévoir au bureau d’études, pour ${decimal(Math.max(0, ...poussees), 1)} kN au plus par potelet.`,
-  ];
+  const goussets = (l: readonly Plate[]): Set<string> => new Set(l.filter((pl) => pl.kind === 'gousset-tete').map((pl) => pl.id));
+  const [tenus, effaces] = [goussets(model.plates), goussets(model.effaces.toles)];
+  const libres = model.members.filter((m) => m.role === 'potelet' && !tenus.has(`${m.id}-GT`));
+  return ([false, true] as const).flatMap((parLaMain) => {
+    const seuls = new Set(libres.filter((m) => effaces.has(`${m.id}-GT`) === parLaMain).map((m) => m.mark));
+    if (seuls.size === 0) return [];
+    const poussees = facades.filter((x) => seuls.has(x.mark)).map((x) => x.v);
+    return [
+      `Potelets ${[...seuls].sort(compareReperes).join(', ')} vérifiés appuyés en tête, alors que leur gousset ` +
+        `${parLaMain ? 'a été effacé à la main' : 'n’a pas trouvé de place sous la traverse'} : leur attache reste à prévoir au bureau ` +
+        `d’études, pour ${decimal(Math.max(0, ...poussees), 1)} kN au plus par potelet.`,
+    ];
+  });
 }
 
 /**

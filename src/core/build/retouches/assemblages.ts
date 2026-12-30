@@ -24,6 +24,7 @@ import { retirerLesTrousPerdus } from './trousPerdus';
  */
 export interface TolesRetouchees {
   readonly plates: Plate[];
+  readonly effacees: Plate[];
   readonly constats: Constat[];
 }
 
@@ -57,7 +58,8 @@ export function retoucherLesToles(
     ...sansObjet(p, r.trousDeTole, ici, 'La tôle'),
     ...sansObjet(p, r.trousDeBarre, new Set(parId.keys()), 'La barre'),
   ];
-  const effacees = new Set(plates.filter((pl) => r.toles[pl.id]?.efface).map((pl) => pl.id));
+  const otees = plates.filter((pl) => r.toles[pl.id]?.efface);
+  const effacees = new Set(otees.map((pl) => pl.id));
 
   let out = plates.flatMap((pl0): Plate[] => {
     const e = r.toles[pl0.id];
@@ -93,7 +95,7 @@ export function retoucherLesToles(
     holes.set(id, percer(id, holes.get(id) ?? [], t, (h) => placeDuTrou(h, l), (x) => trouAjoute(m, x), constats, 'cette barre'));
   }
   const perces = retirerLesTrousPerdus(p, members, out, holes, changees);
-  return { plates: perces.plates, constats: [...constats, ...perces.constats] };
+  return { plates: perces.plates, effacees: otees, constats: [...constats, ...perces.constats] };
 }
 
 /** Les tôles de la main qui ne touchent plus la barre où elles sont soudées : le dire, avant que l'atelier ne le découvre. */
@@ -293,7 +295,7 @@ export function paroiPercee(profil: Profile, t: Pick<Hole, 'at' | 'through'>): D
 /* Cordons                                                             */
 /* ------------------------------------------------------------------ */
 
-export function retoucherLesCordons(p: ProjectParams, welds: readonly Weld[], pieces: ReadonlySet<string>): { readonly welds: Weld[]; readonly constats: Constat[] } {
+export function retoucherLesCordons(p: ProjectParams, welds: readonly Weld[], pieces: ReadonlySet<string>): { readonly welds: Weld[]; readonly effaces: Weld[]; readonly constats: Constat[] } {
   const r = p.retouches3d;
   const constats: Constat[] = sansObjet(p, r.soudures, new Set(welds.map((w) => w.id)), 'Le cordon');
   const out = welds.flatMap((w): Weld[] => {
@@ -309,7 +311,7 @@ export function retoucherLesCordons(p: ProjectParams, welds: readonly Weld[], pi
     }
     out.push(weld(`${PREFIXE.soudure}${s.id}`, s.type, s.gorge, s.longueur, s.entre, s.at, 'cordon ajouté à la main', { continu: s.continu }));
   }
-  return { welds: out, constats };
+  return { welds: out, effaces: welds.filter((w) => r.soudures[w.id]?.efface), constats };
 }
 
 /** Pièces du modèle qu'un cordon peut relier. */

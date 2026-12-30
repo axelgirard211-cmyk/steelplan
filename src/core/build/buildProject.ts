@@ -130,6 +130,7 @@ export function buildProject(p: ProjectParams): StructuralModel {
       ];
       return constats;
     },
+    effaces: { ...assemblages.effaces, jarrets: r?.jarretsEffaces ?? [] },
     origines: r?.origines ?? SANS_ORIGINE,
     noeuds: contreventements.noeuds,
     clos: r?.clos ?? SANS_NOEUD,

@@ -136,7 +136,10 @@ describe('l’appui effacé', () => {
     const d = M.members.find((m) => m.id.startsWith('CVP-') && m.id.endsWith('-d1')) as Member;
     const x = lire(avec(D, couper(D, M, d.id, 3000)));
     expect(x.sansAppui).toHaveLength(2);
-    expect(x.r.hypotheses.join('\n')).toMatch(/Croix de contreventement à une seule diagonale/);
+    // L'autre brin travaille seul : le vent le tire, puis le comprime.
+    const autre = d.id.replace(/1$/, '2');
+    expect(x.de(autre).ligne?.gouverne).toBe('flambement');
+    expect(x.r.hypotheses.join('\n')).toMatch(/Diagonales que rien ne croise : /);
   });
 
   it('une lisse lâchée ne maintient plus le poteau où pend son autre bout', () => {

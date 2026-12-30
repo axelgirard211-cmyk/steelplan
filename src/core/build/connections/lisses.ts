@@ -57,7 +57,7 @@ export function attachesDeLisses(
        * l'équerre soudée à ce poteau pour recevoir la lisse.
        */
       const equerre = equerres.find(({ e, poteau }) => recul(poteau ?? e) < A_CET_ANGLE && recoitLaLisse(e, f, extremite, aileVers(e)))?.e;
-      const auDroit = appuis.filter((a) => recul(a) < 1 && horizontale(a.start, extremite) < getProfile(a.profileId).h / 2 + pr.h + 1);
+      const auDroit = appuis.filter((a) => recul(a) < 1 && horizontale(a.start, extremite) < getProfile(a.profileId).h / 2 + pr.h + 1 && presenteUneFace(a, f));
       // Un poteau coupé en deux à la main : la moitié qui est en face, avant celle dont le bout n'est pas loin.
       const support = equerre ?? auDroit.find((a) => auNiveauDe(a, extremite, 0)) ?? auDroit.find((a) => auNiveauDe(a, extremite));
       if (!support) continue;
@@ -112,6 +112,18 @@ function recoitLaLisse(equerre: Member, lisse: MemberFrame, extremite: Vec3, ail
     // Le dos de l'aile à boulonner est à −cy de l'axe de la cornière.
     return s > 0 && s < longueur && Math.abs(dot(d, f.ay) + pr.cy) < EPAISSEUR_D_AILE;
   });
+}
+
+/**
+ * Cet appui présente-t-il une face à la lisse ? Un poteau en I vu de côté n'a que les rives de ses
+ * semelles, et son âme loin derrière.
+ *
+ * ⚠ L'équerre d'angle effacée à la main, la lisse de pignon se boulonnait dans cette âme, à travers
+ * dix centimètres de vide.
+ */
+function presenteUneFace(appui: Member, lisse: MemberFrame): boolean {
+  const { shape } = getProfile(appui.profileId);
+  return (shape !== 'I' && shape !== 'U') || Math.abs(dot(lisse.az, memberFrame(appui).ay)) < 0.9;
 }
 
 /** Plus près que cela du dos de l'équerre, l'axe de l'aile d'une lisse est contre lui (mm). */

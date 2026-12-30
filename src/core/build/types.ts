@@ -176,6 +176,13 @@ export interface Constat {
   readonly message: string;
 }
 
+/** Ce que la main a effacé des assemblages, tel que le générateur le posait. */
+export interface AssemblagesEffaces {
+  readonly toles: readonly Plate[];
+  readonly jarrets: readonly Haunch[];
+  readonly cordons: readonly Weld[];
+}
+
 export interface StructuralModel {
   readonly members: readonly Member[];
   readonly haunches: readonly Haunch[];
@@ -185,6 +192,11 @@ export interface StructuralModel {
   readonly spacings: ActualSpacings;
   /** Retouches à la main que le modèle n'a pas pu tenir ; vide sans retouche. */
   readonly constats: readonly Constat[];
+  /**
+   * ⚠ Une tôle effacée n'est plus nulle part dans le modèle : le rapport vérifiait l'assemblage
+   * avec elle, sans rien en dire.
+   */
+  readonly effaces: AssemblagesEffaces;
   /**
    * Barres du générateur que la main a retouchées, ou qu'un nœud retouché a reprises, telles
    * qu'il les posait.

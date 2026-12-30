@@ -103,7 +103,7 @@ export function checkSecondary(
       const vents: readonly (VentDePanne | undefined)[] = (m.role === 'panne' && comb.factors.W && panne?.vents) || [undefined];
       let ligne: CheckLine | null = null;
       const charge = chevetres.get(piece.id);
-      const sens: readonly (1 | -1)[] = comprimeeAussi(p, piece) ? [1, -1] : [1];
+      const sens: readonly (1 | -1)[] = comprimeeAussi(p, piece) || parts.get(piece.id)?.seule ? [1, -1] : [1];
       for (const vent of vents) {
         for (const signe of sens) {
           const brute = verifier(p, q, comb, piece, bande(piece), charge ?? undefined, panne, vent, signe, parts.get(piece.id));

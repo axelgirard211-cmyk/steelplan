@@ -117,4 +117,17 @@ describe('joint d’une traverse en deux tronçons, repris après la main', () =
     const m = apres({ barres: { '2-TGa': { coupeFin: { retrait: 300, normale: v3(1, 0, 0), franche: true } } } });
     expect(m.plates.filter((pl) => pl.id.startsWith('2-TG') && pl.id.endsWith('-PLR'))).toEqual([]);
   });
+
+  it('un jarret d’un autre profil, posé à la main à cheval dessus, pend sous la semelle de la traverse', () => {
+    const { bas } = jointDe(M);
+    const { ax, az } = memberFrame(bas);
+    const pose = (racine: Vec3): number | undefined => {
+      const m = apres({ jarretsLibres: [{ id: 'J1', profil: 'IPE 200', nuance: 'S235', racine, pointe: add(racine, scale(ax, 900)), bas: scale(az, -1), hauteur: 150, libelle: '' }] });
+      return piece(m.haunches, 'JARRET-J1').sousAxe;
+    };
+    const sousLaSemelle = getProfile(bas.profileId).h / 2;
+    expect(pose(add(bas.end, scale(ax, -2000)))).toBeCloseTo(sousLaSemelle, 6);
+    // ⚠ Aucun tronçon ne portait ses deux bouts : il se posait à la demi-hauteur de son propre profil, dans la traverse.
+    expect(pose(add(bas.end, scale(ax, -400)))).toBeCloseTo(sousLaSemelle, 6);
+  });
 });

@@ -4,7 +4,7 @@ import type { Member } from '../geometry/member';
 import { buildingLength, leftSlopeRad, ridgeY, rightSlopeRad, roofSide } from '../model/grid';
 import type { ProjectParams } from '../model/project';
 import { plusGrandIntervalle } from './lisses';
-import { partsDesDiagonales } from './palees';
+import { diagonalesSeules, partsDesDiagonales } from './palees';
 import { pannesAuFaitage } from './pannes';
 
 /**
@@ -26,6 +26,8 @@ export interface Reprise {
   readonly entreLiernes?: number;
   /** Effort de la diagonale, rapporté à ce qu'il serait sans retouche. */
   readonly part?: number;
+  /** Diagonale que rien ne croise plus : elle travaille aussi en compression. */
+  readonly seule?: true;
 }
 export type Reprises = ReadonlyMap<string, Reprise>;
 
@@ -51,6 +53,7 @@ export function reprises(p: ProjectParams, model: StructuralModel): Reprises {
   }
 
   for (const [id, part] of partsDesDiagonales(p, model)) noter(id, { part });
+  for (const m of diagonalesSeules(p, model)) noter(m.id, { seule: true });
   return out;
 }
 

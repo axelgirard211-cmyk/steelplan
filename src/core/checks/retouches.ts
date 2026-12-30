@@ -2,11 +2,11 @@ import type { FrameAnalysisModel } from '../analysis/frameModel';
 import { enOrdre, plansDePortique, poteauxDeFacade, type PlanDePortique } from '../analysis/plans';
 import type { Assemblees } from '../analysis/retouches';
 import type { Member } from '../geometry/member';
-import type { StructuralModel } from '../build/types';
+import { LIBELLE_TOLE, type PlateKind, type StructuralModel } from '../build/types';
 import type { ProjectParams } from '../model/project';
-import { estAjoutee, tientAUneAjoutee } from '../model/retouches3d';
+import { tientAUneAjoutee } from '../model/retouches3d';
 import type { BoutsLibres } from './appuis';
-import { comptesDePalees, diagonalesAbsentes, type Famille } from './palees';
+import { comptesDePalees, diagonalesSeules, type Famille } from './palees';
 import { enumerer, fusionner, type BarreSansAppui, type CheckLine, type NonVerifie, type PortiqueHorsCalcul, type TauxDePiece } from './types';
 
 /**
@@ -164,7 +164,7 @@ export function retouchesAuRapport(p: ProjectParams, model: StructuralModel, ten
     );
   }
 
-  const parId = new Map([...model.members, ...model.plates].map((m) => [m.id, m]));
+  const parId = new Map([...model.members, ...model.haunches, ...model.plates].map((m) => [m.id, m]));
   const nommer = (ids: Iterable<string>): string => enumerer([...ids].map((id) => parId.get(id)?.mark ?? id));
 
   for (const { raison } of suivi.horsCalcul) h.push(`⚠ Hors du calcul : ${raison}. Ses pièces ne sont pas vérifiées, même si d’autres de même repère le sont.`);
@@ -182,15 +182,23 @@ export function retouchesAuRapport(p: ProjectParams, model: StructuralModel, ten
   if (interieurs.length > 0) h.push(`Poteaux placés entre les deux façades : ${nommer(interieurs)}. Ils portent leur part de toiture, sans vent ni bardage.`);
 
   // ⚠ Le calcul des assemblages lit le détail du projet, pas celui que la main a changé sur une pièce.
-  const toles = [
+  const changees = [
     ...Object.keys(r.toles),
     ...Object.keys(r.trousDeTole),
-    ...[...Object.keys(r.soudures)].flatMap((id) => model.welds.find((w) => w.id === id)?.between[1] ?? []),
+    ...Object.keys(r.jarrets),
+    // Un trou de plus, un boulon de moins, une semelle grugée : la barre se vérifie en section pleine.
+    ...Object.keys(r.trousDeBarre),
+    ...Object.entries(r.barres).flatMap(([id, x]) => (x.entailles?.length ? [id] : [])),
+    ...[...model.welds.filter((w) => r.soudures[w.id]), ...model.effaces.cordons].map((w) => w.between[1]),
     // Sur une barre ajoutée, celles du générateur aussi : rien ne dit que le détail courant lui convienne.
-    ...model.plates.filter((pl) => tientAUneAjoutee(pl.id)).map((pl) => pl.id),
+    ...[...model.haunches, ...model.plates].filter((x) => tientAUneAjoutee(x.id)).map((x) => x.id),
   ].filter((id) => parId.has(id));
-  if (toles.length > 0) {
-    h.push(`⚠ Assemblages retouchés à la main : ${nommer(toles)}. La vérification des assemblages porte sur le détail courant du projet, non sur ces tôles : elles restent à justifier.`);
+  if (changees.length > 0) {
+    h.push(`⚠ Assemblages retouchés à la main : ${nommer(changees)}. La vérification des assemblages porte sur le détail courant du projet, non sur ces pièces : elles restent à justifier.`);
+  }
+  const otees = assemblagesAmputes(model);
+  if (otees.length > 0) {
+    h.push(`⚠ Assemblages dont la main a effacé une pièce : ${otees.join(', ')}. Leur vérification porte sur le détail courant du projet, où cette pièce est encore : ils restent à justifier.`);
   }
 
   for (const c of new Map([...comptesDePalees(p, tenu).values()].map((x) => [`${x.famille}${x.avant}${x.apres}`, x])).values()) {
@@ -199,14 +207,26 @@ export function retouchesAuRapport(p: ProjectParams, model: StructuralModel, ten
   }
   const seules = diagonalesSeules(p, tenu);
   if (seules.length > 0) {
-    h.push(`⚠ Croix de contreventement à une seule diagonale : ${nommer(seules)}. Quand le vent tourne, elle travaille en compression, ce qui n’est pas vérifié.`);
+    h.push(`Diagonales que rien ne croise : ${enumerer(seules.map((m) => m.mark))}. Le vent les comprime quand il tourne : leur flambement est vérifié, sur toute leur longueur.`);
   }
   return h;
 }
 
-/** Diagonales dont la croisée n'est plus là, ou ne tient plus. */
-function diagonalesSeules(p: ProjectParams, model: StructuralModel): string[] {
-  const parPalee = (id: string): string => id.replace(/-[^-]+$/, '');
-  const ouvertes = new Set(diagonalesAbsentes(p, model).map(parPalee));
-  return model.members.filter((m) => m.role === 'contreventement' && !estAjoutee(m.id) && ouvertes.has(parPalee(m.id))).map((m) => m.id);
+/** Ce que la vérification des assemblages compte, qu'elle soit encore là ou non. */
+const COMPTEES: ReadonlySet<PlateKind> = new Set(['platine-pied', 'platine-about', 'raidisseur', 'plat-tete']);
+
+/**
+ * Les assemblages dont la main a effacé une pièce, nommés par la barre qui la portait : la pièce,
+ * elle, n'a plus de repère. ⚠ Un poteau sans platine de pied gardait le pied vérifié du projet.
+ */
+function assemblagesAmputes(model: StructuralModel): string[] {
+  const reperes = new Map(model.members.map((m) => [m.id, m.mark]));
+  const parNature = new Map<string, string[]>();
+  const noter = (nature: string, porteur: string | null): void => {
+    const repere = reperes.get(porteur ?? '');
+    if (repere) parNature.set(nature, [...(parNature.get(nature) ?? []), repere]);
+  };
+  for (const pl of model.effaces.toles) if (COMPTEES.has(pl.kind)) noter(LIBELLE_TOLE[pl.kind].toLowerCase(), pl.porteur);
+  for (const j of model.effaces.jarrets) noter('jarret', j.porteur);
+  return [...parNature].map(([nature, porteurs]) => `${nature} (${enumerer(porteurs)})`);
 }

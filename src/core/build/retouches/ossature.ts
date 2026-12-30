@@ -32,6 +32,8 @@ export interface OssatureRetouchee {
   /** Barres ajoutées à la main. */
   readonly libres: Member[];
   readonly jarrets: Haunch[];
+  /** Ceux du générateur que la main a effacés, avec la traverse qui les portait. */
+  readonly jarretsEffaces: Haunch[];
   readonly suivre: SuiviDUnNoeud;
   readonly constats: Constat[];
   /** Barres retouchées, ou reprises par un nœud qui l'a été, telles qu'elles étaient avant la main. */
@@ -79,8 +81,10 @@ export function retoucherOssature(
   });
   for (const m of avant.ossature) if (suiveurs.has(m.id)) devenir.set(m.id, ossature.find((x) => x.id === m.id) ?? null);
 
+  const traverseDe = new Map([...jarretsParTraverse(avant.jarrets, avant.ossature)].flatMap(([t, l]) => l.map((h) => [h.id, t] as const)));
+  const jarretsEffaces = avant.jarrets.filter((h) => p.retouches3d.jarrets[h.id]?.efface).map((h) => ({ ...h, porteur: traverseDe.get(h.id) ?? null }));
   const jarrets = [
-    ...jarretsDesTraverses(p, avant, devenir, remplacee, constats),
+    ...jarretsDesTraverses(p, avant, traverseDe, devenir, remplacee, constats),
     ...p.retouches3d.jarretsLibres
       .filter((j) => donneUnJarret(j.profil))
       .map((j) => jarretAjoute(j, [...ossature, ...libres])),
@@ -103,6 +107,7 @@ export function retoucherOssature(
     ossature: fermee.members.slice(0, ossature.length),
     libres: fermee.members.slice(ossature.length),
     jarrets: fermee.haunches,
+    jarretsEffaces,
     suivre: suiviDesNoeuds(avant.ossature, apres, devenir, remplacee, bloc, changees),
     constats: [...constats, ...fermee.constats],
     origines,
@@ -126,9 +131,7 @@ const JARRET_MINI = 10;
  * garde la hauteur TOTALE du genou : c'est ce que ferait le réglage du projet. Devenue
  * tube ou cornière, elle n'a plus rien à y tailler : il reste dans son profil, sous elle.
  */
-function jarretsDesTraverses(p: ProjectParams, avant: Avant, devenir: Devenir, remplacee: Remplacante, constats: Constat[]): Haunch[] {
-  const sous = jarretsParTraverse(avant.jarrets, avant.ossature);
-  const traverseDe = new Map([...sous].flatMap(([t, l]) => l.map((h) => [h.id, t] as const)));
+function jarretsDesTraverses(p: ProjectParams, avant: Avant, traverseDe: ReadonlyMap<string, string>, devenir: Devenir, remplacee: Remplacante, constats: Constat[]): Haunch[] {
   const parId = new Map(avant.ossature.map((m) => [m.id, m]));
   return avant.jarrets.flatMap((h): Haunch[] => {
     const r = p.retouches3d.jarrets[h.id];
@@ -160,7 +163,9 @@ function jarretsDesTraverses(p: ProjectParams, avant: Avant, devenir: Devenir, r
 
 /** Un jarret ajouté pend sous la semelle de SA traverse, taillé ou non dans le même profil. */
 function jarretAjoute(j: JarretLibre, members: readonly Member[]): Haunch {
-  const sous = members.find((m) => m.role === 'traverse' && surLAxe(j.racine, m, 2) && surLAxe(j.pointe, m, 2));
+  const traverses = members.filter((m) => m.role === 'traverse' && surLAxe(j.racine, m, 2));
+  // À cheval sur le joint de sa traverse, il pend sous le tronçon où est sa racine.
+  const sous = traverses.find((m) => surLAxe(j.pointe, m, 2)) ?? traverses[0];
   return {
     id: `${PREFIXE.jarret}${j.id}`,
     profileId: j.profil,

@@ -19,7 +19,7 @@ import { rienDeRetouche } from '../model/retouches3d';
 import { piecesDuModele, retoucherLesCordons, retoucherLesToles } from './retouches/assemblages';
 import { surSesFiles } from './retouches/deUnBloc';
 import type { OssatureRetouchee } from './retouches/ossature';
-import type { Constat, Haunch, Plate } from './types';
+import type { AssemblagesEffaces, Constat, Haunch, Plate } from './types';
 
 /**
  * Génération des assemblages.
@@ -46,7 +46,11 @@ export interface ConnectionResult {
   readonly porteursJarrets: ReadonlyMap<string, string>;
   /** Retouches à la main qui n'ont pas trouvé leur pièce. */
   readonly constats: readonly Constat[];
+  /** Ce que la main en a effacé. */
+  readonly effaces: Omit<AssemblagesEffaces, 'jarrets'>;
 }
+
+const RIEN_D_EFFACE: ConnectionResult['effaces'] = { toles: [], cordons: [] };
 
 export function buildConnections(
   p: ProjectParams,
@@ -106,7 +110,15 @@ export function buildConnections(
     ...souduresDesJarrets(p, haunches, porteursJarrets, parId, posees),
     ...souduresDesAttaches(members, porteurs, parId, posees),
   ];
-  if (!retouchees) return { plates, holes, welds, porteurs, porteursJarrets, constats: [] };
+  if (!retouchees) return { plates, holes, welds, porteurs, porteursJarrets, constats: [], effaces: RIEN_D_EFFACE };
   const cordons = retoucherLesCordons(p, welds, piecesDuModele(members, haunches, posees));
-  return { plates: posees, holes, welds: cordons.welds, porteurs, porteursJarrets, constats: [...retouchees.constats, ...cordons.constats] };
+  return {
+    plates: posees,
+    holes,
+    welds: cordons.welds,
+    porteurs,
+    porteursJarrets,
+    constats: [...retouchees.constats, ...cordons.constats],
+    effaces: { toles: retouchees.effacees, cordons: cordons.effaces },
+  };
 }

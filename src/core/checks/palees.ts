@@ -8,6 +8,7 @@ import type { BracingParams } from '../model/bracing';
 import { buildingLength, ridgeHeight, ridgeY, roofZ } from '../model/grid';
 import type { ProjectParams } from '../model/project';
 import { estAjoutee } from '../model/retouches3d';
+import { approche } from './approche';
 import type { ReactionPalee } from './types';
 
 /**
@@ -55,7 +56,7 @@ export interface Palees {
 }
 
 /** Diagonales du générateur que la main a effacées, ou qui ne tiennent plus à rien : le modèle du calcul ne les a plus. */
-export function diagonalesAbsentes(p: ProjectParams, model: StructuralModel): string[] {
+function diagonalesAbsentes(p: ProjectParams, model: StructuralModel): string[] {
   const effacees = Object.entries(p.retouches3d.barres).flatMap(([id, r]) => (r.efface ? [id] : []));
   const la = new Set(model.members.map((m) => m.id));
   const lachees = [...model.origines.values()].filter((m) => m.role === 'contreventement' && !la.has(m.id)).map((m) => m.id);
@@ -118,6 +119,33 @@ const JEU: Readonly<Record<Famille, 'roof' | 'wall' | 'gable'>> = { toiture: 'ro
  */
 export const comprimeeAussi = (p: ProjectParams, m: Member): boolean =>
   m.role === 'contreventement' && p.bracing[JEU[palee(p, m).famille]].shape !== 'croix';
+
+/**
+ * Les diagonales d'une famille en croix que rien ne croise : la main a effacé l'autre brin, l'a
+ * mené ailleurs, ou n'en a dessiné qu'un.
+ *
+ * ⚠ Lu sur leur place, non sur leur nom : le brin effacé puis redessiné refait une croix.
+ */
+export function diagonalesSeules(p: ProjectParams, model: StructuralModel): Member[] {
+  const enCroix = model.members
+    .filter((m) => m.role === 'contreventement' && !comprimeeAussi(p, m))
+    .map((m) => ({ m, famille: palee(p, m).famille }));
+  return enCroix.filter((a) => !enCroix.some((b) => b.famille === a.famille && seCroisent(a.famille, a.m, b.m))).map(({ m }) => m);
+}
+
+/** Deux brins d'une même croix : ils se coupent en chemin, et penchent chacun d'un côté. Le vent en tend toujours un. */
+function seCroisent(famille: Famille, a: Member, b: Member): boolean {
+  const pente = ({ start, end }: Member): number =>
+    famille === 'toiture' ? (end.x - start.x) * (end.y - start.y) : (famille === 'pignon' ? end.y - start.y : end.x - start.x) * (end.z - start.z);
+  if (pente(a) * pente(b) >= 0) return false;
+  const { s, t, ecart } = approche(a, b);
+  return ecart < ENTRE_DEUX_BRINS && [s, t].every((x) => x > EN_CHEMIN && x < 1 - EN_CHEMIN);
+}
+
+/** Les brins d'une croix passent l'un devant l'autre : pas plus loin que cela (mm). */
+const ENTRE_DEUX_BRINS = 400;
+/** Deux diagonales qui se rejoignent à un nœud ne se croisent pas : part de leur longueur. */
+const EN_CHEMIN = 0.1;
 
 /** Ce plancher ne sert qu'à ne pas diviser par zéro : une diagonale d'aplomb ne retient rien. */
 const COSINUS_MINIMAL = 0.05;

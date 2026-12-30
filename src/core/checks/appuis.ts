@@ -3,9 +3,10 @@ import { buildProject } from '../build/buildProject';
 import type { StructuralModel } from '../build/types';
 import { getProfile } from '../catalog/index';
 import type { Member, MemberRole } from '../geometry/member';
-import { add, distance, dot, scale, sub, type Vec3 } from '../math/vec3';
+import { distance, dot, sub } from '../math/vec3';
 import type { ProjectParams } from '../model/project';
 import { SANS_RETOUCHE_3D } from '../model/retouches3d';
+import { approche } from './approche';
 
 /**
  * CE QUI NE TIENT PLUS À RIEN.
@@ -69,20 +70,22 @@ export function boutsLibres(model: StructuralModel, assemblees: Assemblees): App
       if (!x) return [];
       const attache = ATTACHES.includes(x.role);
       const appui = attache ? [...(assemblees.get(id) ?? [])].some((y) => y !== m.id && porte(barres.get(y) ?? m)) : porte(x);
-      return appui || (!attache && paralleles(m, x)) ? [{ appui, s: approche(m, x).s }] : [];
+      return appui || (!attache && paralleles(m, x)) ? [{ appui, s: l * approche(m, x).s }] : [];
     });
     const appuye = (bout: 'start' | 'end'): boolean => tenue.some((x) => x.appui && auBout(x.s, bout));
     const aboutee = (bout: 'start' | 'end'): boolean => tenue.some((x) => !x.appui && auBout(x.s, bout));
-    const libres = (['start', 'end'] as const).filter((bout) => !appuye(bout) && !(debout && m[bout].z < AU_SOL));
-    if (libres.length === 0) continue;
-
     const toutPres = (bout: 'start' | 'end'): boolean =>
       model.members.some((x) => {
         // ⚠ Le linteau et le bout de lisse resté à côté se longent : aucun des deux ne porte l'autre.
         if (x === m || !porte(x) || paralleles(m, x)) return false;
         const { s, ecart } = approche(m, x);
-        return auBout(s, bout) && ecart < demi(m) + demi(x) + JEU;
+        return auBout(l * s, bout) && ecart < demi(m) + demi(x) + JEU;
       });
+    // ⚠ Une diagonale raide descend au pied de son poteau, elle n'y pose pas : son gousset effacé, le rapport n'en disait rien.
+    const auSol = (bout: 'start' | 'end'): boolean => debout && m[bout].z < AU_SOL && !(m.role === 'contreventement' && toutPres(bout));
+    const libres = (['start', 'end'] as const).filter((bout) => !appuye(bout) && !auSol(bout));
+    if (libres.length === 0) continue;
+
     const enLAir = libres.filter((bout) => !aboutee(bout) && !toutPres(bout));
     if (enLAir.length > 0) laches.push({ barre: m, bouts: enLAir.length as 1 | 2 });
     else (libres.some(aboutee) ? aboutees : aAssembler).push(m);
@@ -125,17 +128,3 @@ const paralleles = (a: Member, b: Member): boolean => {
   const [u, v] = [sub(a.end, a.start), sub(b.end, b.start)];
   return Math.abs(dot(u, v)) > 0.94 * Math.sqrt(dot(u, u) * dot(v, v));
 };
-
-/** Où deux barres passent au plus près : l'abscisse sur la première, et ce qui les sépare (mm). */
-function approche(a: Member, b: Member): { readonly s: number; readonly ecart: number } {
-  const [u, v, w] = [sub(a.end, a.start), sub(b.end, b.start), sub(a.start, b.start)];
-  const [uu, uv, vv, uw, vw] = [dot(u, u), dot(u, v), dot(v, v), dot(u, w), dot(v, w)];
-  const borne = (t: number): number => Math.max(0, Math.min(1, t));
-  const d = uu * vv - uv * uv;
-  // Parallèles : partout au même écart, le bout de l'une décide.
-  let s = d > 1e-9 * uu * vv ? borne((uv * vw - vv * uw) / d) : 0;
-  const t = borne((uv * s + vw) / vv);
-  s = borne((uv * t - uw) / uu);
-  const [p, q]: [Vec3, Vec3] = [add(a.start, scale(u, s)), add(b.start, scale(v, t))];
-  return { s: s * Math.sqrt(uu), ecart: distance(p, q) };
-}
