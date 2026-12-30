@@ -120,11 +120,11 @@ function Ligne({ a, montrer, faire }: { a: Article; montrer(): void; faire(libel
           Remettre sur ses files
         </button>
       ) : a.etat === 'ajoutee' ? (
-        <button type="button" className="dao-mot" onClick={() => faire(`Effacer ${nom}`, (q, n) => effacerTout(q, n, a.ids))}>
+        <button type="button" className="dao-mot" onClick={() => faire(`Effacer : ${nom}`, (q, n) => effacerTout(q, n, a.ids))}>
           Effacer
         </button>
       ) : (
-        <button type="button" className="dao-mot" onClick={() => faire(`${a.etat === 'effacee' ? 'Remettre' : 'Rendre au générateur'} ${nom}`, (q, n) => rendreAuGenerateur(q, n, a.ids))}>
+        <button type="button" className="dao-mot" onClick={() => faire(`${a.etat === 'effacee' ? 'Remettre' : 'Rendre au générateur'} : ${nom}`, (q, n) => rendreAuGenerateur(q, n, a.ids))}>
           {a.etat === 'effacee' ? 'Remettre' : 'Rendre'}
         </button>
       )}

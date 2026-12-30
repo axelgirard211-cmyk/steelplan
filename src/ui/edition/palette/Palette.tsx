@@ -101,7 +101,7 @@ function Proprietes({ session, m, suivi }: { session: Session; m: StructuralMode
         )}
         {changees.length > 0 && (
           <p>
-            {ids.length === 1 ? 'Changée à la main.' : `${changees.length} changées à la main.`}{' '}
+            {ids.length === 1 ? 'Changée à la main.' : `${changees.length} changée${changees.length > 1 ? 's' : ''} à la main.`}{' '}
             <button type="button" className="dao-mot" onClick={() => void session.executer(`Rendre ${combien(changees)} au générateur`, (q, n) => rendreAuGenerateur(q, n, changees))}>
               Rendre au générateur
             </button>
