@@ -40,9 +40,18 @@ vérifications suivent. L'éditeur de planches, qui travaille déjà ainsi, reç
   quatre barres : les lisses s'y arrêtent, le bardage s'y interrompt, le vent s'y reporte. Les déplacer, les étirer, les
   copier ou les effacer change donc l'ouverture du projet, et le générateur refait la façade autour d'elle. Elle glisse dans
   sa façade, passe sur une autre, et n'est pas posée là où elle ne tient pas : on dit pourquoi. Sortie de là, tournée de
-  biais, prise avec autre chose, ou sur demande (« ces barres seules »), ce ne sont plus que des barres.
+  biais, prise avec autre chose, ou sur demande (« ces barres seules »), ce ne sont plus que des barres. Elle se dessine
+  aussi sur la façade, en deux points ou à la cote, et sa fiche en change la nature, les cotes et la façade.
+- **Un bâtiment mené d'un bloc reste un bâtiment** (`core/edition3d/bloc.ts`). Déplacé ou tourné à plat en entier, il garde
+  ses files dans son propre repère : paramètres, calcul, planches et gestes s'y lisent comme s'il n'avait pas bougé, et le
+  résultat est remené où il est. Il suit donc encore une portée ou une pente que l'on change.
+- **Une copie se raccorde aux siennes.** Recopiée tout contre l'original, une pièce ne lui prend ni sa traverse, ni ses
+  échantignolles, ni ses boulons : chacune cherche les siennes là où elle les attend, et non au plus près.
+- **À égalité, la première.** Deux pièces aussi proches, aussi hautes ou aussi grandes l'une que l'autre ne se départagent
+  pas à la poussière d'un calcul, qui change dès qu'on tourne le bâtiment. Toute comparaison de ce genre a sa tolérance.
 - **Le calcul dit vrai.** Un portique retouché est analysé pour lui-même. Ce qui n'a plus de rôle connu est déclaré non
-  vérifié.
+  vérifié. Ce que la main a ôté est nommé : la diagonale restée seule est vérifiée comprimée, et l'assemblage dont on a
+  effacé la platine, le raidisseur ou le cordon reste à justifier.
 - **Tout s'annule**, et chaque pièce se rend au générateur d'un geste.
 
 ## Données
@@ -93,6 +102,14 @@ ajoute une feuille blanche, avec son cadre et son cartouche (`core/drawing/planc
   « Tout choisir » les laisse, sur toutes les planches. Un clic ou une fenêtre les prend encore.
 - Changer son échelle redessine ce qui est à cette échelle, avec ses textes, qui gardent leur hauteur. Un détail à une autre
   échelle, un tableau ou une note restent comme ils sont (`core/drawing/autreEchelle.ts`).
+
+## Comment on l'éprouve
+
+- Chaque commande est rejouée comme au clavier et à la souris, sur les gabarits et leurs variantes.
+- **Des jumeaux** : les mêmes gestes, sur un bâtiment en place et sur le même déplacé et tourné, doivent donner le même
+  bâtiment (`jumeaux.test.ts`). C'est ce qui a trouvé les départages à la poussière d'un calcul.
+- **Au hasard** : des suites de gestes tirées au sort, en 3D et sur les planches. Après chacun, ce qu'il n'a pas touché n'a
+  pas changé, ce qu'il a mené garde ses mesures, les retouches se relisent, et rien ne sort de son cadre.
 
 ## Hors du périmètre
 
