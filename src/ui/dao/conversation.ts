@@ -56,15 +56,6 @@ export class Conversation<D, R> {
 
 const lire = <D>(r: IteratorResult<D, void>): D | null => (r.done ? null : r.value);
 
-/** Reprend un dialogue en lui donnant d'emblée cette réponse. */
-export function* reprendre<D, T, R>(fil: Generator<D, T, R>, r: R): Generator<D, T, R> {
-  const premiere = fil.next();
-  if (premiere.done) return premiere.value;
-  let x = fil.next(r);
-  while (!x.done) x = fil.next(yield x.value);
-  return x.value;
-}
-
 export const sansAccent = (s: string): string =>
   s
     .normalize('NFD')

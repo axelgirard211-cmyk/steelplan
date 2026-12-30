@@ -74,6 +74,16 @@ describe('rotation, miroir, échelle', () => {
     expect(pres(l.b, 10 * Math.SQRT1_2, 10 * Math.SQRT1_2)).toBe(true);
   });
 
+  it('la direction se prend aussi au milieu de deux points', () => {
+    const e = essai([ligne(0, 0, 10, 0)]);
+    e.choisir(0);
+    e.tape('RO', '0,0', 'M2');
+    e.clic(8, -5);
+    e.clic(8, 5);
+    e.clic(0, 8);
+    expect(pres((e.dernier() as Ligne).b, 0, 10)).toBe(true);
+  });
+
   it('refuse un miroir dont les deux points se confondent', () => {
     const e = essai([ligne(0, 0, 10, 0)]);
     e.choisir(0);

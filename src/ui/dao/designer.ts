@@ -1,4 +1,4 @@
-import { reprendre, sansAccent, type Question, type Tapee } from './conversation';
+import { sansAccent, type Question, type Tapee } from './conversation';
 import { FIN, incompris, optionDe, type Choisie, type Fin, type Journal, type Nombre } from './demandes';
 import { lireNombre, lireSaisie, type Saisie } from './saisie';
 
@@ -55,6 +55,28 @@ export function demandesDePoint<P, V extends { readonly p: P }, D extends Demand
   const pointe = (visee: V): Point<P, V> => ({ type: 'point', p: visee.p, visee });
   const tape = (p: P): Point<P, V> => ({ type: 'point', p, visee: null });
 
+  /** Le point que dit cette saisie, « DE » et « M2 » compris ; `null` si elle n'en dit aucun, ou si l'on y renonce en route. */
+  function* lire(poste: X, d: D, texte: string): Dialogue<Point<P, V> | null> {
+    const s = lireSaisie(texte);
+    if (s.type === 'mot' && /^(DE|DEPUIS|FROM)$/i.test(s.texte)) {
+      const ref = yield* point(poste, e.nue(d, `${d.invite} — décalé de quel point ?`));
+      if (ref.type !== 'point') return null;
+      const q = yield* point(poste, { ...d, options: [], invite: `${d.invite} — décalage depuis ce point (${e.decalage})`, base: ref.p });
+      return q.type === 'point' ? q : null;
+    }
+    if (s.type === 'mot' && /^(M2|M2P|MILIEU)$/i.test(s.texte)) {
+      const a = yield* point(poste, e.nue(d, `${d.invite} — milieu : premier point`));
+      if (a.type !== 'point') return null;
+      const b = yield* point(poste, { ...e.nue(d, `${d.invite} — milieu : second point`), base: a.p });
+      return b.type === 'point' ? tape(e.milieu(a.p, b.p)) : null;
+    }
+    const p = e.saisi(s, d.base ?? null, poste.visee()?.p ?? null, poste, d);
+    if (p) return tape(p);
+    if (s.type === 'nombre' && d.base) poste.dire('Pointez d’abord la direction : la distance se prend vers le pointeur. Ou tapez l’axe avec elle, « x500 ».');
+    else incompris(poste, texte);
+    return null;
+  }
+
   /** Un point, cliqué ou tapé. */
   function* point(poste: X, d: D): Dialogue<Point<P, V> | Choisie | Fin> {
     for (;;) {
@@ -64,25 +86,8 @@ export function demandesDePoint<P, V extends { readonly p: P }, D extends Demand
       if (r.type !== 'saisie') continue;
       const o = optionDe(d.options, r.texte);
       if (o) return o;
-      const s = lireSaisie(r.texte);
-      if (s.type === 'mot' && /^(DE|DEPUIS|FROM)$/i.test(s.texte)) {
-        const ref = yield* point(poste, e.nue(d, `${d.invite} — décalé de quel point ?`));
-        if (ref.type !== 'point') continue;
-        const q = yield* point(poste, { ...d, options: [], invite: `${d.invite} — décalage depuis ce point (${e.decalage})`, base: ref.p });
-        if (q.type === 'point') return q;
-        continue;
-      }
-      if (s.type === 'mot' && /^(M2|M2P|MILIEU)$/i.test(s.texte)) {
-        const a = yield* point(poste, e.nue(d, `${d.invite} — milieu : premier point`));
-        if (a.type !== 'point') continue;
-        const b = yield* point(poste, { ...e.nue(d, `${d.invite} — milieu : second point`), base: a.p });
-        if (b.type === 'point') return tape(e.milieu(a.p, b.p));
-        continue;
-      }
-      const p = e.saisi(s, d.base ?? null, poste.visee()?.p ?? null, poste, d);
-      if (p) return tape(p);
-      if (s.type === 'nombre' && d.base) poste.dire('Pointez d’abord la direction : la distance se prend vers le pointeur. Ou tapez l’axe avec elle, « x500 ».');
-      else incompris(poste, r.texte);
+      const q = yield* lire(poste, d, r.texte);
+      if (q) return q;
     }
   }
 
@@ -98,9 +103,9 @@ export function demandesDePoint<P, V extends { readonly p: P }, D extends Demand
       const s = lireSaisie(r.texte);
       const pas = s.type === 'axe' || (s.type === 'coordonnees' && s.prefixe === '@') ? e.pas(s, poste, d) : null;
       if (pas) return { type: 'pas', d: pas };
-      // Le reste se lit comme n'importe quel point, « DE » et « M2 » compris.
-      const q = yield* reprendre(point(poste, d), r);
-      if (q.type !== 'fin') return q;
+      // Mal lue, elle ne change pas ce que l'on attend : « @ » se tape encore à la suivante.
+      const q = yield* lire(poste, d, r.texte);
+      if (q) return q;
     }
   }
 
@@ -115,9 +120,8 @@ export function demandesDePoint<P, V extends { readonly p: P }, D extends Demand
       if (o) return o;
       const v = lireNombre(r.texte);
       if (v !== null) return { type: 'nombre', v };
-      const p = e.saisi(lireSaisie(r.texte), d.base ?? null, poste.visee()?.p ?? null, poste, d);
-      if (p) return tape(p);
-      incompris(poste, r.texte);
+      const q = yield* lire(poste, d, r.texte);
+      if (q) return q;
     }
   }
 

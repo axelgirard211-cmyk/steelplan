@@ -109,6 +109,19 @@ describe('déplacer', () => {
     // Sans pointeur, 250 n'a pas de direction.
     expect(e.journal()).toContain('Pointez d’abord la direction');
   });
+
+  it('⚠ après une faute de frappe, le déplacement annoncé par la demande se tape encore', () => {
+    const e = avecUneBarre();
+    const avant = ajoutees(e)[0]?.start as Vec3;
+    e.s.choisir(['LIBRE-L1']);
+    e.tape('D', '@0;0;x', '@0,0,250');
+    auRepos(e);
+    proche(ajoutees(e)[0]?.start as Vec3, { ...avant, z: avant.z + 250 });
+    // « DE » abandonné en route n'y change rien non plus.
+    e.tape('D', 'DE', '', 'z-250');
+    auRepos(e);
+    proche(ajoutees(e)[0]?.start as Vec3, avant);
+  });
 });
 
 describe('les points', () => {
