@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { memberFrame, type Member } from '../../geometry/member';
-import { distance, dot, sub, v3 } from '../../math/vec3';
+import { add, distance, dot, scale, sub, v3 } from '../../math/vec3';
 import { DEFAULT_PROJECT } from '../../model/defaults';
+import { roofNormal } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { SANS_RETOUCHE_3D } from '../../model/retouches3d';
 import { deserializeProject, serializeProject } from '../../io/serialize';
@@ -11,6 +12,7 @@ import { avecRetouches, piece, projetsDEpreuve } from '../../build/retouches/__t
 import type { StructuralModel } from '../../build/types';
 import { boutVisible } from '../barres';
 import type { Retouche } from '../carnet';
+import { copier } from '../copier';
 import { couper, joindre } from '../couper';
 import { effacer, rendreAuGenerateur } from '../effacer';
 import { deplacer } from '../mouvoir';
@@ -164,6 +166,20 @@ describe('joindre', () => {
     expect(n.members.length).toBe(M.members.length - 1);
     expect(n.stats.boltCount).toBe(M.stats.boltCount);
     expect(n.constats).toEqual([]);
+  });
+
+  it('ne la boulonne qu’une fois sur l’appui du milieu, quand une autre échantignolle y passe aussi', () => {
+    const r = reussi(joindre(D, M, ['PA-g1-1', 'PA-g1-2']));
+    const [id] = r.crees as [string];
+    const p = avec(D, r);
+    const m = buildProject(p);
+    const versant = ((n) => v3(0, n.z, -n.y))(roofNormal(D.grid, 100));
+    const boulons = (q: StructuralModel): string[] => piece(q.members, id).holes.map((h) => `${h.from} ${h.s.toFixed(1)} ${h.at.y.toFixed(1)}`);
+    for (const d of [110, -110]) {
+      const n = buildProject(avec(p, copier(p, m, ['AT-g0-2'], [translation(add(v3(30, 0, 0), scale(versant, d)))])));
+      expect(n.members.length).toBe(m.members.length + 1);
+      expect(boulons(n), `à ${d} mm`).toEqual(boulons(m));
+    }
   });
 
   it('fait une lisse continue, boulonnée des deux côtés du poteau du milieu', () => {

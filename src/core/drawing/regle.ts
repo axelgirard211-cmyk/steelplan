@@ -1,9 +1,9 @@
 import { estAnnotation, type CoteDessin } from './annotations';
 import { dansLePolygone, distanceA, emprise, transformer, type Affine } from './geometrie2d';
 import type { EntiteDessin, RetouchesDePlanche } from './retouches';
-import { pt, type Bbox, type Mesurage, type Pt } from './scene';
+import { estDeLaFeuille, pt, type Bbox, type Mesurage, type Pt } from './scene';
 import type { Sheet } from './sheet';
-import { SUR_PLACE, vueDuTrait, vuesDe, vuesDesTraits, type VueSituee } from './vues2d';
+import { plusPetite, SUR_PLACE, vueDuTrait, vuesDe, vuesDesTraits, type VueSituee } from './vues2d';
 
 /**
  * LA RÈGLE — ce que vaut en vrai une longueur prise sur la planche, et le chemin inverse.
@@ -107,7 +107,7 @@ interface Trace {
   readonly e: Trait;
   readonly zone: Bbox;
   readonly vue: VueSituee;
-  /** Il a emporté la sienne : elle mesure ce qu'il entoure, s'il est fermé. */
+  /** Il a emporté la sienne : elle mesure ce qu'il entoure, s'il est fermé. ⚠ Sauf un cadre de feuille : il entoure toutes les vues. */
   readonly seul: boolean;
 }
 
@@ -129,7 +129,7 @@ function entoure(e: Trait, p: Pt): boolean {
   return (e.kind === 'hachure' || e.kind === 'remplissage') && dansLePolygone(p, e.contour);
 }
 const aireDe = ({ zone: { min, max } }: Trace): number => (max.x - min.x) * (max.y - min.y);
-const parTaille = (l: Trace[]): Trace[] => (l.length < 2 ? l : l.sort((a, b) => aireDe(a) - aireDe(b)));
+const parTaille = (l: Trace[]): Trace[] => (l.length < 2 ? l : l.sort((a, b) => plusPetite(aireDe(a), aireDe(b))));
 /** Rien n'y est sauté, et elles sont à la même échelle : ce qui est dans l'une se mesure à ce qui est dans l'autre. */
 const pareilles = (v: VueSituee, w: VueSituee): boolean => !v.sauts && !w.sauts && Math.abs(facteurDe(v) / facteurDe(w) - 1) < 1e-9;
 /** La plus petite de ces vues où sont tous ces points. */
@@ -157,7 +157,7 @@ export class Regle {
     this.feuille = { ...aSonEchelle(echelle), ...(sansEchelle ? { sansEchelle } : {}) };
     this.tracees = vues.filter((v) => v.id === undefined);
     this.mesurees = this.tracees.filter((v) => !v.sansEchelle);
-    this.traces = objets.flatMap((e) => (aUneTaille(e) ? [{ e, zone: zoneDe(e), vue: this.vueDe(e), seul: this.sienne(e) !== undefined }] : []));
+    this.traces = objets.flatMap((e) => (aUneTaille(e) ? [{ e, zone: zoneDe(e), vue: this.vueDe(e), seul: this.sienne(e) !== undefined && !estDeLaFeuille(e) }] : []));
   }
 
   /** Celle que ce trait dit être la sienne, s'il en dit une. */

@@ -22,11 +22,11 @@ const BARRE = [3, 4] as const;
 
 /** Une barre au 1:20 percée de quatre trous, dont la vue saute 3 000 mm entre le deuxième et le troisième, et d'autres au besoin. */
 const PERCEE = [0, 1, 2, 3, 4] as const;
-function barrePercee(sauts: readonly Saut[] = []): Sheet {
+function barrePercee(sauts: readonly Saut[] = [], x0 = 0): Sheet {
   const s = new DrawScene();
-  s.rectangle(pt(0, 120), pt(160, 130));
-  for (const x of [20, 64, 84, 140]) s.trou(pt(x, 125), 1.1, 0.5);
-  s.vue(0, { echelle: 20, sauts: [{ x0: 70, x1: 76, reel: 3000 }, ...sauts] });
+  s.rectangle(pt(x0, 120), pt(x0 + 160, 130));
+  for (const x of [20, 64, 84, 140]) s.trou(pt(x0 + x, 125), 1.1, 0.5);
+  s.vue(0, { echelle: 20, sauts: [{ x0: x0 + 70, x1: x0 + 76, reel: 3000 }, ...sauts] });
   return { ...feuille([]), id: 'percee', scene: s };
 }
 /** Ces objets d'une planche, collés au même endroit sur une feuille blanche. */
@@ -77,6 +77,36 @@ describe('ce que l’on n’a pas touché', () => {
     e.choisir(1, 2, 3, 4, 5);
     e.tape('D', '#0,120', '#50,220');
     expect(cote(e, 50, 125, 150, 125)).toBe((100 - 12) * 20 + 5000);
+  });
+
+  it('et de là à la marge, sous un cadre de feuille que l’on copie avec la barre', () => {
+    const s = plancheAVues();
+    s.scene.polyligne([pt(-20, 270), pt(390, 270), pt(390, -20), pt(-20, -20)], true, 'cadre');
+    const e = essai(s);
+    e.tape('L', '#200,120', '#200,140', '');
+    expect(cote(e, 160, 120, 200, 120)).toBe(40 * 20);
+    // La copie de la barre saute ses 3 000 mm entre 170 et 176, et son cadre entoure toute la feuille.
+    e.choisir(...BARRE, 5);
+    e.tape('CO', '#0,0', '#100,-90', '');
+    expect(cote(e, 160, 120, 200, 120)).toBe(40 * 20);
+    // L'élévation vient plus près du trait que ne l'est la barre : c'est à elle, désormais, qu'il se mesure.
+    e.choisir(0);
+    e.tape('D', '#0,0', '#210,100');
+    expect(cote(e, 160, 120, 200, 120)).toBe(40 * 20);
+  });
+
+  it('se mesure encore, d’une vue emmenée à moitié, quoi que l’on copie ensuite', () => {
+    // Ce qui est parti et ce qui est resté tiennent la même place, à la poussière d'un calcul près.
+    for (const dx of [-15, -14.7, -15.1, -17.45]) {
+      const e = essai(barrePercee([], 0.3));
+      e.choisir(0, 1, 2, 3);
+      e.tape('D', '#0,0', `#${dx},0`);
+      const deTrouATrou = (): number => cote(e, 64.3 + dx, 125, 84.3 + dx, 125);
+      expect(deTrouATrou(), `menée de ${dx}`).toBe((20 - 6) * 20 + 3000);
+      e.choisir(0, 1, 2, 3);
+      e.tape('CO', '#0,0', '#0,60', '');
+      expect(deTrouATrou(), `menée de ${dx}, puis copiée`).toBe((20 - 6) * 20 + 3000);
+    }
   });
 
   it('garde ses écarts, quand on efface ce qui l’entourait', () => {

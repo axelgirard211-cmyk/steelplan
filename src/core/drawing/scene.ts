@@ -37,6 +37,9 @@ export type Layer =
   | 'cartouche'
   | 'cadre';
 
+/** Le cadre et le cartouche : ils sont à la feuille, et à aucune de ses vues. */
+export const estDeLaFeuille = ({ layer }: { readonly layer: Layer }): boolean => layer === 'cadre' || layer === 'cartouche';
+
 export interface LayerStyle {
   /** Épaisseur de trait sur le papier (mm). */
   readonly width: number;

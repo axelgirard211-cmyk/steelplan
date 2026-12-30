@@ -84,6 +84,27 @@ describe('copier', () => {
     expect(n.members.filter((b) => r.crees.includes(b.id) && b.role === 'attache').every((b) => b.porteur !== null)).toBe(true);
   });
 
+  it.each([v3(0, 0, 13), v3(0, 0, -13), v3(0, 15, 0), v3(20, 0, 0)])('laisse à une panne recopiée tout contre elle-même ses échantignolles, et leurs boulons (%o)', (d) => {
+    const pour = (m: StructuralModel, id: string): string[] => piece(m.members, id).holes.map((h) => `${h.from} ${h.s.toFixed(0)} ${h.at.y.toFixed(0)}`);
+    const r = copier(D, M, ['PA-g8-2'], [translation(d)]);
+    const n = apres(D, r);
+    for (const id of ['PA-g8-2', 'AT-g7-2', 'AT-g7-3']) expect(pour(n, id), id).toEqual(pour(M, id));
+    // La copie se boulonne aux siennes comme l'original aux siennes, et rien d'autre ne s'y boulonne.
+    const [panne = '', ...cornieres] = r.crees;
+    expect(cornieres).toHaveLength(2);
+    expect(new Set(piece(n.members, panne).holes.filter((h) => h.at.z < -50).map((h) => h.from))).toEqual(new Set(cornieres));
+    for (const id of cornieres) expect(new Set(pour(n, id)).size, id).toBe(piece(n.members, id).holes.length);
+    for (const id of cornieres) expect([...new Set(piece(n.members, id).holes.map((h) => h.from))].filter((x) => x.startsWith('PA')), id).toEqual([]);
+  });
+
+  it('ne perce pas deux fois l’échantignolle sur laquelle une seconde panne vient au même endroit', () => {
+    // Soixante millimètres plus haut, ses propres cornières seraient en l'air : elle retrouve celles de l'original.
+    const r = copier(D, M, ['PA-g8-2'], [translation(v3(0, 0, 60))]);
+    expect(r.crees).toHaveLength(1);
+    const n = apres(D, r);
+    for (const id of ['AT-g7-2', 'AT-g7-3']) expect(piece(n.members, id).holes.length, id).toBe(piece(M.members, id).holes.length);
+  });
+
   it('ne double pas une pièce déjà là', () => {
     // Un réseau de deux travées : le premier portique recopié tombe sur le second.
     const l = M.members.filter((b) => /^[12]-/.test(b.id)).map((b) => b.id);

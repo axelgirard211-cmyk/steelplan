@@ -2,7 +2,7 @@ import { boitesSeTouchent, contenuDans, distanceA, emprise, suivreLeTexte, touch
 import { depassee } from '../../core/drawing/planchesAjoutees';
 import { regleDe, type Regle } from '../../core/drawing/regle';
 import { cleDeRef, elementsEditables, empreintes, traitsDe, type ElementEditable, type EntiteDessin, type RetouchesDePlanche } from '../../core/drawing/retouches';
-import { DrawScene, pt, type Bbox, type DrawEntity, type Layer, type Pt } from '../../core/drawing/scene';
+import { DrawScene, estDeLaFeuille, pt, type Bbox, type DrawEntity, type Layer, type Pt } from '../../core/drawing/scene';
 import type { Sheet } from '../../core/drawing/sheet';
 import type { Changement } from './commandes/conversation';
 
@@ -114,8 +114,8 @@ export class Planche {
   }
 
   /** Du cadre ou du cartouche de la feuille, et non de ce que l'on y dessine. */
-  duCadre({ cle, source: { layer } }: Objet): boolean {
-    return (layer === 'cadre' || layer === 'cartouche') && !this.trace(cle);
+  duCadre({ cle, source }: Objet): boolean {
+    return estDeLaFeuille(source) && !this.trace(cle);
   }
 
   /** Un objet que l'on voit. */

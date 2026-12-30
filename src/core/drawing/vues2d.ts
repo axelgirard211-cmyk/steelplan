@@ -76,7 +76,9 @@ interface Carte {
 
 /** Ce qu'une vue couvre du papier, là où elle est. */
 const aire = ({ zone: { min, max }, retour }: VueSituee): number => ((max.x - min.x) * (max.y - min.y)) / retour.facteur ** 2;
-const parTaille = (a: VueSituee, b: VueSituee): number => aire(a) - aire(b);
+/** ⚠ À la poussière d'un calcul près, deux aires sont égales : le premier le reste. Une vue emmenée à moitié est encore là où elle était, et y a la même taille. */
+export const plusPetite = (a: number, b: number): number => (Math.abs(a - b) <= 1e-9 * Math.max(1, a, b) ? 0 : a - b);
+const parTaille = (a: VueSituee, b: VueSituee): number => plusPetite(aire(a), aire(b));
 
 const cartes = new WeakMap<DrawScene, Carte>();
 function carteDe(scene: DrawScene): Carte {

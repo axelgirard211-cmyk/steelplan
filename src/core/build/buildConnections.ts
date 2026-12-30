@@ -1,4 +1,4 @@
-import type { Hole } from '../geometry/holes';
+import { EN_ATTENTE, memeTrou, type Hole } from '../geometry/holes';
 import type { Member } from '../geometry/member';
 import type { ProjectParams } from '../model/project';
 import type { Weld } from '../geometry/weld';
@@ -62,9 +62,14 @@ export function buildConnections(
   const plates: Plate[] = [];
   const holes = new Map<string, Hole[]>();
   const ajouter = (memberId: string, h: Hole[]): void => {
-    const l = holes.get(memberId);
-    if (l) l.push(...h);
-    else holes.set(memberId, [...h]);
+    const l = holes.get(memberId) ?? [];
+    for (const x of h) {
+      // ⚠ Une pièce copiée contre une autre se boulonne aux mêmes endroits : percé deux fois, un trou n'en est qu'un.
+      const deja = l.findIndex((y) => memeTrou(x, y));
+      if (deja < 0) l.push(x);
+      else if (l[deja]?.from === EN_ATTENTE) l[deja] = x;
+    }
+    holes.set(memberId, l);
   };
 
   const parId = new Map(members.map((m) => [m.id, m]));
