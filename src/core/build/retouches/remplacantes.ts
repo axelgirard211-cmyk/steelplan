@@ -2,6 +2,8 @@ import { memberFrame, type Member } from '../../geometry/member';
 import { add, dot, scale, sub, type Vec3 } from '../../math/vec3';
 import { getProfile } from '../../catalog/index';
 import { longueurAxe } from '../connections/geom';
+import { replacer, tourner, transporter } from './barres';
+import type { Temoin } from './deUnBloc';
 
 /**
  * UNE BARRE EFFACÉE, REMPLACÉE SUR PLACE.
@@ -10,14 +12,21 @@ import { longueurAxe } from '../connections/geom';
  * a retiré la barre du générateur, mais il y a toujours du métal à cet endroit.
  * Ce qui y tenait — échantignolle, jarret, nœud de contreventement — y tient
  * encore. Sans cela, couper une traverse en deux lui arrachait ses pannes.
+ *
+ * ⚠ À cet endroit DANS SON BÂTIMENT, où qu'il ait été mené. Cherchée sur ses files, la traverse
+ * coupée d'un bâtiment déplacé de douze mètres n'y trouvait plus personne ; et celle d'un bâtiment
+ * retourné sur lui-même prenait pour sa remplaçante la voisine venue se poser là.
  */
 export type Remplacante = (effacee: Member, q: Vec3) => Member | null;
 
 /** Au-delà d'un about, jusqu'où une barre passe encore pour couvrir un point (mm). */
 const DEBORD = 60;
 
-export function remplacantes(barres: readonly Member[]): Remplacante {
-  return (effacee, q) => {
+export function remplacantes(barres: readonly Member[], bloc: Temoin | null): Remplacante {
+  const sur = bloc ? (m: Member): Member => mener(m, bloc) : (m: Member): Member => m;
+  return (generee, duProjet) => {
+    const effacee = sur(generee);
+    const q = bloc ? transporter(bloc[0], bloc[1], duProjet) : duProjet;
     const f = memberFrame(effacee);
     for (const m of barres) {
       if (m.role !== effacee.role) continue;
@@ -35,3 +44,7 @@ export function remplacantes(barres: readonly Member[]): Remplacante {
     return null;
   };
 }
+
+/** Cette barre du générateur, là où le bâtiment entier l'a emmenée. */
+const mener = (m: Member, [avant, apres]: Temoin): Member =>
+  replacer(m, { start: transporter(avant, apres, m.start), end: transporter(avant, apres, m.end), up: tourner(avant, apres, m.up), mirrored: avant.mirrored === apres.mirrored ? m.mirrored : !m.mirrored });

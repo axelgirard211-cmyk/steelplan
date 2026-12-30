@@ -2,6 +2,7 @@ import { getProfile } from '../../catalog/index';
 import { grilleDePlatine, hole, semellesDerrierePlatine, type Hole } from '../../geometry/holes';
 import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline, type Pt2 } from '../../geometry/section';
+import { auDessus, enDessous } from '../../math/arrondis';
 import { add, distance, dot, length, normalize, scale, sub, type Vec3 } from '../../math/vec3';
 import { holeDiameter, minEdgeDistance, positionsDesAncrages, tigeDAncrage, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
@@ -390,8 +391,8 @@ export function dimensionsPlatineDeFaitage(
   const angle = ridgeAngle(p.grid);
   const aplomb = h / 2 / Math.cos(angle);
   const retrait = ep.thickness * Math.tan(angle);
-  const dessous = Math.ceil(retrait + aplomb + sousJarret + ep.overhang);
-  const dessus = Math.floor(aplomb - retrait);
+  const dessous = auDessus(retrait + aplomb + sousJarret + ep.overhang);
+  const dessus = enDessous(aplomb - retrait);
   return { largeur: getProfile(profilTraverse).b + 2 * ep.overhang, hauteur: dessus + dessous, hauteurUtile: h + sousJarret, dessus, dessous };
 }
 

@@ -6,8 +6,8 @@ import { contourDuRaidisseur, profondeurDeRaidissage, raidisseurDuPoteau } from 
 import { add, dot, scale, sub, type Vec3 } from '../math/vec3';
 import type { ProjectParams } from '../model/project';
 import { buildProject } from '../build/buildProject';
-import { longueurAxe, rectangle } from '../build/connections/geom';
-import type { StructuralModel } from '../build/types';
+import { longueurAxe, plateFrame, rectangle } from '../build/connections/geom';
+import type { Plate, StructuralModel } from '../build/types';
 import { boutVisible } from './barres';
 import { Carnet } from './carnet';
 import { etirer } from './mouvoir';
@@ -64,7 +64,8 @@ export function platineUsuelle(b: Member): Pick<PlatineEnBout, 'largeur' | 'haut
  */
 export function coiffer(p: ProjectParams, m: StructuralModel, id: string, bout: Bout, t: PlatineEnBout): Creation | null {
   const avant = m.members.find((x) => x.id === id);
-  if (!avant) return null;
+  // ⚠ Deux platines au même bout se tiendraient dans le même métal : c'est celle qui y est que l'on change.
+  if (!avant || m.plates.some((pl) => pl.porteur === id && ferme(pl, avant, bout))) return null;
   const { ax } = memberFrame(avant);
   const recul = scale(ax, -sortant(bout) * t.epaisseur);
   const q = { ...p, ...etirer(p, m, { pieces: [], bouts: [{ piece: id, bout }] }, recul) };
@@ -87,4 +88,10 @@ export function coiffer(p: ProjectParams, m: StructuralModel, id: string, bout: 
     libelle: 'platine',
   });
   return { ...c.rendre(), crees: [tole], doubles: 0 };
+}
+
+/** Cette tôle est-elle plaquée en travers de ce bout de la barre ? */
+function ferme(pl: Plate, b: Member, bout: Bout): boolean {
+  const { n } = plateFrame(pl);
+  return Math.abs(dot(n, memberFrame(b).ax)) > 0.5 && Math.abs(dot(sub(pl.origin, boutVisible(b, bout)), n)) < pl.thickness / 2 + 2;
 }

@@ -189,6 +189,8 @@ const faitageMince = (epaisseur: number): ProjectParams => {
   return { ...p, connections: { ...p.connections, ridge: { ...p.connections.ridge, thickness: epaisseur } } };
 };
 
+const eclisse = (p: ProjectParams): ProjectParams => ({ ...p, connections: { ...p.connections, splice: { ...p.connections.splice, enabled: true } } });
+
 const SOUS: readonly { readonly nom: string; readonly p: ProjectParams }[] = [
   { nom: 'un faîtage symétrique', p: toit({}, 3) },
   { nom: 'le faîtage d’un toit à 5 et 20 %', p: toit(versants(5, 20), 4) },
@@ -199,6 +201,7 @@ const SOUS: readonly { readonly nom: string; readonly p: ProjectParams }[] = [
   { nom: 'un jarret de faîtage raide, à 130 mm du sommet', p: toit(versants(35, 60), 7, jarretAuFaitage) },
   { nom: 'un jarret de genou, et à sa pointe', p: toit({}, 7, longsJarrets) },
   { nom: 'un jarret de genou de 2,60 m, tous les 2 m', p: toit({}, 9, longsJarrets) },
+  { nom: 'un jarret à cheval sur le joint de sa traverse', p: eclisse(toit({ span: 6000 }, 2, longsJarrets)) },
   { nom: 'les deux jarrets d’un toit à une pente', p: toit({ roofType: 'monopente' }, 9, longsJarrets) },
   { nom: 'des platines de faîtage de 12 mm', p: faitageMince(12) },
 ];

@@ -1,6 +1,7 @@
 import type { Member } from '../geometry/member';
 import type { Weld } from '../geometry/weld';
 import { estAjoutee } from '../model/retouches3d';
+import { PART, PORTEUSES } from '../build/retouches/deUnBloc';
 import { listerBoulons } from '../build/bolts';
 import type { Haunch, Plate, StructuralModel } from '../build/types';
 
@@ -103,6 +104,16 @@ function noter(m: Map<string, string[]>, cle: string, x: string): void {
   const l = m.get(cle);
   if (!l) m.set(cle, [x]);
   else if (!l.includes(x)) l.push(x);
+}
+
+/** Les barres du générateur qui portent les autres. */
+export const porteusesDe = (m: StructuralModel): Member[] => m.members.filter((b) => PORTEUSES.has(b.role) && !estAjoutee(b.id));
+
+/** Prendre ces pièces, est-ce prendre le bâtiment ? Oui dès que s'y trouvent presque toutes celles qui portent les autres. */
+export function estLeBatiment(m: StructuralModel, pieces: Iterable<string>): boolean {
+  const porteuses = porteusesDe(m);
+  const prises = new Set(pieces);
+  return porteuses.length > 0 && porteuses.filter((b) => prises.has(b.id)).length >= PART * porteuses.length;
 }
 
 /** Toutes les pièces que l'on peut désigner : barres, jarrets et tôles. */

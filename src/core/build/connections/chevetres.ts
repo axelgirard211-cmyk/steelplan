@@ -2,7 +2,8 @@ import { getProfile } from '../../catalog/index';
 import { hole, type Hole } from '../../geometry/holes';
 import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
-import { auDessus, auPlusPres, enDessous } from '../../math/arrondis';
+import { auDessus, enDessous } from '../../math/arrondis';
+import { auMillimetre } from '../../math/nombre';
 import { add, dot, normalize, scale, sub, v3, EZ, type Vec3 } from '../../math/vec3';
 import { entraxeDesBoulons, holeDiameter, minEdgeDistance, tigeDAncrage, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
@@ -238,7 +239,7 @@ function platLateral(
   const id =
     arrivees.length === 1
       ? `${premiere.h.id}-AL${premiere.bout === 'start' ? 0 : 1}`
-      : `${mo.id}-ALC${auPlusPres(zBas - mo.start.z)}`; // depuis son pied : relevé avec tout le bâtiment, il garde son nom
+      : `${mo.id}-ALC${auMillimetre(zBas - mo.start.z)}`; // depuis son pied : relevé avec tout le bâtiment, il garde son nom
   const trous = new Map<string, Hole[]>();
   const boulonsDuPlat: { u: number; z: number }[] = [];
   for (const a of arrivees) {
@@ -309,7 +310,7 @@ function contourDuPlat(
   const duVide = arrivees.filter((a) => a.h.role === 'chevetre');
   if (duVide.length === 0) return rectangle(c.longueur, c.hauteur);
   /** Altitude ramenée au plat, à un nombre entier de millimètres de sa rive basse. */
-  const cale = (z: number): number => Math.min(h, Math.max(-h, auPlusPres(z - c.zMil + h) - h));
+  const cale = (z: number): number => Math.min(h, Math.max(-h, auMillimetre(z - c.zMil + h) - h));
   const bas = cale(Math.min(...duVide.map((a) => a.zBas)));
   const haut = cale(Math.max(...duVide.map((a) => a.zHaut)));
   if (haut - bas > c.hauteur - 1) return rectangle(c.longueur, c.hauteur);

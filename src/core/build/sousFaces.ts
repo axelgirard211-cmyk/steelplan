@@ -3,7 +3,7 @@ import { contourJarret } from '../geometry/jarret';
 import { fibreAbscissa, memberFrame, sectionPointAt, type Member } from '../geometry/member';
 import { add, cross, dot, EY, EZ, normalize, scale, sub, v3, type Vec3 } from '../math/vec3';
 import { epaisseurParoi } from './bolts';
-import { surLAxe } from './connections/geom';
+import { jarretsParTraverse } from './connections/liaisons';
 import type { Haunch, Plate } from './types';
 
 /**
@@ -83,11 +83,13 @@ export function sousFaces(members: readonly Member[], haunches: readonly Haunch[
       const bout = (c: Member['cutStart']): Vec3 => sectionPointAt(f, tr.start, fibreAbscissa(f, tr.start, c, q), q);
       return { quoi: 'traverse' as const, piece: tr.id, traverse: tr, ...rangees(bout(tr.cutStart), bout(tr.cutEnd)), ...semelle(tr.profileId) };
     }),
-    ...haunches.flatMap((h) => {
-      const traverse = traverses.find((m) => surLAxe(h.root, m, 2) && surLAxe(h.tip, m, 2));
-      if (!traverse) return [];
-      const c = contourJarret(h);
-      return [{ quoi: 'jarret' as const, piece: h.id, traverse, ...rangees(c.bas, c.pointe, true), ...semelle(h.profileId) }];
+    // ⚠ Y compris le jarret à cheval sur un joint de traverse : le potelet s'arrêtait dessous, sans gousset.
+    ...[...jarretsParTraverse(haunches, traverses)].flatMap(([id, l]) => {
+      const traverse = traverses.find((m) => m.id === id) as Member;
+      return l.map((h) => {
+        const c = contourJarret(h);
+        return { quoi: 'jarret' as const, piece: h.id, traverse, ...rangees(c.bas, c.pointe, true), ...semelle(h.profileId) };
+      });
     }),
     ...plates.flatMap((pl) => {
       const traverse = pl.id.endsWith('-PLF') ? traverses.find((m) => m.id === pl.porteur) : undefined;
@@ -122,12 +124,15 @@ export const penteDe = (f: SousFace): number => (f.a.z - f.de.z) / (f.a.y - f.de
 /** Altitude d'une face à l'ordonnée `y`. */
 export const altitudeDe = (f: SousFace, y: number): number => f.de.z + penteDe(f) * (y - f.de.y);
 
-/** La face qu'on rencontre la première en montant à l'ordonnée `y`. */
+/** Deux faces plus proches que cela sont à la même hauteur : le calcul ne les départage pas (mm). */
+const A_HAUTEUR = 1e-3;
+
+/** La face qu'on rencontre la première en montant à l'ordonnée `y`. À la même hauteur, sous deux portiques qui se touchent, celle du premier. */
 export function premiereFace(faces: readonly SousFace[], y: number): SousFace | null {
   let basse: SousFace | null = null;
   for (const f of faces) {
     if (y < f.de.y || y > f.a.y) continue;
-    if (!basse || altitudeDe(f, y) < altitudeDe(basse, y)) basse = f;
+    if (!basse || altitudeDe(f, y) < altitudeDe(basse, y) - A_HAUTEUR) basse = f;
   }
   return basse;
 }

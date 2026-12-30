@@ -1,5 +1,6 @@
 import { getProfile } from '../catalog/index';
 import type { CutPlane } from '../geometry/member';
+import { auDessus, enDessous } from '../math/arrondis';
 import { add, dot, EZ, normalize, scale, sub, type Vec3 } from '../math/vec3';
 import type { ProjectParams } from '../model/project';
 import { teteFermee } from '../model/teteDePoteau';
@@ -127,7 +128,7 @@ export function genou(
    * la couverture, et heurté l'échantignolle de la panne sablière.
    */
   const hauteurUtile = 2 * demiTraverse + sousJarret;
-  const hauteur = Math.ceil(hauteurUtile + ep.overhang);
+  const hauteur = auDessus(hauteurUtile + ep.overhang);
   // Milieu de la tôle, à mi-épaisseur, au niveau de la racine ; tout s'y compte le long du poteau.
   const surLaTole = (k: number): Vec3 => add(racine, add(scale(vers, -t / 2), scale(c, k)));
   const haut = normalize(sub(c, scale(d, dot(c, d))));
@@ -146,7 +147,7 @@ export function genou(
             sens: d,
             // Ses bouts sont d'équerre : couché sur la pente, il dépasserait des semelles, où se
             // plaquent les platines. Au millimètre inférieur, comme on le découpe.
-            longueur: Math.floor((po.h - plat * Math.abs(dot(d, c))) / cosA + 1e-6),
+            longueur: enDessous((po.h - plat * Math.abs(dot(d, c))) / cosA),
           }
         : null,
     vers,

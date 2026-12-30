@@ -6,8 +6,11 @@ import { v3 } from '../../math/vec3';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
 import { angleDuProfil, boutVisible } from '../barres';
+import { blocDeplace } from '../bloc';
 import { copierTout } from '../ensemble';
-import { translation } from '../mouvement';
+import { piecesDe } from '../lexique';
+import { rotation, translation } from '../mouvement';
+import { deplacer } from '../mouvoir';
 import { dimensionsDe, longueurVisible, mettreALongueur, orienter, placerLAbout, redimensionner } from '../regler';
 
 const M = buildProject(DEFAULT_PROJECT);
@@ -58,6 +61,15 @@ describe('régler une barre par ses cotes', () => {
     const debout = buildProject({ ...p, ...orienter(p, buildProject(p), ['LIBRE-L1'], 0) });
     expect(barre(debout, 'LIBRE-L1').up.z).toBeGreaterThan(0.8);
     expect(barre(n, 'LIBRE-L1').start).toEqual(v3(0, 0, 9000));
+  });
+
+  it('⚠ compte l’angle depuis la portée du bâtiment, où qu’on l’ait tourné', () => {
+    const p: ProjectParams = { ...DEFAULT_PROJECT, ...deplacer(DEFAULT_PROJECT, M, piecesDe(M), rotation(v3(3000, 8000, 0), v3(0, 0, 1), 30)) };
+    const m = buildProject(p);
+    const mene = blocDeplace(p, m)?.mouvement ?? null;
+    for (const id of ['2-PG', '2-TD', 'PT-01', 'LI-00-0']) expect(angleDuProfil(barre(m, id), mene), id).toBeCloseTo(0, 5);
+    const n = buildProject({ ...p, ...orienter(p, m, ['2-PG', 'PT-01'], 90) });
+    for (const id of ['2-PG', 'PT-01']) expect(angleDuProfil(barre(n, id), mene), id).toBeCloseTo(90, 5);
   });
 });
 

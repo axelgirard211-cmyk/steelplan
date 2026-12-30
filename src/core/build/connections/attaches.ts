@@ -142,7 +142,8 @@ export function percerEnSymetrie(
  *
  * ⚠ La plus proche, pas la première : près de l'égout, la panne de rive et celle
  * du poteau peuvent n'être qu'à vingt centimètres l'une de l'autre, et la
- * première trouvée recevait alors les trous de sa voisine.
+ * première trouvée recevait alors les trous de sa voisine. À égalité, la première : une file
+ * recopiée à deux centimètres de la sienne superpose leurs cornières.
  */
 function laPlusProche(attaches: readonly Member[], point: Vec3, portee: number): Member | undefined {
   let mieux: Member | undefined;
@@ -152,7 +153,10 @@ function laPlusProche(attaches: readonly Member[], point: Vec3, portee: number):
     const borne = dMin + longueurAxe(c);
     if (Math.abs(c.start.x - point.x) > borne || Math.abs(c.start.y - point.y) > borne) continue;
     const d = distanceAuSegment(point, c);
-    if (d < dMin) [mieux, dMin] = [c, d];
+    if (d < dMin - A_EGALITE) [mieux, dMin] = [c, d];
   }
   return mieux;
 }
+
+/** Deux distances plus proches que cela n'en font qu'une : le calcul ne les départage pas (mm). */
+const A_EGALITE = 1e-3;

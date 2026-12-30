@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contient, cotesDe, longueur2, morceaux, rectangleDe } from '../polygone';
+import { contient, cotesDe, jusquA, longueur2, morceaux, rectangleDe } from '../polygone';
 import type { Pt2 } from '../section';
 
 const q = (y: number, z: number): Pt2 => ({ y, z });
@@ -31,6 +31,13 @@ describe('polygones', () => {
     expect(contient(EN_L, q(101, 20))).toBe(false);
     expect(contient(EN_L, q(101, 20), 2)).toBe(true);
     expect(contient(EN_L, q(103, 20), 2)).toBe(false);
+  });
+
+  it('disent la distance à leur matière : zéro dedans, le bord le plus proche dehors, même au fond d’un creux', () => {
+    expect(jusquA(EN_L, q(20, 70))).toBe(0);
+    expect(jusquA(EN_L, q(130, 20))).toBeCloseTo(30, 9);
+    expect(jusquA(EN_L, q(130, -40))).toBeCloseTo(50, 9);
+    expect(jusquA(EN_L, q(60, 65))).toBeCloseTo(20, 9);
   });
 
   it('coupent une droite à leurs bords, en autant de morceaux qu’il en faut', () => {

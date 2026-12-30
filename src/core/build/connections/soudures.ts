@@ -15,6 +15,7 @@ import { appuiEntre, boutDuCote, coiffe, dessusDeSection, estTole, surLaCoupe, t
 import { cordonsDAttache } from './chevetres';
 import { engageDansSonTube, fenteDuPlat } from './contreventement';
 import { boutDeLAileSur } from './contreventementFerme';
+import { traverseDuPoteau } from './liaisons';
 import { priseDeLAttache } from './porteurs';
 
 /**
@@ -48,6 +49,7 @@ export function paroiMini(profil: ReturnType<typeof getProfile>): number {
  */
 export function souduresDesToles(p: ProjectParams, plates: readonly Plate[], haunches: readonly Haunch[], parId: ReadonlyMap<string, Member>): Weld[] {
   const out: Weld[] = [];
+  const traverses = [...parId.values()].filter((m) => m.role === 'traverse');
   for (const pl of plates) {
     const piece = pl.porteur ? parId.get(pl.porteur) : undefined;
     if (!piece) continue;
@@ -82,7 +84,7 @@ export function souduresDesToles(p: ProjectParams, plates: readonly Plate[], hau
       continue;
     }
     if (pl.kind === 'raidisseur') {
-      out.push(...souduresDeRaidisseur(p, pl, piece));
+      out.push(...souduresDeRaidisseur(pl, piece, traverses));
       continue;
     }
     if (pl.kind === 'plat-tete') {
@@ -173,7 +175,9 @@ export function cordonEntre(porteuse: PieceSoudee, soudee: PieceSoudee): CordonD
   }
   const plat = rives.length > 0;
   const lignes = plat ? rives : bords;
-  const [long] = [...lignes].sort((x, y) => distance(y.a, y.b) - distance(x.a, x.b));
+  // Entre deux rives égales, la première : à la poussière près, la plus longue changeait de côté quand le bâtiment tournait.
+  const maxi = Math.max(0, ...lignes.map((l) => distance(l.a, l.b)));
+  const long = lignes.find((l) => distance(l.a, l.b) > maxi - 1e-3);
   return {
     type: plat ? 'angle' : 'angle-double',
     longueur: lignes.reduce((t, l) => t + distance(l.a, l.b), 0),
@@ -196,19 +200,19 @@ const surLAbout = (m: Member, pl: Plate, z: number): Vec3 => surLaCoupe(m, boutD
  * Recoupé à la main, il peut ne plus tenir qu'à l'âme, ou qu'à une semelle : il n'est
  * soudé que là où il touche.
  */
-function souduresDeRaidisseur(p: ProjectParams, pl: Plate, porteur: Member): Weld[] {
+function souduresDeRaidisseur(pl: Plate, porteur: Member, traverses: readonly Member[]): Weld[] {
   const profil = getProfile(porteur.profileId);
   const { bords } = appuiEntre(porteur, pl);
   const surLesSemelles = bords.filter((b) => b.sur === 'semelle');
   const surLAme = bords.filter((b) => b.sur === 'ame');
   if (profil.shape !== 'I' || surLesSemelles.length + surLAme.length === 0) return [soudureDUneToleLibre(pl, porteur)];
 
-  // Le symbole pointe côté travée, là où le jarret pousse.
-  const versTravee = porteur.start.y < p.grid.span / 2 ? 1 : -1;
+  // Le symbole pointe côté traverse, là où le jarret pousse.
+  const vers = (porteur.role === 'poteau' ? traverseDuPoteau(porteur, traverses)?.vers : undefined) ?? memberFrame(porteur).az;
   const cordon = (cle: string, sur: typeof bords, paroi: number, lieu: 'semelles' | 'ame', libelle: string): Weld[] => {
     const [premier, ...autres] = sur.map((b) => milieu(b.a, b.b));
     if (!premier) return [];
-    const at = autres.reduce((x, q) => (versTravee * (q.y - x.y) > 0 ? q : x), premier);
+    const at = autres.reduce((x, q) => (dot(sub(q, x), vers) > 1e-6 ? q : x), premier);
     const longueur = sur.reduce((t, b) => t + distance(b.a, b.b), 0);
     return [weld(`${pl.id}-${cle}`, 'angle-double', gorgeUsuelle(pl.thickness, paroi), longueur, [porteur.id, pl.id], at, `raidisseur soudé sur ${libelle} de ${profil.id}`, { lieu })];
   };

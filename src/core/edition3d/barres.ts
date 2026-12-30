@@ -51,7 +51,6 @@ export function ecrireBarre(c: Carnet, p: ProjectParams, m: StructuralModel, id:
    * on déplace les premiers de ce dont se déplacent les seconds.
    */
   const noeud = b.role === 'contreventement';
-  const tourne = bouts.size === 2 && dot(vers.up, memberFrame(b).az) < 1 - 1e-12;
   const deport = noeud ? v3(0, 0, 0) : deportALaMain(p, o.profileId, { ...o, ...vers, profileId: o.profileId }, r);
   // Emmenée puis ramenée, une barre n'a plus d'écart : ce que laissent deux arrondis n'en est pas un.
   const net = (d: Vec3): Vec3 => (length(d) < POUSSIERE ? v3(0, 0, 0) : auNanometre(d));
@@ -63,13 +62,17 @@ export function ecrireBarre(c: Carnet, p: ProjectParams, m: StructuralModel, id:
     const la = bouts.size === 2 ? tendue?.[bout === 'start' ? 0 : 1] : undefined;
     return net(add(deja ?? v3(0, 0, 0), la ? sub(transporter(b, { ...b, ...vers }, la), la) : sub(vers[bout], b[bout])));
   };
-  const nee = memberFrame(o);
-  const commeNee = dot(normalize(sub(vers.end, vers.start)), nee.ax) > 1 - 1e-9 && dot(normalize(vers.up), nee.az) > 1 - 1e-9;
+  /*
+   * Redressée sur son nouvel axe comme le ferait le générateur, elle n'a pas de hauteur à elle : elle
+   * suivra encore la pente. ⚠ Une même place s'écrit d'une seule façon, d'où qu'elle vienne : dans un
+   * bâtiment tourné, puis ramené, l'échantignolle retournée ne suivait plus sa traverse.
+   */
+  const commeNee = dot(redresser(memberFrame(o).az, sub(vers.end, vers.start)), normalize(vers.up)) > 1 - 1e-9;
   c.completer('barres', id, {
     debut: ecart('start', r.debut),
     fin: ecart('end', r.fin),
     // Le tube d'une maille se tourne comme elle : il n'a pas d'autre sens à lui.
-    ...(noeud ? {} : { haut: (tourne || r.haut) && !commeNee ? normalize(vers.up) : undefined, miroir: vers.mirrored !== b.mirrored ? (r.miroir ? undefined : true) : r.miroir }),
+    ...(noeud ? {} : { haut: commeNee ? undefined : normalize(vers.up), miroir: vers.mirrored !== b.mirrored ? (r.miroir ? undefined : true) : r.miroir }),
   });
 }
 
@@ -125,17 +128,20 @@ function angleEntre(de: Vec3, vers: Vec3, axe: Vec3): number {
  *
  * ⚠ `defaultUp` ne le dit pas : il prend l'axe du bâtiment le moins aligné avec la
  * barre, et couche donc sur le flanc tout ce qui monte dans le plan d'un portique.
+ *
+ * ⚠ La portée du bâtiment tourne avec lui : `mene` est le mouvement qui l'a emmené d'un bloc.
  */
-export function hautNaturel(axe: Vec3, role: MemberRole = 'libre'): Vec3 {
+export function hautNaturel(axe: Vec3, role: MemberRole = 'libre', mene: Mouvement | null = null): Vec3 {
   const x = normalize(axe);
-  const vers = Math.abs(x.z) > 0.999 ? (role === 'potelet' ? EX : EY) : role === 'lisse' || role === 'chevetre' ? cross(EZ, x) : EZ;
+  const debout = role === 'potelet' ? EX : EY;
+  const vers = Math.abs(x.z) > 0.999 ? (mene ? mene.direction(debout) : debout) : role === 'lisse' || role === 'chevetre' ? cross(EZ, x) : EZ;
   return normalize(sub(vers, scale(x, dot(vers, x))));
 }
 
-/** Angle d'un profil autour de son axe (degrés), compté depuis sa pose naturelle. */
-export function angleDuProfil(b: Member): number {
+/** Angle d'un profil autour de son axe (degrés), compté depuis sa pose naturelle dans un bâtiment `mene` d'un bloc, ou resté chez lui. */
+export function angleDuProfil(b: Member, mene: Mouvement | null = null): number {
   const { ax, az } = memberFrame(b);
-  return angleEntre(hautNaturel(ax, b.role), az, ax);
+  return angleEntre(hautNaturel(ax, b.role, mene), az, ax);
 }
 
 /**

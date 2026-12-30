@@ -140,6 +140,12 @@ describe('une tôle à plat sur une barre', () => {
     expect(c.longueur).toBeCloseTo(440, 6);
   });
 
+  it('⚠ porte son symbole au même endroit, quand deux de ses bords ne diffèrent que d’une poussière', () => {
+    const { barre, pl } = poser({ origine: v3(3000, 0, IPE.h / 2 + 5), contour: rectangle(120, 80) });
+    const symbole = (e: number): Vec3 => cordonEntre(barre, { ...pl, outline: [{ y: -60, z: -40 }, { y: 60, z: -40 }, { y: 60 + e, z: 40 }, { y: -60, z: 40 }] }).at;
+    expect(distance(symbole(1e-7), symbole(-1e-7))).toBeLessThan(1e-3);
+  });
+
   it('qui déborde de la semelle se soude aussi par-dessous, le long de la rive', () => {
     const { barre, appui } = poser({ origine: v3(3000, 0, 185), contour: rectangle(100, 300) });
     // Deux bords en travers, limités à la semelle, et les deux rives de la semelle.
@@ -218,6 +224,20 @@ describe('une tôle sur une autre', () => {
     expect(debout.bords[0]?.sur).toBe('face');
   });
 
+  it('⚠ en l’air, désigne le bord qui la regarde, et non celui que frôle son plan', () => {
+    // Deux tôles debout, d'équerre : la seconde trente millimètres au-dessus de la première, et dix à côté de son plan.
+    const m = retoucher(D, {
+      tolesLibres: [
+        plaque({ id: 'A', origine: v3(3000, 0, 265), u: Y, v: Z, contour: rectangle(160, 160) }),
+        plaque({ id: 'B', origine: v3(3010, 0, 345), u: X, v: Z, contour: [{ y: 0, z: 30 }, { y: 100, z: 30 }, { y: 100, z: 130 }, { y: 0, z: 130 }] }),
+      ],
+    });
+    const { bords, touche } = appuiEntre(piece(m.plates, 'TOLE-A'), piece(m.plates, 'TOLE-B'));
+    expect(touche).toBe(false);
+    const { a, b } = unSeul(bords);
+    expect([a, b].map((q) => Math.round(dansLaBarre(piece(m.members, TRAVERSE), q).z))).toEqual([375, 375]);
+  });
+
   it('se soude aussi par le chant', () => {
     // Un raidisseur debout, une tôle posée sur sa tranche : quinze millimètres de large.
     const m = buildProject(D);
@@ -255,6 +275,18 @@ describe('un jarret', () => {
 });
 
 describe('ce que pose le générateur', () => {
+  it('montre les cordons d’un raidisseur du côté de la traverse, là où le jarret pousse, sur les deux poteaux', () => {
+    const m = buildProject(D);
+    for (const [poteau, traverse] of [['2-PG', '2-TG'], ['2-PD', '2-TD']] as const) {
+      const [po, tr] = [piece(m.members, poteau), piece(m.members, traverse)];
+      // Du genou vers le faîtage : l'autre bout de la traverse est au-delà du poteau.
+      const loin = distance(tr.start, po.end) > distance(tr.end, po.end) ? tr.start : tr.end;
+      const cordons = m.welds.filter((w) => w.id.startsWith(`${poteau}-RDBa-`) && w.lieu === 'semelles');
+      expect(cordons).toHaveLength(1);
+      for (const w of cordons) expect((w.at.y - po.start.y) * (loin.y - po.start.y), w.id).toBeGreaterThan(0);
+    }
+  });
+
   it('touche là où il le soude : chaque raidisseur aux deux semelles et à l’âme, chaque gousset à sa paroi', () => {
     let vus = 0;
     let aPlat = 0;

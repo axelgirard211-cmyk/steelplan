@@ -1,12 +1,11 @@
 import { buildProject } from '../build/buildProject';
-import { ECART, ESSAIS, PART, PORTEUSES } from '../build/retouches/deUnBloc';
+import { ECART, ESSAIS, PART } from '../build/retouches/deUnBloc';
 import type { StructuralModel } from '../build/types';
 import type { Member } from '../geometry/member';
 import { distance, scale, sub, v3, type Vec3 } from '../math/vec3';
 import type { ProjectParams } from '../model/project';
-import { estAjoutee } from '../model/retouches3d';
 import { sansEffet, type Retouche } from './carnet';
-import { piecesDe } from './lexique';
+import { piecesDe, porteusesDe } from './lexique';
 import { composer, enQuarts, rotation, translation, type Mouvement } from './mouvement';
 import { deplacer } from './mouvoir';
 
@@ -64,22 +63,16 @@ export function suivreLeBloc(p: ProjectParams, m: StructuralModel, apres: Projec
   return ramener(bloc, { ...apres, freeMembers, retouches3d });
 }
 
-/** Une commande menée sur la charpente remise sur ses files, puis ramenée là où est le bâtiment. */
-export function dansLeBloc(p: ProjectParams, m: StructuralModel, commande: (q: ProjectParams, n: StructuralModel) => Retouche): Retouche {
+/** Une commande menée sur la charpente remise sur ses files, puis ramenée là où est le bâtiment ; un refus se rend tel quel. */
+export function dansLeBloc<R extends Retouche, X extends string = never>(p: ProjectParams, m: StructuralModel, commande: (q: ProjectParams, n: StructuralModel) => R | X): R | X {
   const bloc = blocDeplace(p, m);
   if (!bloc) return commande(p, m);
   const r = commande(bloc.projet, bloc.modele);
-  if (sansEffet(bloc.projet, r)) return { freeMembers: p.freeMembers, retouches3d: p.retouches3d };
+  if (typeof r === 'string') return r;
+  if (sansEffet(bloc.projet, r)) return { ...r, freeMembers: p.freeMembers, retouches3d: p.retouches3d };
   const q = { ...bloc.projet, ...r };
   const n = buildProject(q);
   return { ...r, ...deplacer(q, n, piecesDe(n), bloc.mouvement) };
-}
-
-/** Prendre ces pièces, est-ce prendre le bâtiment ? Oui dès que s'y trouvent presque toutes celles qui portent les autres. */
-export function estLeBatiment(m: StructuralModel, pieces: Iterable<string>): boolean {
-  const porteuses = porteusesDe(m);
-  const prises = new Set(pieces);
-  return porteuses.length > 0 && porteuses.filter((b) => prises.has(b.id)).length >= PART * porteuses.length;
 }
 
 /** Un calcul qui change les paramètres, mené sur la charpente remise sur ses files ; et le projet qu'il rend, là où elle était. */
@@ -116,8 +109,6 @@ function chercher(p: ProjectParams, m: StructuralModel): Bloc | null {
   }
   return null;
 }
-
-const porteusesDe = (m: StructuralModel): Member[] => m.members.filter((b) => PORTEUSES.has(b.role) && !estAjoutee(b.id));
 
 const SUR_PLACE = translation(v3(0, 0, 0));
 

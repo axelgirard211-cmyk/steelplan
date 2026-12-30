@@ -4,12 +4,13 @@ import { memberFrame, type Member, type MemberRole } from '../../../core/geometr
 import { decimal } from '../../../core/math/nombre';
 import { add, distance, dot, normalize, rotateAround, scale, sub, type Vec3 } from '../../../core/math/vec3';
 import { hautNaturel, rotationPour } from '../../../core/edition3d/barres';
+import { blocDeplace } from '../../../core/edition3d/bloc';
 import { planDeFace, planPar, projeterSurPlan, type PlanDeTravail } from '../../../core/edition3d/plan';
 import { coiffer, platineUsuelle, raidir } from '../../../core/edition3d/poser';
 import { cordonProbable, souder as souderLesPieces } from '../../../core/edition3d/souder';
 import { tracerBarre, tracerTole } from '../../../core/edition3d/tracer';
 import { lireNombres } from '../../dao/saisie';
-import type { BarreDApercu, Commande, Dialogue, Option, Poste, Reglages } from './conversation';
+import type { BarreDApercu, Commande, Dialogue, Option, Poste } from './conversation';
 import { ecrire, nombre, piece, point, texte, type Choisie, type Fin, type Point } from './demandes';
 import { abscisse, ou, traitDeScie, uneBarre } from './faconner';
 import { aboutProche } from './mouvoir';
@@ -80,10 +81,12 @@ function* demanderRole(poste: Poste): Dialogue<void> {
 
 /* ---------------- Barre ---------------- */
 
-/** La barre telle que la tracent ces réglages. */
-function aTracer(r: Reglages, start: Vec3, end: Vec3): BarreDApercu & { readonly up: Vec3 } {
+/** La barre telle que la tracent ces réglages, orientée comme ses voisines là où est le bâtiment. */
+function aTracer(poste: Poste, start: Vec3, end: Vec3): BarreDApercu & { readonly up: Vec3 } {
+  const { profil, role, rotation } = poste.reglages();
   const ax = normalize(sub(end, start));
-  return { profil: r.profil, start, end, up: rotateAround(hautNaturel(ax, r.role), ax, (r.rotation * Math.PI) / 180) };
+  const mene = blocDeplace(poste.projet(), poste.modele())?.mouvement ?? null;
+  return { profil, start, end, up: rotateAround(hautNaturel(ax, role, mene), ax, (rotation * Math.PI) / 180) };
 }
 
 export function* barre(poste: Poste): Commande {
@@ -103,7 +106,7 @@ export function* barre(poste: Poste): Commande {
         ...(sommets.length > 2 ? [{ mot: 'C', libelle: 'fermer' }] : []),
         ...(sommets.length > 1 ? [{ mot: 'U', libelle: 'annuler la dernière' }] : []),
       ],
-      apercu: (v) => (de && distance(de, v.p) > 1 ? { barres: [aTracer(r, de, v.p)] } : {}),
+      apercu: (v) => (de && distance(de, v.p) > 1 ? { barres: [aTracer(poste, de, v.p)] } : {}),
     });
     if (x.type === 'fin') return;
     if (x.type === 'option') {
@@ -127,10 +130,9 @@ export function* barre(poste: Poste): Commande {
 }
 
 function tirerUneBarre(poste: Poste, start: Vec3, end: Vec3): boolean {
-  const reglages = poste.reglages();
-  const { profil, nuance, role } = reglages;
+  const { profil, nuance, role } = poste.reglages();
   const r = poste.executer(`Tracer ${profil}`, (p) => {
-    const { up } = aTracer(reglages, start, end);
+    const { up } = aTracer(poste, start, end);
     const c = tracerBarre(p, { profil, nuance, role, start, end, rotation: rotationPour(sub(end, start), up) });
     if (!c) poste.dire('Barre : au moins 20 mm entre les deux points.');
     return c;
@@ -285,7 +287,7 @@ export function* platine(poste: Poste): Commande {
     }
     poste.executer(`Platine ép. ${ecrire(epaisseur)}`, (p, m) => {
       const c = coiffer(p, m, b.id, bout, { epaisseur, nuance, largeur, hauteur });
-      if (!c) poste.dire('Platine : cette barre est déjà assemblée à ce bout. Tirez-la d’abord, ou coupez-la.');
+      if (!c) poste.dire('Platine : cette barre est déjà assemblée à ce bout. Reprenez la platine qui s’y trouve, ou coupez la barre d’abord.');
       return c;
     });
   }

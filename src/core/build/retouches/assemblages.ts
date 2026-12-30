@@ -47,6 +47,7 @@ export function retoucherLesToles(
   members: readonly Member[],
   plates: readonly Plate[],
   holes: Map<string, Hole[]>,
+  changees: ReadonlySet<string>,
 ): TolesRetouchees {
   const r = p.retouches3d;
   const parId = new Map(members.map((m) => [m.id, m]));
@@ -91,7 +92,7 @@ export function retoucherLesToles(
     const l = longueurAxe(m);
     holes.set(id, percer(id, holes.get(id) ?? [], t, (h) => placeDuTrou(h, l), (x) => trouAjoute(m, x), constats, 'cette barre'));
   }
-  const perces = retirerLesTrousPerdus(p, members, out, holes);
+  const perces = retirerLesTrousPerdus(p, members, out, holes, changees);
   return { plates: perces.plates, constats: [...constats, ...perces.constats] };
 }
 

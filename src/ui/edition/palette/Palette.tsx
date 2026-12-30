@@ -1,8 +1,9 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { StructuralModel } from '../../../core/build/types';
-import { blocDeplace, estLeBatiment, surSesFiles } from '../../../core/edition3d/bloc';
+import { blocDeplace, surSesFiles } from '../../../core/edition3d/bloc';
 import { remettreSurSesFiles, rendreAuGenerateur } from '../../../core/edition3d/effacer';
 import { estUnBoulon } from '../../../core/edition3d/ensemble';
+import { estLeBatiment } from '../../../core/edition3d/lexique';
 import { ouverturePrise } from '../../../core/edition3d/ouvertures';
 import { estAjoutee, FAMILLES_DE_FICHES } from '../../../core/model/retouches3d';
 import { useProjetEffectif } from '../../../state/derived';

@@ -155,8 +155,8 @@ export function retoucherBarre(p: ProjectParams, m: Member, r: RetoucheDeBarre):
     ...m,
     start,
     end,
-    // Rien ne bouge, rien ne se redresse : `up` peut n'être qu'approché, et le rester.
-    up: r.haut || r.debut || r.fin ? redresser(r.haut ?? m.up, sub(end, start)) : m.up,
+    // Rien ne bouge, rien ne se redresse : `up` peut n'être qu'approché, et le rester. Sinon, c'est la hauteur que la barre avait.
+    up: r.haut || r.debut || r.fin ? redresser(r.haut ?? memberFrame(m).az, sub(end, start)) : m.up,
     mirrored: r.miroir ? !m.mirrored : m.mirrored,
     grade: r.nuance ?? m.grade,
   };

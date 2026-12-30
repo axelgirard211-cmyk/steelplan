@@ -3,7 +3,7 @@ import type { Profile } from '../../catalog/types';
 import type { Bout } from '../../geometry/coupeDAbout';
 import { contourJarret } from '../../geometry/jarret';
 import { fibreAbscissa, memberFrame, sectionPointAt, type Member } from '../../geometry/member';
-import { contient, cotesDe, longueur2, morceaux, rectangleDe, type CotePlan } from '../../geometry/polygone';
+import { contient, cotesDe, jusquA, longueur2, morceaux, rectangleDe, type CotePlan } from '../../geometry/polygone';
 import { sectionOutline, type Pt2 } from '../../geometry/section';
 import { add, cross, distance, dot, length, lerp, normalize, scale, sub, type Vec3 } from '../../math/vec3';
 import type { Haunch, Plate } from '../types';
@@ -239,22 +239,31 @@ function bordsContre(pl: Plate, w: Paroi): BordSoude[] {
   });
 }
 
-/** Rien ne touche : le bord le plus proche, et le plus long à un demi-millimètre près. */
+/**
+ * Rien ne touche : le bord le plus proche, et le plus long à un demi-millimètre près. ⚠ De la tôle
+ * d'en face, et non de son plan : quatre bords en étaient à la même distance, et le cordon de la
+ * tête d'un potelet penché à la main courait sur son côté.
+ */
 function bordLePlusProche(pl: Plate, sur: PieceSoudee): BordSoude[] {
   const f = plateFrame(pl);
   const ecart = (q: Vec3): number => {
-    if (estTole(sur)) return Math.abs(dot(sub(q, sur.origin), plateFrame(sur).n));
+    if (estTole(sur)) {
+      const [{ u, v, n }, r] = [plateFrame(sur), sub(q, sur.origin)];
+      return Math.hypot(jusquA(sur.outline, { y: dot(r, u), z: dot(r, v) }), dot(r, n));
+    }
     if (estJarret(sur)) return distance(q, scale(add(sur.root, sur.tip), 0.5));
     const { ax } = memberFrame(sur);
     const r = sub(q, sur.start);
     return length(sub(r, scale(ax, dot(r, ax))));
   };
-  const [pres] = cotesDe(pl.outline)
-    .map((k) => {
-      const [a, b] = [add(pl.origin, horsDuPlan(f, k.a)), add(pl.origin, horsDuPlan(f, k.b))];
-      return { a, b, monte: scale(horsDuPlan(f, k.dehors), -1), ecart: ecart(scale(add(a, b), 0.5)) };
-    })
-    .sort((x, y) => (Math.abs(x.ecart - y.ecart) > 0.5 ? x.ecart - y.ecart : distance(y.a, y.b) - distance(x.a, x.b)));
+  const cotes = cotesDe(pl.outline).map((k) => {
+    const [a, b] = [add(pl.origin, horsDuPlan(f, k.a)), add(pl.origin, horsDuPlan(f, k.b))];
+    return { a, b, monte: scale(horsDuPlan(f, k.dehors), -1), l: distance(a, b), ecart: ecart(scale(add(a, b), 0.5)) };
+  });
+  const mini = Math.min(...cotes.map((c) => c.ecart));
+  const proches = cotes.filter((c) => c.ecart < mini + 0.5);
+  const maxi = Math.max(...proches.map((c) => c.l));
+  const pres = proches.find((c) => c.l > maxi - 1e-3);
   return pres ? [{ a: pres.a, b: pres.b, monte: pres.monte, lateral: f.n, demi: pl.thickness / 2, sur: 'face' }] : [];
 }
 

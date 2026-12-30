@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { copier } from '../../../edition3d/copier';
+import { effacer } from '../../../edition3d/effacer';
+import { translation } from '../../../edition3d/mouvement';
+import { distance, v3 } from '../../../math/vec3';
 import { DEFAULT_PROJECT } from '../../../model/defaults';
 import type { ProjectParams } from '../../../model/project';
 import type { RetoucheDeBarre } from '../../../model/retouches3d';
@@ -73,6 +77,30 @@ describe('nœuds refermés après une retouche', () => {
     expect(pla.origin.y - piece(avant.plates, '2-PG-PLA').origin.y).toBeCloseTo(200, 3);
     expect(po.holes.filter((h) => h.from === pla.id)).toHaveLength(pla.holes.length);
     expect(apres.constats).toEqual([]);
+  });
+
+  it.each(['vierge', 'vierge, éclissé'])('⚠ gardent leurs pièces quand on en recopie une tout à côté : %s', (nom) => {
+    // Le poteau recopié à trente centimètres du sien est aussi près du genou que lui : il emmenait sa traverse, sa console et leur diagonale.
+    const p = new Map(projetsDEpreuve()).get(nom) as ProjectParams;
+    const m = buildProject(p);
+    const roles = new Set(['poteau', 'traverse', 'console']);
+    for (const { id } of m.members.filter((x) => x.id.startsWith('1-') && roles.has(x.role))) {
+      for (const pas of [v3(0, 80, 0), v3(0, -300, 0), v3(0, 0, 200)]) {
+        const n = buildProject({ ...p, ...copier(p, m, [id], [translation(pas)]) });
+        expect(n.members.length, id).toBeGreaterThan(m.members.length);
+        const deplacees = m.members.filter((x) => ['start', 'end'].some((b) => distance(piece(n.members, x.id)[b as 'start'], x[b as 'start']) > 0.01));
+        expect(deplacees.map((x) => x.id), `${id} recopié à ${JSON.stringify(pas)}`).toEqual([]);
+      }
+    }
+  });
+
+  it('passent à la pièce recopiée quand l’originale s’en va', () => {
+    const m = buildProject(D);
+    const p: ProjectParams = { ...D, ...copier(D, m, ['1-PG'], [translation(v3(0, 300, 0))]) };
+    const n = buildProject({ ...p, ...effacer(p, buildProject(p), ['1-PG']) });
+    const [copie] = p.freeMembers.filter((x) => x.role === 'poteau');
+    expect(piece(n.members, '1-TG').start.y).toBeCloseTo(300, 6);
+    expect(n.plates.some((pl) => pl.id === `LIBRE-${copie?.id}-PLA`)).toBe(true);
   });
 
   it('se défont au-delà d’une hauteur de profil, et le disent', () => {

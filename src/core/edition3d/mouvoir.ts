@@ -7,9 +7,9 @@ import { plateFrame } from '../build/connections/geom';
 import type { StructuralModel } from '../build/types';
 import { attendre, corriger, ecrireBarre, emmenee, LES_DEUX, mener, noeudsDe, placeDe, poserLibre, reprisParUnNoeud, sansSesNoeuds, type Attendu, type Place, type Tenue } from './barres';
 import { auNanometre, Carnet, type Retouche } from './carnet';
-import { lexique, SUIVEURS, type Lexique } from './lexique';
+import { estLeBatiment, lexique, SUIVEURS, type Lexique } from './lexique';
 import { translation, type Mouvement } from './mouvement';
-import { enBarreLibre, Recopie } from './recopie';
+import { enBarreLibre, Recopie, tournee } from './recopie';
 import { ancrer, positionLibre } from './toles';
 
 /**
@@ -75,10 +75,15 @@ export function mouvoir(p: ProjectParams, m: StructuralModel, d: Designation, t:
   }
   suivreALaMain(p, c, lx, m, places, bouts);
 
-  /* Jarrets et tôles désignés, que rien ne mène. */
+  /*
+   * Jarrets et tôles désignés, que rien ne mène. ⚠ Le bâtiment parti d'un bloc, le générateur l'y suit,
+   * et repose là-bas les siens comme ici : détachés de leur traverse, ses jarrets n'en suivaient plus le réglage.
+   */
+  const entier = estLeBatiment(m, [...bouts.keys()].filter(dUnBloc));
+  const reposee = (id: string): boolean => entier && !estAjoutee(id);
   const passees = (id: string): Mouvement | null => (entieres.has(id) && !menee(id) ? t : null);
   for (const h of m.haunches) {
-    const x = passees(h.id) ?? soudeSur(lx, places, h.porteur, scale(add(h.root, h.tip), 0.5), h.id);
+    const x = reposee(h.id) ? null : passees(h.id) ?? soudeSur(lx, places, h.porteur, scale(add(h.root, h.tip), 0.5), h.id);
     if (!x) continue;
     const libre = c.jarrets.lire(h.id);
     const place = { racine: auNanometre(x.point(h.root)), pointe: auNanometre(x.point(h.tip)), bas: x.direction(h.down) };
@@ -94,11 +99,12 @@ export function mouvoir(p: ProjectParams, m: StructuralModel, d: Designation, t:
     if (!pl) continue;
     const libre = c.toles.lire(id);
     if (libre) {
-      if (libre.porteur !== null && places.has(libre.porteur)) continue; // écrite dans le repère de sa barre, elle la suit
+      // Écrite dans le repère de sa barre, elle la suit — que la main mène celle-ci, ou la pièce à laquelle elle tient.
+      if (libre.porteur !== null && (places.has(libre.porteur) || menee(libre.porteur))) continue;
       const porteur = libre.porteur === null ? undefined : lx.barres.get(libre.porteur);
       const f = plateFrame(pl);
       c.toles.poser(id, positionLibre(libre, ancrer(porteur, t.point(pl.origin), t.direction(f.u), t.direction(f.v))));
-    } else if (!menee(id)) {
+    } else if (!menee(id) && !reposee(id)) {
       const r = c.lire('toles', id) ?? {};
       const f = plateFrame(pl);
       c.completer('toles', id, {
@@ -106,6 +112,17 @@ export function mouvoir(p: ProjectParams, m: StructuralModel, d: Designation, t:
         ...(t.pas ? {} : { u: t.direction(f.u), v: t.direction(f.v) }),
       });
     }
+  }
+  /*
+   * ⚠ Décalée de cinq centimètres vers le nord, puis menée avec un bâtiment qui fait demi-tour, une
+   * platine est décalée vers le sud : son écart tourne avec la barre qui la porte.
+   */
+  for (const [id, r] of Object.entries(p.retouches3d.toles)) {
+    const pl = lx.toles.get(id);
+    if (!pl || !(r.deplacement || r.u || r.v) || (passees(id) && !reposee(id))) continue;
+    const vers = pl.porteur === null ? undefined : places.get(pl.porteur);
+    const x = vers ? emmenee(lx.barres.get(pl.porteur as string) as Member, vers, pl.origin) : reposee(id) || (pl.porteur !== null && dUnBloc(pl.porteur)) ? t : null;
+    if (x && !x.pas) c.completer('toles', id, tournee(r, x));
   }
   for (const [id, s] of [...c.soudures.toutes()]) {
     const w = lx.cordons.get(id);

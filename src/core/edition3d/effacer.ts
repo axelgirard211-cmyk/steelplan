@@ -2,9 +2,9 @@ import type { ProjectParams } from '../model/project';
 import { estAjoutee, FAMILLES_DE_FICHES, SANS_RETOUCHE_3D } from '../model/retouches3d';
 import { buildProject } from '../build/buildProject';
 import type { StructuralModel } from '../build/types';
-import { blocDeplace, dansLeBloc, estLeBatiment, surSesFiles } from './bloc';
+import { blocDeplace, dansLeBloc, surSesFiles } from './bloc';
 import { Carnet, type Retouche } from './carnet';
-import { lexique } from './lexique';
+import { estLeBatiment, lexique } from './lexique';
 
 /**
  * EFFACER, et RENDRE AU GÉNÉRATEUR.
@@ -86,7 +86,7 @@ export function rendreAuGenerateur(p: ProjectParams, m: StructuralModel, pieces:
     return c.rendre();
   };
   const bloc = blocDeplace(p, m);
-  return bloc && estLeBatiment(m, ids) ? rendues(bloc.projet) : dansLeBloc(p, m, rendues);
+  return bloc && estLeBatiment(m, ids) ? rendues(bloc.projet) : dansLeBloc<Retouche>(p, m, rendues);
 }
 
 /** Le bâtiment déplacé d'un bloc revient sur ses files, avec tout ce que la main y a fait d'autre. */

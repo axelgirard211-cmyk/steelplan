@@ -9,6 +9,7 @@ import { fenteDuPlat } from '../build/connections/contreventement';
 import { longueurAxe, plateFrame } from '../build/connections/geom';
 import type { StructuralModel } from '../build/types';
 import { boutVisible, placeDe, poserLibre } from './barres';
+import { dansLeBloc } from './bloc';
 import { sansOrphelines } from './effacer';
 import { entailleDe } from './gruger';
 import { translation } from './mouvement';
@@ -72,8 +73,13 @@ export type Refus = 'profil' | 'axe' | 'nombre';
 /**
  * Une seule barre, d'un bout à l'autre de celles-ci. Elles doivent être du même
  * profil et dans le prolongement l'une de l'autre ; le vide entre elles se comble.
+ *
+ * ⚠ Menée sur ses files : la barre du générateur que ces deux moitiés rétablissent est celle de là-bas.
  */
-export function joindre(p: ProjectParams, m: StructuralModel, ids: readonly string[]): Creation | Refus {
+export const joindre = (p: ProjectParams, m: StructuralModel, ids: readonly string[]): Creation | Refus =>
+  dansLeBloc<Creation, Refus>(p, m, (q, n) => joindreSurSesFiles(q, n, ids));
+
+function joindreSurSesFiles(p: ProjectParams, m: StructuralModel, ids: readonly string[]): Creation | Refus {
   const barres = ids.map((id) => m.members.find((x) => x.id === id)).filter((x) => x !== undefined);
   const [premiere] = barres;
   if (!premiere || barres.length < 2) return 'nombre';

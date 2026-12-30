@@ -15,14 +15,25 @@ import type { Constat, Plate, PlateHole } from '../types';
  *
  * Ceux du générateur s'en vont sans rien dire, car leur vis-à-vis se signale. Ceux que la main
  * a percés se disent ; ils reviennent si la pièce reprend sa taille. Un trou qui entame un
- * bord reste, et se dit aussi.
+ * bord reste, et se dit aussi, quand la main y est pour quelque chose : sur une cornière trop
+ * petite, le générateur lui-même en perce au bord, et ses réglages le disent.
  *
- * `holes` est repris en place, comme par les retouches de tôles.
+ * `holes` est repris en place, comme par les retouches de tôles. `changees` : les barres que la
+ * main a changées dans leur bâtiment, elle-même ou par une autre.
  */
-export function retirerLesTrousPerdus(p: ProjectParams, members: readonly Member[], plates: readonly Plate[], holes: Map<string, Hole[]>): { readonly plates: Plate[]; readonly constats: Constat[] } {
+export function retirerLesTrousPerdus(
+  p: ProjectParams,
+  members: readonly Member[],
+  plates: readonly Plate[],
+  holes: Map<string, Hole[]>,
+  changees: ReadonlySet<string>,
+): { readonly plates: Plate[]; readonly constats: Constat[] } {
   const r = p.retouches3d;
   const constats: Constat[] = [];
-  const touchee = (id: string): boolean => estAjoutee(id) || id in r.barres || id in r.toles;
+  const porteurs = new Map(plates.map((pl) => [pl.id, pl.porteur]));
+  // ⚠ L'échantignolle qui suit la traverse déplacée laisse ses boulons sous la panne, restée où elle
+  // était. Celle que deux pannes écartées ont dédoublée (« AT-g8-5~1 ») ne doit d'être là qu'à la main.
+  const touchee = (id: string): boolean => estAjoutee(id) || changees.has(id) || id.includes('~') || id in r.toles || changees.has(porteurs.get(id) ?? '');
 
   /** Garde les trous qui percent, et dit ceux de la main qui n'y sont plus ou qui entament un bord. */
   const trier = <H>(x: Member | Plate, trous: readonly H[], t: { readonly perce: (h: H) => boolean; readonly mord: (h: H) => boolean; readonly deLaMain: (h: H) => boolean; readonly suivi: (h: H) => boolean }): H[] => {
@@ -50,8 +61,7 @@ export function retirerLesTrousPerdus(p: ProjectParams, members: readonly Member
     if (!l || l.length === 0) continue;
     const entailles = r.barres[m.id]?.entailles;
     const grugee = entailles ? { ...m, notches: [...m.notches, ...entailles.map((e) => grugeage(e, longueurAxe(m)))] } : m;
-    // Une cornière que deux pannes écartées ont dédoublée (« AT-g8-5~1 ») ne doit d'être là qu'à la main.
-    const ici = touchee(m.id) || m.id.includes('~');
+    const ici = touchee(m.id) || entailles !== undefined;
     holes.set(m.id, trier(m, l, { perce: (h) => perceLaBarre(grugee, h), mord: (h) => mordSurLaBarre(grugee, h), deLaMain: (h) => h.from === A_LA_MAIN, suivi: (h) => ici || touchee(h.from) }));
   }
   const out = plates.map((pl) => {

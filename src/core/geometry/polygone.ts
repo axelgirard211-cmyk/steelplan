@@ -44,6 +44,9 @@ export function contient(poly: readonly Pt2[], q: Pt2, marge = 0): boolean {
   return dedans;
 }
 
+/** D'un point à la matière du polygone ; 0 dedans. */
+export const jusquA = (poly: readonly Pt2[], q: Pt2): number => (contient(poly, q) ? 0 : Math.min(...cotesDe(poly).map(({ a, b }) => ecartAuSegment(q, a, b))));
+
 /**
  * Un point au milieu de la matière : `vise` s'il est dedans, sinon le milieu de la plus
  * longue corde menée d'équerre entre deux sommets. ⚠ Le centre d'une équerre en L tombe

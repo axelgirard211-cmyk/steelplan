@@ -2,6 +2,8 @@ import { getProfile } from '../../catalog/index';
 import type { IProfile } from '../../catalog/types';
 import { hole, type Hole } from '../../geometry/holes';
 import { fibreAbscissa, memberFrame, type Member } from '../../geometry/member';
+import { auDessus, enDessous } from '../../math/arrondis';
+import { auMillimetre } from '../../math/nombre';
 import { add, dot, scale, v3, type Vec3 } from '../../math/vec3';
 import { holeDiameter, minEdgeDistance, type BoltSpec } from '../../model/connections';
 import { profilsDuPortique } from '../../model/frame';
@@ -70,10 +72,10 @@ function gousset(profil: IProfile, face: Plage, bolt: BoltSpec): { readonly cent
   const pince = pinceDeTete(bolt);
   const plat = profil.h / 2 - profil.tf - profil.r - 5;
   const [de, a] = [Math.max(-plat, face[0] + 5), Math.min(plat, face[1] - 5)];
-  const largeur = Math.floor((a - de) / 10) * 10;
+  const largeur = enDessous(a - de, 10);
   if (largeur < 2 * pince) return null;
   const xb = largeur / 2 - pince;
-  return { centre: Math.round((de + a) / 2), largeur, trous: 2 * xb < 2.2 * d0 ? [0] : [-xb, xb] };
+  return { centre: auMillimetre((de + a) / 2), largeur, trous: 2 * xb < 2.2 * d0 ? [0] : [-xb, xb] };
 }
 
 const pinceDeTete = (bolt: BoltSpec): number => Math.max(1.5 * holeDiameter(bolt), minEdgeDistance(bolt));
@@ -130,7 +132,7 @@ export function tetesDePotelets(
       const { centre, largeur } = place;
       const zSous = altitudeDe(coiffe, plan.y);
       const zB = haut.z - rangDeTete(p);
-      const hauteur = Math.ceil((zSous - zB + courseDeTete(p) + d0 / 2 + pince) / 10) * 10;
+      const hauteur = auDessus(zSous - zB + courseDeTete(p) + d0 / 2 + pince, 10);
       const id = `${po.id}-GT`;
 
       const sBoulons = (zB - po.start.z) / f.ax.z;
@@ -151,7 +153,7 @@ export function tetesDePotelets(
         ],
         holes: place.trous.map((x) => ({
           // Au millimètre : l'oblong reprend le reste.
-          at: { y: x, z: Math.round(zSous - zB) },
+          at: { y: x, z: auMillimetre(zSous - zB) },
           d: d0,
           oblong: { longueur: d0 + 2 * courseDeTete(p), sens: 'z' as const },
         })),

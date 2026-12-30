@@ -103,13 +103,18 @@ describe('coiffer', () => {
     expect(y.constats).toEqual([]);
   });
 
-  it('refuse un about que le générateur ramène à son nœud', () => {
-    const r = coiffer(D, M, '2-PG', 'start', { epaisseur: 20, nuance: 'S275', largeur: 300, hauteur: 500 });
-    // Acceptée ou refusée, elle ne laisse jamais la platine dans le métal de la barre.
-    if (!r) return;
-    const n = buildProject(avec(D, r));
-    const [b, pl] = [piece(n.members, '2-PG'), piece(n.plates, r.crees[0] as string)];
-    expect(dot(sub(boutVisible(b, 'start'), pl.origin), memberFrame(b).ax)).toBeCloseTo(pl.thickness / 2, 1);
+  it('refuse un bout qui a déjà sa platine : deux tôles s’y tiendraient dans le même métal', () => {
+    const t = { epaisseur: 20, nuance: 'S275', largeur: 300, hauteur: 500 } as const;
+    // Pied de poteau, tête fermée, genou et faîtage de traverse, racine de console.
+    for (const [id, bout] of [['2-PG', 'start'], ['2-PG', 'end'], ['2-TG', 'start'], ['2-TG', 'end'], ['2-CG', 'start']] as const) expect(coiffer(D, M, id, bout, t), `${id} ${bout}`).toBeNull();
+    // La rive de la console, le bout d'une panne sont libres.
+    for (const [id, bout] of [['2-CG', 'end'], ['PA-g3-0', 'start']] as const) expect(coiffer(D, M, id, bout, t), `${id} ${bout}`).not.toBeNull();
+    const { p, id } = barreSeule();
+    const une = coiffer(p, buildProject(p), id, 'end', t);
+    if (!une) throw new Error('refusée');
+    const q = avec(p, une);
+    expect(coiffer(q, buildProject(q), id, 'end', t)).toBeNull();
+    expect(coiffer(q, buildProject(q), id, 'start', t)).not.toBeNull();
   });
 });
 

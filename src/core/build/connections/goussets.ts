@@ -1,6 +1,7 @@
 import { getProfile } from '../../catalog/index';
 import { hole, type Hole } from '../../geometry/holes';
 import { fibreAbscissa, memberFrame, type Member } from '../../geometry/member';
+import { auDixieme } from '../../math/arrondis';
 import { add, cross, dot, EZ, normalize, scale, sub, type Vec3 } from '../../math/vec3';
 import { sectionOutline, type Pt2 } from '../../geometry/section';
 import { entraxeDesBoulons, holeDiameter, minEdgeDistance, type BoltSpec } from '../../model/connections';
@@ -71,10 +72,15 @@ interface PlanDeFerme {
   readonly v: Vec3;
 }
 
-function planDeLaFerme(b: Member): PlanDeFerme {
+function planDeLaFerme(b: Member, surSesFiles: (d: Vec3) => Vec3): PlanDeFerme {
   const { ay } = memberFrame(b);
-  // Toujours du même côté : les deux cornières d'une barre double regardent à l'opposé l'une de l'autre.
-  const premier = [ay.x, ay.y, ay.z].find((c) => Math.abs(c) > 1e-6) ?? 1;
+  /*
+   * Toujours du même côté : les deux cornières d'une barre double regardent à l'opposé l'une de
+   * l'autre. ⚠ Du même côté du BÂTIMENT, où qu'on l'ait mené : après un demi-tour, le gousset se
+   * lisait par son autre face, et celui qu'on avait redécoupé à la main débordait de l'autre côté.
+   */
+  const chezLui = surSesFiles(ay);
+  const premier = [chezLui.x, chezLui.y, chezLui.z].find((c) => Math.abs(c) > 1e-6) ?? 1;
   const n = premier > 0 ? ay : scale(ay, -1);
   const monte = sub(EZ, scale(n, n.z));
   const v = Math.hypot(monte.x, monte.y, monte.z) > 1e-3 ? normalize(monte) : memberFrame(b).az;
@@ -162,6 +168,7 @@ export function goussets(
   plates: Plate[],
   ajouter: (memberId: string, h: Hole[]) => void,
   origines: ReadonlyMap<string, Member> = new Map(),
+  surSesFiles: (d: Vec3) => Vec3 = (d) => d,
 ): void {
   const gu = p.connections.gusset;
   const bolt = gu.bolt;
@@ -187,7 +194,7 @@ export function goussets(
    * l'épure ; ajouté, il prend celui de sa première barre.
    */
   const noeudDe = (b: Member, bout: 'start' | 'end'): Noeud =>
-    noeuds.auPoint(dansLePlan(b, b[bout], gu.thickness), planDeLaFerme(b), () => {
+    noeuds.auPoint(dansLePlan(b, b[bout], gu.thickness), planDeLaFerme(b, surSesFiles), () => {
       const o = origines.get(b.id) ?? b;
       return [connu(dansLePlan(o, o[bout], gu.thickness)) ?? '', `GOU-${b.id}-${bout === 'start' ? 0 : 1}`].filter((x) => x !== '');
     });
@@ -314,7 +321,7 @@ export function goussets(
       kind: 'gousset',
       grade: p.truss.grade,
       thickness: gu.thickness,
-      outline: contour.map((q) => ({ y: Math.round(q.y * 10) / 10, z: Math.round(q.z * 10) / 10 })),
+      outline: contour.map((q) => ({ y: auDixieme(q.y), z: auDixieme(q.z) })),
       holes: trous,
       pairedWith: null,
       // Les barres de treillis s'y boulonnent toutes : aucune ne la porte.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { add, distance, length, scale, sub, v3, type Vec3 } from '../../math/vec3';
+import { memberFrame } from '../../geometry/member';
+import { add, distance, dot, length, scale, sub, v3, type Vec3 } from '../../math/vec3';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { roofNormal } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
@@ -107,6 +108,21 @@ describe('une pièce déplacée', () => {
       expect(distance(piece(avec.plates, id).origin, add(piece(M.plates, id).origin, d)), id).toBeLessThan(0.05);
     }
     expect(avec.haunches.map((h) => h.id)).toEqual(M.haunches.map((h) => h.id));
+  });
+
+  it('⚠ garde sur elle la platine que la main y a décalée, quand on la tourne : son écart tourne aussi', () => {
+    const pied = M.plates.find((pl) => pl.kind === 'platine-pied' && pl.porteur === '2-PG')?.id ?? '';
+    const p: ProjectParams = { ...D, ...deplacer(D, M, [pied], translation(v3(30, 0, 0))) };
+    const m = buildProject(p);
+    expect(distance(piece(m.plates, pied).origin, piece(M.plates, pied).origin)).toBeCloseTo(30, 6);
+    // Un quart de tour sur lui-même : le poteau reste debout, et ses axes changent.
+    const n = apres(p, deplacer(p, m, ['2-PG'], rotation(piece(m.members, '2-PG').start, v3(0, 0, 1), 90)));
+    const surLui = (x: StructuralModel): Vec3 => {
+      const b = piece(x.members, '2-PG');
+      const [f, r] = [memberFrame(b), sub(piece(x.plates, pied).origin, b.start)];
+      return v3(dot(r, f.ax), dot(r, f.ay), dot(r, f.az));
+    };
+    expect(distance(surLui(n), surLui(m))).toBeLessThan(0.001);
   });
 
   it('se détache de sa traverse si c’est un jarret, et y revient d’un « annuler »', () => {

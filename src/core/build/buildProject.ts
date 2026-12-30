@@ -65,7 +65,7 @@ export function buildProject(p: ProjectParams): StructuralModel {
   // Les assemblages lisent la géométrie déjà construite et renvoient les
   // perçages à porter : le repérage vient APRÈS, pour que deux pièces percées
   // différemment ne partagent jamais un repère.
-  const assemblages = buildConnections(p, brutes, jarrets, [...contreventements.attaches, ...ajoutees.attaches], r?.origines);
+  const assemblages = buildConnections(p, brutes, jarrets, [...contreventements.attaches, ...ajoutees.attaches], r ?? undefined);
   // Fentes d'about des tubes : lues sur les plats que l'assemblage y a engagés.
   const fentes = new Map<string, Fente[]>();
   const parId = new Map(brutes.map((m) => [m.id, m]));

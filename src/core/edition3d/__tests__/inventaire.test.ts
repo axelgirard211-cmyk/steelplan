@@ -9,6 +9,7 @@ import { biaiser } from '../ajuster';
 import type { Retouche } from '../carnet';
 import { effacerTout, changerTout, copierTout, deplacerTout } from '../ensemble';
 import { inventaire, nettoyer } from '../inventaire';
+import { piecesDe } from '../lexique';
 import { translation } from '../mouvement';
 import { reprendreTrous, trousDe } from '../percer';
 
@@ -33,6 +34,17 @@ describe('inventaire des retouches', () => {
     expect(l).toEqual([
       { etat: 'changee', genre: { sorte: 'barre', role: 'poteau' }, changements: ['profil'], ids: ['1-PG', '2-PG', '3-PG'] },
       { etat: 'changee', genre: { sorte: 'barre', role: 'poteau' }, changements: ['nuance', 'profil'], ids: ['4-PG'] },
+    ]);
+  });
+
+  it('ne compte le bâtiment déplacé d’un bloc que pour une ligne, à part ce qu’on y a changé', () => {
+    const { p, m } = faire(
+      (q, n) => deplacerTout(q, n, piecesDe(n), translation(v3(12_000, 7000, 500))),
+      (q, n) => changerTout(q, n, ['1-PG'], { profil: 'IPE 450' }),
+    );
+    expect(inventaire(p, m)).toEqual([
+      { etat: 'changee', genre: { sorte: 'batiment' }, changements: ['place'], ids: piecesDe(m) },
+      { etat: 'changee', genre: { sorte: 'barre', role: 'poteau' }, changements: ['profil'], ids: ['1-PG'] },
     ]);
   });
 

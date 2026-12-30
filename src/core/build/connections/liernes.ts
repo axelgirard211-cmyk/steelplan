@@ -1,6 +1,7 @@
 import { getProfile } from '../../catalog/index';
 import { EN_ATTENTE, type Hole } from '../../geometry/holes';
 import { memberFrame, type Member } from '../../geometry/member';
+import { auMillimetre } from '../../math/nombre';
 import { add, dot, scale, sub } from '../../math/vec3';
 import type { ProjectParams } from '../../model/project';
 import { passageDesLiernes } from '../secondaire/pannes';
@@ -46,7 +47,7 @@ export function passagesDeLiernes(
       const q = add(ln.start, scale(u, t));
       const local = sub(q, pa.start);
       // Au millimètre, comme l'atelier le trace.
-      const z = Math.round(dot(local, f.az));
+      const z = auMillimetre(dot(local, f.az));
       if (Math.abs(z) > pr.h / 2) continue;
       ajouter(pa.id, [{ s: dot(local, f.ax), at: { y: yAme, z }, d, through: 'y', part: 'ame', from: ln.id }]);
     }

@@ -1,7 +1,8 @@
 import { getProfile } from '../../catalog/index';
 import { fibreAbscissa, memberFrame, type Member } from '../../geometry/member';
 import type { Pt2 } from '../../geometry/section';
-import { add, cross, dot, normalize, scale, sub, type Vec3 } from '../../math/vec3';
+import { auDixieme } from '../../math/arrondis';
+import { add, cross, distance, dot, normalize, scale, sub, type Vec3 } from '../../math/vec3';
 import { entraxeDesBoulons, holeDiameter, minEdgeDistance, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import type { Plate } from '../types';
@@ -254,23 +255,29 @@ export function attachesDeContreventement(
   plates: Plate[],
 ): void {
   const grade = p.bracing.grade;
-  const noeuds = new Map<string, { readonly nom: string; readonly ds: Disposition[] }>();
+  const noeuds: { readonly nom: string; readonly ds: [Disposition, ...Disposition[]] }[] = [];
   for (const at of attaches) {
     const d = at.disposition;
     plates.push(platDeTube(at, grade));
-    // Même pièce, même nœud, même plan, et même CÔTÉ de l'âme : deux goussets
-    // de part et d'autre d'une âme ne se confondent pas en une tôle qui la traverse.
-    const cote = `${Math.round(d.e2.x)},${Math.round(d.e2.y)},${Math.round(d.e2.z)}`;
-    const cle = `${d.appui}|${Math.round(d.travail.x)},${Math.round(d.travail.y)},${Math.round(d.travail.z)}|${Math.round(d.gousset)}|${cote}`;
-    const n = noeuds.get(cle);
+    const n = noeuds.find((x) => memeGousset(x.ds[0], d));
     if (n) n.ds.push(d);
     // ⚠ Nommé par la diagonale qu'il reçoit, et non par son rang : retirer une
     // palée renumérotait tous les goussets suivants, et une épaisseur changée à la
     // main sur l'un d'eux serait passée à son voisin.
-    else noeuds.set(cle, { nom: `GC-${at.tube}-${at.bout === 'start' ? 0 : 1}`, ds: [d] });
+    else noeuds.push({ nom: `GC-${at.tube}-${at.bout === 'start' ? 0 : 1}`, ds: [d] });
   }
-  for (const { nom, ds } of noeuds.values()) plates.push(goussetDuNoeud(ds, nom, grade));
+  for (const { nom, ds } of noeuds) plates.push(goussetDuNoeud(ds, nom, grade));
 }
+
+/**
+ * Même pièce, même nœud, même plan, et même CÔTÉ de l'âme : deux goussets de part et d'autre d'une
+ * âme ne se confondent pas en une tôle qui la traverse.
+ *
+ * ⚠ À un millimètre près, et non au même millimètre : dans un bâtiment tourné de trente degrés, les
+ * deux brins d'un K tombaient de part et d'autre d'un arrondi, et prenaient deux goussets superposés.
+ */
+const memeGousset = (a: Disposition, b: Disposition): boolean =>
+  a.appui === b.appui && distance(a.travail, b.travail) < 1 && Math.abs(a.gousset - b.gousset) < 1 && dot(a.e2, b.e2) > 0.5;
 
 function platDeTube(at: AttacheCV, grade: Plate['grade']): Plate {
   const d = at.disposition;
@@ -307,8 +314,8 @@ function goussetDuNoeud(ds: readonly Disposition[], suffixe: string, grade: Plat
   const bord = [{ y: Math.min(...ys) - pince, z: 0 }, { y: Math.max(...ys) + pince, z: 0 }];
   const [bas, haut] = d.limites;
   const contour = decouper(contourAutourDesTrous(trous, pince, bord), bas, haut).map((q) => ({
-    y: Math.round(q.y * 10) / 10,
-    z: Math.max(0, Math.round(q.z * 10) / 10),
+    y: auDixieme(q.y),
+    z: Math.max(0, auDixieme(q.z)),
   }));
   return {
     id: `${d.appui}-${suffixe}`,

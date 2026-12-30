@@ -3,6 +3,7 @@ import type { IProfile } from '../../catalog/types';
 import { semellesDerrierePlatine } from '../../geometry/holes';
 import { memberFrame, type Member } from '../../geometry/member';
 import { contourDuRaidisseur, profondeurDeRaidissage, raidisseurDuPoteau } from '../../geometry/raidisseur';
+import { enDessous } from '../../math/arrondis';
 import { add, dot, scale, type Vec3 } from '../../math/vec3';
 import type { ProjectParams } from '../../model/project';
 import { teteFermee } from '../../model/teteDePoteau';
@@ -56,7 +57,7 @@ function fermer(plates: Plate[], po: Member, profil: IProfile, plat: PlatDeTete)
     pairedWith: null,
     porteur: po.id,
     origin: plat.centre,
-    u: enTraversDuPoteau(po),
+    u: memberFrame(po).ay,
     // Lui aussi toujours dans le même sens, d'un poteau du portique à l'autre.
     v: dot(plat.sens, memberFrame(po).az) >= 0 ? plat.sens : scale(plat.sens, -1),
     mark: '',
@@ -105,9 +106,10 @@ function poser(plates: Plate[], p: ProjectParams, po: Member, profil: IProfile, 
   // Inclinée, la tôle est plus longue — moins ce que ses chants d'équerre laissent
   // aux semelles, verticales, dans son épaisseur. Au millimètre inférieur, comme on
   // la découpe.
-  const longueur = Math.floor(profondeurDeRaidissage(profil) / cos - r.epaisseur * Math.sqrt(1 / (cos * cos) - 1) + 1e-6);
+  const longueur = enDessous(profondeurDeRaidissage(profil) / cos - r.epaisseur * Math.sqrt(1 / (cos * cos) - 1));
   const outline = contourDuRaidisseur(r, longueur);
-  const largeur = enTraversDuPoteau(po);
+  // ⚠ Du poteau, et non du bâtiment : tourné d'un demi-tour, il échangeait ses deux raidisseurs, et ce que la main avait changé à l'un passait à l'autre.
+  const largeur = f.ay;
   for (const [cote, sx] of [
     ['a', 1],
     ['b', -1],
@@ -129,10 +131,4 @@ function poser(plates: Plate[], p: ProjectParams, po: Member, profil: IProfile, 
       position: n.position,
     });
   }
-}
-
-/** En travers du portique, du côté des x positifs, quel que soit le sens du repère du poteau. */
-function enTraversDuPoteau(po: Member): Vec3 {
-  const { ay } = memberFrame(po);
-  return ay.x >= -1e-9 ? ay : scale(ay, -1);
 }

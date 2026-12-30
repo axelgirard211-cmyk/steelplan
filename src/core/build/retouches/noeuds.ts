@@ -56,6 +56,10 @@ function atteint(m: Member, bout: 'start' | 'end', w: Vec3): boolean {
 }
 
 /**
+ * ⚠ LES SIENS D'ABORD. Chaque about n'a qu'un nœud, et le garde tant que la pièce avec laquelle le
+ * générateur l'avait assemblé reste à portée. Un poteau recopié à trente centimètres du sien,
+ * aussi près du genou que lui, emmenait la traverse, la console et leur diagonale.
+ *
  * @param aReprendre la pièce a-t-elle changé ? Un nœud dont aucune pièce n'a changé reste tel quel.
  * @param avant      paires poteau-traverse et traverse-traverse que le générateur avait assemblées
  */
@@ -64,41 +68,33 @@ export function fermerLesNoeuds(p: ProjectParams, o: Ossature, aReprendre: (id: 
   const jarrets = new Map(o.haunches.map((h) => [h.id, h]));
   const constats: Constat[] = [];
   const coupee: Contexte['coupee'] = (id, bout) => coupeALaMain(p, id, bout);
-  const ctx: Contexte = { p, pieces, jarrets, clos: new Map(), coupee, detache: (id, bout) => coupee(id, bout)?.franche === true };
+  const ctx: Contexte = { p, pieces, jarrets, clos: new Map(), tenus: new Set(), coupee, detache: (id, bout) => coupee(id, bout)?.franche === true };
 
   const de = (role: Member['role']): Member[] => o.members.filter((m) => m.role === role);
-  const traverses = de('traverse');
-  const entraits = de('membrure-inf');
+  const [poteaux, traverses, consoles, entraits] = [de('poteau'), de('traverse'), de('console'), de('membrure-inf')];
   const fermes = new Set<string>();
+  /** Assemble ces deux pièces, si l'une d'elles ou leur tôle a changé et si elles sont à portée. */
+  const assembler = (a: Member, b: Member): boolean => {
+    const faite = noeudsPossibles(ctx, a, b).some(([toles, fermer]) => [a.id, b.id, ...toles].some(aReprendre) && fermer());
+    if (faite) fermes.add(`${a.id}|${b.id}`);
+    return faite;
+  };
 
-  for (const po of de('poteau')) {
-    let ferme = false;
-    if (getProfile(po.profileId).shape === 'I') {
-      for (const tr of traverses) {
-        if (![po.id, tr.id, `${po.id}-PLA`, `${po.id}-PF`].some(aReprendre)) continue;
-        if (fermerLeGenou(ctx, po.id, tr.id)) {
-          ferme = true;
-          fermes.add(`${po.id}|${tr.id}`);
-          break;
-        }
-      }
-    }
-    if (!ferme && aReprendre(po.id)) poserSousLEntrait(ctx, po.id, entraits);
+  const siennes = pairesAssemblees(avant);
+  for (const [x, bx, y, by] of siennes) {
+    const [a, b] = [pieces.get(x.id), pieces.get(y.id)];
+    if (!a || !b || assembler(a, b) || aReprendre(x.id) || aReprendre(y.id)) continue;
+    // Ni l'une ni l'autre n'a bougé : leur nœud tient toujours.
+    if (y.role !== 'console') ctx.tenus.add(cleDAbout(x.id, bx));
+    ctx.tenus.add(cleDAbout(y.id, by));
   }
-  for (const co of de('console')) {
-    const po = de('poteau').find((x) => (aReprendre(co.id) || aReprendre(x.id) || aReprendre(`${co.id}-PLC`)) && fermerLaConsole(ctx, co.id, x.id));
-    if (po) fermes.add(`${po.id}|${co.id}`);
-  }
-  for (const [i, a] of traverses.entries()) {
-    for (const b of traverses.slice(i + 1)) {
-      const reprise = (suffixe: string): boolean => [a.id, b.id, `${a.id}${suffixe}`, `${b.id}${suffixe}`].some(aReprendre);
-      if ((reprise('-PLF') && fermerLeFaitage(ctx, a.id, b.id)) || (reprise('-PLR') && (fermerLeRaccord(ctx, a.id, b.id) || fermerLeRaccord(ctx, b.id, a.id)))) fermes.add(`${a.id}|${b.id}`);
-    }
-  }
+  for (const po of poteaux) if (!traverses.some((tr) => fermes.has(`${po.id}|${tr.id}`) || assembler(po, tr)) && aReprendre(po.id)) poserSousLEntrait(ctx, po.id, entraits);
+  for (const co of consoles) poteaux.some((po) => assembler(po, co));
+  for (const [i, a] of traverses.entries()) for (const b of traverses.slice(i + 1)) assembler(a, b);
 
   for (const pt of avant.members) if (pt.role === 'potelet') coifferLePotelet(ctx, pt, avant, aReprendre);
 
-  for (const [x, bx, y, by] of pairesAssemblees(avant)) {
+  for (const [x, bx, y, by] of siennes) {
     const [px, py] = [pieces.get(x.id), pieces.get(y.id)];
     if (!px || !py || (!aReprendre(x.id) && !aReprendre(y.id))) continue;
     if (fermes.has(`${x.id}|${y.id}`) || fermes.has(`${y.id}|${x.id}`) || distance(px[bx], py[by]) < 1) continue;
@@ -112,10 +108,23 @@ interface Contexte {
   readonly pieces: Map<string, Member>;
   readonly jarrets: Map<string, Haunch>;
   readonly clos: Map<string, string>;
+  /** Abouts qui ont trouvé leur nœud : personne d'autre ne les prend. ⚠ La tête d'un poteau reçoit une traverse ET une console. */
+  readonly tenus: Set<string>;
   /** Coupe donnée à la main à cet about, s'il y en a une : elle passe avant celle du nœud. */
   readonly coupee: (id: string, bout: 'start' | 'end') => CoupeDAbout | undefined;
   /** La main a-t-elle scié la pièce ici ? Les moitiés d'une traverse coupée près du genou ne s'y referment pas toutes les deux. */
   readonly detache: (id: string, bout: 'start' | 'end') => boolean;
+}
+
+/** Les nœuds où ces deux pièces peuvent se rejoindre, avec les tôles qui en règlent l'épaisseur. */
+function noeudsPossibles(ctx: Contexte, a: Member, b: Member): readonly (readonly [toles: readonly string[], fermer: () => boolean])[] {
+  if (a.role === 'poteau') {
+    return b.role === 'console' ? [[[`${b.id}-PLC`], () => fermerLaConsole(ctx, b.id, a.id)]] : [[[`${a.id}-PLA`, `${a.id}-PF`], () => fermerLeGenou(ctx, a.id, b.id)]];
+  }
+  return [
+    [[`${a.id}-PLF`, `${b.id}-PLF`], () => fermerLeFaitage(ctx, a.id, b.id)],
+    [[`${a.id}-PLR`, `${b.id}-PLR`], () => fermerLeRaccord(ctx, a.id, b.id) || fermerLeRaccord(ctx, b.id, a.id)],
+  ];
 }
 
 const coupeALaMain = (p: ProjectParams, id: string, bout: 'start' | 'end'): CoupeDAbout | undefined => {
@@ -130,12 +139,13 @@ const coupeALaMain = (p: ProjectParams, id: string, bout: 'start' | 'end'): Coup
 function fermerLeGenou(ctx: Contexte, idPoteau: string, idTraverse: string): boolean {
   const po = ctx.pieces.get(idPoteau) as Member;
   const tr = ctx.pieces.get(idTraverse) as Member;
+  if (getProfile(po.profileId).shape !== 'I') return false;
   const w = croisement(po, tr);
   if (!w) return false;
   const about = distance(tr.start, w) <= distance(tr.end, w) ? 'start' : 'end';
   const r = portee(po, tr);
   if (distance(tr[about], w) > r || distance(po.end, w) > r || ctx.detache(tr.id, about) || ctx.detache(po.id, 'end')) return false;
-  if (!atteint(tr, about, w) || !atteint(po, 'end', w)) return false;
+  if (!atteint(tr, about, w) || !atteint(po, 'end', w) || !prendre(ctx, [po.id, 'end'], [tr.id, about])) return false;
   const vers = normalize(sub(about === 'start' ? tr.end : tr.start, w));
   const axePoteau = normalize(sub(w, po.start));
   const jarret = jarretAuBout(ctx, tr, about);
@@ -153,7 +163,7 @@ function fermerLaConsole(ctx: Contexte, idConsole: string, idPoteau: string): bo
   if (getProfile(po.profileId).shape !== 'I') return false;
   const w = croisement(po, co);
   if (!w || distance(co.start, w) > portee(po, co) || distance(po.end, w) > portee(po, co) || ctx.detache(co.id, 'start')) return false;
-  if (!atteint(co, 'start', w) || !atteint(po, 'end', w)) return false;
+  if (!atteint(co, 'start', w) || !atteint(po, 'end', w) || !prendre(ctx, [co.id, 'start'])) return false;
   const c = consoleDeDebord(ctx.p, w, normalize(sub(co.end, w)), po.profileId, co.profileId, reglagesDuGenou(ctx.p, po, `${co.id}-PLC`));
   ctx.pieces.set(co.id, abouter(ctx, co, 'start', w, c.coupe, po));
   return true;
@@ -289,6 +299,7 @@ function boulonnerBoutABout(ctx: Contexte, idA: string, ba: 'start' | 'end', idB
   const surA = surLePlan(a[ba], versA, t, normale);
   const surB = surLePlan(b[bb], versB, t, normale);
   if (!surA || !surB || distance(surA, a[ba]) > r || distance(surB, b[bb]) > r || !atteint(a, ba, surA) || !atteint(b, bb, surB)) return false;
+  if (!prendre(ctx, [a.id, ba], [b.id, bb])) return false;
   for (const [m, bout, about, vers, n, avec] of [
     [a, ba, surA, versA, normale, b],
     [b, bb, surB, versB, scale(normale, -1), a],
@@ -321,6 +332,14 @@ function dessus(m: Member, about: Vec3): Vec3 {
 /* ------------------------------------------------------------------ */
 
 export const cleDAbout = (id: string, bout: 'start' | 'end'): string => `${id}|${bout}`;
+
+/** Ces abouts n'ont-ils encore personne ? Ils sont alors à ce nœud. */
+function prendre(ctx: Contexte, ...abouts: readonly (readonly [id: string, bout: 'start' | 'end'])[]): boolean {
+  const cles = abouts.map(([id, bout]) => cleDAbout(id, bout));
+  if (cles.some((c) => ctx.tenus.has(c))) return false;
+  for (const c of cles) ctx.tenus.add(c);
+  return true;
+}
 
 /** La barre, un about ramené au nœud qui la tient à une autre et coupé comme lui — sauf coupe donnée à la main. */
 function abouter(ctx: Contexte, m: Member, bout: 'start' | 'end', w: Vec3, coupe: CutPlane, avec: Member): Member {

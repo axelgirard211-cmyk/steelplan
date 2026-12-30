@@ -87,6 +87,16 @@ describe('barre', () => {
     expect(hauteur().z).toBeCloseTo(0, 6);
   });
 
+  it('⚠ dans un bâtiment tourné, un poteau regarde la portée comme ses voisins', () => {
+    const e = essai();
+    e.tape('TOUT', 'RO', '3000,8000,0', '30');
+    auRepos(e);
+    const la = memberFrame(barre(e, '2-PG')).az;
+    expect(Math.abs(la.x)).toBeGreaterThan(0.4);
+    e.tape('B', 'R', 'poteau', '0,-9000,0', 'z4000', '');
+    proche(memberFrame(ajoutees(e).at(-1) as Parameters<typeof memberFrame>[0]).az, la);
+  });
+
   it('refuse deux points confondus, et garde le premier', () => {
     const e = essai();
     e.tape('B', '0,-5000,0', '@5,0,0');

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { StructuralModel } from '../../../core/build/types';
 import { biaiser } from '../../../core/edition3d/ajuster';
 import { angleDuProfil, boutVisible } from '../../../core/edition3d/barres';
+import { blocDeplace } from '../../../core/edition3d/bloc';
 import { changerTout } from '../../../core/edition3d/ensemble';
 import { degruger } from '../../../core/edition3d/gruger';
 import type { Proprietes } from '../../../core/edition3d/proprietes';
@@ -44,6 +45,7 @@ export function FicheDesBarres({ session, m, l, suivi }: Props): JSX.Element {
   const ids = l.map((b) => b.id);
   const seule = l.length === 1 ? (l[0] as Member) : null;
   const poste = posteDe(projet, l);
+  const mene = blocDeplace(projet, m)?.mouvement ?? null;
   const duPoste = poste ? m.members.filter((b) => poste.concerne(b) && !tientAUneAjoutee(b.id)).length : 0;
   const changer = (quoi: string, x: Proprietes): void => void session.executer(`Changer ${quoi} de ${combien(ids)}`, (p, n) => changerTout(p, n, ids, x));
 
@@ -69,7 +71,7 @@ export function FicheDesBarres({ session, m, l, suivi }: Props): JSX.Element {
           <ChampNuance valeur={commun(l.map((b) => b.grade))} onChange={(nuance) => changer('la nuance', { nuance })} />
         </Ligne>
         <Ligne nom="Rotation">
-          <ChampNombre valeur={coteCommune(l.map(angleDuProfil))} pas={15} unite="°" largeur={70} onChange={(v) => void session.executer(`Tourner ${combien(ids)} sur l’axe`, (p, n) => orienter(p, n, ids, v))} />
+          <ChampNombre valeur={coteCommune(l.map((b) => angleDuProfil(b, mene)))} pas={15} unite="°" largeur={70} onChange={(v) => void session.executer(`Tourner ${combien(ids)} sur l’axe`, (p, n) => orienter(p, n, ids, v))} />
         </Ligne>
         {ids.every(estAjoutee) && <CeQuElleEst l={l} changer={changer} />}
       </dl>

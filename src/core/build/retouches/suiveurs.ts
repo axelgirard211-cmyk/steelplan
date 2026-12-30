@@ -187,11 +187,12 @@ function liernes(out: Remplacements, avant: readonly Member[], devenir: Devenir,
   for (const ln of avant.filter((m) => m.role === 'lierne')) {
     if (!touchees.some((pa) => traverse(ln.start, pa) || traverse(ln.end, pa))) continue;
     let { up } = ln;
-    const bouts = [ln.start, ln.end].map((q) => {
+    const bouts = [ln.start, ln.end].map((q, i) => {
       const pa = pannes.filter((m) => traverse(q, m)).sort((a, b) => distanceAuSegment(q, a) - distanceAuSegment(q, b))[0];
       const devenue = pa ? devenir.get(pa.id) : undefined;
       const apres = pa && devenue === null ? remplacee(pa, q) : devenue;
-      if (pa && apres) up = tourner(pa, apres, ln.up);
+      // Orientée par la panne d'où elle part, qu'elles soient deux à avoir bougé ou une seule.
+      if (pa && apres && i === 0) up = tourner(pa, apres, ln.up);
       return apres === null ? null : pa && apres ? transporter(pa, apres, q) : q;
     });
     const [start, end] = bouts;

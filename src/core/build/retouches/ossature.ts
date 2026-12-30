@@ -13,7 +13,7 @@ import { surLAxe } from '../connections/geom';
 import { epaisseurDuPlatDeTete, jarretsParTraverse } from '../connections/liaisons';
 import type { Constat, Haunch } from '../types';
 import { retoucherBarre, tourner, transporter } from './barres';
-import { temoinDuBloc } from './deUnBloc';
+import { changeesDansLeBloc, temoinDuBloc, type Temoin } from './deUnBloc';
 import { cleDAbout, fermerLesNoeuds, type OssatureFermee } from './noeuds';
 import { remplacantes, type Remplacante } from './remplacantes';
 import { suivre, type Devenir } from './suiveurs';
@@ -36,6 +36,10 @@ export interface OssatureRetouchee {
   readonly constats: Constat[];
   /** Barres retouchées, ou reprises par un nœud qui l'a été, telles qu'elles étaient avant la main. */
   readonly origines: Map<string, Member>;
+  /** Barres que la main a changées dans le bâtiment, elle-même ou par une autre : leurs trous ne sont plus où le générateur les aurait percés. */
+  readonly changees: ReadonlySet<string>;
+  /** Le bâtiment entier, mené ailleurs à la main ; `null` sur ses files. */
+  readonly bloc: Temoin | null;
   readonly clos: OssatureFermee['clos'];
 }
 
@@ -59,7 +63,8 @@ export function retoucherOssature(
 
   for (const m of avant.ossature) if (barres[m.id]) devenir.set(m.id, appliquer(m));
   const libres = avant.libres.flatMap((m) => appliquer(m) ?? []);
-  const remplacee = remplacantes([...libres, ...[...devenir.values()].filter((m) => m !== null)]);
+  const bloc = temoinDuBloc(avant.ossature, new Map(avant.ossature.flatMap((m) => (devenir.get(m.id) === null ? [] : [[m.id, devenir.get(m.id) ?? m]]))));
+  const remplacee = remplacantes([...libres, ...[...devenir.values()].filter((m) => m !== null)], bloc);
   const { purlinCleat, secondaryBolt } = p.connections;
   const suiveurs = suivre(avant.ossature, devenir, remplacee, {
     platEnTete: (po) => (teteFermee(p) ? epaisseurDuPlatDeTete(p, po) : 0),
@@ -90,13 +95,19 @@ export function retoucherOssature(
     { members: avant.ossature, haunches: avant.jarrets },
   );
   for (const m of avant.ossature) if (!origines.has(m.id) && BOUTS.some((x) => fermee.clos.has(cleDAbout(m.id, x)))) origines.set(m.id, m);
+  const apres = new Map(fermee.members.map((m) => [m.id, m]));
+  const connues = new Set(avant.ossature.map((m) => m.id));
+  // Les diagonales, posées plus tard, ne changent que par leur propre fiche.
+  const changees = new Set([...changeesDansLeBloc(avant.ossature, apres, bloc), ...Object.keys(barres).filter((id) => !connues.has(id))]);
   return {
     ossature: fermee.members.slice(0, ossature.length),
     libres: fermee.members.slice(ossature.length),
     jarrets: fermee.haunches,
-    suivre: suiviDesNoeuds(avant.ossature, new Map(fermee.members.map((m) => [m.id, m])), devenir, remplacee),
+    suivre: suiviDesNoeuds(avant.ossature, apres, devenir, remplacee, bloc, changees),
     constats: [...constats, ...fermee.constats],
     origines,
+    changees,
+    bloc,
     clos: fermee.clos,
   };
 }
@@ -137,7 +148,8 @@ function jarretsDesTraverses(p: ProjectParams, avant: Avant, devenir: Devenir, r
         tip: transporter(tr, apres, h.tip),
         rootDepth: h.rootDepth + h0 - h1,
       };
-      if (j.rootDepth < JARRET_MINI && r?.hauteur === undefined) {
+      // ⚠ Seulement si la main l'a rehaussée : le jarret que le générateur fait aussi plat, il le pose, et le bâtiment déplacé le garde.
+      if (h1 > h0 && j.rootDepth < JARRET_MINI && r?.hauteur === undefined) {
         constats.push({ piece: h.id, nature: 'impossible', message: `La traverse, plus haute, dépasse maintenant son jarret (${h.position}) : il n’est plus posé.` });
         return [];
       }
@@ -193,16 +205,12 @@ const APPUIS: readonly Member['role'][] = ['poteau', 'traverse', 'potelet', 'mem
  * ⚠ Le poteau effacé, il n'y a plus rien pour l'emmener : il reste où le générateur le met — mais
  * dans un bâtiment déplacé de douze mètres, ses diagonales s'en allaient douze mètres plus loin.
  */
-function suiviDesNoeuds(avant: readonly Member[], apres: ReadonlyMap<string, Member>, devenir: Devenir, remplacee: Remplacante): SuiviDUnNoeud {
+function suiviDesNoeuds(avant: readonly Member[], apres: ReadonlyMap<string, Member>, devenir: Devenir, remplacee: Remplacante, bloc: Temoin | null, changees: ReadonlySet<string>): SuiviDUnNoeud {
   const bougees = avant.filter((m) => APPUIS.includes(m.role) && apres.get(m.id) !== m);
   if (bougees.length === 0) return enPlace;
   const appuis = avant.filter((m) => APPUIS.includes(m.role)).map((m) => ({ m, demi: demiHauteur(m) }));
-  let bloc: ReturnType<typeof temoinDuBloc> | undefined;
-  const sansElle = (q: Vec3, appui: 'en-place' | 'efface'): ReturnType<SuiviDUnNoeud> => {
-    if (bloc === undefined) bloc = temoinDuBloc(avant, apres);
-    const [m, x] = bloc ?? [];
-    return m && x ? { point: transporter(m, x, q), appui, direction: (d) => tourner(m, x, d) } : { point: q, appui, direction: (d) => d };
-  };
+  const sansElle = (q: Vec3, appui: 'en-place' | 'efface'): ReturnType<SuiviDUnNoeud> =>
+    bloc ? { point: transporter(bloc[0], bloc[1], q), appui, direction: (d) => tourner(bloc[0], bloc[1], d) } : { point: q, appui, direction: (d) => d };
   return (q, vers) => {
     let mieux: Member | null = null;
     let score = -Infinity;
@@ -226,9 +234,12 @@ function suiviDesNoeuds(avant: readonly Member[], apres: ReadonlyMap<string, Mem
     }
     const appui = mieux;
     if (!appui) return sansElle(q, 'en-place');
-    const devenue = devenir.get(appui.id) === null ? remplacee(appui, q) : apres.get(appui.id);
+    const effacee = devenir.get(appui.id) === null;
+    const devenue = effacee ? remplacee(appui, q) : apres.get(appui.id);
     if (!devenue) return sansElle(q, 'efface');
-    return devenue === appui ? enPlace(q, vers) : { point: transporter(appui, devenue, q), appui: 'mene', direction: (d) => tourner(appui, devenue, d) };
+    // ⚠ Partie avec tout le bâtiment, elle est toujours à sa place : le nœud s'attache comme avant, ni mieux ni moins bien.
+    const etat = effacee || changees.has(appui.id) ? 'mene' : 'en-place';
+    return devenue === appui ? { ...enPlace(q, vers), appui: etat } : { point: transporter(appui, devenue, q), appui: etat, direction: (d) => tourner(appui, devenue, d) };
   };
 }
 

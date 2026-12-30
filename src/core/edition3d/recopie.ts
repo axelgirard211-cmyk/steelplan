@@ -376,7 +376,8 @@ function remplace(k: Hole, h: Hole): boolean {
   return (h.through === 'z' ? z : y) < 20 && Math.hypot(k.s - h.s, y, z) < 40;
 }
 
-const tournee = (x: RetoucheDeTole, t: Mouvement): RetoucheDeTole => ({
+/** La même fiche, écrite pour une tôle que ce mouvement emmène : la place que la main lui a donnée se dit dans les axes du chantier. */
+export const tournee = (x: RetoucheDeTole, t: Mouvement): RetoucheDeTole => ({
   ...x,
   ...(x.deplacement ? { deplacement: auNanometre(t.direction(x.deplacement)) } : {}),
   ...(x.u ? { u: t.direction(x.u) } : {}),

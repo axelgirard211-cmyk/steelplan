@@ -30,6 +30,7 @@ const SAISIES: readonly (readonly [string, Recette])[] = [
   ['une pente plus forte', (d) => void ((d.grid.slope = 25), (d.grid.slopeRight = 25))],
   ['un mètre de haut', (d) => void (d.grid.eaveHeight += 1000)],
   ['d’autres poteaux', (d) => void (d.frame.columnProfile = 'HEA 400')],
+  ['d’autres traverses, et leurs jarrets', (d) => void ((d.frame.rafterProfile = 'IPE 400'), (d.frame.ridgeHaunch.enabled = true))],
   ['une porte', (d) => void ((d.ouvertures.enabled = true), d.ouvertures.items.push({ id: 'OU1', face: 'long-pan-gauche', type: 'porte', position: 1900, largeur: 1200, hauteur: 2100, allege: 0 }))],
 ];
 

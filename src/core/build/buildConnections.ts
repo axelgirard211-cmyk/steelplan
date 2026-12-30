@@ -17,6 +17,8 @@ import { raidisseursDePoteaux } from './connections/raidisseurs';
 import { souduresDesAttaches, souduresDesJarrets, souduresDesToles } from './connections/soudures';
 import { rienDeRetouche } from '../model/retouches3d';
 import { piecesDuModele, retoucherLesCordons, retoucherLesToles } from './retouches/assemblages';
+import { surSesFiles } from './retouches/deUnBloc';
+import type { OssatureRetouchee } from './retouches/ossature';
 import type { Constat, Haunch, Plate } from './types';
 
 /**
@@ -51,7 +53,7 @@ export function buildConnections(
   members: readonly Member[],
   haunches: readonly Haunch[] = [],
   attachesCV: readonly AttacheCV[] = [],
-  origines?: ReadonlyMap<string, Member>,
+  main?: Pick<OssatureRetouchee, 'origines' | 'changees' | 'bloc'>,
 ): ConnectionResult {
   const plates: Plate[] = [];
   const holes = new Map<string, Hole[]>();
@@ -75,7 +77,7 @@ export function buildConnections(
     raccordsDeTraverses(p, members, plates);
   }
   if (p.truss.enabled) {
-    goussets(p, members, plates, ajouter, origines);
+    goussets(p, members, plates, ajouter, main?.origines, (d) => surSesFiles(main?.bloc ?? null, d));
     tetesDePoteauxSousFerme(p, members, plates, ajouter);
   }
   attachesDePannes(p, members, ajouter);
@@ -92,7 +94,7 @@ export function buildConnections(
 
   // La main passe après les assemblages et avant les cordons : une tôle épaissie
   // ou déplacée reçoit les siens, une tôle effacée n'en a pas.
-  const retouchees = rienDeRetouche(p.retouches3d) ? null : retoucherLesToles(p, members, plates, holes);
+  const retouchees = rienDeRetouche(p.retouches3d) ? null : retoucherLesToles(p, members, plates, holes, main?.changees ?? new Set());
   const posees = retouchees?.plates ?? plates;
   const porteurs = new Map([...porteursDesAttaches(members, posees), ...porteursEquerres]);
   const porteursJarrets = new Map([...jarrets].flatMap(([t, l]) => l.map((h) => [h.id, t] as const)));

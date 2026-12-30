@@ -5,6 +5,7 @@ import type { ProjectParams } from '../model/project';
 import { longueurAxe } from '../build/connections/geom';
 import type { Plate, StructuralModel } from '../build/types';
 import { angleDuProfil, boutVisible } from './barres';
+import { blocDeplace } from './bloc';
 import type { Retouche } from './carnet';
 import { TRONCON_MINI } from './couper';
 import { lexique } from './lexique';
@@ -44,8 +45,9 @@ export function placerLAbout(p: ProjectParams, m: StructuralModel, id: string, b
 
 /** Tourne des barres sur elles-mêmes, jusqu'à cet angle depuis leur pose naturelle. */
 export function orienter(p: ProjectParams, m: StructuralModel, ids: readonly string[], degres: number): Retouche {
+  const mene = blocDeplace(p, m)?.mouvement ?? null;
   return uneAUne(p, m, ids, (q, b) => {
-    const reste = degres - angleDuProfil(b);
+    const reste = degres - angleDuProfil(b, mene);
     return Math.abs(reste) < 1e-6 ? null : deplacer(q, m, [b.id], rotation(b.start, memberFrame(b).ax, reste));
   });
 }
