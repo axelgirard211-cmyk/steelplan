@@ -1,6 +1,7 @@
 import { buildProject } from '../build/buildProject';
 import type { StructuralModel } from '../build/types';
 import { getProfile, type ProfileFamily } from '../catalog/index';
+import { commeSurSesFiles } from '../edition3d/bloc';
 import type { ProjectParams } from '../model/project';
 import { dimensionnerAssemblages, type PropositionAssemblages } from './dimensionnerAssemblages';
 import { runChecks, type ChecksReport } from './index';
@@ -108,10 +109,11 @@ export interface OptionsDimensionnement {
  */
 const REPRISES_MAX = 5;
 
-export function dimensionner(
-  depart: ProjectParams,
-  opts: OptionsDimensionnement = {},
-): Proposition {
+/** ⚠ D'un bâtiment tourné à la main, un profil essayé déplaçait l'axe d'une pièce sans qu'elle le suive : on cherche sur ses files. */
+export const dimensionner = (p: ProjectParams, opts: OptionsDimensionnement = {}): Proposition =>
+  commeSurSesFiles(p, (depart) => chercherLesProfils(depart, opts));
+
+function chercherLesProfils(depart: ProjectParams, opts: OptionsDimensionnement): Proposition {
   const t0 = performance.now();
   const cible = opts.cible ?? 1.0;
   const modeleDepart = buildProject(depart);

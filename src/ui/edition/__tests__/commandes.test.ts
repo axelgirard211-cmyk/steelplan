@@ -64,6 +64,9 @@ describe('déplacer', () => {
     proche(barre(e, 'LIBRE-L1').start, v3(0, -5000, 12.5));
     e.tape('', 'y-100');
     proche(barre(e, 'LIBRE-L1').start, v3(0, -5100, 12.5));
+    // Une longueur et un angle ne disent jamais un point : ils disent aussi de combien l'on déplace.
+    e.tape('', '@300<90', '', '100<0');
+    proche(barre(e, 'LIBRE-L1').start, v3(100, -4800, 12.5));
   });
 
   it('prend une distance vers le pointeur', () => {

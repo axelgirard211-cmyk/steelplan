@@ -219,19 +219,22 @@ export interface Contreventements {
   readonly attaches: AttacheCV[];
   /** Toutes les diagonales que le projet demande, y compris celles que la main a retirées. */
   readonly noms: Set<string>;
+  /** Leurs deux nœuds, là où les pièces qui les portent les ont menés : l'écart que la main leur donne se compte de là. */
+  readonly noeuds: Map<string, readonly [Vec3, Vec3]>;
   readonly constats: Constat[];
 }
 
 /**
  * Où est passé un nœud de maille : son point de travail, sur l'axe d'une pièce
- * que la main a pu déplacer ou changer de profil — ou `null` si elle l'a retirée.
- * `vers` est la direction de la diagonale, qui dit laquelle des pièces du nœud la
- * porte.
+ * que la main a pu déplacer, changer de profil ou retirer. `vers` est la direction
+ * de la diagonale, qui dit laquelle des pièces du nœud la porte.
  */
-export type SuiviDUnNoeud = (q: Vec3, vers: Vec3) => NoeudSuivi | null;
+export type SuiviDUnNoeud = (q: Vec3, vers: Vec3) => NoeudSuivi;
 
 interface NoeudSuivi {
   readonly point: Vec3;
+  /** Ce qu'est devenue la pièce qui le porte. Effacée, elle le laisse où elle serait : le nœud n'a plus rien à recevoir. */
+  readonly appui: 'en-place' | 'mene' | 'efface';
   /**
    * Où regarde maintenant une direction liée à la pièce. ⚠ La maille tourne avec
    * elle : gardée dans son ancien plan, une palée retournée d'équerre ne savait
@@ -240,7 +243,7 @@ interface NoeudSuivi {
   readonly direction: (d: Vec3) => Vec3;
 }
 
-export const enPlace: SuiviDUnNoeud = (q) => ({ point: q, direction: (d) => d });
+export const enPlace: SuiviDUnNoeud = (q) => ({ point: q, appui: 'en-place', direction: (d) => d });
 
 /** Ce que la pose d'une diagonale doit connaître du reste du modèle. */
 interface Contexte extends Contreventements {
@@ -261,6 +264,7 @@ const contexte = (p: ProjectParams, porteurs: readonly Member[], haunches: reado
   members: [],
   attaches: [],
   noms: new Set(),
+  noeuds: new Map(),
   constats: [],
 });
 
@@ -385,12 +389,24 @@ function poser(
   if (r?.efface) return;
   const profil = r?.profil ?? set.profile;
   const [na, nb] = [ctx.suivre(a, sub(b, a)), ctx.suivre(b, sub(a, b))];
-  const n = (na ?? nb)?.direction(n0) ?? n0;
-  const posee = mener(ctx, profil, na?.point ?? a, nb?.point ?? b, recul, n, decalage);
+  ctx.noeuds.set(id, [na.point, nb.point]);
+  const [tenuA, tenuB] = [na.appui !== 'efface', nb.appui !== 'efface'];
+  const n = (tenuB && !tenuA ? nb : na).direction(n0);
+  const entre = (pose?: Pose): DiagonalePosee => mener(ctx, profil, na.point, nb.point, recul, n, decalage, pose);
+  const exacte = entre();
+  /*
+   * ⚠ Un poteau que la main avance de trente centimètres biaise ses diagonales, à leurs DEUX bouts :
+   * elles perdaient aussi le gousset du poteau d'en face, qui n'avait pas bougé, et rien ne le
+   * disait. Il les rattrape, comme celui d'une diagonale tracée à la main.
+   */
+  const bougee = na.appui !== 'en-place' || nb.appui !== 'en-place';
+  const souple = bougee && ((tenuA && !exacte.debut.attache) || (tenuB && !exacte.fin.attache)) ? entre(SOUPLE) : exacte;
+  const posee = { debut: exacte.debut.attache || !tenuA ? exacte.debut : souple.debut, fin: exacte.fin.attache || !tenuB ? exacte.fin : souple.fin };
   const finale = r ? menerALaMain(ctx, r, profil, posee, recul, n, decalage) : posee;
-  for (const [bout, d, touche] of [
-    ['start', finale.debut.attache, na?.point !== a || r?.debut !== undefined],
-    ['end', finale.fin.attache, nb?.point !== b || r?.fin !== undefined],
+  const touche = bougee || r?.debut !== undefined || r?.fin !== undefined;
+  for (const [bout, d] of [
+    ['start', finale.debut.attache],
+    ['end', finale.fin.attache],
   ] as const) {
     if (d) ctx.attaches.push({ tube: id, bout, disposition: d });
     else if (touche) {

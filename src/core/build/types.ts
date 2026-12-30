@@ -186,14 +186,20 @@ export interface StructuralModel {
   /** Retouches à la main que le modèle n'a pas pu tenir ; vide sans retouche. */
   readonly constats: readonly Constat[];
   /**
-   * Barres du générateur que la main a retouchées, telles qu'il les posait.
+   * Barres du générateur que la main a retouchées, ou qu'un nœud retouché a reprises, telles
+   * qu'il les posait.
    *
    * C'est d'elles que se comptent les déplacements d'about : la pièce affichée a
    * pu, elle, être recoupée par son nœud.
    */
   readonly origines: ReadonlyMap<string, Member>;
-  /** Abouts qu'un nœud a repris après une retouche, « 2-TG|start » : leur coupe est la sienne. */
-  readonly clos: ReadonlySet<string>;
+  /**
+   * Nœuds des diagonales du générateur, là où les pièces qui les portent les ont menés, avant
+   * l'écart que la main leur ajoute. Un peu plus loin que leurs abouts, qui s'arrêtent aux goussets.
+   */
+  readonly noeuds: ReadonlyMap<string, readonly [Vec3, Vec3]>;
+  /** Abouts qu'un nœud a repris après une retouche, « 2-TG|start », et la pièce à laquelle il les tient : leur coupe est la sienne. */
+  readonly clos: ReadonlyMap<string, string>;
   /** Durée de génération (ms), affichée pour tenir l'objectif de régénération. */
   readonly buildMs: number;
 }

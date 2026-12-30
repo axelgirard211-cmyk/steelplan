@@ -28,7 +28,8 @@ export function retirerLesTrousPerdus(p: ProjectParams, members: readonly Member
   const trier = <H>(x: Member | Plate, trous: readonly H[], t: { readonly perce: (h: H) => boolean; readonly mord: (h: H) => boolean; readonly deLaMain: (h: H) => boolean; readonly suivi: (h: H) => boolean }): H[] => {
     const gardes = trous.filter(t.perce);
     const perdus = trous.length === gardes.length ? 0 : trous.filter((h) => t.deLaMain(h) && !t.perce(h)).length;
-    const entames = gardes.filter((h) => (t.suivi(h) || t.deLaMain(h)) && t.mord(h)).length;
+    // ⚠ Un seul suffit pour les compter tous : le trou d'à côté, percé pour la même lierne, n'en dit pas l'origine.
+    const entames = gardes.some((h) => (t.suivi(h) || t.deLaMain(h)) && t.mord(h)) ? gardes.filter(t.mord).length : 0;
     if (perdus > 0)
       constats.push({
         piece: x.id,
@@ -49,7 +50,8 @@ export function retirerLesTrousPerdus(p: ProjectParams, members: readonly Member
     if (!l || l.length === 0) continue;
     const entailles = r.barres[m.id]?.entailles;
     const grugee = entailles ? { ...m, notches: [...m.notches, ...entailles.map((e) => grugeage(e, longueurAxe(m)))] } : m;
-    const ici = touchee(m.id);
+    // Une cornière que deux pannes écartées ont dédoublée (« AT-g8-5~1 ») ne doit d'être là qu'à la main.
+    const ici = touchee(m.id) || m.id.includes('~');
     holes.set(m.id, trier(m, l, { perce: (h) => perceLaBarre(grugee, h), mord: (h) => mordSurLaBarre(grugee, h), deLaMain: (h) => h.from === A_LA_MAIN, suivi: (h) => ici || touchee(h.from) }));
   }
   const out = plates.map((pl) => {

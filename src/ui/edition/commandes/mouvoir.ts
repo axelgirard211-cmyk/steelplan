@@ -8,9 +8,9 @@ import { boutVisible } from '../../../core/edition3d/barres';
 import { copierTout, deplacerTout, etirerTout, retrouver } from '../../../core/edition3d/ensemble';
 import { alignement, rotation as tourner, symetrie, translation, type Mouvement } from '../../../core/edition3d/mouvement';
 import type { AboutDesigne, Designation } from '../../../core/edition3d/mouvoir';
-import { apercuDesOuvertures, prendUneOuverture } from '../../../core/edition3d/ouvertures';
+import { apercuDesOuvertures, auCentimetreDesFiles, prendUneOuverture } from '../../../core/edition3d/ouvertures';
 import type { PlanDeTravail } from '../../../core/edition3d/plan';
-import { AXES_DU_BATIMENT, type NatureDePoint, type Suivi, type Visee } from '../../../core/edition3d/visee';
+import { aPeuPres, AXES_DU_BATIMENT, type Suivi, type Visee } from '../../../core/edition3d/visee';
 import { angleAutour, base, choisies, choix, ecrire, nombre, piece, point, pointOuNombre, vers, type Choisie, type Fin, type Nombre, type Pas, type Point } from './demandes';
 import type { Apercu, BarreDApercu, Commande, Dialogue, Option, Poste, Reponse } from './conversation';
 
@@ -32,7 +32,7 @@ function recopier(poste: Poste, nom: string, ids: readonly string[], ts: readonl
     const c = copierTout(p, m, ids, ts);
     if (c.crees.length === 0 && c.manques === 0 && c.doubles > 0) poste.dire(`${nom} : ces pièces y sont déjà, rien n’est doublé.`);
     if (c.manques > 0) poste.dire(`${nom} : ${c.manques} boulon(s) tombent à côté de toute pièce, ils ne sont pas percés.`);
-    for (const x of new Set(c.refusees)) poste.dire(`${nom} : une ouverture n’est pas posée. Elle ${x}.`);
+    for (const x of new Set(c.refusees)) poste.dire(`${nom} : une ouverture n’est pas posée : ${x}.`);
     return c;
   });
   return r && r.crees;
@@ -48,13 +48,6 @@ export function axesDe(m: StructuralModel, ids: readonly string[]): readonly Sui
   return AXES_DU_BATIMENT.some((x) => Math.abs(dot(x.dir, ax)) > 0.9999) ? [] : [{ dir: ax, nom: 'axe de la barre', axe: null }];
 }
 
-/** Là où la main ne vise pas un point précis : dans le vide, sur une face, le long d'une barre. */
-const A_PEU_PRES: ReadonlySet<NatureDePoint> = new Set<NatureDePoint>(['libre', 'face', 'axe', 'arete']);
-const auCentimetre = ({ x, y, z }: Vec3): Vec3 => {
-  const rond = (v: number): number => Math.round(v / 10) * 10 + 0;
-  return v3(rond(x), rond(y), rond(z));
-};
-
 /** Ce que l'on tient par le cadre d'une ouverture l'emmène : la demande le dit, et laisse n'en déplacer que les barres. */
 export function tenueDuCadre(poste: Poste, d: Designation) {
   const tenue = prendUneOuverture(poste.projet(), poste.modele(), d);
@@ -64,7 +57,7 @@ export function tenueDuCadre(poste: Poste, d: Designation) {
     /** ⚠ Une porte glisse devant ses lisses : accroché à l'une d'elles, le pointeur lui donnait 1 807,3 mm de large. */
     pas: (de: Vec3, vers: Vec3, visee: Visee | null, seules: boolean): Vec3 => {
       const pas = sub(vers, de);
-      return tenue && !seules && visee && A_PEU_PRES.has(visee.nature) ? auCentimetre(pas) : pas;
+      return tenue && !seules && aPeuPres(visee) ? auCentimetreDesFiles(poste.projet(), poste.modele(), pas) : pas;
     },
     apercu: (pas: Vec3, seules: boolean): { readonly pas: Vec3; readonly texte?: string } => {
       const o = tenue && !seules ? apercuDesOuvertures(poste.projet(), poste.modele(), d, translation(pas)) : null;

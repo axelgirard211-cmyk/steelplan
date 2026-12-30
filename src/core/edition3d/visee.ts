@@ -64,6 +64,13 @@ export interface Visee {
 
 export const viseeLibre = (p: Vec3): Visee => ({ p, nature: 'libre', sous: null, suivi: null });
 
+const A_PEU_PRES: ReadonlySet<NatureDePoint> = new Set<NatureDePoint>(['libre', 'face', 'axe', 'arete']);
+/** La main n'a visé aucun point précis : elle est dans le vide, sur une face, le long d'une barre. Un point tapé (`null`) l'est. */
+export const aPeuPres = (v: Visee | null): boolean => v !== null && A_PEU_PRES.has(v.nature);
+
+/** Au centimètre : ce que l'on retient d'un point visé à peu près. */
+export const auCentimetre = (v: number): number => Math.round(v / 10) * 10 + 0;
+
 export const AXES_DU_BATIMENT: readonly Suivi[] = [
   { dir: EX, nom: 'X', axe: 'x' },
   { dir: EY, nom: 'Y', axe: 'y' },

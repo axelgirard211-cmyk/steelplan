@@ -2,10 +2,9 @@ import { useMemo } from 'react';
 import type { Constat, StructuralModel } from '../../../core/build/types';
 import type { Retouche } from '../../../core/edition3d/carnet';
 import { effacerTout } from '../../../core/edition3d/ensemble';
-import { rendreAuGenerateur } from '../../../core/edition3d/effacer';
+import { remettreSurSesFiles, rendreAuGenerateur, toutRendre } from '../../../core/edition3d/effacer';
 import { inventaire, nettoyer, sansObjet, type Article, type Changement } from '../../../core/edition3d/inventaire';
 import { lexique } from '../../../core/edition3d/lexique';
-import { SANS_RETOUCHE_3D } from '../../../core/model/retouches3d';
 import type { ProjectParams } from '../../../core/model/project';
 import { nomDuGenre } from '../nommer';
 import { vueDuProjet } from '../seance';
@@ -94,7 +93,7 @@ export function Retouches({ session, m, articles }: { session: Session; m: Struc
         );
       })}
       {articles.some((a) => a.etat !== 'ajoutee') && (
-        <button type="button" className="plat" onClick={() => faire('Tout rendre au générateur', (q) => ({ freeMembers: q.freeMembers, retouches3d: { ...SANS_RETOUCHE_3D, tolesLibres: q.retouches3d.tolesLibres, jarretsLibres: q.retouches3d.jarretsLibres, souduresLibres: q.retouches3d.souduresLibres } }))} title="Les pièces changées ou effacées redeviennent celles du projet. Les pièces ajoutées restent.">
+        <button type="button" className="plat" onClick={() => faire('Tout rendre au générateur', toutRendre)} title="Les pièces changées ou effacées redeviennent celles du projet. Les pièces ajoutées restent.">
           Tout rendre au générateur
         </button>
       )}
@@ -103,7 +102,8 @@ export function Retouches({ session, m, articles }: { session: Session; m: Struc
 }
 
 function Ligne({ a, montrer, faire }: { a: Article; montrer(): void; faire(libelle: string, f: (q: ProjectParams, n: StructuralModel) => Retouche): void }): JSX.Element {
-  const nom = enNombre(nomDuGenre(a.genre), a.ids.length);
+  const entier = a.genre.sorte === 'batiment';
+  const nom = entier ? nomDuGenre(a.genre) : enNombre(nomDuGenre(a.genre), a.ids.length);
   return (
     <li>
       <p>
@@ -115,12 +115,16 @@ function Ligne({ a, montrer, faire }: { a: Article; montrer(): void; faire(libel
           Montrer
         </button>
       )}
-      {a.etat === 'ajoutee' ? (
+      {entier ? (
+        <button type="button" className="dao-mot" onClick={() => faire('Remettre le bâtiment sur ses files', remettreSurSesFiles)}>
+          Remettre sur ses files
+        </button>
+      ) : a.etat === 'ajoutee' ? (
         <button type="button" className="dao-mot" onClick={() => faire(`Effacer ${nom}`, (q, n) => effacerTout(q, n, a.ids))}>
           Effacer
         </button>
       ) : (
-        <button type="button" className="dao-mot" onClick={() => faire(`${a.etat === 'effacee' ? 'Remettre' : 'Rendre au générateur'} ${nom}`, (q) => rendreAuGenerateur(q, a.ids))}>
+        <button type="button" className="dao-mot" onClick={() => faire(`${a.etat === 'effacee' ? 'Remettre' : 'Rendre au générateur'} ${nom}`, (q, n) => rendreAuGenerateur(q, n, a.ids))}>
           {a.etat === 'effacee' ? 'Remettre' : 'Rendre'}
         </button>
       )}

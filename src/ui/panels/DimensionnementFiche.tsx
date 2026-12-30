@@ -55,7 +55,9 @@ export function DimensionnementFiche(): JSX.Element {
     // Seul ce que la recherche a changé s'écrit : une saisie faite pendant qu'elle tournait reste. En
     // une seule entrée d'historique, pour qu'un Ctrl+Z défasse TOUTE la proposition.
     const actuel = useProjectStore.getState().project;
-    edit('Dimensionnement automatique', (d) => void Object.assign(d, reporterChangements(depart.current, p.projet, actuel)));
+    // Ce que la main a mené ailleurs suivra ces profils-là, avec le reste de la saisie : `edit` s'en charge.
+    const { freeMembers, retouches3d } = depart.current;
+    edit('Dimensionnement automatique', (d) => void Object.assign(d, reporterChangements(depart.current, { ...p.projet, freeMembers, retouches3d }, actuel)));
     setProp(null);
   };
 

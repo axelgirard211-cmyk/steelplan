@@ -228,7 +228,7 @@ describe('effacer', () => {
 
   it('rend une pièce au générateur', () => {
     const p = avecRetouches(D, { barres: { '2-PG': { profil: 'IPE 450' }, '3-PG': { efface: true } }, trousDeBarre: { '2-PG': { rebouches: [], ajoutes: [{ s: 900, at: { y: 0, z: 0 }, d: 18, through: 'y' }] } } });
-    expect(rendreAuGenerateur(p, ['2-PG', '3-PG'])).toEqual({ freeMembers: [], retouches3d: SANS_RETOUCHE_3D });
+    expect(rendreAuGenerateur(p, buildProject(p), ['2-PG', '3-PG'])).toEqual({ freeMembers: [], retouches3d: SANS_RETOUCHE_3D });
   });
 });
 

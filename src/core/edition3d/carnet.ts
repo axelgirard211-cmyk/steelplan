@@ -5,6 +5,10 @@ import { FAMILLES_DE_FICHES, numeroLibre, PREFIXE, type JarretLibre, type Retouc
 /** Ce qu'une commande change du projet : les barres ajoutées et les retouches ; les ouvertures aussi, quand c'est l'une d'elles que l'on mène. */
 export type Retouche = Pick<ProjectParams, 'freeMembers' | 'retouches3d'> & Partial<Pick<ProjectParams, 'ouvertures'>>;
 
+/** Cette retouche ne change rien : ce sont les pièces ajoutées et les fiches que le projet a déjà. */
+export const sansEffet = (p: ProjectParams, r: Retouche): boolean =>
+  r.freeMembers === p.freeMembers && (Object.keys(p.retouches3d) as (keyof Retouches3d)[]).every((k) => r.retouches3d[k] === p.retouches3d[k]);
+
 export type FamilleDeFiches = (typeof FAMILLES_DE_FICHES)[number];
 export type Fiche<K extends FamilleDeFiches> = Retouches3d[K][string];
 

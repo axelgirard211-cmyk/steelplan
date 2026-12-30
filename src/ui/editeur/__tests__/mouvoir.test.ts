@@ -32,6 +32,8 @@ describe('déplacer, copier', () => {
     e.choisir(0);
     e.tape('D', '@0,200');
     expect(e.dernier()).toMatchObject({ a: { x: 0, y: 10 } });
+    e.tape('D', '100<180');
+    expect(e.dernier()).toMatchObject({ a: { x: -5, y: 10 } });
   });
 
   it('revenu à sa place, l’objet n’a pas bougé : rien ne s’inscrit', () => {

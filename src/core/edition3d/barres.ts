@@ -1,6 +1,6 @@
 import { BOUTS, lireCoupe, type Bout, type CoupeDAbout } from '../geometry/coupeDAbout';
 import { memberFrame, type Member, type MemberRole } from '../geometry/member';
-import { add, cross, defaultUp, dot, EX, EY, EZ, length, normalize, scale, sub, v3, type Vec3 } from '../math/vec3';
+import { add, cross, defaultUp, distance, dot, EX, EY, EZ, length, normalize, scale, sub, v3, type Vec3 } from '../math/vec3';
 import type { FreeMember, ProjectParams } from '../model/project';
 import { deportALaMain, redresser, tourner, transporter } from '../build/retouches/barres';
 import { cleDAbout } from '../build/retouches/noeuds';
@@ -55,19 +55,50 @@ export function ecrireBarre(c: Carnet, p: ProjectParams, m: StructuralModel, id:
   const deport = noeud ? v3(0, 0, 0) : deportALaMain(p, o.profileId, { ...o, ...vers, profileId: o.profileId }, r);
   // Emmenée puis ramenée, une barre n'a plus d'écart : ce que laissent deux arrondis n'en est pas un.
   const net = (d: Vec3): Vec3 => (length(d) < POUSSIERE ? v3(0, 0, 0) : auNanometre(d));
+  const tendue = noeud ? noeudsDe(c, m, id) : null;
   const ecart = (bout: Bout, deja: Vec3 | undefined): Vec3 | undefined => {
     if (!bouts.has(bout)) return deja;
-    if (noeud) return net(add(deja ?? v3(0, 0, 0), sub(vers[bout], b[bout])));
-    return net(sub(sub(vers[bout], deport), o[bout]));
+    if (!noeud) return net(sub(sub(vers[bout], deport), o[bout]));
+    // ⚠ Tournée, une diagonale entraîne ses nœuds plus loin que ses abouts.
+    const la = bouts.size === 2 ? tendue?.[bout === 'start' ? 0 : 1] : undefined;
+    return net(add(deja ?? v3(0, 0, 0), la ? sub(transporter(b, { ...b, ...vers }, la), la) : sub(vers[bout], b[bout])));
   };
   const nee = memberFrame(o);
   const commeNee = dot(normalize(sub(vers.end, vers.start)), nee.ax) > 1 - 1e-9 && dot(normalize(vers.up), nee.az) > 1 - 1e-9;
   c.completer('barres', id, {
     debut: ecart('start', r.debut),
     fin: ecart('end', r.fin),
-    haut: (tourne || r.haut) && !commeNee ? normalize(vers.up) : undefined,
-    miroir: vers.mirrored !== b.mirrored ? (r.miroir ? undefined : true) : r.miroir,
+    // Le tube d'une maille se tourne comme elle : il n'a pas d'autre sens à lui.
+    ...(noeud ? {} : { haut: (tourne || r.haut) && !commeNee ? normalize(vers.up) : undefined, miroir: vers.mirrored !== b.mirrored ? (r.miroir ? undefined : true) : r.miroir }),
   });
+}
+
+/** Les nœuds d'une diagonale du générateur : où ses pièces les ont menés, et l'écart que la main y ajoute. */
+export function noeudsDe(c: Carnet, m: StructuralModel, id: string): readonly [Vec3, Vec3] | null {
+  const n = m.noeuds.get(id);
+  if (!n) return null;
+  const r = c.lire('barres', id);
+  return [r?.debut ? add(n[0], r.debut) : n[0], r?.fin ? add(n[1], r.fin) : n[1]];
+}
+
+/**
+ * La place d'une barre, moins ce qu'y reprennent les nœuds qui partent avec elle : `partie` dit
+ * quelles pièces s'en vont.
+ *
+ * ⚠ Ils le reprendront là-bas. Écrit dans la retouche, leur rattrapage y restait : la traverse
+ * avancée de trente-sept millimètres pour joindre sa voisine les gardait une fois celle-ci rendue.
+ */
+export function sansSesNoeuds(p: ProjectParams, c: Carnet, m: StructuralModel, b: Member, partie: (id: string) => boolean): Place {
+  const ici = placeDe(b);
+  const o = m.origines.get(b.id);
+  if (!o) return ici;
+  const r = c.lire('barres', b.id) ?? {};
+  const deport = deportALaMain(p, o.profileId, { ...o, ...ici, profileId: o.profileId }, r);
+  const nu = (bout: Bout, ecart: Vec3 | undefined): Vec3 => {
+    const avec = m.clos.get(cleDAbout(b.id, bout));
+    return avec !== undefined && partie(avec) ? add(add(o[bout], ecart ?? NUL), deport) : b[bout];
+  };
+  return { ...ici, start: nu('start', r.debut), end: nu('end', r.fin) };
 }
 
 /** Une barre ajoutée, menée à cette place. */
@@ -128,6 +159,37 @@ export function boutVisible(m: Member, bout: Bout): Vec3 {
   return add(m[bout], scale(ax, (bout === 'start' ? 1 : -1) * lireCoupe(m, bout).retrait));
 }
 
+/** Une pièce que le générateur mène, et ce que la main en veut : la place de la barre, ou les nœuds de la diagonale. */
+export interface Tenue {
+  readonly place: Place;
+  readonly noeuds: readonly [Vec3, Vec3] | null;
+}
+
+const la = (a: Vec3, b: Vec3): boolean => distance(a, b) < POUSSIERE;
+
+/** Cette barre est à cette place, à la poussière près. */
+function yEst(b: Member, vers: Place): boolean {
+  const ici = placeDe(b);
+  return dot(ici.up, vers.up) > 1 - 1e-9 && ici.mirrored === vers.mirrored && la(ici.start, vers.start) && la(ici.end, vers.end);
+}
+
+/** Remet une pièce tenue là où on la veut ; `false` si elle y est déjà. */
+function retenir(p: ProjectParams, c: Carnet, m: StructuralModel, b: Member, { place, noeuds }: Tenue): boolean {
+  const n = m.noeuds.get(b.id);
+  if (!noeuds || !n) {
+    if (yEst(b, place)) return false;
+    ecrireBarre(c, p, m, b.id, place, LES_DEUX);
+    return true;
+  }
+  const r = c.lire('barres', b.id);
+  if (la(add(n[0], r?.debut ?? NUL), noeuds[0]) && la(add(n[1], r?.fin ?? NUL), noeuds[1])) return false;
+  const [debut, fin] = n.map((q, i) => auNanometre(sub(noeuds[i] as Vec3, q))) as [Vec3, Vec3];
+  c.completer('barres', b.id, { debut: length(debut) < POUSSIERE ? NUL : debut, fin: length(fin) < POUSSIERE ? NUL : fin });
+  return true;
+}
+
+const NUL: Vec3 = v3(0, 0, 0);
+
 /** Où un about est attendu une fois la commande passée, et comment il est coupé. */
 export interface Attendu {
   readonly id: string;
@@ -155,13 +217,21 @@ export function attendre(m: Member, bout: Bout, vers: Place, t: Mouvement): Atte
  * travail… que le nœud ramène aussitôt au poteau : rien ne bouge à l'écran, et la
  * commande paraît n'avoir rien fait. C'est donc la COUPE que l'on déplace, et le
  * nœud reste. Un about sorti de son nœud garde de même la coupe qu'il avait.
+ *
+ * `tenues` : des pièces que le générateur mène, et où elles doivent être auprès de ce
+ * qui les mène. ⚠ Leur écart se compte depuis là où elles sont menées, et l'on ne sait où qu'après
+ * coup : une lierne sortie de ses pannes, puis tournée avec tout le bâtiment, partait deux fois.
  */
-export function corriger(p: ProjectParams, c: Carnet, attendus: readonly Attendu[]): Retouche {
+export function corriger(p: ProjectParams, c: Carnet, attendus: readonly Attendu[], tenues: ReadonlyMap<string, Tenue> = new Map()): Retouche {
   let r = c.rendre();
-  for (let tour = 0; tour < 2 && attendus.length > 0; tour++) {
+  for (let tour = 0; tour < 2 && attendus.length + tenues.size > 0; tour++) {
     const m = buildProject({ ...p, ...r });
     const barres = new Map(m.members.map((x) => [x.id, x]));
     let change = false;
+    for (const [id, vers] of tenues) {
+      const b = barres.get(id);
+      if (b && retenir(p, c, m, b, vers)) change = true;
+    }
     for (const a of attendus) {
       const b = barres.get(a.id);
       if (!b || (!a.dansLAxe && m.clos.has(cleDAbout(a.id, a.bout)))) continue;

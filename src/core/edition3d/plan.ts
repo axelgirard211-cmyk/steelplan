@@ -1,4 +1,5 @@
 import { add, cross, dot, EX, EY, EZ, normalize, scale, sub, type Vec3 } from '../math/vec3';
+import type { Mouvement } from './mouvement';
 
 /**
  * PLAN DE TRAVAIL — où tombe un point que rien n'accroche.
@@ -62,6 +63,15 @@ const dansLePlan = (d: Vec3, n: Vec3): Vec3 => sub(d, scale(n, dot(d, n)));
 
 /** Le même plan, passant ailleurs. */
 export const planPar = (p: PlanDeTravail, o: Vec3): PlanDeTravail => ({ ...p, o });
+
+/** Le même plan, mené par ce mouvement : s'il tourne, ce n'est plus l'un des trois du bâtiment. */
+export const planMene = (p: PlanDeTravail, t: Mouvement): PlanDeTravail => ({
+  sorte: t.pas ? p.sorte : 'face',
+  o: t.point(p.o),
+  u: t.direction(p.u),
+  v: t.direction(p.v),
+  n: t.direction(p.n),
+});
 
 /** Déplacement de `a` et `b` dans le plan. */
 export const dansPlan = (p: PlanDeTravail, a: number, b: number): Vec3 => add(scale(p.u, a), scale(p.v, b));

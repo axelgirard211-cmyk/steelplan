@@ -1,6 +1,7 @@
 import { getProfile } from '../../catalog/index';
 import { memberFrame, type Member } from '../../geometry/member';
 import type { Pt2 } from '../../geometry/section';
+import { auDessus, enDessous } from '../../math/arrondis';
 import { add, cross, dot, normalize, scale, sub, type Vec3 } from '../../math/vec3';
 import { holeDiameter, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
@@ -89,8 +90,8 @@ export function platineEnRegard(p: ProjectParams, a: AssemblageEnRegard, ici: Ab
   const grande = bIci.dessus + bIci.dessous >= bFace.dessus + bFace.dessous ? bIci : bFace;
   const pareilles = bIci.profil === bFace.profil && Math.abs(bIci.sousJarret - bFace.sousJarret) < 0.5;
   const cotes = pareilles ? [bIci, bFace] : [grande];
-  const dessus = Math.floor(Math.min(...cotes.map((b) => b.dessus)) + 1e-6);
-  const hauteur = dessus + Math.ceil(Math.max(...cotes.map((b) => b.dessous)) - 1e-6);
+  const dessus = enDessous(Math.min(...cotes.map((b) => b.dessus)));
+  const hauteur = dessus + auDessus(Math.max(...cotes.map((b) => b.dessous)));
   // La grille se compte depuis le bord haut de la tôle, dans son repère (u, v).
   const decalage = sens * ((hauteur - getProfile(grande.profil).h - grande.sousJarret) / 2);
   const largeur = Math.max(getProfile(bIci.profil).b, getProfile(bFace.profil).b) + 2 * ep.overhang;

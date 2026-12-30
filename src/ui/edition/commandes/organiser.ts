@@ -3,6 +3,7 @@ import { chercherProfil, profilsProches } from '../../../core/catalog/recherche'
 import { memberFrame } from '../../../core/geometry/member';
 import { ZERO, type Vec3 } from '../../../core/math/vec3';
 import { boulonsDe, changerTout, copierTout, effacerTout } from '../../../core/edition3d/ensemble';
+import { sansEffet } from '../../../core/edition3d/carnet';
 import { rendreAuGenerateur } from '../../../core/edition3d/effacer';
 import { lexique, piecesDe } from '../../../core/edition3d/lexique';
 import { translation } from '../../../core/edition3d/mouvement';
@@ -27,14 +28,11 @@ export function* effacer(poste: Poste): Commande {
 export function* rendre(poste: Poste): Commande {
   const ids = yield* choisies(poste, 'Rendre au générateur');
   if (!ids) return;
-  poste.executer(`Rendre ${combien(ids)} au générateur`, (p) => {
-    const r = rendreAuGenerateur(p, ids);
-    const avant = p.retouches3d;
-    if (Object.keys(avant).every((k) => avant[k as keyof typeof avant] === r.retouches3d[k as keyof typeof avant])) {
-      poste.dire('Rendre au générateur : ces pièces n’ont pas de retouche.');
-      return null;
-    }
-    return r;
+  poste.executer(`Rendre ${combien(ids)} au générateur`, (p, m) => {
+    const r = rendreAuGenerateur(p, m, ids);
+    if (!sansEffet(p, r)) return r;
+    poste.dire('Rendre au générateur : ces pièces n’ont pas de retouche.');
+    return null;
   });
 }
 

@@ -20,6 +20,11 @@ type TrouEnBarre = Pick<Hole, 's' | 'at' | 'd' | 'through'>;
 const PAROI_MAXI = 80;
 /** Points essayés sur le tour d'un trou. */
 const TOUR = 16;
+/**
+ * Au bord à cela près, un trou est dehors, et ne mord pas (mm). ⚠ Percé à cent vingt millimètres pile
+ * dans une cornière qui en fait autant, il y était ou non selon l'angle dont on avait tourné le bâtiment.
+ */
+const POUSSIERE = 1e-3;
 
 const epaisseur = ([de, a]: Paroi): number => a - de;
 const fixeDe = (h: TrouEnBarre): number => (h.through === 'z' ? h.at.y : h.at.z);
@@ -35,7 +40,7 @@ export function mordSurLaBarre(m: Member, h: TrouEnBarre): boolean {
   const profil = getProfile(m.profileId);
   const paroi = paroiDuTrou(profil, h);
   if (!paroi) return false;
-  const r = h.d / 2;
+  const r = h.d / 2 - 2 * POUSSIERE;
   for (let k = 0; k < TOUR; k++) {
     const a = (2 * Math.PI * k) / TOUR;
     const fixe = fixeDe(h) + r * Math.sin(a);
@@ -51,8 +56,8 @@ function resteDuMetal(m: Member, { through }: TrouEnBarre, [de, a]: Paroi, s: nu
   const milieu = (de + a) / 2;
   const q = through === 'z' ? { y: fixe, z: milieu } : { y: milieu, z: fixe };
   const f = memberFrame(m);
-  if (s <= fibreAbscissa(f, m.start, m.cutStart, q) || s >= fibreAbscissa(f, m.start, m.cutEnd, q)) return false;
-  return !m.notches.some((n) => s > n.s0 && s < n.s1 && emportee(getProfile(m.profileId), n, q));
+  if (s < fibreAbscissa(f, m.start, m.cutStart, q) + POUSSIERE || s > fibreAbscissa(f, m.start, m.cutEnd, q) - POUSSIERE) return false;
+  return !m.notches.some((n) => s > n.s0 - POUSSIERE && s < n.s1 + POUSSIERE && emportee(getProfile(m.profileId), n, q));
 }
 
 /** Vers le dehors, depuis la fibre qu'entame un grugeage. */
@@ -65,7 +70,11 @@ function emportee(profil: Profile, n: Notch, q: Pt2): boolean {
 }
 
 /** Le centre du trou est dans le contour de la tôle. */
-export const perceLaTole = (contour: readonly Pt2[], h: Pick<PlateHole, 'at'>): boolean => contient(contour, h.at);
+export const perceLaTole = (contour: readonly Pt2[], { at }: Pick<PlateHole, 'at'>): boolean => contourDeTrou({ at, d: 2 * POUSSIERE }, 8).every((q) => contient(contour, q));
 
 /** Percé dans la tôle, il en entame le bord. */
-export const mordSurLaTole = (contour: readonly Pt2[], h: PlateHole): boolean => !contourDeTrou(h, TOUR).every((q) => contient(contour, q));
+export function mordSurLaTole(contour: readonly Pt2[], h: PlateHole): boolean {
+  const moins = (v: number): number => v - 4 * POUSSIERE;
+  const serre = { ...h, d: moins(h.d), ...(h.oblong ? { oblong: { ...h.oblong, longueur: moins(h.oblong.longueur) } } : {}) };
+  return !contourDeTrou(serre, TOUR).every((q) => contient(contour, q));
+}

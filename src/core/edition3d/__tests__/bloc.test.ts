@@ -5,9 +5,11 @@ import { gabaritLibre } from '../../build/gabarit';
 import { grouperParRepere } from '../../build/marks';
 import { projetsDEpreuve } from '../../build/retouches/__tests__/outils';
 import type { StructuralModel } from '../../build/types';
+import { dimensionner } from '../../checks/dimensionner';
 import { runChecks } from '../../checks/index';
 import { DEPLACEE_D_UN_BLOC } from '../../checks/retouches';
 import type { ChecksReport } from '../../checks/types';
+import { proposer } from '../../comparaison/scenarios';
 import type { Member, MemberRole } from '../../geometry/member';
 import { distance, v3 } from '../../math/vec3';
 import { DEFAULT_PROJECT as D } from '../../model/defaults';
@@ -114,6 +116,36 @@ describe('une charpente déplacée d’un bloc', () => {
     expect(runChecks(lourde, m).maxRatio).toBeGreaterThan(runChecks(p, m).maxRatio + 0.05);
     expect(runChecks(p, m).maxRatio).toBeCloseTo(verifier(D).maxRatio, 6);
   });
+});
+
+describe('ce qui se calcule sur d’autres paramètres', () => {
+  /** Les barres de ce projet sont celles de l'autre, menées par `t`. */
+  const memeCharpente = (p: ProjectParams, voulu: ProjectParams, t: Mouvement): void => {
+    const [m, v] = [buildProject(p), buildProject(voulu)];
+    expect(m.members.map((b) => `${b.id} ${b.profileId}`)).toEqual(v.members.map((b) => `${b.id} ${b.profileId}`));
+    expect(Math.max(...v.members.map((b, i) => distance(t.point(b.start), (m.members[i] as Member).start)))).toBeLessThan(0.01);
+    expect(m.constats).toEqual([]);
+  };
+
+  // ⚠ Chaque profil essayé déplaçait l'axe des pièces d'un bâtiment tourné sans qu'elles le suivent : on dimensionnait une ruine.
+  it('se dimensionne comme sur ses files, et reste où on l’a mené', () => {
+    const t = rotation(v3(15_000, 10_000, 0), Z, 30);
+    const voulu = dimensionner(D);
+    const r = dimensionner(tout(D, t));
+    expect(r.changements).toEqual(voulu.changements);
+    expect(r.masseApres).toBeCloseTo(voulu.masseApres, 3);
+    memeCharpente(r.projet, voulu.projet, t);
+  }, 60_000);
+
+  it('une variante à une travée de moins aussi', () => {
+    const t = rotation(v3(15_000, 10_000, 0), Z, 90);
+    memeCharpente(proposer(tout(D, t), 'travees-moins').projet, proposer(D, 'travees-moins').projet, t);
+  }, 60_000);
+
+  it('déjà au plus juste, ses retouches ne changent pas d’un micron', () => {
+    const p = tout(dimensionner(D).projet, rotation(v3(15_000, 10_000, 0), Z, 30));
+    expect(dimensionner(p).projet).toEqual(p);
+  }, 60_000);
 });
 
 describe('ce qui n’est pas un bloc', () => {

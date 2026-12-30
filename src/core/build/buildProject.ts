@@ -131,13 +131,14 @@ export function buildProject(p: ProjectParams): StructuralModel {
       return constats;
     },
     origines: r?.origines ?? SANS_ORIGINE,
+    noeuds: contreventements.noeuds,
     clos: r?.clos ?? SANS_NOEUD,
     buildMs: performance.now() - t0,
   };
 }
 
 const SANS_ORIGINE: ReadonlyMap<string, Member> = new Map();
-const SANS_NOEUD: ReadonlySet<string> = new Set();
+const SANS_NOEUD: ReadonlyMap<string, string> = new Map();
 
 /**
  * Barres ajoutées à la main. Sans rôle ni coupe donnés, elles sont « libres » et

@@ -33,6 +33,8 @@ export function nomDuGenre(g: Genre): string {
       return 'Jarret';
     case 'cordon':
       return 'Soudure';
+    case 'batiment':
+      return 'Tout le bâtiment';
     case 'perdue':
       return 'Pièce qui n’existe plus';
   }

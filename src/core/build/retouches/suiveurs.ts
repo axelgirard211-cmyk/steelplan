@@ -5,7 +5,7 @@ import { add, distance, dot, length, normalize, scale, sub, v3, type Vec3 } from
 import { distanceAuSegment } from '../connections/geom';
 import { surLaTete } from '../connections/porteurs';
 import { hauteurDuDessus } from '../sensDesSections';
-import { replacer, tourner, translater, transporter } from './barres';
+import { redresser, replacer, tourner, translater, transporter } from './barres';
 import type { Remplacante } from './remplacantes';
 
 /**
@@ -49,10 +49,7 @@ export function suivre(avant: readonly Member[], devenir: Devenir, remplacee: Re
       portee: (at) => getProfile(at.profileId).h + 40, // du dessous de la panne à l'axe de sa cornière
       // Son dessus : c'est là que se soude l'échantignolle.
       face: (m) => hauteurDuDessus(m.role, getProfile(m.profileId)),
-      appuyee: (c) => poteaux.some((m) => {
-        const po = devenir.has(m.id) ? devenir.get(m.id) : m;
-        return po ? surLaTete(po, platEnTete(po), c) : false;
-      }),
+      recours: (c) => poteaux.find((po) => surLaTete(po, platEnTete(po), c)) ?? null,
       longueurSous,
     });
   }
@@ -60,7 +57,7 @@ export function suivre(avant: readonly Member[], devenir: Devenir, remplacee: Re
 
   const lisses = de('lisse');
   if (touche(lisses) || touche(poteaux)) {
-    glisser(out, devenir, remplacee, { cornieres: de('equerre'), portees: lisses, porteurs: poteaux, portee: () => 400, face: dansLaSemelle, appuyee: () => false, longueurSous: () => 0 });
+    glisser(out, devenir, remplacee, { cornieres: de('equerre'), portees: lisses, porteurs: poteaux, portee: () => 400, face: dansLaSemelle, recours: () => null, longueurSous: () => 0 });
   }
   return out;
 }
@@ -88,13 +85,13 @@ interface Cornieres {
   readonly portee: (c: Member) => number;
   /** Cote de la face soudée, selon la hauteur de section du porteur (mm). */
   readonly face: (porteur: Member) => number;
-  /** Privée de la pièce la plus proche, tient-elle encore à une autre ? */
-  readonly appuyee: (c: Member) => boolean;
+  /** Privée de la pièce la plus proche, celle à laquelle elle tient encore. */
+  readonly recours: (c: Member) => Member | null;
   /** Longueur qu'il lui faut sous cette pièce (mm). */
   readonly longueurSous: (portee: Member) => number;
 }
 
-function glisser(out: Remplacements, devenir: Devenir, remplacee: Remplacante, { cornieres, portees, porteurs, portee, face, appuyee, longueurSous }: Cornieres): void {
+function glisser(out: Remplacements, devenir: Devenir, remplacee: Remplacante, { cornieres, portees, porteurs, portee, face, recours, longueurSous }: Cornieres): void {
   // Les bouts que reçoit chaque cornière. ⚠ La plus proche seulement : près de
   // l'égout, deux échantignolles peuvent être à vingt centimètres.
   const recus = new Map<Member, { piece: Member; bout: 0 | 1 }[]>();
@@ -114,24 +111,31 @@ function glisser(out: Remplacements, devenir: Devenir, remplacee: Remplacante, {
     const devenu = porteur ? devenir.get(porteur.id) : undefined;
     const nouveau = porteur && devenu === null ? remplacee(porteur, milieu) : devenu;
     if (nouveau === undefined && !bouts.some((b) => devenir.has(b.piece.id))) continue;
+    // Ce qu'elle reçoit encore : la pièce telle qu'elle était, et ce qu'elle est devenue.
+    const recues = bouts.flatMap(({ piece, bout }) => {
+      const devenue = devenir.get(piece.id);
+      const apres = devenue === null ? remplacee(piece, piece[bout === 0 ? 'start' : 'end']) : devenue;
+      return apres === null ? [] : [{ piece, bout, apres: apres ?? piece, longueur: longueurSous(apres ?? piece) }];
+    });
     if (nouveau === null) {
-      // La traverse s'en va, mais l'échantignolle de la sablière coiffe le poteau : elle y reste.
-      if (!appuyee(c)) out.set(c.id, []);
+      // La traverse s'en va, mais l'échantignolle de la sablière coiffe le poteau : elle y reste, où qu'il aille.
+      const autre = recours(c);
+      const devenue = autre && devenir.get(autre.id);
+      const posee = autre && devenue ? emmener(c, autre, devenue, () => 0) : devenue === undefined ? c : null;
+      const menee = posee && allonger(posee, Math.max(0, ...recues.map((r) => r.longueur)));
+      if (menee !== c) out.set(c.id, menee ? [menee] : []);
       continue;
     }
     const menee = porteur && nouveau ? emmener(c, porteur, nouveau, face) : c;
     const [axe, axe0] = [nouveau ?? porteur, porteur].map((m) => (m ? memberFrame(m).ax : null)) as [Vec3 | null, Vec3 | null];
     // Une place par déplacement distinct, au demi-millimètre ; la plus proche d'abord.
     const places = new Map<number, { readonly delta: Vec3; readonly longueur: number }>();
-    for (const { piece, bout } of bouts) {
-      const devenue = devenir.get(piece.id);
-      const apres = devenue === null ? remplacee(piece, piece[bout === 0 ? 'start' : 'end']) : devenue;
-      if (apres === null) continue;
+    for (const { piece, bout, apres, longueur } of recues) {
       // Où la panne repose le long de la pièce porteuse, avant et après, depuis la cornière.
       const de = axe0 ? dot(sub(appuis(piece)[bout], c.start), axe0) : 0;
-      const a = axe ? dot(sub(appuis(apres ?? piece)[bout], menee.start), axe) : 0;
+      const a = axe ? dot(sub(appuis(apres)[bout], menee.start), axe) : 0;
       const place = Math.round((a - de) * 2);
-      places.set(place, { delta: axe ? scale(axe, a - de) : NUL, longueur: Math.max(places.get(place)?.longueur ?? 0, longueurSous(apres ?? piece)) });
+      places.set(place, { delta: axe ? scale(axe, a - de) : NUL, longueur: Math.max(places.get(place)?.longueur ?? 0, longueur) });
     }
     if (bouts.length === 0) places.set(0, { delta: NUL, longueur: 0 });
     const rangees = [...places].sort((a, b) => Math.abs(a[0]) - Math.abs(b[0]));
@@ -182,10 +186,12 @@ function liernes(out: Remplacements, avant: readonly Member[], devenir: Devenir,
   const pannes = avant.filter((m) => m.role === 'panne');
   for (const ln of avant.filter((m) => m.role === 'lierne')) {
     if (!touchees.some((pa) => traverse(ln.start, pa) || traverse(ln.end, pa))) continue;
+    let { up } = ln;
     const bouts = [ln.start, ln.end].map((q) => {
       const pa = pannes.filter((m) => traverse(q, m)).sort((a, b) => distanceAuSegment(q, a) - distanceAuSegment(q, b))[0];
       const devenue = pa ? devenir.get(pa.id) : undefined;
       const apres = pa && devenue === null ? remplacee(pa, q) : devenue;
+      if (pa && apres) up = tourner(pa, apres, ln.up);
       return apres === null ? null : pa && apres ? transporter(pa, apres, q) : q;
     });
     const [start, end] = bouts;
@@ -194,7 +200,7 @@ function liernes(out: Remplacements, avant: readonly Member[], devenir: Devenir,
       continue;
     }
     const axe = normalize(sub(end, start));
-    out.set(ln.id, [{ ...ln, start, end, cutStart: squareCut(start, axe, -1), cutEnd: squareCut(end, axe, 1) }]);
+    out.set(ln.id, [{ ...ln, start, end, up: redresser(up, axe), cutStart: squareCut(start, axe, -1), cutEnd: squareCut(end, axe, 1) }]);
   }
 }
 

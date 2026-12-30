@@ -91,7 +91,7 @@ export function demandesDePoint<P, V extends { readonly p: P }, D extends Demand
     }
   }
 
-  /** Un point de base ; ou, tapé avec « @ » ou un axe, le déplacement lui-même. */
+  /** Un point de base ; ou, tapé avec « @ », un axe ou un angle, le déplacement lui-même. */
   function* base(poste: X, d: D): Dialogue<Point<P, V> | Pas<P> | Choisie | Fin> {
     for (;;) {
       const r = yield { ...d, attend: 'point' };
@@ -101,7 +101,7 @@ export function demandesDePoint<P, V extends { readonly p: P }, D extends Demand
       const o = optionDe(d.options, r.texte);
       if (o) return o;
       const s = lireSaisie(r.texte);
-      const pas = s.type === 'axe' || (s.type === 'coordonnees' && s.prefixe === '@') ? e.pas(s, poste, d) : null;
+      const pas = s.type === 'axe' || s.type === 'polaire' || (s.type === 'coordonnees' && s.prefixe === '@') ? e.pas(s, poste, d) : null;
       if (pas) return { type: 'pas', d: pas };
       // Mal lue, elle ne change pas ce que l'on attend : « @ » se tape encore à la suivante.
       const q = yield* lire(poste, d, r.texte);

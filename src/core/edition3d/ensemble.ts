@@ -6,7 +6,7 @@ import type { StructuralModel } from '../build/types';
 import { boulonsDe, estUnBoulon, idDuBoulon } from './boulons';
 import type { Retouche } from './carnet';
 import { copier } from './copier';
-import { effacer, sansOrphelines } from './effacer';
+import { effacer } from './effacer';
 import { lexique } from './lexique';
 import { translation, type Mouvement } from './mouvement';
 import { deplacer, etirer, type Designation } from './mouvoir';
@@ -53,7 +53,7 @@ const restes = (n: StructuralModel, l: readonly BoltPlacement[]): BoltPlacement[
 /** `barresSeules` : le cadre d'une ouverture se déplace sans elle. */
 export function deplacerTout(p: ProjectParams, m: StructuralModel, ids: readonly string[], t: Mouvement, barresSeules = false): Retouche {
   const ouvertures = barresSeules ? null : menerLesOuvertures(p, m, { pieces: ids }, t);
-  if (ouvertures) return { ...p, ouvertures };
+  if (ouvertures) return ouvertures;
   const { pieces, boulons } = trier(m, ids);
   let q = pieces.length > 0 ? { ...p, ...deplacer(p, m, pieces, t) } : p;
   if (boulons.length > 0) {
@@ -63,10 +63,8 @@ export function deplacerTout(p: ProjectParams, m: StructuralModel, ids: readonly
   return q;
 }
 
-export function etirerTout(p: ProjectParams, m: StructuralModel, d: Designation, pas: Vec3): Retouche {
-  const ouvertures = menerLesOuvertures(p, m, d, translation(pas));
-  return ouvertures ? { ...p, ouvertures } : etirer(p, m, d, pas);
-}
+export const etirerTout = (p: ProjectParams, m: StructuralModel, d: Designation, pas: Vec3): Retouche =>
+  menerLesOuvertures(p, m, d, translation(pas)) ?? etirer(p, m, d, pas);
 
 export interface Copie extends Creation {
   /** Boulons dont la copie tombait à côté de toute pièce. */
@@ -77,7 +75,7 @@ export interface Copie extends Creation {
 
 export function copierTout(p: ProjectParams, m: StructuralModel, ids: readonly string[], mouvements: readonly Mouvement[]): Copie {
   const o = copierLesOuvertures(p, m, { pieces: ids }, mouvements);
-  if (o) return { freeMembers: p.freeMembers, retouches3d: p.retouches3d, doubles: 0, manques: 0, ...o };
+  if (o) return { ...o, doubles: 0, manques: 0 };
   const { pieces, boulons } = trier(m, ids);
   const c = pieces.length > 0 ? copier(p, m, pieces, mouvements) : { freeMembers: p.freeMembers, retouches3d: p.retouches3d, crees: [], doubles: 0 };
   let q = { ...p, freeMembers: c.freeMembers, retouches3d: c.retouches3d };
@@ -100,7 +98,7 @@ export function copierTout(p: ProjectParams, m: StructuralModel, ids: readonly s
 
 export function effacerTout(p: ProjectParams, m: StructuralModel, ids: readonly string[]): Retouche {
   const ouvertures = effacerLesOuvertures(p, m, { pieces: ids });
-  if (ouvertures) return { ...sansOrphelines(p, m, { freeMembers: p.freeMembers, retouches3d: p.retouches3d, ouvertures }), ouvertures };
+  if (ouvertures) return ouvertures;
   const { pieces, boulons } = trier(m, ids);
   let q = pieces.length > 0 ? { ...p, ...effacer(p, m, pieces) } : p;
   if (boulons.length > 0) {

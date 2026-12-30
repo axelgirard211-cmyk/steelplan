@@ -70,7 +70,7 @@ export interface Poste {
  * Le chevêtre garde sa famille quand elle a cette hauteur, et prend sinon le
  * profil des lisses ; son propre poste le renforce ensuite, s'il le faut.
  */
-function chevetreALaHauteurDe(p: ProjectParams, lisse: string): string {
+export function chevetreALaHauteurDe(p: ProjectParams, lisse: string): string {
   const actuel = getProfile(p.ouvertures.profile);
   const convient = (q: Profile): boolean => Math.abs(q.h - getProfile(lisse).h) <= 0.5;
   if (convient(actuel)) return actuel.id;

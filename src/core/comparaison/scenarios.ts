@@ -2,6 +2,7 @@ import { decimal } from '../math/nombre';
 import { ouverturesRefusees } from '../build/secondaire/refusDesOuvertures';
 import { getProfile } from '../catalog/index';
 import { dimensionner, type OptionsDimensionnement } from '../checks/dimensionner';
+import { commeSurSesFiles } from '../edition3d/bloc';
 import { accorderPignon } from '../model/frame';
 import { buildingLength, ridgeY, leftSlopeRad } from '../model/grid';
 import { LIBELLE_TYPE } from '../model/ouvertures';
@@ -70,17 +71,19 @@ export function proposer(
   id: IdScenario,
   onProgres?: OptionsDimensionnement['onProgres'],
 ): VarianteProposee {
-  const s = scenarios(p).find((x) => x.id === id);
-  if (!s) throw new Error('Cette variante ne se propose pas sur ce projet.');
-  if (s.empechement) throw new Error(s.empechement);
-  const r = dimensionner(s.depart, { assemblages: true, ...(onProgres ? { onProgres } : {}) });
-  return {
-    projet: r.projet,
-    reserves: [
-      ...r.insuffisants.map((x) => `aucun profil du catalogue ne tient pour : ${x.toLowerCase()}`),
-      ...(r.assemblages?.insolubles ?? []).map((x) => `${x.assemblage} à ${decimal(x.ratio, 2)} : ${x.conseil}`),
-    ],
-  };
+  return commeSurSesFiles(p, (q) => {
+    const s = scenarios(q).find((x) => x.id === id);
+    if (!s) throw new Error('Cette variante ne se propose pas sur ce projet.');
+    if (s.empechement) throw new Error(s.empechement);
+    const r = dimensionner(s.depart, { assemblages: true, ...(onProgres ? { onProgres } : {}) });
+    return {
+      projet: r.projet,
+      reserves: [
+        ...r.insuffisants.map((x) => `aucun profil du catalogue ne tient pour : ${x.toLowerCase()}`),
+        ...(r.assemblages?.insolubles ?? []).map((x) => `${x.assemblage} à ${decimal(x.ratio, 2)} : ${x.conseil}`),
+      ],
+    };
+  });
 }
 
 type Ebauche = Omit<Scenario, 'empechement'> | null;

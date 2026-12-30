@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { buildProject } from '../../../core/build/buildProject';
+import type { StructuralModel } from '../../../core/build/types';
 import type { Member } from '../../../core/geometry/member';
 import { boulonsDe } from '../../../core/edition3d/ensemble';
-import { v3 } from '../../../core/math/vec3';
+import { rotation, translation } from '../../../core/edition3d/mouvement';
+import { add, distance, dot, EZ, sub, v3, type Vec3 } from '../../../core/math/vec3';
 import { DEFAULT_PROJECT } from '../../../core/model/defaults';
 import type { Ouverture } from '../../../core/model/ouvertures';
 import type { ProjectParams } from '../../../core/model/project';
@@ -124,15 +126,6 @@ describe('déplacer le cadre', () => {
     expect(items(e)).toEqual([{ ...PORTE, hauteur: 2300 }]);
   });
 
-  it('dans un bâtiment que l’on a déplacé, elle suit de même', () => {
-    const e = essai(avec(PORTE));
-    const avant = barre(e, 'OU1-MG').start;
-    e.tape('TOUT', 'D', '@5000,2000,0');
-    mener(e, CADRE, 'D', '@300,0,0');
-    expect(items(e)).toEqual([{ ...PORTE, position: 2200 }]);
-    expect(barre(e, 'OU1-MG').start).toEqual(v3(avant.x + 5300, expect.closeTo(avant.y + 2000, 6) as unknown as number, 0));
-  });
-
   it('tournée d’un demi-tour autour du bâtiment, elle passe sur l’autre long pan ; de biais, elle n’est plus une ouverture', () => {
     const e = mener(essai(avec(PORTE)), CADRE, 'RO', '15000,10000', '180');
     expect(items(e)).toEqual([{ ...PORTE, face: 'long-pan-droit', position: 30000 - 1900 - 1200 }]);
@@ -186,20 +179,78 @@ describe('ce qui reste une affaire de barres', () => {
     }
   });
 
-  it('dans un bâtiment tourné à la main, une ouverture ne se lit plus sur les façades du projet', () => {
-    const e = essai(avec(PORTE));
-    e.tape('TOUT', 'RO', '0,0', '30');
-    expect(items(e)).toEqual([PORTE]);
-    mener(e, ['OU1-MD'], 'D', '@100,0,0');
-    expect(items(e)).toEqual([PORTE]);
+});
+
+/**
+ * ⚠ La porte menée d'une travée à l'autre y coupe des lisses que le bâtiment n'avait pas : elles restaient
+ * où il n'est plus. Et d'un bâtiment tourné, on ne pouvait plus mener la moindre porte.
+ */
+describe.each([
+  ['déplacé', ['D', '@5000,2000,0'], translation(v3(5000, 2000, 0)), 0],
+  ['tourné de trente degrés', ['RO', '0,0', '30'], rotation(v3(0, 0, 0), EZ, 30), 30],
+  ['tourné d’équerre', ['RO', '15000,10000', '90'], rotation(v3(15000, 10000, 0), EZ, 90), 90],
+] as const)('dans un bâtiment %s', (_, geste, t, angle) => {
+  const mene = (...l: Ouverture[]): Essai => {
+    const e = essai(avec(...l));
+    e.tape('TOUT', ...geste);
+    return e;
+  };
+  /** Le bâtiment qu'auraient donné les paramètres, là où la main l'a mené. */
+  const tient = (e: Essai, ...l: Ouverture[]): void => {
+    expect(items(e)).toEqual(l);
+    const voulu = buildProject(avec(...l));
+    const places = (m: StructuralModel): Map<string, readonly Vec3[]> =>
+      new Map([...m.members.map((b): [string, readonly Vec3[]] => [b.id, [b.start, b.end]]), ...m.plates.map((x): [string, readonly Vec3[]] => [x.id, [x.origin]])]);
+    const [la, ici] = [places(voulu), places(e.m())];
+    expect([...ici.keys()].sort()).toEqual([...la.keys()].sort());
+    for (const [id, points] of la) points.forEach((q, i) => expect(distance(t.point(q), ici.get(id)?.[i] as Vec3), id).toBeLessThan(0.01));
+    expect(e.m().constats).toEqual([]);
+  };
+  const pas = (l: number): string => `@${l}<${angle}`;
+
+  it('elle se déplace, s’élargit et se copie, d’une travée à l’autre', () => {
+    const e = mene(PORTE);
+    mener(e, CADRE, 'D', pas(300));
+    tient(e, { ...PORTE, position: 2200 });
+    mener(e, CADRE, 'D', pas(6000));
+    tient(e, { ...PORTE, position: 8200 });
+    mener(e, ['OU1-MD'], 'D', pas(400));
+    tient(e, { ...PORTE, position: 8200, largeur: 1600 });
+    mener(e, CADRE, 'CO', pas(6000));
+    tient(e, { ...PORTE, position: 8200, largeur: 1600 }, { ...PORTE, id: 'OU2', position: 14200, largeur: 1600 });
+    mener(e, ['OU1-MG'], 'CH', 'P', 'UPE 200');
+    mener(e, CADRE, 'E');
+    tient(e, { ...PORTE, id: 'OU2', position: 14200, largeur: 1600 });
+    e.tape('U', 'U', 'U', 'U', 'U', 'U');
+    tient(e, PORTE);
   });
+
+  it('elle se montre là où elle ira', () => {
+    const e = mene(PORTE);
+    mener(e, CADRE, 'D');
+    const base = barre(e, 'OU1-MG').start;
+    e.clic(base, 'OU1-MG');
+    // Le pointeur s'écarte de vingt centimètres devant la façade : elle y glisse.
+    const vu = e.s.lire().demande?.apercu?.(visee(t.point(add(t2(base), v3(700, -200, 0)))));
+    expect(vu?.texte).toMatch(/^OU1 : position 2\s600 mm$/);
+    const montre = vu?.mouvements?.[0]?.pas as Vec3;
+    expect(distance(montre, t.direction(v3(700, 0, 0)))).toBeLessThan(0.01);
+  });
+
+  /** Un point du bâtiment, là où il était. */
+  const t2 = (q: Vec3): Vec3 => {
+    const o = t.point(v3(0, 0, 0));
+    const [u, v] = [t.direction(v3(1, 0, 0)), t.direction(v3(0, 1, 0))];
+    const d = sub(q, o);
+    return v3(dot(d, u), dot(d, v), d.z);
+  };
 });
 
 describe('copier et effacer', () => {
   it('une croix de contreventement qui barre désormais une porte se dit tout de suite', () => {
     const quatre = [0, 1, 2, 3].map((k) => ({ ...PORTE, id: `OU${k + 1}`, position: 1900 + 6000 * k }));
     const e = mener(essai(avec(...quatre)), CADRE, 'CO', '@24000,0,0');
-    expect(e.journal()).toMatch(/Ouverture OU5 posée : long pan gauche, position 25\s900 mm\.\n⚠ Ouverture OU1 : la palée de stabilité de la travée 1 passe devant\./);
+    expect(e.journal()).toMatch(/Ouverture OU5 posée : porte de 1\s200 × 2\s100 mm, long pan gauche, position 25\s900 mm\.\nPalées de stabilité : travées 1 et 5, au lieu de 5\.\n⚠ Ouverture OU1 : la palée de stabilité de la travée 1 passe devant\./);
     // Dite une fois, elle ne se redit pas à chaque geste.
     const dites = (): number => e.journal().split('passe devant').length;
     const avant = dites();
@@ -224,7 +275,7 @@ describe('copier et effacer', () => {
     expect(seule.journal()).toMatch(/Copier 3 objets : refusé\. Ouverture copiée : rencontre le poteau de la file 2/);
     const e = mener(essai(avec(PORTE, CHASSIS)), DU_CHASSIS, 'AR', 'L', '@4000,0,0', '4');
     expect(items(e).map((o) => o.position)).toEqual([1900, 8000, 16000, 20000]);
-    expect(e.journal()).toMatch(/une ouverture n’est pas posée\. Elle rencontre le poteau de la file 3 à 12,00 m/);
+    expect(e.journal()).toMatch(/une ouverture n’est pas posée : rencontre le poteau de la file 3 à 12,00 m/);
     expect(e.m().members.filter((b) => b.role === 'chevetre')).toHaveLength(3 + 3 * 4);
   });
 

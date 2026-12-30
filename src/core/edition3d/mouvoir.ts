@@ -5,9 +5,9 @@ import type { FreeMember, ProjectParams } from '../model/project';
 import { estAjoutee } from '../model/retouches3d';
 import { plateFrame } from '../build/connections/geom';
 import type { StructuralModel } from '../build/types';
-import { attendre, corriger, ecrireBarre, emmenee, LES_DEUX, mener, placeDe, poserLibre, reprisParUnNoeud, type Attendu, type Place } from './barres';
+import { attendre, corriger, ecrireBarre, emmenee, LES_DEUX, mener, noeudsDe, placeDe, poserLibre, reprisParUnNoeud, sansSesNoeuds, type Attendu, type Place, type Tenue } from './barres';
 import { auNanometre, Carnet, type Retouche } from './carnet';
-import { lexique, type Lexique } from './lexique';
+import { lexique, SUIVEURS, type Lexique } from './lexique';
 import { translation, type Mouvement } from './mouvement';
 import { enBarreLibre, Recopie } from './recopie';
 import { ancrer, positionLibre } from './toles';
@@ -50,19 +50,26 @@ export function mouvoir(p: ProjectParams, m: StructuralModel, d: Designation, t:
   }
   const prise = (id: string): boolean => bouts.has(id) || entieres.has(id);
   const menee = (id: string): boolean => lx.meneurs(id).some(prise);
+  const dUnBloc = (id: string): boolean => entieres.has(id) || bouts.get(id)?.size === 2;
 
   /* Les barres, chacune vers sa place. */
   const places = new Map<string, Place>();
   const attendus: Attendu[] = [];
+  const tenues = new Map<string, Tenue>();
   for (const [id, pris] of bouts) {
     const b = lx.barres.get(id) as Member;
+    // Partie avec tout ce qui la mène, une pièce garde auprès d'elles la place que la main lui a donnée.
+    if (SUIVEURS.has(b.role) && !estAjoutee(id) && bouts.size > 1 && [id, ...lx.meneurs(id)].every(dUnBloc)) {
+      const noeuds = noeudsDe(c, m, id);
+      tenues.set(id, { place: mener(placeDe(b), t, pris), noeuds: noeuds && [t.point(noeuds[0]), t.point(noeuds[1])] });
+    }
     if (menee(id)) continue;
     // Une barre ajoutée part de l'axe que la main a tracé, pas de celui qu'un nœud a repris.
     const libre = c.barres.lire(id);
     const vers = mener(libre ? { ...placeDe(b), start: libre.start, end: libre.end } : placeDe(b), t, pris);
     if (distance(vers.start, vers.end) < 1) continue;
     places.set(id, vers);
-    ecrireBarre(c, p, m, id, vers, pris);
+    ecrireBarre(c, p, m, id, libre || pris.size === 1 ? vers : mener(sansSesNoeuds(p, c, m, b, dUnBloc), t, pris), pris);
     if (pris.size === 1) for (const bout of pris) rattacher(c, id, bout);
     if (reprisParUnNoeud(b)) for (const bout of pris) attendus.push(attendre(b, bout, mener(placeDe(b), t, pris), t));
   }
@@ -104,7 +111,7 @@ export function mouvoir(p: ProjectParams, m: StructuralModel, d: Designation, t:
     const w = lx.cordons.get(id);
     if (w && (prise(id) || w.between.some(prise))) c.soudures.poser(id, { ...s, at: auNanometre(t.point(s.at)) });
   }
-  return corriger(p, c, attendus);
+  return corriger(p, c, attendus, tenues);
 }
 
 const NUL: Vec3 = { x: 0, y: 0, z: 0 };

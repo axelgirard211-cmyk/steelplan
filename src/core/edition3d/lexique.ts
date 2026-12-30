@@ -37,7 +37,7 @@ export function lexique(m: StructuralModel): Lexique {
 const LEXIQUES = new WeakMap<StructuralModel, Lexique>();
 
 /** Rôles que le générateur pose sur d'autres barres, et qui les suivent. */
-const SUIVEURS: ReadonlySet<Member['role']> = new Set(['attache', 'equerre', 'lierne', 'contreventement']);
+export const SUIVEURS: ReadonlySet<Member['role']> = new Set(['attache', 'equerre', 'lierne', 'contreventement']);
 
 function etablir(m: StructuralModel): Lexique {
   const barres = parId(m.members);

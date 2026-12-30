@@ -5,19 +5,23 @@ import { longueurAxe } from '../build/connections/geom';
 import { buildProject } from '../build/buildProject';
 import { trouAjoute } from '../build/retouches/assemblages';
 import type { Constat, PlateKind, StructuralModel } from '../build/types';
+import { blocDeplace } from './bloc';
 import { Carnet, type Retouche } from './carnet';
-import { lexique, type Lexique } from './lexique';
+import { lexique, piecesDe, type Lexique } from './lexique';
 
 /**
  * INVENTAIRE DE CE QUI A ÉTÉ FAIT À LA MAIN : pièces ajoutées, changées, effacées.
  *
  * Déplacer un portique écrit trente fiches. On n'en lit pas trente : les pièces
- * d'un même genre, changées de la même façon, font une seule ligne.
+ * d'un même genre, changées de la même façon, font une seule ligne ; et le bâtiment
+ * entier, quand c'est lui que l'on a déplacé, en fait une aussi.
  */
 export type Genre =
   | { readonly sorte: 'barre'; readonly role: MemberRole }
   | { readonly sorte: 'tole'; readonly nature: PlateKind }
   | { readonly sorte: 'jarret' | 'cordon' }
+  /** Toute la charpente, déplacée d'un bloc. */
+  | { readonly sorte: 'batiment' }
   /** La fiche ne trouve plus sa pièce. */
   | { readonly sorte: 'perdue' };
 
@@ -57,6 +61,12 @@ const SENS: Readonly<Record<string, Changement>> = {
 };
 
 export function inventaire(p: ProjectParams, m: StructuralModel): Article[] {
+  const bloc = blocDeplace(p, m);
+  if (!bloc) return parPiece(p, m);
+  return [{ etat: 'changee', genre: { sorte: 'batiment' }, changements: ['place'], ids: piecesDe(m) }, ...parPiece(bloc.projet, bloc.modele)];
+}
+
+function parPiece(p: ProjectParams, m: StructuralModel): Article[] {
   const r = p.retouches3d;
   const changements = new Map<string, Set<Changement>>();
   const effacees = new Set<string>();

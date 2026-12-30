@@ -2,9 +2,9 @@ import { getProfile } from '../../catalog/index';
 import { hole, type Hole } from '../../geometry/holes';
 import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
+import { auDessus, auPlusPres, enDessous } from '../../math/arrondis';
 import { add, dot, normalize, scale, sub, v3, EZ, type Vec3 } from '../../math/vec3';
 import { entraxeDesBoulons, holeDiameter, minEdgeDistance, tigeDAncrage, type BoltSpec } from '../../model/connections';
-import { buildingLength } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { ailesBoulonnees } from '../../model/trusquinage';
 import type { Plate } from '../types';
@@ -55,7 +55,7 @@ export function attachesDeChevetres(
   const horizontales = members.filter(
     (m) => (m.role === 'lisse' || m.role === 'chevetre') && Math.abs(memberFrame(m).ax.z) < 0.01,
   );
-  const centre = v3(buildingLength(p.grid) / 2, p.grid.span / 2, 0);
+  const poteaux = members.filter((m) => m.role === 'poteau');
   const arrivees = arriveesDe(montants, horizontales);
   const bolt = p.connections.secondaryBolt;
   const d0 = holeDiameter(bolt);
@@ -65,7 +65,7 @@ export function attachesDeChevetres(
 
   for (const mo of montants) {
     const f = memberFrame(mo);
-    const signe = Math.sign(dot(sub(centre, mo.start), f.az)) || 1;
+    const signe = versLInterieur(mo, poteaux);
     const facade: Facade = { interieur: scale(f.az, signe) };
     const ext = etendue(mo.profileId);
     const faceInterieure = signe > 0 ? ext.zMax : -ext.zMin;
@@ -104,6 +104,29 @@ export function attachesDeChevetres(
       break;
     }
   }
+}
+
+/** Un poteau à plus que cela du plan d'une façade n'en est pas (mm). */
+const HORS_FACADE = 1000;
+
+/**
+ * De quel côté du montant est le bâtiment, selon sa hauteur de section : celui du poteau le plus
+ * proche qui n'est pas dans sa façade.
+ *
+ * ⚠ Compté depuis le milieu de la trame, ce côté s'inversait dès que la main menait le bâtiment
+ * ailleurs : les plats des lisses passaient devant le montant, là où se pose le bardage.
+ */
+function versLInterieur(mo: Member, poteaux: readonly Member[]): 1 | -1 {
+  const { az } = memberFrame(mo);
+  let cote: 1 | -1 = 1;
+  let dMin = Infinity;
+  for (const po of poteaux) {
+    const d = sub(po.start, mo.start);
+    const devant = dot(d, az);
+    const loin = Math.hypot(d.x, d.y);
+    if (Math.abs(devant) > HORS_FACADE && loin < dMin) [cote, dMin] = [devant > 0 ? 1 : -1, loin];
+  }
+  return cote;
 }
 
 /**
@@ -206,7 +229,7 @@ function platLateral(
   const premiere = arrivees[0] as Arrivee;
   const zBas = Math.min(...arrivees.map((a) => a.zBas));
   // Au millimètre depuis sa rive basse.
-  const hauteur = Math.ceil(Math.max(...arrivees.map((a) => a.zHaut)) - zBas - 1e-6);
+  const hauteur = auDessus(Math.max(...arrivees.map((a) => a.zHaut)) - zBas);
   // Un seul côté : le plat part de la rive opposée de la semelle du montant.
   const dUnCote = arrivees.every((a) => a.cote === premiere.cote);
   const u = scale(f.ay, dUnCote ? premiere.cote : 1);
@@ -215,7 +238,7 @@ function platLateral(
   const id =
     arrivees.length === 1
       ? `${premiere.h.id}-AL${premiere.bout === 'start' ? 0 : 1}`
-      : `${mo.id}-ALC${Math.round(zBas)}`;
+      : `${mo.id}-ALC${auPlusPres(zBas - mo.start.z)}`; // depuis son pied : relevé avec tout le bâtiment, il garde son nom
   const trous = new Map<string, Hole[]>();
   const boulonsDuPlat: { u: number; z: number }[] = [];
   for (const a of arrivees) {
@@ -241,7 +264,7 @@ function platLateral(
   }
   // Compté depuis sa rive, posée sur celle du montant : le plat et ses trous se tracent
   // au millimètre. Arrondi à 5 mm et recentré, il débordait la semelle de 1,2 mm.
-  const longueur = Math.ceil(uMax - uMin - 1e-6);
+  const longueur = auDessus(uMax - uMin);
   const uMil = uMin + longueur / 2;
   const zMil = zBas + hauteur / 2;
   const plan = add(v3(mo.start.x, mo.start.y, 0), scale(facade.interieur, faceInterieure + c.t / 2));
@@ -286,7 +309,7 @@ function contourDuPlat(
   const duVide = arrivees.filter((a) => a.h.role === 'chevetre');
   if (duVide.length === 0) return rectangle(c.longueur, c.hauteur);
   /** Altitude ramenée au plat, à un nombre entier de millimètres de sa rive basse. */
-  const cale = (z: number): number => Math.min(h, Math.max(-h, Math.round(z - c.zMil + h) - h));
+  const cale = (z: number): number => Math.min(h, Math.max(-h, auPlusPres(z - c.zMil + h) - h));
   const bas = cale(Math.min(...duVide.map((a) => a.zBas)));
   const haut = cale(Math.max(...duVide.map((a) => a.zHaut)));
   if (haut - bas > c.hauteur - 1) return rectangle(c.longueur, c.hauteur);
@@ -329,7 +352,7 @@ function platDeTete(
   const largeur = Math.ceil(Math.max(ext.yMax - ext.yMin, c.entraxe + 2 * c.pince) / 10) * 10;
   const zs = [er.yMin, er.yMax].map((y) => r.start.z + fr.ay.z * y);
   const zHaut = Math.max(...zs);
-  const hauteur = Math.floor(zHaut - pied);
+  const hauteur = enDessous(zHaut - pied);
   const zMil = zHaut - hauteur / 2;
   const aile = aileInterieure(r, facade, c.bolt);
   const zBoulon = r.start.z + fr.ay.z * aile.y;

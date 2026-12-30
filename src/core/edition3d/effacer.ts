@@ -1,7 +1,8 @@
 import type { ProjectParams } from '../model/project';
-import { estAjoutee, FAMILLES_DE_FICHES } from '../model/retouches3d';
+import { estAjoutee, FAMILLES_DE_FICHES, SANS_RETOUCHE_3D } from '../model/retouches3d';
 import { buildProject } from '../build/buildProject';
 import type { StructuralModel } from '../build/types';
+import { blocDeplace, dansLeBloc, estLeBatiment, surSesFiles } from './bloc';
 import { Carnet, type Retouche } from './carnet';
 import { lexique } from './lexique';
 
@@ -71,9 +72,32 @@ export function sansOrphelines(p: ProjectParams, m: StructuralModel, r: Retouche
 
 const noms = (m: StructuralModel): Set<string> => new Set([...m.members, ...m.haunches, ...m.plates, ...m.welds].map((x) => x.id));
 
-/** Les pièces désignées redeviennent ce que le générateur en fait. Une pièce ajoutée n'en vient pas : elle reste. */
-export function rendreAuGenerateur(p: ProjectParams, pieces: Iterable<string>): Retouche {
-  const c = new Carnet(p);
-  for (const id of pieces) for (const k of FAMILLES_DE_FICHES) if (!estAjoutee(id) && c.lire(k, id)) c.poser(k, id, null);
-  return c.rendre();
+/**
+ * Les pièces désignées redeviennent ce que le générateur en fait. Une pièce ajoutée n'en vient pas : elle reste.
+ *
+ * D'un bâtiment déplacé d'un bloc, chacune revient à sa place DANS LE BÂTIMENT ; désigné tout
+ * entier, c'est lui qui revient sur ses files, et ses pièces ajoutées avec lui.
+ */
+export function rendreAuGenerateur(p: ProjectParams, m: StructuralModel, pieces: Iterable<string>): Retouche {
+  const ids = [...pieces];
+  const rendues = (q: ProjectParams): Retouche => {
+    const c = new Carnet(q);
+    for (const id of ids) for (const k of FAMILLES_DE_FICHES) if (!estAjoutee(id) && c.lire(k, id)) c.poser(k, id, null);
+    return c.rendre();
+  };
+  const bloc = blocDeplace(p, m);
+  return bloc && estLeBatiment(m, ids) ? rendues(bloc.projet) : dansLeBloc(p, m, rendues);
+}
+
+/** Le bâtiment déplacé d'un bloc revient sur ses files, avec tout ce que la main y a fait d'autre. */
+export function remettreSurSesFiles(p: ProjectParams, m: StructuralModel): Retouche {
+  const { freeMembers, retouches3d } = surSesFiles(p, m).projet;
+  return { freeMembers, retouches3d };
+}
+
+/** Tout redevient ce que donnent les paramètres du projet ; les pièces ajoutées restent, et reviennent avec le bâtiment. */
+export function toutRendre(p: ProjectParams, m: StructuralModel): Retouche {
+  const { freeMembers, retouches3d } = remettreSurSesFiles(p, m);
+  const { tolesLibres, jarretsLibres, souduresLibres } = retouches3d;
+  return { freeMembers, retouches3d: { ...SANS_RETOUCHE_3D, tolesLibres, jarretsLibres, souduresLibres } };
 }
