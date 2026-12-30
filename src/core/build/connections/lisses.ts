@@ -1,6 +1,6 @@
 import { getProfile } from '../../catalog/index';
 import { EN_ATTENTE, hole, type Hole } from '../../geometry/holes';
-import { memberFrame, sectionPointAt, type Member } from '../../geometry/member';
+import { memberFrame, sectionPointAt, type Member, type MemberFrame } from '../../geometry/member';
 import { dot, sub, type Vec3 } from '../../math/vec3';
 import { entraxeDesBoulons, holeDiameter, minEdgeDistance, rayonDeRondelle, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
@@ -31,7 +31,7 @@ export function attachesDeLisses(
   const bolt = p.connections.secondaryBolt;
 
   const appuis = members.filter((m) => m.role === 'poteau' || m.role === 'potelet');
-  const equerres = members.filter((m) => m.role === 'equerre');
+  const equerres = members.filter((m) => m.role === 'equerre').map((e) => ({ e, poteau: poteauDe(e, appuis) }));
 
   for (const li of members.filter((m) => m.role === 'lisse')) {
     const pr = getProfile(li.profileId);
@@ -39,29 +39,26 @@ export function attachesDeLisses(
     if (ailes.length === 0) continue;
     const f = memberFrame(li);
     const l = Math.hypot(li.end.x - li.start.x, li.end.y - li.start.y, li.end.z - li.start.z);
+    // Aile de la lisse tournée vers l'appui : celle des deux qui en est la plus proche.
+    const aileVers = (appui: Member): AileBoulonnee => {
+      const eloignement = (a: AileBoulonnee): number => horizontale(sectionPointAt(f, li.start, 0, { y: 0, z: a.z }), appui.start);
+      return [...ailes].sort((a, b) => eloignement(a) - eloignement(b))[0] as AileBoulonnee;
+    };
 
     for (const bout of ['start', 'end'] as const) {
       const extremite = bout === 'start' ? li.start : li.end;
+      const auDroit = (a: Member): boolean => Math.abs(dot(sub(a.start, extremite), f.ax)) < 1;
 
       /*
        * L'appui à cet about : un poteau ou un potelet dont l'axe vertical est au
-       * droit de l'about — ou, aux angles de pignon, l'équerre qui y est posée.
+       * droit de l'about — ou, aux angles de pignon, l'équerre soudée à ce poteau
+       * pour recevoir la lisse.
        */
-      const equerre = equerres.find(
-        (e) => Math.abs(e.start.z - extremite.z) < 400 && horizontale(e.start, extremite) < 260,
-      );
+      const equerre = equerres.find(({ e, poteau }) => poteau && auDroit(poteau) && recoitLaLisse(e, f, extremite, aileVers(e)))?.e;
       const support =
-        equerre ??
-        appuis.find(
-          (a) =>
-            Math.abs(dot(sub(a.start, extremite), f.ax)) < 1 &&
-            horizontale(a.start, extremite) < getProfile(a.profileId).h / 2 + pr.h + 1,
-        );
+        equerre ?? appuis.find((a) => auDroit(a) && horizontale(a.start, extremite) < getProfile(a.profileId).h / 2 + pr.h + 1);
       if (!support) continue;
-
-      // Aile de la lisse tournée vers l'appui : celle des deux qui en est la plus proche.
-      const eloignement = (a: AileBoulonnee): number => horizontale(sectionPointAt(f, li.start, 0, { y: 0, z: a.z }), support.start);
-      const aile = [...ailes].sort((a, b) => eloignement(a) - eloignement(b))[0] as AileBoulonnee;
+      const aile = aileVers(support);
 
       // Abscisses des boulons depuis l'about : sur l'équerre, dans le plat de son
       // aile ; sur un poteau ou un potelet, autant que la demi-largeur en loge.
@@ -87,12 +84,37 @@ export function attachesDeLisses(
       }
       ajouter(li.id, trousLisse);
       ajouter(support.id, trousAppui);
-      if (equerre) porteurs.set(equerre.id, poteauDe(equerre, appuis)?.id ?? '');
+      const poteau = equerres.find(({ e }) => e === equerre)?.poteau;
+      if (equerre && poteau) porteurs.set(equerre.id, poteau.id);
     }
   }
-  for (const [k, v] of porteurs) if (!v) porteurs.delete(k);
   return porteurs;
 }
+
+/**
+ * Cette équerre reçoit-elle la lisse ? Son aile à boulonner est plaquée contre celle de la
+ * lisse, à la hauteur de ses boulons.
+ *
+ * ⚠ C'était « la première à moins de 26 cm ». Sur un poteau peu profond, HEA 140 à 200, la
+ * lisse de long pan se perçait en face de l'équerre du pignon, dans le vide, et le poteau
+ * partait sans trou. Sur un poteau de 600, la lisse de pignon ne trouvait plus la sienne ;
+ * et deux lisses à moins de 40 cm l'une de l'autre se partageaient la même.
+ */
+function recoitLaLisse(equerre: Member, lisse: MemberFrame, extremite: Vec3, aile: AileBoulonnee): boolean {
+  const pr = getProfile(equerre.profileId);
+  if (pr.shape !== 'L') return false;
+  const f = memberFrame(equerre);
+  const longueur = dot(sub(equerre.end, equerre.start), f.ax);
+  return aile.ys.every((y) => {
+    const d = sub(sectionPointAt(lisse, extremite, 0, { y, z: aile.z }), equerre.start);
+    const s = dot(d, f.ax);
+    // Le dos de l'aile à boulonner est à −cy de l'axe de la cornière.
+    return s > 0 && s < longueur && Math.abs(dot(d, f.ay) + pr.cy) < EPAISSEUR_D_AILE;
+  });
+}
+
+/** Plus près que cela du dos de l'équerre, l'axe de l'aile d'une lisse est contre lui (mm). */
+const EPAISSEUR_D_AILE = 15;
 
 /**
  * Poteaux PERCÉS À L'IDENTIQUE pour les lisses : chaque trou de lisse reçoit son
@@ -147,11 +169,14 @@ function positionsDesBoulons(
     /*
      * ⚠ Dans la partie PLATE de l'aile, rondelle comprise : à 20 mm du talon
      * d'une L 80, le trou mordait le congé et la rondelle montait dessus.
+     *
+     * ⚠ Et là où la LISSE passe : sur un HEA 140, l'aile dépasse son bout. Le second
+     * boulon, qui tombait au-delà, se reportait à 6 mm du bord et à 22 du premier.
      */
     const debut = Math.ceil(pr.t + pr.r + rayonDeRondelle(bolt));
-    const fin = Math.floor(pr.a - minEdgeDistance(bolt));
-    const traits = fin - debut >= 2.2 * d0 ? [debut, Math.min(fin, debut + entraxe)] : [(debut + fin) / 2];
-    return traits.map((x) => Math.abs(duTalon - x * Math.sign(duTalon || 1)));
+    const fin = Math.floor(Math.min(pr.a, duTalon) - minEdgeDistance(bolt));
+    const traits = fin - debut >= 2.2 * d0 ? [debut, Math.min(fin, debut + entraxe)] : [Math.round((debut + fin) / 2)];
+    return traits.map((x) => duTalon - x);
   }
   const demi = pr.b / 2;
   /*
