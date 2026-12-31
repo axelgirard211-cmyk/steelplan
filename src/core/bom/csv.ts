@@ -3,6 +3,7 @@ import type { BoltLine } from './boulonnerie';
 import type { Colisage } from './colisage';
 import { masseALivrer } from './colisage';
 import type { DebitLine, ToleLine } from './debit';
+import type { EnveloppeBom } from './enveloppe';
 import type { ProjectTotals, WeldLine } from './totals';
 import type { Valorisation } from './valorisation';
 
@@ -22,7 +23,7 @@ const BOM_UTF8 = '﻿';
 const SEP = ';';
 
 /** Formate un nombre à la française : virgule décimale, pas de séparateur de milliers. */
-function nb(v: number, decimales = 0): string {
+export function nb(v: number, decimales = 0): string {
   return roundTo(v, decimales).toFixed(decimales).replace('.', ',');
 }
 
@@ -33,6 +34,11 @@ function cellule(v: string): string {
 
 function tableau(entetes: readonly string[], lignes: readonly (readonly string[])[]): string {
   return [entetes, ...lignes].map((l) => l.map(cellule).join(SEP)).join('\r\n');
+}
+
+/** Un tableau complet, prêt à être enregistré : marqueur d'encodage et fin de ligne compris. */
+export function ecrireCsv(entetes: readonly string[], lignes: readonly (readonly string[])[]): string {
+  return BOM_UTF8 + tableau(entetes, lignes) + '\r\n';
 }
 
 /** Liste de débit : une ligne par repère, prête pour la scie. */
@@ -46,8 +52,7 @@ export function debitToCsv(lignes: readonly DebitLine[]): string {
         'Profil',
         'Nuance',
         'Quantité',
-        'Longueur (mm)',
-        'Longueur maxi (mm)',
+        'Longueur hors tout (mm)',
         'Coupe origine (°)',
         'Coupe extrémité (°)',
         'Perçages',
@@ -62,7 +67,6 @@ export function debitToCsv(lignes: readonly DebitLine[]): string {
         l.grade,
         String(l.quantity),
         nb(roundMm(l.length)),
-        nb(roundMm(l.lengthMax)),
         nb(l.angleStart, 1),
         nb(l.angleEnd, 1),
         String(l.holes),
@@ -201,7 +205,7 @@ export function chiffrageToCsv(v: Valorisation): string {
     lignes.push([l.poste, nb(l.quantite, l.taux ? 2 : 1), l.unite, l.taux ? `${nb(l.prixUnitaire, 2)} %` : nb(l.prixUnitaire, 2), nb(l.montant, 2)]);
   }
   lignes.push(['TOTAL HT', '', '', '', nb(v.total, 2)]);
-  lignes.push(['Ratio', nb(v.masseKg, 1), 'kg', '', nb(v.parKg, 3)]);
+  lignes.push(['Ratio de charpente (€/kg)', nb(v.masseKg, 1), 'kg', '', nb(v.parKg, 3)]);
   /*
    * ⚠ L'avertissement voyage AVEC le chiffre. Un tableau de prix détaché de sa
    * réserve devient un devis dans la boîte mail de celui qui le reçoit.
@@ -212,6 +216,34 @@ export function chiffrageToCsv(v: Valorisation): string {
   return (
     BOM_UTF8 +
     tableau(['Poste', 'Quantité', 'Unité', 'Prix unitaire', 'Montant (€)'], lignes) +
+    '\r\n'
+  );
+}
+
+/**
+ * Couverture et bardage : ce qui se commande, une ligne par article.
+ *
+ * Un seul tableau pour les bacs, les façonnés, les fixations et les fermetures :
+ * c'est la même consultation qui part chez le négociant.
+ */
+export function enveloppeToCsv(e: EnveloppeBom): string {
+  const nom = { couverture: 'Couverture', bardage: 'Bardage' } as const;
+  const teinte = (n: 'couverture' | 'bardage'): string => e.lots.find((l) => l.nature === n)?.teinte ?? '';
+  const lignes: string[][] = [
+    ...e.elements.map((l) => [nom[l.nature], l.repere, `${l.systeme}, ${teinte(l.nature)}`, String(l.longueur), String(l.nombre), nb(l.surface, 2), 'm²', nb(l.masse, 1), l.emplacements]),
+    ...e.faconnes.map((l) => [nom[l.nature], '', `${l.designation}, ${teinte(l.nature)}`, '3000', String(l.pieces), nb(l.metres, 2), 'm', '', '']),
+    ...e.fixations.map((l) => [nom[l.nature], '', l.designation, '', String(l.nombre), String(l.nombre), 'u', '', '']),
+  ];
+  if (e.gouttieres > 0) {
+    lignes.push(['Couverture', '', 'Gouttière', '', '', nb(e.gouttieres, 2), 'm', '', '']);
+    lignes.push(['Couverture', '', 'Descente d’eaux pluviales', '', String(e.descentes), String(e.descentes), 'u', '', '']);
+  }
+  for (const f of e.fermetures) {
+    lignes.push(['Fermetures', '', f.designation, f.dimensions, String(f.nombre), nb(f.surface, 2), 'm²', '', '']);
+  }
+  return (
+    BOM_UTF8 +
+    tableau(['Lot', 'Repère', 'Désignation', 'Dimensions (mm)', 'Nombre', 'Quantité', 'Unité', 'Masse (kg)', 'Emplacement'], lignes) +
     '\r\n'
   );
 }

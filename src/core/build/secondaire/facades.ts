@@ -1,15 +1,17 @@
 import { getProfile } from '../../catalog/index';
 import { squareCut, type Member } from '../../geometry/member';
 import { normalize, sub, v3, EX, EY, type Vec3 } from '../../math/vec3';
-import { buildingLength, frameStations, ridgeHeight, ridgeY, roofNormal, roofZ } from '../../model/grid';
+import { buildingLength, frameStations, roofNormal, roofZ } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
+import { profilsDuPortique } from '../../model/frame';
 import type { FaceOuverture } from '../../model/ouvertures';
-import { distribute } from '../../model/secondary';
-import { tieLevel, tieZ } from '../buildTruss';
-import { dimensionsPlatineDeFaitage } from '../connections/platines';
-import { releveDuPortique } from '../buildFrame';
-import { barre, hauteurPorteur } from './commun';
-import { intervallesInterrompus, soustraire } from './ouvertures';
+import { minEdgeDistance } from '../../model/connections';
+import { ailesBoulonnees, ligneDeTrace } from '../../model/trusquinage';
+import { tieZ } from '../buildTruss';
+import { jeuSousTraverse, placeAupresDuFaitage, teteSousLePortique, type TeteDePotelet } from './coiffe';
+import { axeDevantLAppui, barre, hauteurPorteur } from './commun';
+import { pasDesLisses } from './niveaux';
+import { intervallesInterrompus, lissesDeTravee, profilDeTete, soustraire } from './ouvertures';
 
 /**
  * FAÇADES : lisses de bardage et potelets de pignon.
@@ -20,66 +22,74 @@ import { intervallesInterrompus, soustraire } from './ouvertures';
  * buter. Les pannes, elles, reposent sur le DESSUS de la traverse.
  */
 
-/** Altitudes des lisses, du soubassement vers l'égout. */
-export function railLevels(p: ProjectParams): number[] {
-  const g = p.grid;
-  const r = p.secondary.rails;
-  /*
-   * ⚠ Sous une ferme, le poteau s'arrête à l'entrait, plus bas que l'égout :
-   * les lisses ne montent pas plus haut que lui. La lisse haute se posait à
-   * l'égout, au-dessus de la tête du poteau, et ne portait sur rien — le
-   * perçage, qui la cherchait sur le poteau, est tombé 136 mm au-dessus.
-   */
-  const haut = p.truss.enabled ? Math.min(g.eaveHeight, tieLevel(g, p.truss)) : g.eaveHeight;
-  const utile = haut - r.sillHeight;
-  const { intervals } = distribute(utile, r.mode, r.spacing, r.count);
-  return Array.from({ length: intervals }, (_, k) => r.sillHeight + (utile * k) / intervals);
+/** Nom des lisses qui tiennent la tête des montants d'une ouverture : elles portent plus que les autres. */
+export const LISSE_DE_TETE = 'lisse de tête d’ouverture';
+
+/** Un morceau de lisse, d'un appui à l'autre ou d'un appui à une ouverture. */
+export interface TronconDeLisse {
+  /** Travée de façade, et rang de la lisse dans la travée, depuis zéro. */
+  readonly travee: number;
+  readonly rang: number;
+  readonly z: number;
+  /** La lisse tient la tête des montants d'une ouverture. */
+  readonly deTete: boolean;
+  /** Étendue le long de la façade (mm). */
+  readonly a: number;
+  readonly b: number;
+  /** Rang du morceau dans la travée, quand une ouverture l'y coupe en plusieurs ; sinon `null`. */
+  readonly morceau: number | null;
 }
 
+/**
+ * Les lisses d'une façade telles qu'elles se posent : travée par travée, coupées par les ouvertures.
+ *
+ * Celles du bâtiment, si elles sont demandées, et celles que les ouvertures réclament pour tenir la
+ * tête de leurs montants (`lissesDeTravee`).
+ *
+ * ⚠ La maquette et le bardage la lisent tous les deux : une lisse de plus au pignon est un rang de
+ * vis de plus.
+ */
+export function tronconsDeLisses(p: ProjectParams, face: FaceOuverture): TronconDeLisse[] {
+  const appuis = face.startsWith('pignon') ? appuisDePignon(p) : frameStations(p.grid);
+  return appuis.slice(1).flatMap((fin, travee) =>
+    lissesDeTravee(p, face, appuis[travee] as number, fin).flatMap(({ z, deTete }, rang) =>
+      soustraire(appuis[travee] as number, fin, intervallesInterrompus(p, face, z)).map(([a, b], i, bouts) => ({
+        travee,
+        rang,
+        z,
+        deTete,
+        a,
+        b,
+        morceau: bouts.length > 1 ? i : null,
+      })),
+    ),
+  );
+}
+
+/** Lisses de bardage, travée par travée ; rend leur entraxe réel. */
 export function buildRails(p: ProjectParams, out: Member[]): number {
   const g = p.grid;
   const r = p.secondary.rails;
-  const debord = debordDesLisses(p, false); // lisse plaquée sur la face extérieure
-  const stations = frameStations(g);
-  const niveaux = railLevels(p);
-
-  /*
-   * ⚠ Les ouvertures découpent les lisses ICI, à l'endroit où l'on sait de
-   * quelle façade il s'agit. Le faire après coup obligerait à redeviner la
-   * façade d'une lisse depuis son identifiant — et une convention de nommage
-   * relue est exactement ce qui avait fait perdre les jarrets du colisage.
-   */
-  const morceaux = (
-    face: FaceOuverture,
-    z: number,
-    a: number,
-    b: number,
-  ): [number, number][] => soustraire(a, b, intervallesInterrompus(p, face, z));
+  /** Profil, nuance et nom d'un tronçon. */
+  const piece = ({ rang, deTete, travee, morceau }: TronconDeLisse, ou: string) => ({
+    profil: deTete ? profilDeTete(p) : r.profile,
+    nuance: deTete ? p.ouvertures.grade : r.grade,
+    position: `${deTete ? LISSE_DE_TETE : `lisse ${rang + 1}`} — ${ou}, travée ${travee + 1}` + (morceau === null ? '' : `, tronçon ${morceau + 1}`),
+  });
+  const id = (prefixe: string, c: number, t: TronconDeLisse): string => `${prefixe}-${c}${t.rang}-${t.travee}${t.morceau === null ? '' : `-${t.morceau}`}`;
 
   // Long pans : lisses filant selon X, de part et d'autre du bâtiment.
-  for (const [c, yMur, face] of [
-    [0, -debord, 'long-pan-gauche'],
-    [1, g.span + debord, 'long-pan-droit'],
+  // Plaquées sur la face extérieure des poteaux.
+  for (const [c, face] of [
+    [0, 'long-pan-gauche'],
+    [1, 'long-pan-droit'],
   ] as const) {
-    for (const [k, z] of niveaux.entries()) {
-      for (let t = 0; t < stations.length - 1; t++) {
-        const bouts = morceaux(face, z, stations[t] as number, stations[t + 1] as number);
-        for (const [i, [x0, x1]] of bouts.entries()) {
-          out.push(
-            barre(
-              `LI-${c}${k}-${t}${bouts.length > 1 ? `-${i}` : ''}`,
-              'lisse',
-              r.profile,
-              r.grade,
-              v3(x0, yMur, z),
-              v3(x1, yMur, z),
-              EY,
-              `lisse ${k + 1} — long pan ${c === 0 ? 'gauche' : 'droit'}, travée ${t + 1}` +
-                (bouts.length > 1 ? `, tronçon ${i + 1}` : ''),
-            ),
-          );
-        }
-      }
+    for (const t of tronconsDeLisses(p, face)) {
+      const { profil, nuance, position } = piece(t, `long pan ${c === 0 ? 'gauche' : 'droit'}`);
+      const axe = auTrusquin(profil, t.z, -1);
+      const debord = debordDesLisses(p, face, profil);
+      const yMur = c === 0 ? -debord : g.span + debord;
+      out.push(barre(id('LI', c, t), 'lisse', profil, nuance, v3(t.a, yMur, axe), v3(t.b, yMur, axe), EY, position));
     }
   }
 
@@ -89,57 +99,63 @@ export function buildRails(p: ProjectParams, out: Member[]): number {
   // pan se découpent sur les portiques. Une lisse d'un seul tenant sur toute la
   // portée ne s'achète pas, ne se monte pas, et surtout ne tient pas : sa portée
   // de calcul serait celle du pignon entier au lieu de l'entraxe des potelets.
-  if (r.onGables) {
-    const L = buildingLength(g);
-    const appuis = [0, ...gablePostStations(p), g.span];
-    /*
-     * ⚠ Au pignon, la lisse se plaque sur la semelle des POTELETS, pas sur la
-     * face d'un poteau de long pan : en travers du pignon, un poteau ne présente
-     * que la demi-largeur de ses semelles. Elle reculait de la demi-hauteur du
-     * poteau, comme en long pan, et flottait à 110 mm des poteaux d'angle et
-     * à 140 mm des potelets, sans rien pour la tenir.
-     */
-    const appuiPignon = appuiDesLissesDePignon(p);
-    const debordPignon = debordDesLisses(p, true);
-    for (const [c, xMur, face] of [
-      [0, -debordPignon, 'pignon-ouest'],
-      [1, L + debordPignon, 'pignon-est'],
-    ] as const) {
-      for (const [k, z] of niveaux.entries()) {
-        for (let t = 0; t < appuis.length - 1; t++) {
-          const bouts = morceaux(face, z, appuis[t] as number, appuis[t + 1] as number);
-          for (const [i, [y0, y1]] of bouts.entries()) {
-            // Aux angles, la lisse de pignon arrive sur un poteau qui ne lui
-            // présente que les rives de ses semelles : une équerre la reçoit.
-            for (const yAngle of [0, g.span]) {
-              if (Math.abs((yAngle === 0 ? y0 : y1) - yAngle) > 1) continue;
-              out.push(equerreDAngle(p, c === 0 ? 0 : L, yAngle, z, appuiPignon, `ATL-${c}${k}-${yAngle === 0 ? 'g' : 'd'}`));
-            }
-            out.push(
-              barre(
-                `LIP-${c}${k}-${t}${bouts.length > 1 ? `-${i}` : ''}`,
-                'lisse',
-                r.profile,
-                r.grade,
-                v3(xMur, y0, z),
-                v3(xMur, y1, z),
-                EX,
-                `lisse ${k + 1} — pignon ${c === 0 ? 'ouest' : 'est'}, travée ${t + 1}` +
-                  (bouts.length > 1 ? `, tronçon ${i + 1}` : ''),
-              ),
-            );
-          }
-        }
+  /*
+   * ⚠ Au pignon, la lisse se plaque sur la semelle des POTELETS, pas sur la
+   * face d'un poteau de long pan : en travers du pignon, un poteau ne présente
+   * que la demi-largeur de ses semelles. Elle reculait de la demi-hauteur du
+   * poteau, comme en long pan, et flottait à 110 mm des poteaux d'angle et
+   * à 140 mm des potelets, sans rien pour la tenir.
+   */
+  const L = buildingLength(g);
+  for (const [c, face] of [
+    [0, 'pignon-ouest'],
+    [1, 'pignon-est'],
+  ] as const) {
+    for (const t of tronconsDeLisses(p, face)) {
+      const { profil, nuance, position } = piece(t, `pignon ${c === 0 ? 'ouest' : 'est'}`);
+      const axe = auTrusquin(profil, t.z, 1);
+      const debord = debordDesLisses(p, face, profil);
+      const xMur = c === 0 ? -debord : L + debord;
+      // Aux angles, la lisse de pignon arrive sur un poteau qui ne lui
+      // présente que les rives de ses semelles : une équerre la reçoit.
+      for (const yAngle of [0, g.span]) {
+        if (Math.abs((yAngle === 0 ? t.a : t.b) - yAngle) > 1) continue;
+        out.push(equerreDAngle(p, c === 0 ? 0 : L, yAngle, axe, profil, appuiDesLisses(p, face), `ATL-${c}${t.rang}-${yAngle === 0 ? 'g' : 'd'}`));
       }
+      out.push(barre(id('LIP', c, t), 'lisse', profil, nuance, v3(xMur, t.a, axe), v3(xMur, t.b, axe), EX, position));
     }
   }
 
-  const utile = g.eaveHeight - r.sillHeight;
-  return distribute(utile, r.mode, r.spacing, r.count).actualSpacing;
+  return r.enabled ? pasDesLisses(p) : 0;
+}
+
+/**
+ * Altitude de l'axe d'une lisse demandée à `z`, décalée d'un demi-millimètre au plus pour que
+ * le dos de son âme, d'où se tracent ses trous, tombe au millimètre : ceux du poteau y
+ * tombent aussi. `vers` : +1 si ses ailes montent, −1 si elles descendent.
+ */
+function auTrusquin(profil: string, z: number, vers: 1 | -1): number {
+  const dos = vers * ligneDeTrace(getProfile(profil)).y;
+  return Math.round(z + dos) - dos;
 }
 
 /** Cornière des équerres d'angle : assez courte pour dégager le congé du poteau. */
 export const PROFIL_EQUERRE_ANGLE = 'L 80x80x8';
+
+/**
+ * Hauteur de l'équerre qui reçoit une lisse au pignon ouest (0) ou est (1), et son milieu
+ * au-dessus de l'axe de la lisse (mm) : elle se centre sur les files de boulons de l'aile
+ * plaquée, une, ou deux de part et d'autre de l'âme d'un I.
+ */
+export function equerreDeLisse(p: ProjectParams, profilLisse: string, pignon: 0 | 1): { readonly longueur: number; readonly milieu: number } {
+  const bolt = p.connections.secondaryBolt;
+  const files = ailesBoulonnees(getProfile(profilLisse), bolt)[pignon]?.ys ?? [0];
+  const ecart = Math.max(...files) - Math.min(...files);
+  return {
+    longueur: Math.max(p.connections.purlinCleat.length, Math.ceil((ecart + 2 * minEdgeDistance(bolt)) / 10) * 10),
+    milieu: files.reduce((a, y) => a + y, 0) / files.length,
+  };
+}
 
 /**
  * ÉQUERRE DE LISSE D'ANGLE — soudée à l'intérieur de la semelle du poteau
@@ -158,13 +174,13 @@ function equerreDAngle(
   xPignon: number,
   yAngle: number,
   zLisse: number,
+  profilLisse: string,
   appuiPignon: number,
   id: string,
 ): Member {
-  const prPoteau = getProfile(p.frame.distinctGableFrame ? p.frame.gableColumnProfile : p.frame.columnProfile);
-  const prLisse = getProfile(p.secondary.rails.profile);
+  const prPoteau = getProfile(profilsDuPortique(p, true).poteau);
   const pr = getProfile(PROFIL_EQUERRE_ANGLE);
-  const longueur = p.connections.purlinCleat.length;
+  const { longueur, milieu } = equerreDeLisse(p, profilLisse, xPignon === 0 ? 0 : 1);
   const sx = xPignon === 0 ? -1 : 1; // côté extérieur du pignon
   const sy = yAngle === 0 ? 1 : -1; // vers l'intérieur du bâtiment
   const tf = prPoteau.shape === 'I' || prPoteau.shape === 'U' ? prPoteau.tf : 10;
@@ -175,9 +191,8 @@ function equerreDAngle(
   // Section : +z le long de l'aile boulonnée (vers l'axe du poteau, −sy·Y),
   // +y le long de l'aile soudée (vers l'âme, −sx·X).
   const axe = v3(talon.x - sx * cyL, talon.y - sy * czL, 0);
-  // Hauteur : centrée sur l'aile de la lisse, là où passent ses boulons.
-  const cyU = prLisse.shape === 'U' ? prLisse.cy : prLisse.b / 2;
-  const zMilieu = zLisse + prLisse.b / 2 - cyU;
+  // Hauteur : centrée sur les boulons.
+  const zMilieu = zLisse + milieu;
   // Sens de l'axe choisi pour que (−sy·Y) × axe = −sx·X : le repère direct qui
   // pose les ailes de ce côté-là.
   const sz = sx * sy;
@@ -207,28 +222,65 @@ export function gablePostStations(p: ProjectParams): number[] {
     gp.mode === 'entraxe'
       ? Math.max(1, Math.ceil(g.span / Math.max(1, gp.spacing)))
       : Math.max(1, gp.count) + 1;
-  return Array.from({ length: intervals - 1 }, (_, k) => ((k + 1) * g.span) / intervals);
+  return Array.from({ length: intervals - 1 }, (_, k) => placeAupresDuFaitage(p, ((k + 1) * g.span) / intervals));
+}
+
+/**
+ * Ce sur quoi portent les lisses d'un pignon : ses poteaux d'angle, et les potelets POSÉS (mm).
+ *
+ * ⚠ Elles restaient coupées au droit de potelets qu'on n'avait pas demandés : les tronçons du
+ * milieu ne tenaient à rien, et se vérifiaient sur un quart de leur vraie portée.
+ */
+export function appuisDePignon(p: ProjectParams): number[] {
+  return [0, ...(p.secondary.gablePosts.enabled ? gablePostStations(p) : []), p.grid.span];
+}
+
+/**
+ * Largeur de pignon que porte un potelet (mm) ; un poteau d'angle en porte la moitié.
+ *
+ * ⚠ Lue sur les potelets POSÉS, pas sur le seul champ « nombre » : en mode
+ * entraxe, ce champ ne sert pas, et le calcul chargeait des potelets fictifs —
+ * 3 par défaut — quand le pignon en portait 4 ou 5.
+ */
+export function entraxePotelets(p: ProjectParams): number {
+  return p.grid.span / (appuisDePignon(p).length - 1);
+}
+
+/**
+ * Tête d'un potelet, au pignon ouest (0) ou est (1) : sous le portique, au jeu près, ou sous
+ * l'entrait de la ferme si c'est une ferme qui coiffe le pignon.
+ */
+export function teteDePotelet(p: ProjectParams, y: number, pignon: 0 | 1): TeteDePotelet {
+  const g = p.grid;
+  if (p.truss.enabled) return { z: tieZ(g, p.truss, y) - getProfile(p.truss.bottomChordProfile).h / 2, pente: 0 };
+  if (p.frame.enabled) return teteSousLePortique(p, y, pignon);
+  const nrm = roofNormal(g, y);
+  return { z: roofZ(g, y) - hauteurPorteur(p) / 2 / Math.max(0.1, nrm.z) - jeuSousTraverse(p), pente: -nrm.y / nrm.z };
+}
+
+/**
+ * De combien les potelets sortent de la file du pignon, pour présenter leur semelle aux lisses (mm).
+ *
+ * ⚠ Centrés sur la file, ils restaient en retrait des poteaux d'angle dès que ceux-ci ont les
+ * semelles larges : 150 mm de la file à la rive d'un HEA 300, 120 à la semelle d'un IPE 240. Les
+ * lisses passaient devant eux à 30 mm, sans un boulon pour les y tenir.
+ */
+export function deportDesPotelets(p: ProjectParams): number {
+  return Math.max(0, appuiDesLisses(p, 'pignon-ouest') - getProfile(p.secondary.gablePosts.profile).h / 2);
 }
 
 export function buildGablePosts(p: ProjectParams, out: Member[]): void {
-  const g = p.grid;
-  // Sous la traverse du PIGNON, qui peut être d'un autre profil que les courantes.
-  const hPorteur =
-    p.frame.enabled && p.frame.distinctGableFrame ? getProfile(p.frame.gableRafterProfile).h : hauteurPorteur(p);
-  const L = buildingLength(g);
+  const L = buildingLength(p.grid);
+  const deport = deportDesPotelets(p);
 
   for (const [c, x] of [
-    [0, 0],
-    [1, L],
+    [0, 0 - deport],
+    [1, L + deport],
   ] as const) {
     for (const [k, y] of gablePostStations(p).entries()) {
-      // Le potelet monte jusque sous la pièce qui porte la toiture.
-      // Le portique de pignon peut être relevé pour aligner le dessus de sa traverse.
-      const zHaut = plafondPignon(p, y, hPorteur) + releveDuPortique(p, c === 0 ? 0 : g.nBays);
-      if (zHaut <= 0) continue;
-      out.push(
-        potelet(p, `PT-${c}${k}`, v3(x, y, 0), v3(x, y, zHaut), y, `potelet ${k + 1} — pignon ${c === 0 ? 'ouest' : 'est'}`),
-      );
+      const tete = teteDePotelet(p, y, c);
+      if (tete.z <= 0) continue;
+      out.push(potelet(p, `PT-${c}${k}`, v3(x, y, 0), tete, `potelet ${k + 1} — pignon ${c === 0 ? 'ouest' : 'est'}`));
     }
   }
 }
@@ -242,15 +294,9 @@ export function buildGablePosts(p: ProjectParams, out: Member[]): void {
  * semelle biseautée ne se soude pas proprement contre une semelle en pente.
  * Sous une ferme, l'entrait est horizontal et la coupe redevient droite.
  */
-function potelet(
-  p: ProjectParams,
-  id: string,
-  pied: Vec3,
-  tete: Vec3,
-  y: number,
-  position: string,
-): Member {
+function potelet(p: ProjectParams, id: string, pied: Vec3, { z, pente }: TeteDePotelet, position: string): Member {
   const gpp = p.secondary.gablePosts;
+  const tete = v3(pied.x, pied.y, z);
   const axe = normalize(sub(tete, pied));
   /*
    * ⚠ INERTIE FORTE PERPENDICULAIRE AU PIGNON : l'âme est orientée selon X, de
@@ -262,81 +308,37 @@ function potelet(
    * inertie quinze fois plus petite que celle annoncée.
    */
   const base = barre(id, 'potelet', gpp.profile, gpp.grade, pied, tete, EX, position);
-  if (p.truss.enabled) return base;
-  // Sous les platines de faîtage, dont le bas est horizontal : tête d'équerre.
-  if (sousLeFaitage(p, y)) return base;
-
-  // Tête coupée suivant le rampant, sous la traverse : c'est sur la LARGEUR de
-  // la semelle, désormais selon Y, que court la pente.
-  const nrm = roofNormal(p.grid, y);
+  // Tête coupée suivant ce qui la coiffe : c'est sur la LARGEUR de la semelle, désormais selon Y,
+  // que court la pente. Sous un entrait ou des platines de faîtage, elle est d'équerre.
+  if (pente === 0) return base;
   return {
     ...base,
-    cutEnd: { point: tete, normal: v3(0, nrm.y, nrm.z) },
+    cutEnd: { point: tete, normal: normalize(v3(0, -pente, 1)) },
     cutStart: squareCut(pied, axe, -1),
   };
 }
 
-/** Course verticale permise par les oblongs de l'attache de tête, de part et d'autre (mm). */
-export function courseDeTete(p: ProjectParams): number {
-  return p.secondary.gablePosts.courseTete;
-}
-
 /**
- * Jeu entre la tête d'un potelet et la traverse qui le coiffe (mm) : la course
- * de ses oblongs, plus 5 mm.
- *
- * ⚠ Le potelet ne PORTE pas la traverse : il lui transmet le vent, et la laisse
- * fléchir. Arrêté au contact, il reprenait la toiture du pignon dès la première
- * neige — et la vérification, qui ne lui donne que son poids propre, ne le savait
- * pas. Un jeu plus court que la course la rendrait inutile : la traverse
- * toucherait le potelet avant le bout des oblongs.
+ * Face où se plaquent les lisses d'une façade, depuis l'axe de ce qui les porte
+ * (mm) : la semelle extérieure des poteaux en long pan ; au pignon, la semelle
+ * des potelets, ou la rive des poteaux d'angle.
  */
-export function jeuSousTraverse(p: ProjectParams): number {
-  return courseDeTete(p) + 5;
-}
-
-/** Face d'appui des lisses de pignon : la semelle des potelets, ou la rive des poteaux d'angle. */
-function appuiDesLissesDePignon(p: ProjectParams): number {
+export function appuiDesLisses(p: ProjectParams, face: FaceOuverture): number {
+  if (!face.startsWith('pignon')) return getProfile(p.frame.columnProfile).h / 2;
   return Math.max(
     p.secondary.gablePosts.enabled && gablePostStations(p).length > 0
       ? getProfile(p.secondary.gablePosts.profile).h / 2
       : 0,
-    getProfile(p.frame.columnProfile).b / 2,
+    getProfile(profilsDuPortique(p, true).poteau).b / 2,
   );
 }
 
 /**
- * Distance du plan des lisses à l'axe des poteaux (long pan) ou des potelets
- * (pignon). ⚠ Une seule écriture : les chevêtres d'ouverture se posent dans ce
- * plan, et le dessin des façades l'y retrouve.
+ * Distance de l'axe des lisses à celui des poteaux (long pan) ou des potelets
+ * (pignon). ⚠ Une seule écriture : les chevêtres d'ouverture, donnés par leur
+ * `profil`, se plaquent sur la même face, et le dessin des façades l'y retrouve.
  */
-export function debordDesLisses(p: ProjectParams, pignon: boolean): number {
-  const hLisse = getProfile(p.secondary.rails.profile).h;
-  return (pignon ? appuiDesLissesDePignon(p) : getProfile(p.frame.columnProfile).h / 2) + hLisse / 2;
-}
-
-/**
- * Altitude sous laquelle un potelet doit s'arrêter : sous la traverse en âme
- * pleine, au jeu près, ou sous les platines de faîtage s'il est à leur aplomb ;
- * sous l'entrait de la ferme si c'est une ferme qui coiffe le pignon.
- */
-function plafondPignon(p: ProjectParams, y: number, hPorteur: number): number {
-  if (p.truss.enabled) {
-    return tieZ(p.grid, p.truss, y) - getProfile(p.truss.bottomChordProfile).h / 2;
-  }
-  const nrm = roofNormal(p.grid, y);
-  const sousTraverse = roofZ(p.grid, y) - (hPorteur / 2) / Math.max(0.1, nrm.z) - jeuSousTraverse(p);
-  if (!sousLeFaitage(p, y)) return sousTraverse;
-  const platine = dimensionsPlatineDeFaitage(p, p.frame.distinctGableFrame ? p.frame.gableRafterProfile : p.frame.rafterProfile);
-  return Math.min(sousTraverse, ridgeHeight(p.grid) - platine.dessous - jeuSousTraverse(p));
-}
-
-/**
- * Le potelet est-il à l'aplomb des platines de faîtage ? Sa semelle, large de b,
- * les rencontre dès que son axe en est à moins de b/2 plus leur épaisseur.
- */
-function sousLeFaitage(p: ProjectParams, y: number): boolean {
-  if (!p.frame.enabled || p.grid.roofType === 'monopente') return false;
-  const b = getProfile(p.secondary.gablePosts.profile).b;
-  return Math.abs(y - ridgeY(p.grid)) < b / 2 + p.connections.ridge.thickness + jeuSousTraverse(p);
+export function debordDesLisses(p: ProjectParams, face: FaceOuverture, profil = p.secondary.rails.profile, retourne = false): number {
+  const versZ = (face === 'long-pan-gauche' || face === 'pignon-ouest') !== retourne;
+  return appuiDesLisses(p, face) + axeDevantLAppui(profil, versZ ? 'avant' : 'arriere');
 }

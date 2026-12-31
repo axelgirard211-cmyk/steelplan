@@ -1,16 +1,17 @@
 import { getProfile } from '../../catalog/index';
-import { boltGrid, grilleDePlatine, hole, pitchFor, semellesDerrierePlatine, type Hole } from '../../geometry/holes';
+import { grilleDePlatine, hole, semellesDerrierePlatine, type Hole } from '../../geometry/holes';
 import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
-import { add, cross, dot, normalize, scale, sub, v3 } from '../../math/vec3';
+import { add, cross, dot, normalize, scale, sub, v3, type Vec3 } from '../../math/vec3';
 import { holeDiameter, minEdgeDistance, positionsDesAncrages, tigeDAncrage } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
+import { premiereRangeeSousLePlat } from '../../model/teteDePoteau';
 import type { Plate, PlateHole } from '../types';
 import { consoleDeDebord, genou } from '../genou';
 import { releveDuPortique } from '../buildFrame';
-import { leftSlopeRad, ridgeHeight, rightSlopeRad } from '../../model/grid';
+import { ridgeAngle, ridgeHeight } from '../../model/grid';
 import { rectangle, surLAxe } from './geom';
-import { trusquinage } from './eclisses';
+import { trusquinage } from './goussets';
 
 /**
  * Platines : pieds de poteaux, genoux traverse-poteau, faîtages.
@@ -123,12 +124,15 @@ export function tetesDePoteauxSousFerme(
       }
     }
     if (trous.length === 0) continue;
+    // ⚠ Aussi large qu'il le faut aux boulons : au nu d'un IPE 240, ceux d'un entrait en L 100
+    // étaient sur la rive même de la platine.
+    const largeur = Math.max(pr.b, 10 * Math.ceil((Math.max(...trous.map((t) => Math.abs(t.at.y))) + minEdgeDistance(bolt)) / 5));
     plates.push({
       id: `${po.id}-PLT`,
       kind: 'platine-about',
       grade: po.grade,
       thickness: EPAISSEUR_PLATINE_DE_TETE,
-      outline: rectangle(pr.b, pr.h),
+      outline: rectangle(largeur, pr.h),
       holes: trous,
       pairedWith: null,
       porteur: po.id,
@@ -173,7 +177,7 @@ export function piedsDePotelets(
     const pr = getProfile(po.profileId);
     if (pr.shape !== 'I') continue;
     const f = memberFrame(po);
-    const ecart = pr.tw / 2 + 6 + 1.25 * bolt.d + 5;
+    const ecart = Math.ceil(pr.tw / 2 + 6 + 1.25 * bolt.d + 5);
     const largeur = arrondi(2 * Math.max(ecart + pince, pr.b / 2 + 15));
     const longueur = arrondi(pr.h + 30);
     plates.push({
@@ -251,6 +255,7 @@ export function genoux(
         tr.shape === 'I'
           ? semellesDerrierePlatine(tr.h, tr.tf, Math.max(0.2, Math.hypot(dir.x, dir.y)), g.platine.hauteurUtile)
           : [],
+      premiere: premiereRangeeSousLePlat(p, profilPoteau, pente(dir)),
     });
     const signe = g.platine.centre.y > po.end.y ? 1 : -1;
     const zSemelle = (signe * profilPoteau.h) / 2;
@@ -301,6 +306,9 @@ export function genoux(
   }
 }
 
+/** Pente d'une barre qui part du poteau (tangente) : positive quand elle monte. */
+const pente = (d: Vec3): number => d.z / Math.max(1e-9, Math.hypot(d.x, d.y));
+
 /**
  * Platine de CONSOLE DE DÉBORD, boulonnée sur la semelle EXTÉRIEURE du poteau :
  * deux rangées, aux fibres hautes et basses, suffisent à reprendre le moment
@@ -318,12 +326,13 @@ export function consoles(
       (m) => m.role === 'poteau' && Math.hypot(m.end.x - co.start.x, m.end.y - co.start.y, m.end.z - co.start.z) < 2,
     );
     if (!po || getProfile(po.profileId).shape !== 'I') continue;
-    const c = consoleDeDebord(p, po.end, normalize(sub(co.end, co.start)), po.profileId, co.profileId);
+    const dir = normalize(sub(co.end, co.start));
+    const c = consoleDeDebord(p, po.end, dir, po.profileId, co.profileId);
     const profilPoteau = getProfile(po.profileId);
     const f = memberFrame(po);
-    const pitch = pitchFor(c.platine.hauteurUtile, 2, ep.edgeDistance);
     const decalage = c.platine.zGrille - c.platine.centre.z;
-    const grille = boltGrid(2, ep.cols, pitch, ep.gauge);
+    const premiere = profilPoteau.shape === 'I' ? premiereRangeeSousLePlat(p, profilPoteau, pente(dir)) : 0;
+    const grille = grilleDePlatine({ ...ep, rows: 2, hauteurUtile: c.platine.hauteurUtile, premiere });
     const signe = c.platine.centre.y > po.end.y ? 1 : -1;
     const id = `${co.id}-PLC`;
 
@@ -364,13 +373,14 @@ export function consoles(
 
 /**
  * Assemblage de faîtage : les deux traverses se terminent chacune sur une
- * platine verticale, les deux platines étant boulonnées l'une contre l'autre.
- * Aucune des traverses n'est percée.
+ * platine, les deux platines étant boulonnées l'une contre l'autre. Aucune des
+ * traverses n'est percée. Les platines sont dans le plan bissecteur des deux
+ * versants : d'aplomb quand ils sont égaux, penchées sinon.
  */
 /**
  * Dimensions de la platine de faîtage — largeur selon la semelle, hauteur selon
  * l'âme —, affleurant le dessus de traverse ; `dessous` est sa profondeur sous
- * le point de travail du faîtage.
+ * le point de travail du faîtage, mesurée le long d'elle.
  *
  * ⚠ Exportée parce que le potelet placé sous le faîtage doit s'arrêter sous
  * elle : la platine déborde la traverse de `overhang` vers le bas, et le potelet,
@@ -379,27 +389,25 @@ export function consoles(
 export function dimensionsPlatineDeFaitage(
   p: ProjectParams,
   profilTraverse: string,
-): { largeur: number; hauteur: number; hauteurUtile: number; dessous: number } {
+): { largeur: number; hauteur: number; hauteurUtile: number; dessus: number; dessous: number } {
   const ep = p.connections.ridge;
   const h = getProfile(profilTraverse).h;
   const hauteurUtile = p.frame.ridgeHaunch.enabled ? p.frame.ridgeHaunch.depth : getProfile(profilTraverse).h;
   const sousJarret = p.frame.ridgeHaunch.enabled ? Math.max(0, p.frame.ridgeHaunch.depth - h) : 0;
-  // Le versant le plus raide donne la platine la plus basse.
-  const dessous = Math.max(
-    ...[leftSlopeRad(p.grid), rightSlopeRad(p.grid)].map(
-      (a) => ep.thickness * Math.tan(a) + h / 2 / Math.cos(a) + sousJarret + ep.overhang,
-    ),
-  );
-  const dessus = Math.min(
-    ...[leftSlopeRad(p.grid), rightSlopeRad(p.grid)].map((a) => h / 2 / Math.cos(a) - ep.thickness * Math.tan(a)),
-  );
-  return { largeur: getProfile(profilTraverse).b + 2 * ep.overhang, hauteur: dessus + dessous, hauteurUtile, dessous };
+  /*
+   * ⚠ Les deux traverses rencontrent leurs platines sous le même angle, même quand les versants
+   * n'ont pas la même pente : la même tôle sert des deux côtés. Réglée sur le plus raide, elle
+   * laissait dépasser les semelles en haut et descendait trop bas.
+   */
+  const angle = ridgeAngle(p.grid);
+  const aplomb = h / 2 / Math.cos(angle);
+  const retrait = ep.thickness * Math.tan(angle);
+  const dessous = Math.ceil(retrait + aplomb + sousJarret + ep.overhang);
+  const dessus = Math.floor(aplomb - retrait);
+  return { largeur: getProfile(profilTraverse).b + 2 * ep.overhang, hauteur: dessus + dessous, hauteurUtile, dessus, dessous };
 }
 
-/**
- * Semelles derrière la platine de faîtage, sous la pente la plus raide : le
- * calcul de l'assemblage lit les mêmes.
- */
+/** Semelles derrière la platine de faîtage : le calcul de l'assemblage lit les mêmes. */
 export function semellesDuFaitage(
   p: ProjectParams,
   hauteur: number,
@@ -407,8 +415,7 @@ export function semellesDuFaitage(
 ): [number, number][] {
   const tr = getProfile(profilTraverse);
   if (tr.shape !== 'I') return [];
-  const cosA = Math.min(Math.cos(leftSlopeRad(p.grid)), Math.cos(rightSlopeRad(p.grid)));
-  return semellesDerrierePlatine(tr.h, tr.tf, cosA, hauteur);
+  return semellesDerrierePlatine(tr.h, tr.tf, Math.cos(ridgeAngle(p.grid)), hauteur);
 }
 
 export function faitages(p: ProjectParams, members: readonly Member[], plates: Plate[]): void {
@@ -446,10 +453,10 @@ export function faitages(p: ProjectParams, members: readonly Member[], plates: P
     const auBout = tr.end.z > tr.start.z;
     const sommet = auBout ? tr.end : tr.start;
     /*
-     * … à condition d'être AU FAÎTAGE. ⚠ Sur une traverse éclissée, l'about le
-     * plus haut du tronçon bas est le joint d'éclisse : il recevait une platine
-     * de faîtage boulonnée sur rien — que la boulonnerie comptait, faute de
-     * mieux, en tiges d'ancrage.
+     * … à condition d'être AU FAÎTAGE. ⚠ Sur une traverse en deux tronçons, l'about
+     * le plus haut du tronçon bas est leur joint : il recevait une platine de faîtage
+     * boulonnée sur rien — que la boulonnerie comptait, faute de mieux, en tiges
+     * d'ancrage.
      */
     if (Math.abs(sommet.z - zFaitage - releveDuPortique(p, Number(tr.id.split('-')[0]))) > 1) continue;
 
@@ -469,30 +476,19 @@ export function faitages(p: ProjectParams, members: readonly Member[], plates: P
      * dépassait de cent millimètres au-dessus de la semelle : dans les pannes
      * faîtières, et sous la couverture.
      */
-    const pr = getProfile(tr.profileId);
-    const haut = f.az.z >= 0 ? f.az : scale(f.az, -1);
     // Plan moyen de la platine : entre la face de coupe et le plan du faîtage.
     const o = add(sommet, scale(n, -ep.thickness / 2));
-    const surLePlan = (k: number): number => {
-      const a = add(tr.start, scale(haut, (k * pr.h) / 2));
-      const t = dot(sub(o, a), n) / dot(f.ax, n);
-      return dot(sub(add(a, scale(f.ax, t)), o), vHaut);
-    };
-    const zHaut = surLePlan(1);
-    const sousJarret = p.frame.ridgeHaunch.enabled ? Math.max(0, p.frame.ridgeHaunch.depth - pr.h) : 0;
-    const zUtile = surLePlan(-1) - sousJarret / Math.max(0.2, vHaut.z);
-    const zBas = zUtile - ep.overhang;
-    const centre = (zHaut + zBas) / 2;
-    // Grille centrée sur la hauteur utile, exprimée dans le repère (u, v) de la tôle.
-    const decalage = sens * ((zHaut + zUtile) / 2 - centre);
-    const largeur = dimensionsPlatineDeFaitage(p, tr.profileId).largeur;
+    const { largeur, hauteur, hauteurUtile, dessus } = dimensionsPlatineDeFaitage(p, tr.profileId);
+    const centre = dessus - hauteur / 2;
+    // La grille se compte depuis le bord haut de la tôle, dans son repère (u, v).
+    const decalage = sens * ((hauteur - hauteurUtile) / 2);
 
     plates.push({
       id: `${tr.id}-PLF`,
       kind: 'platine-about',
       grade: tr.grade,
       thickness: ep.thickness,
-      outline: rectangle(largeur, zHaut - zBas),
+      outline: rectangle(largeur, hauteur),
       // ⚠ Le repère (u, v) de la tôle peut être retourné : la grille se compte vers le haut.
       holes: trousDe(tr.profileId).map((h) => ({ ...h, at: { y: h.at.y, z: sens * h.at.z + decalage } })),
       pairedWith: partenaire.get(`${tr.id}-PLF`) ?? null,

@@ -11,6 +11,9 @@ import type { Vec3 } from '../math/vec3';
  */
 export type WeldType = 'angle' | 'angle-double' | 'bout-a-bout' | 'bouchon';
 
+/** Où court un cordon, quand la pièce en a plusieurs. */
+export type LieuDeCordon = 'semelle' | 'semelles' | 'ame' | 'levre';
+
 export interface Weld {
   readonly id: string;
   readonly type: WeldType;
@@ -31,6 +34,8 @@ export interface Weld {
   readonly between: readonly [string, string];
   /** Point d'amorce, pour poser la ligne de repère sur les plans. */
   readonly at: Vec3;
+  /** `null` pour l'unique cordon d'une pièce. */
+  readonly lieu: LieuDeCordon | null;
   readonly note: string;
 }
 
@@ -88,7 +93,7 @@ export function weld(
   between: readonly [string, string],
   at: Vec3,
   note: string,
-  options: { continu?: boolean; pourtour?: boolean } = {},
+  options: { continu?: boolean; pourtour?: boolean; lieu?: LieuDeCordon } = {},
 ): Weld {
   return {
     id,
@@ -99,6 +104,7 @@ export function weld(
     pourtour: options.pourtour ?? false,
     between,
     at,
+    lieu: options.lieu ?? null,
     note,
   };
 }
@@ -136,6 +142,16 @@ export function designationSoudure(w: Weld): string {
     ? `pourtour ${Math.round(w.length)} mm`
     : `${nb}${Math.round(w.length)} mm`;
   return `a${w.throat} — ${forme} — ${longueur}${w.continuous ? '' : ' (interrompu)'}`;
+}
+
+/** Le même en une cote, « a9 2 × 170 » : « 2 × », un brin de chaque côté. */
+export function cordonEnBref(w: Weld): string {
+  const l = Math.round(w.length);
+  const interrompu = w.continuous ? '' : ' interrompu';
+  if (w.type === 'bout-a-bout') return `pleine pénétration sur ${w.throat} mm, ${l}${interrompu}`;
+  if (w.type === 'bouchon') return `bouchon a${w.throat}, ${l}${interrompu}`;
+  if (w.pourtour) return `a${w.throat} sur le pourtour (${l})${interrompu}`;
+  return `a${w.throat} ${w.type === 'angle-double' ? '2 × ' : ''}${l}${interrompu}`;
 }
 
 /** Volume de métal déposé (mm³), pour estimer la consommation de fil. */

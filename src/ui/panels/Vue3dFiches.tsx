@@ -2,8 +2,8 @@ import { getProfile } from '../../core/catalog/index';
 import { designationDeTrou } from '../../core/geometry/holes';
 import { LIBELLE_TOLE, type Haunch, type Plate } from '../../core/build/types';
 import { haunchMassKg, plateMassKg } from '../../core/build/buildProject';
+import { phraseDeCoupe, phraseDesRives } from '../../core/geometry/coupe';
 import {
-  cutAngleDeg,
   cutLengths,
   memberMassKg,
   memberPaintM2,
@@ -27,6 +27,7 @@ import { VoirEn2d } from '../edition/VoirEn2d';
 export function FicheBarre({ m }: { m: Member }): JSX.Element {
   const p = getProfile(m.profileId);
   const l = cutLengths(m);
+  const rives = phraseDesRives(l);
   return (
     <div className="fiche">
       <h3>
@@ -50,16 +51,14 @@ export function FicheBarre({ m }: { m: Member }): JSX.Element {
         <dd>{p.id}</dd>
         <dt>Nuance</dt>
         <dd>{m.grade}</dd>
-        <dt>Longueur à l’axe</dt>
-        <dd className="derive">{mm(l.axis)} mm</dd>
-        <dt>Fibre la plus longue</dt>
-        <dd className="derive">{mm(l.max)} mm</dd>
-        <dt>Fibre la plus courte</dt>
-        <dd className="derive">{mm(l.min)} mm</dd>
-        <dt>Coupe origine</dt>
-        <dd className="derive">{num(cutAngleDeg(m, 'start'), 1)} °</dd>
-        <dt>Coupe extrémité</dt>
-        <dd className="derive">{num(cutAngleDeg(m, 'end'), 1)} °</dd>
+        <dt>Longueur hors tout</dt>
+        <dd className="derive">
+          {mm(l.horsTout)} mm{rives && ` — ${rives}`}
+        </dd>
+        <dt>Coupe d’origine</dt>
+        <dd className="derive">{phraseDeCoupe(m, 'start')}</dd>
+        <dt>Coupe d’extrémité</dt>
+        <dd className="derive">{phraseDeCoupe(m, 'end')}</dd>
         <dt>Masse</dt>
         <dd className="derive">{kg(memberMassKg(m))} kg</dd>
         <dt>Surface à peindre</dt>

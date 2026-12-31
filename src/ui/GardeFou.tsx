@@ -2,7 +2,9 @@ import { Component, type ReactNode } from 'react';
 import { useEtatModele } from '../state/derived';
 import { selectCanUndo, useProjectStore } from '../state/store';
 import { useNavigation } from '../state/navigation';
+import { usePremiereImagePassee } from './premiereImage';
 import { RUBRIQUES } from './projet/rubriques';
+import { demanderReprise } from './reprise';
 
 /**
  * BANDEAU — les vues montrent-elles bien ce qui a été saisi ?
@@ -14,6 +16,11 @@ import { RUBRIQUES } from './projet/rubriques';
  * correspond pas à la saisie.
  */
 export function BandeauModele(): JSX.Element | null {
+  // Savoir si la saisie est valide demande de générer le modèle.
+  return usePremiereImagePassee() ? <Bandeau /> : null;
+}
+
+function Bandeau(): JSX.Element | null {
   const etat = useEtatModele();
   const undo = useProjectStore((s) => s.undo);
   const peutAnnuler = useProjectStore(selectCanUndo);
@@ -48,7 +55,7 @@ export function BandeauModele(): JSX.Element | null {
           Annuler la dernière modification
         </button>
       ) : (
-        <p>Corrigez la valeur signalée dans l’onglet Projet.</p>
+        <p>Corrigez la valeur signalée dans Concevoir → Paramètres.</p>
       )}
     </div>
   );
@@ -96,7 +103,14 @@ export class BarriereErreur extends Component<
             <ul>
               <li>Le serveur de l’application ne répond plus, ou l’application a été mise à jour. Votre travail est conservé par la sauvegarde automatique.</li>
             </ul>
-            <button type="button" className="plat" onClick={() => window.location.reload()}>
+            <button
+              type="button"
+              className="plat"
+              onClick={() => {
+                demanderReprise();
+                window.location.reload();
+              }}
+            >
               Recharger la page
             </button>
           </div>

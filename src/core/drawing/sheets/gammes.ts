@@ -1,11 +1,11 @@
 import { getProfile } from '../../catalog/index';
 import type { FinitionParams } from '../../model/finition';
 import { fenetreDe, type CartoucheData } from '../layout';
+import { couperEnLignes } from '../metriques';
 import { pt } from '../scene';
 import type { Sheet } from '../sheet';
 import { Curseur, planchesDe } from './curseur';
 import type { ElementFabrication } from './element';
-import { couper } from './fabricationBlocs';
 import { gammeDeFabrication } from './gamme';
 
 /**
@@ -50,7 +50,7 @@ export function sheetsGammes(
     const etapes = gammeDeFabrication(e, finition);
     const blocs = etapes.map((g) => ({
       titre: `${g.numero}. ${g.poste}`,
-      lignes: g.lignes.flatMap((t) => couper(t, largeur - 4, H_TEXTE)),
+      lignes: g.lignes.flatMap((t) => couperEnLignes(t, largeur - 6, H_TEXTE)),
     }));
     // Un élément ne se coupe pas entre deux colonnes s'il tient dans une.
     const hauteur = 8 + blocs.reduce((t, b) => t + PAS * (1 + b.lignes.length) + 1.2, 0);

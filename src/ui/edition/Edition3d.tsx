@@ -251,7 +251,7 @@ export function Edition3d(): JSX.Element {
                 )}
               </dl>
               <p className="note" style={{ margin: '8px 0 0' }}>
-                Pièce d’assemblage : elle se règle dans l’onglet Projet, rubrique Assemblages.
+                Pièce d’assemblage : elle se règle dans Concevoir → Paramètres, fiche « Assemblages ».
               </p>
               <VoirEn2d debit={tole?.mark ?? jarret?.mark ?? ''} assemblage="" />
             </div>

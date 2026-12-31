@@ -1,0 +1,110 @@
+/* ---- Devis client : saisie à gauche, document à droite ---- */
+
+.devis {
+  display: grid;
+  grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.devis-saisie {
+  display: grid;
+  gap: 14px;
+}
+
+.devis-saisie dl.paires {
+  grid-template-columns: minmax(7.5em, 1fr) minmax(0, 220px);
+  align-items: start;
+}
+
+.devis-saisie dl.paires.pleines {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.devis-saisie dl.paires dd {
+  text-align: right;
+}
+
+.devis-saisie input[type='text'],
+.devis-saisie textarea,
+.devis-saisie select {
+  width: 100% !important;
+  box-sizing: border-box;
+}
+
+.devis-saisie .montant-lot {
+  display: block;
+  color: var(--texte);
+  font-variant-numeric: tabular-nums;
+}
+
+.controle-devis ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.controle-devis button.lien {
+  display: inline;
+  margin: 0;
+  font-size: inherit;
+}
+
+.logo-entreprise {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.logo-entreprise img {
+  flex-basis: 100%;
+  max-width: 100%;
+  max-height: 56px;
+  object-fit: contain;
+  object-position: right;
+  /* Un logo sombre sur fond transparent resterait invisible en thème sombre. */
+  background: #fff;
+  border-radius: 4px;
+  padding: 4px;
+}
+
+/*
+ * Le document reste sous les yeux pendant qu'on descend dans la saisie : le nom
+ * de l'entreprise se tape tout en bas, et se lit tout en haut de la page 1.
+ */
+.devis-apercu {
+  position: sticky;
+  top: 0;
+  max-height: calc(100vh - 90px);
+  overflow-y: auto;
+  padding: 2px 6px 18px;
+  display: grid;
+  gap: 16px;
+  justify-items: center;
+}
+
+.feuille-devis {
+  width: min(100%, 210mm);
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25), 0 6px 18px rgb(0 0 0 / 0.12);
+}
+
+.feuille-devis svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+@media (max-width: 1000px) {
+  .devis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .devis-apercu {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+}

@@ -1,20 +1,15 @@
-import {
-  BOLT_DIAMETERS,
-  holeDiameter,
-  minEdgeDistance,
-  minGauge,
-  minPitch,
-  type BoltClass,
-  type BoltDiameter,
-  type BoltSpec,
-} from '../../core/model/connections';
+import { getProfile } from '../../core/catalog/index';
+import { longueurDEchantignolle } from '../../core/model/attacheDePanne';
+import { CLASSES_TIGE, DIAMETRES_DE_TIGE, FCK, type ClasseBeton, type ClasseTige } from '../../core/model/connections';
+import { useProjetEffectif } from '../../state/derived';
 import { useProjectStore } from '../../state/store';
-import { Bascule, ChampChoix, ChampNombre, ChampProfil, libellerAvec } from '../champs';
-import type { SoudureSemelles } from '../../core/geometry/weld';
+import { Bascule, ChampChoix, ChampNombre, ChampProfil } from '../champs';
+import { dim, mm } from '../format';
+import { useMontre } from '../useMontre';
+import { JointDeTraverse } from './JointDeTraverse';
+import { ChoixBoulon, Platine } from './Platine';
 
-const DIAMETRE = libellerAvec('diamètre');
-const CLASSE = libellerAvec('classe');
-import { dim } from '../format';
+const BETONS = Object.keys(FCK) as ClasseBeton[];
 
 /**
  * ASSEMBLAGES.
@@ -33,15 +28,63 @@ import { dim } from '../format';
 export function AssemblagesFiche(): JSX.Element {
   const project = useProjectStore((s) => s.project);
   const edit = useProjectStore((s) => s.edit);
+  const montre = useMontre();
   const c = project.connections;
   const cb = c.columnBase;
+  const traverse = getProfile(project.frame.rafterProfile);
+  const tfTraverse = 'tf' in traverse ? traverse.tf : 0;
+  const echantignolle = longueurDEchantignolle(useProjetEffectif());
 
   return (
     <div className="fiche">
       <h3>Assemblages</h3>
       <dl className="paires">
         <Platine titre="Platine traverse–poteau" cle="rafterToColumn" />
+
+        {/* ---------------- Raidisseurs du poteau ---------------- */}
+        {montre('connections.raidisseurs.bas') && (
+          <>
+            <dt>
+              <strong>Raidisseurs du poteau</strong>
+            </dt>
+            <dd />
+            <dt>— plat de fermeture en tête</dt>
+            <dd>
+              {montre('connections.raidisseurs.haut') ? (
+                <Bascule
+                  valeur={c.raidisseurs.haut}
+                  onChange={(v) => edit('Plat de fermeture en tête', (d) => void (d.connections.raidisseurs.haut = v))}
+                />
+              ) : (
+                <span className="derive">soudé : la première panne s’y pose</span>
+              )}
+            </dd>
+            <dt>— au pied du jarret</dt>
+            <dd>
+              <Bascule
+                valeur={c.raidisseurs.bas}
+                onChange={(v) => edit('Raidisseurs au pied du jarret', (d) => void (d.connections.raidisseurs.bas = v))}
+              />
+            </dd>
+          </>
+        )}
+        {montre('connections.raidisseurs.epaisseur') && (
+          <>
+            <dt>— épaisseur</dt>
+            <dd>
+              <ChampNombre
+                valeur={c.raidisseurs.epaisseur}
+                pas={1}
+                min={5}
+                unite="mm"
+                onChange={(v) => edit('Épaisseur des raidisseurs', (d) => void (d.connections.raidisseurs.epaisseur = v))}
+              />
+              <span className="derive"> (semelle de la traverse : {dim(tfTraverse)})</span>
+            </dd>
+          </>
+        )}
         <Platine titre="Platine de faîtage" cle="ridge" />
+        <JointDeTraverse />
 
         {/* ---------------- Pied de poteau ---------------- */}
         <dt>
@@ -90,16 +133,20 @@ export function AssemblagesFiche(): JSX.Element {
               })
             }
           />
-          {' × Ø'}
-          <ChampNombre
-            valeur={cb.anchorDiameter}
-            pas={2}
-            min={10}
-            largeur={56}
-            unite="mm"
-            onChange={(v) =>
-              edit('Diamètre des tiges', (d) => void (d.connections.columnBase.anchorDiameter = v))
-            }
+          {' × '}
+          <ChampChoix<string>
+            valeur={String(cb.anchorDiameter)}
+            // Un diamètre lu dans un ancien fichier et qui ne se vend pas se montre quand même : la validation dit par quoi le remplacer.
+            options={[...new Set([...DIAMETRES_DE_TIGE, cb.anchorDiameter])].sort((a, b) => a - b).map((d) => [String(d), `M${d}`] as const)}
+            onChange={(v) => edit('Diamètre des tiges', (d) => void (d.connections.columnBase.anchorDiameter = Number(v)))}
+          />
+        </dd>
+        <dt>— classe des tiges</dt>
+        <dd>
+          <ChampChoix<ClasseTige>
+            valeur={cb.anchorClass}
+            options={CLASSES_TIGE.map((c) => [c, c] as const)}
+            onChange={(v) => edit('Classe des tiges', (d) => void (d.connections.columnBase.anchorClass = v))}
           />
         </dd>
         <dt>— scellement</dt>
@@ -112,6 +159,14 @@ export function AssemblagesFiche(): JSX.Element {
             onChange={(v) =>
               edit('Longueur de scellement', (d) => void (d.connections.columnBase.anchorEmbedment = v))
             }
+          />
+        </dd>
+        <dt>— béton de la fondation</dt>
+        <dd>
+          <ChampChoix<ClasseBeton>
+            valeur={cb.concrete}
+            options={BETONS.map((b) => [b, b] as const)}
+            onChange={(v) => edit('Béton de la fondation', (d) => void (d.connections.columnBase.concrete = v))}
           />
         </dd>
         <dt>— mortier de calage</dt>
@@ -134,9 +189,9 @@ export function AssemblagesFiche(): JSX.Element {
           />
         </dd>
 
-        {/* ---------------- Gousset ---------------- */}
+        {/* ---------------- Goussets : contreventements, et ferme ---------------- */}
         <dt>
-          <strong>Gousset de treillis</strong>
+          <strong>Goussets</strong>
         </dt>
         <dd />
         <dt>— épaisseur</dt>
@@ -154,57 +209,18 @@ export function AssemblagesFiche(): JSX.Element {
           valeur={c.gusset.bolt}
           onChange={(b) => edit('Boulon de gousset', (d) => void (d.connections.gusset.bolt = b))}
         />
-        <dt>— marge de tôle</dt>
-        <dd>
-          <ChampNombre
-            valeur={c.gusset.edgeMargin}
-            pas={5}
-            min={10}
-            unite="mm"
-            onChange={(v) => edit('Marge de gousset', (d) => void (d.connections.gusset.edgeMargin = v))}
-          />
-        </dd>
-
-        {/* ---------------- Éclisse ---------------- */}
-        <dt>
-          <strong>Éclisse de continuité</strong>
-        </dt>
-        <dd>
-          <Bascule
-            valeur={c.splice.enabled}
-            onChange={(v) => edit('Éclisse', (d) => void (d.connections.splice.enabled = v))}
-          />
-        </dd>
-        {c.splice.enabled && (
+        {montre('connections.gusset.edgeMargin') && (
           <>
-            <dt>— épaisseur</dt>
+            <dt>— marge de tôle</dt>
             <dd>
               <ChampNombre
-                valeur={c.splice.thickness}
-                pas={2}
-                min={4}
+                valeur={c.gusset.edgeMargin}
+                pas={5}
+                min={10}
                 unite="mm"
-                onChange={(v) =>
-                  edit('Épaisseur d’éclisse', (d) => void (d.connections.splice.thickness = v))
-                }
+                onChange={(v) => edit('Marge de gousset', (d) => void (d.connections.gusset.edgeMargin = v))}
               />
             </dd>
-            <dt>— rangées</dt>
-            <dd>
-              <ChampNombre
-                valeur={c.splice.rows}
-                pas={1}
-                min={2}
-                onChange={(v) =>
-                  edit('Rangées d’éclisse', (d) => void (d.connections.splice.rows = Math.round(v)))
-                }
-              />
-            </dd>
-            <ChoixBoulon
-              libelle="— boulons"
-              valeur={c.splice.bolt}
-              onChange={(b) => edit('Boulon d’éclisse', (d) => void (d.connections.splice.bolt = b))}
-            />
           </>
         )}
 
@@ -218,14 +234,18 @@ export function AssemblagesFiche(): JSX.Element {
           valeur={c.secondaryBolt}
           onChange={(b) => edit('Boulon secondaire', (d) => void (d.connections.secondaryBolt = b))}
         />
-        <dt>— échantignolles</dt>
-        <dd>
-          <Bascule
-            valeur={c.purlinCleat.enabled}
-            onChange={(v) => edit('Échantignolles', (d) => void (d.connections.purlinCleat.enabled = v))}
-          />
-        </dd>
-        {c.purlinCleat.enabled && (
+        {montre('connections.purlinCleat.enabled') && (
+          <>
+            <dt>— échantignolles</dt>
+            <dd>
+              <Bascule
+                valeur={c.purlinCleat.enabled}
+                onChange={(v) => edit('Échantignolles', (d) => void (d.connections.purlinCleat.enabled = v))}
+              />
+            </dd>
+          </>
+        )}
+        {montre('connections.purlinCleat.profile') && (
           <>
             <dt>— cornière</dt>
             <dd>
@@ -248,151 +268,14 @@ export function AssemblagesFiche(): JSX.Element {
                   edit('Longueur d’échantignolle', (d) => void (d.connections.purlinCleat.length = v))
                 }
               />
+              {/* ⚠ Une panne en U se boulonne en ligne : la cornière s'allonge d'elle-même pour ses quatre boulons. */}
+              {echantignolle > c.purlinCleat.length && (
+                <span className="derive"> posée à {mm(echantignolle)} mm, pour tenir ses boulons</span>
+              )}
             </dd>
           </>
         )}
       </dl>
     </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-
-/** Une platine d'about. Les deux se règlent pareil : une seule définition. */
-function Platine({ titre, cle }: { titre: string; cle: 'rafterToColumn' | 'ridge' }): JSX.Element {
-  const project = useProjectStore((s) => s.project);
-  const edit = useProjectStore((s) => s.edit);
-  const e = project.connections[cle];
-
-  return (
-    <>
-      <dt>
-        <strong>{titre}</strong>
-      </dt>
-      <dd />
-      <dt>— épaisseur</dt>
-      <dd>
-        <ChampNombre
-          valeur={e.thickness}
-          pas={5}
-          min={8}
-          unite="mm"
-          onChange={(v) => edit(`Épaisseur ${titre}`, (d) => void (d.connections[cle].thickness = v))}
-        />
-      </dd>
-      <dt>— soudure des semelles</dt>
-      <dd>
-        <ChampChoix<SoudureSemelles>
-          valeur={e.soudureSemelles}
-          options={[
-            ['angle', 'cordons d’angle'],
-            ['pleine-penetration', 'pleine pénétration'],
-          ]}
-          onChange={(v) => edit(`Soudure ${titre}`, (d) => void (d.connections[cle].soudureSemelles = v))}
-        />
-      </dd>
-      <ChoixBoulon
-        libelle="— boulons"
-        valeur={e.bolt}
-        onChange={(b) => edit(`Boulon ${titre}`, (d) => void (d.connections[cle].bolt = b))}
-      />
-      <dt>— perçage</dt>
-      <dd className="derive">Ø{dim(holeDiameter(e.bolt))} mm</dd>
-      <dt>— rangées × files</dt>
-      <dd>
-        <ChampNombre
-          valeur={e.rows}
-          pas={1}
-          min={2}
-          largeur={56}
-          onChange={(v) =>
-            edit(`Rangées ${titre}`, (d) => void (d.connections[cle].rows = Math.round(v)))
-          }
-        />
-        {' × '}
-        <ChampNombre
-          valeur={e.cols}
-          pas={1}
-          min={1}
-          largeur={56}
-          onChange={(v) =>
-            edit(`Files ${titre}`, (d) => void (d.connections[cle].cols = Math.round(v)))
-          }
-        />
-      </dd>
-      <dt>— pince</dt>
-      <dd>
-        <ChampNombre
-          valeur={e.edgeDistance}
-          pas={5}
-          min={10}
-          unite="mm"
-          onChange={(v) => edit(`Pince ${titre}`, (d) => void (d.connections[cle].edgeDistance = v))}
-        />
-        <span className="derive"> (mini {dim(Math.ceil(minEdgeDistance(e.bolt)))})</span>
-      </dd>
-      <dt>— entraxe de files</dt>
-      <dd>
-        <ChampNombre
-          valeur={e.gauge}
-          pas={5}
-          min={20}
-          unite="mm"
-          onChange={(v) => edit(`Entraxe ${titre}`, (d) => void (d.connections[cle].gauge = v))}
-        />
-        <span className="derive"> (mini {dim(Math.ceil(minGauge(e.bolt)))})</span>
-      </dd>
-      <dt>— débord</dt>
-      <dd>
-        <ChampNombre
-          valeur={e.overhang}
-          pas={5}
-          min={0}
-          unite="mm"
-          onChange={(v) => edit(`Débord ${titre}`, (d) => void (d.connections[cle].overhang = v))}
-        />
-      </dd>
-      <dt>— entraxe mini p1</dt>
-      <dd className="derive">{dim(Math.ceil(minPitch(e.bolt)))} mm</dd>
-    </>
-  );
-}
-
-/** Diamètre et classe : les deux vont ensemble, jamais l'un sans l'autre. */
-function ChoixBoulon({
-  libelle,
-  valeur,
-  onChange,
-}: {
-  libelle: string;
-  valeur: BoltSpec;
-  onChange: (b: BoltSpec) => void;
-}): JSX.Element {
-  return (
-    <>
-      <dt>{libelle}</dt>
-      <dd>
-        M
-        <select
-          ref={DIAMETRE}
-          value={valeur.d}
-          onChange={(e) => onChange({ ...valeur, d: Number(e.target.value) as BoltDiameter })}
-        >
-          {BOLT_DIAMETERS.map((d) => (
-            <option key={d} value={d}>
-              {d}
-            </option>
-          ))}
-        </select>{' '}
-        <select
-          ref={CLASSE}
-          value={valeur.cls}
-          onChange={(e) => onChange({ ...valeur, cls: e.target.value as BoltClass })}
-        >
-          <option value="8.8">8.8</option>
-          <option value="10.9">10.9</option>
-        </select>
-      </dd>
-    </>
   );
 }

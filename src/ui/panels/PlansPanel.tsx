@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { libelleEchelle } from '../../core/drawing/scale';
+import { echelleAnnoncee } from '../../core/drawing/scale';
 import type { Sheet, SheetKind } from '../../core/drawing/sheet';
 import { sheetToSvg, tailleFeuille } from '../../render2d/svgString';
 import { dxfEnOctets, sheetToDxf } from '../../export/dxf';
@@ -34,6 +34,7 @@ export const LIBELLES: Record<SheetKind, string> = {
   fondations: 'Fondations et ancrages',
   fabrication: 'Plans d’assemblage',
   detail: 'Détails d’assemblage',
+  enveloppe: 'Couverture et bardage',
   nomenclature: 'Nomenclatures',
   atelier: 'Documents de poste',
 };
@@ -186,7 +187,7 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
 
   return (
     <>
-      <nav className="laterale">
+      <nav className="laterale planches">
         {/* Le dossier ouvert, et le chemin pour en changer. */}
         <div className="poste-courant">
           <span className="titre-groupe">Dossier</span>
@@ -199,7 +200,7 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
         <input
           type="search"
           className="filtre-planches"
-          placeholder="Filtrer les planches (TR1, détail, façade…)"
+          placeholder="Filtrer : TR1…"
           aria-label="Filtrer les planches"
           value={filtre}
           onChange={(e) => setFiltre(e.target.value)}
@@ -210,9 +211,22 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
             if (e.key === 'Enter' && premiere) setChoisie(premiere.index);
           }}
         />
+        {/* En fenêtre étroite, la même liste tient sur une ligne. */}
+        <select className="choix-planche" aria-label="Planche affichée" value={choisie} onChange={(e) => setChoisie(Number(e.target.value))}>
+          {![...groupes.values()].some((l) => l.some((x) => x.index === choisie)) && <option value={choisie}>{sheet.titre}</option>}
+          {[...groupes.entries()].map(([kind, l]) => (
+            <optgroup key={kind} label={LIBELLES[kind]}>
+              {l.map(({ sheet: s, index }) => (
+                <option key={s.id} value={index}>
+                  {s.titre}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
         {groupes.size === 0 && <p className="note">Aucune planche ne correspond.</p>}
         {[...groupes.entries()].map(([kind, l]) => (
-          <div key={kind} style={{ marginBottom: 10 }}>
+          <div key={kind} className="liste-planches" style={{ marginBottom: 10 }}>
             <div className="titre-groupe">{LIBELLES[kind]}</div>
             <ul className="familles">
               {l.map(({ sheet: s, index }) => (
@@ -226,7 +240,7 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
                       {s.titre}
                       {parPlanche.has(s.id) ? <span title="Planche retouchée à la main"> ✎</span> : null}
                     </span>
-                    <span className="compte">{libelleEchelle(s.echelle)}</span>
+                    <span className="compte">{echelleAnnoncee(s)}</span>
                   </button>
                 </li>
               ))}
@@ -242,7 +256,7 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
               ? `Planche ${choisie + 1} / ${sheets.length}`
               : `${choisie + 1} / ${sheets.length} du poste${(vues[choisie]?.numero ?? 0) > 0 ? ` · planche ${vues[choisie]?.numero} du dossier` : ''}`}{' '}
             · {sheet.format} paysage ·{' '}
-            {libelleEchelle(sheet.echelle)} · {sheet.scene.length} entités
+            {sheet.sansEchelle ? 'sans échelle' : echelleAnnoncee(sheet)} · {sheet.scene.length} entités
           </span>
           <span className="separateur" />
           <button

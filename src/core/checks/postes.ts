@@ -1,6 +1,10 @@
-import { PROFILES, type ProfileFamily } from '../catalog/index';
-import type { SteelGradeId } from '../catalog/types';
+import { teteBoulonnable } from '../build/connections/potelets';
+import { LISSE_DE_TETE } from '../build/secondaire/facades';
+import { ouverturesValides } from '../build/secondaire/ouvertures';
+import { getProfile, PROFILES, profilesByFamily, type ProfileFamily } from '../catalog/index';
+import type { Profile, SteelGradeId } from '../catalog/types';
 import type { Member } from '../geometry/member';
+import { accorderPignon, pignonsDistincts, type FrameParams } from '../model/frame';
 import type { ProjectParams } from '../model/project';
 import type { CheckLine } from './types';
 
@@ -36,48 +40,115 @@ export interface Poste {
   /**
    * Le taux décroît-il avec la masse, dans une même famille ? Vrai pour les
    * poutrelles et les U, dont toutes les caractéristiques croissent ensemble,
-   * et pour les contreventements, tendus : leur taux ne dépend que de l'aire.
-   * FAUX pour les barres de ferme, comprimées : à masse égale, un tube plus
-   * large et plus mince flambe moins. C'est ce qui autorise une recherche
+   * et pour les croix de contreventement, tendues : leur taux ne dépend que de l'aire.
+   * FAUX pour les barres de ferme et les diagonales seules, comprimées : à masse
+   * égale, un tube plus large et plus mince flambe moins. C'est ce qui autorise une recherche
    * LOCALE autour du profil actuel au lieu de tout le catalogue.
    */
   readonly monotone: boolean;
   /** Partie du rapport où se lisent ses pièces : le dimensionnement n'établit qu'elle. */
   readonly perimetre: 'portique' | 'secondaire';
   /**
-   * Critère d'une AUTRE pièce que ce poste commande aussi : le taux à en
-   * retenir pour une ligne du rapport, 0 si elle ne le regarde pas.
+   * Critère d'une AUTRE pièce que ce poste commande aussi : lesquelles, et le taux à
+   * retenir de leur ligne du rapport.
    */
-  readonly partage?: (l: CheckLine) => number;
+  readonly partage?: { readonly concerne: (m: Member) => boolean; readonly taux: (l: CheckLine) => number };
+  /**
+   * Ce profil s'assemble-t-il ? Ce que le rapport ne chiffre pas, et qui suffit à l'écarter :
+   * un potelet trop menu, dont la tête n'a pas la place de ses boulons.
+   */
+  readonly admis?: (p: ProjectParams) => boolean;
 }
 
 /**
- * Les chevêtres d'ouverture suivent les lisses.
+ * Les chevêtres d'ouverture suivent la hauteur des lisses.
  *
  * ⚠ Même hauteur imposée (bardage plan, attaches plaquées) : une lisse allégée
  * d'UPE 160 en UPE 140 rendait le projet invalide, la recherche l'écartait, et
  * les lisses restaient bloquées à leur hauteur sans que rien ne dise pourquoi.
+ * Le chevêtre garde sa famille quand elle a cette hauteur, et prend sinon le
+ * profil des lisses ; son propre poste le renforce ensuite, s'il le faut.
  */
-const chevetresSuivent = (p: ProjectParams): boolean =>
-  p.ouvertures.enabled && p.ouvertures.items.length > 0;
+function chevetreALaHauteurDe(p: ProjectParams, lisse: string): string {
+  const actuel = getProfile(p.ouvertures.profile);
+  const convient = (q: Profile): boolean => Math.abs(q.h - getProfile(lisse).h) <= 0.5;
+  if (convient(actuel)) return actuel.id;
+  return profilesByFamily(actuel.family).find(convient)?.id ?? lisse;
+}
+
+const perce = (p: ProjectParams): boolean => ouverturesValides(p).length > 0;
+
+/** Ce que commande le profil des chevêtres : montants, linteaux, et la lisse qui tient leur tête. */
+const estAuChevetre = (m: Member): boolean => m.role === 'chevetre' || (m.role === 'lisse' && m.position.startsWith(LISSE_DE_TETE));
 
 const POTEAU: readonly ProfileFamily[] = ['HEA', 'HEB', 'HEM', 'IPE'];
 const TRAVERSE: readonly ProfileFamily[] = ['IPE', 'HEA', 'HEB'];
-const PANNE: readonly ProfileFamily[] = ['IPE', 'UPE'];
-const LISSE: readonly ProfileFamily[] = ['UPE', 'UPN'];
+/*
+ * ⚠ Les profils formés à froid y sont : sans eux, un projet en pannes Z sortait
+ * du dimensionnement en IPE, « aucun profil de la famille ne tenant » — alors
+ * qu'aucun n'avait été essayé. Le Z reste aux pannes, le C aux deux.
+ */
+const PANNE: readonly ProfileFamily[] = ['IPE', 'UPE', 'Z', 'C'];
+const LISSE: readonly ProfileFamily[] = ['UPE', 'UPN', 'C'];
+/** À la hauteur des lisses, un HEB est ce qui renforce un U. */
+const CHEVETRE: readonly ProfileFamily[] = ['UPE', 'UPN', 'IPE', 'HEA', 'HEB', 'C'];
 const TREILLIS: readonly ProfileFamily[] = ['L', 'LI', 'CHS', 'SHS', 'RHS'];
 const DIAGONALE: readonly ProfileFamily[] = ['CHS', 'L', 'SHS'];
 
+/** Le même poste d'ossature principale, aux portiques courants et aux pignons qui ont le leur. */
+interface PosteDePortique {
+  readonly role: 'poteau' | 'traverse';
+  readonly libelle: string;
+  readonly familles: readonly ProfileFamily[];
+  readonly courant: 'columnProfile' | 'rafterProfile';
+  readonly pignon: 'gableColumnProfile' | 'gableRafterProfile';
+}
+
+const POTEAUX: PosteDePortique = { role: 'poteau', libelle: 'Poteaux', familles: POTEAU, courant: 'columnProfile', pignon: 'gableColumnProfile' };
+const TRAVERSES: PosteDePortique = { role: 'traverse', libelle: 'Traverses', familles: TRAVERSE, courant: 'rafterProfile', pignon: 'gableRafterProfile' };
+
 /**
- * Postes réellement présents dans ce projet.
+ * Le poste des portiques courants, et celui des pignons quand ils ont leurs propres profils.
  *
- * ⚠ Les profils de pignon distincts en sont ABSENTS. Poteaux courants et
- * poteaux de pignon partagent le rôle `poteau` et le générateur ne les
- * distingue pas par la position : les dimensionner séparément demanderait de
- * savoir lesquels sont sur la file de rive, ce que le rapport de vérification
- * ne dit pas. Les régler à la main reste possible ; les régler mal
- * automatiquement ne le serait pas.
+ * ⚠ Ils n'en faisaient qu'un. Aucune traverse courante ne renforce celle du pignon : trop
+ * faible, elle faisait répondre « aucun profil du catalogue ne tient » ; et choisir une
+ * traverse de pignon dans la vue 3D changeait le profil des autres.
  */
+function postesDePortique(p: ProjectParams, x: PosteDePortique): Poste[] {
+  const distinct = pignonsDistincts(p);
+  const auPignon = (m: Member): boolean => {
+    const file = Number.parseInt(m.id, 10);
+    return distinct && (file === 0 || file === p.grid.nBays);
+  };
+  const poste = (suffixe: string, libelle: string, cle: keyof FrameParams & (typeof x.courant | typeof x.pignon), concerne: (m: Member) => boolean): Poste => ({
+    id: `${x.role}${suffixe}`,
+    libelle,
+    familles: x.familles,
+    profil: (q) => q.frame[cle],
+    nuance: (q) => q.frame.grade,
+    poser: (q, v) => {
+      const frame = { ...q.frame, [cle]: v };
+      return { ...q, frame: cle === x.pignon ? frame : accorderPignon(frame) };
+    },
+    concerne: (m) => m.role === x.role && concerne(m),
+    monotone: true,
+    perimetre: 'portique',
+    /*
+     * ⚠ Le déplacement en tête se lit sur le POTEAU, mais la traverse en
+     * décide autant que lui — davantage sur des pieds articulés, où aucun
+     * poteau ne le tient seul derrière une traverse trop souple. Sans ce
+     * partage, le vent par zones laissait des hangars « insuffisants » que
+     * renforcer la traverse d'un cran suffisait à faire passer.
+     */
+    ...(x.role === 'traverse' ? { partage: { concerne: (m: Member) => m.role === 'poteau' && concerne(m), taux: (l: CheckLine) => l.ratios.fleche } } : {}),
+  });
+  return [
+    poste('', x.libelle, x.courant, (m) => !auPignon(m)),
+    ...(distinct ? [poste('-pignon', `${x.libelle} de pignon`, x.pignon, auPignon)] : []),
+  ];
+}
+
+/** Postes réellement présents dans ce projet. */
 export function postesActifs(p: ProjectParams): Poste[] {
   const out: Poste[] = [];
 
@@ -108,27 +179,25 @@ export function postesActifs(p: ProjectParams): Poste[] {
       poser: (x, v) => ({
         ...x,
         secondary: { ...x.secondary, rails: { ...x.secondary.rails, profile: v } },
-        ouvertures: chevetresSuivent(x) ? { ...x.ouvertures, profile: v } : x.ouvertures,
+        ouvertures: perce(x) ? { ...x.ouvertures, profile: chevetreALaHauteurDe(x, v) } : x.ouvertures,
       }),
-      concerne: (m) => m.role === 'lisse',
+      concerne: (m) => m.role === 'lisse' && !estAuChevetre(m),
       monotone: true,
       perimetre: 'secondaire',
-      entraine: (x) => (chevetresSuivent(x) ? 'chevêtres d’ouverture (même hauteur que les lisses)' : null),
+      entraine: (x) => (perce(x) ? 'chevêtres d’ouverture (même hauteur que les lisses)' : null),
     });
   }
 
-  if (p.secondary.gablePosts.enabled) {
+  if (perce(p)) {
     out.push({
-      id: 'potelet',
-      libelle: 'Potelets',
-      familles: POTEAU,
-      profil: (x) => x.secondary.gablePosts.profile,
-      nuance: (x) => x.secondary.gablePosts.grade,
-      poser: (x, v) => ({
-        ...x,
-        secondary: { ...x.secondary, gablePosts: { ...x.secondary.gablePosts, profile: v } },
-      }),
-      concerne: (m) => m.role === 'potelet',
+      id: 'chevetre',
+      libelle: 'Chevêtres d’ouverture',
+      // Un tube n'a pas d'aile où boulonner une lisse : il ne se propose qu'à qui l'a choisi.
+      familles: [...new Set([...CHEVETRE, getProfile(p.ouvertures.profile).family])],
+      profil: (x) => x.ouvertures.profile,
+      nuance: (x) => x.ouvertures.grade,
+      poser: (x, v) => ({ ...x, ouvertures: { ...x.ouvertures, profile: v } }),
+      concerne: estAuChevetre,
       monotone: true,
       perimetre: 'secondaire',
     });
@@ -151,7 +220,7 @@ export function postesActifs(p: ProjectParams): Poste[] {
         bracing: { ...x.bracing, [cle]: { ...x.bracing[cle], profile: v } },
       }),
       concerne: (m) => m.role === 'contreventement' && m.position.startsWith(motif),
-      monotone: true,
+      monotone: p.bracing[cle].shape === 'croix',
       perimetre: 'secondaire',
     });
   }
@@ -182,42 +251,32 @@ export function postesActifs(p: ProjectParams): Poste[] {
     );
   }
 
-  if (p.frame.enabled) {
-    out.push({
-      id: 'traverse',
-      libelle: 'Traverses',
-      familles: TRAVERSE,
-      profil: (x) => x.frame.rafterProfile,
-      nuance: (x) => x.frame.grade,
-      poser: (x, v) => ({ ...x, frame: { ...x.frame, rafterProfile: v } }),
-      concerne: (m) => m.role === 'traverse',
-      monotone: true,
-      perimetre: 'portique',
-      /*
-       * ⚠ Le déplacement en tête se lit sur le POTEAU, mais la traverse en
-       * décide autant que lui — davantage sur des pieds articulés, où aucun
-       * poteau ne le tient seul derrière une traverse trop souple. Sans ce
-       * partage, le vent par zones laissait des hangars « insuffisants » que
-       * renforcer la traverse d'un cran suffisait à faire passer.
-       */
-      partage: (l) => (l.role === 'poteau' ? l.ratios.fleche : 0),
-    });
-  }
+  if (p.frame.enabled) out.push(...postesDePortique(p, TRAVERSES));
 
   // ⚠ Le poteau EN DERNIER, toujours. Il porte tout le reste : l'alléger avant
   // d'avoir figé ce qu'il supporte reviendrait à le dimensionner sur une charge
-  // qui va encore changer.
-  out.push({
-    id: 'poteau',
-    libelle: 'Poteaux',
-    familles: POTEAU,
-    profil: (x) => x.frame.columnProfile,
-    nuance: (x) => x.frame.grade,
-    poser: (x, v) => ({ ...x, frame: { ...x.frame, columnProfile: v } }),
-    concerne: (m) => m.role === 'poteau',
-    monotone: true,
-    perimetre: 'portique',
-  });
+  // qui va encore changer. Celui du pignon après le poteau courant, dont il a la hauteur.
+  out.push(...postesDePortique(p, POTEAUX));
+
+  // Les potelets ne portent rien d'autre qu'eux et leur bardage, et ce sont les semelles des
+  // poteaux d'angle qui décident de la place de leur tête : après eux, donc.
+  if (p.secondary.gablePosts.enabled) {
+    out.push({
+      id: 'potelet',
+      libelle: 'Potelets',
+      familles: POTEAU,
+      profil: (x) => x.secondary.gablePosts.profile,
+      nuance: (x) => x.secondary.gablePosts.grade,
+      poser: (x, v) => ({
+        ...x,
+        secondary: { ...x.secondary, gablePosts: { ...x.secondary.gablePosts, profile: v } },
+      }),
+      concerne: (m) => m.role === 'potelet',
+      monotone: true,
+      perimetre: 'secondaire',
+      admis: (x) => teteBoulonnable(x, x.secondary.gablePosts.profile),
+    });
+  }
 
   return out;
 }

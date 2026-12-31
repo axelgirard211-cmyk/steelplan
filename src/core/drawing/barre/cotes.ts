@@ -1,8 +1,13 @@
+import { phraseDesRives } from '../../geometry/coupe';
+import type { CutLengths } from '../../geometry/member';
+import { decimal } from '../../math/nombre';
 import { roundMm } from '../../math/tolerance';
 import { coteLineaire } from '../dimension';
-import { pt, type DrawScene, type Pt } from '../scene';
+import { etaler, poserAuMieux } from '../encombrement';
+import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import type { Axial } from './axial';
 import { ECART_LISIBLE } from './axial';
+import { nombreDeTrace } from './trace';
 import type { Vue } from './vue';
 
 /**
@@ -14,6 +19,10 @@ import type { Vue } from './vue';
  * bout — et oblige le traceur à additionner. La cote cumulée se reporte au mètre
  * ruban depuis un seul point, et c'est aussi ainsi que le fichier de la machine
  * repère ses trous.
+ *
+ * ⚠ Ce point est la POINTE de l'about, celle où le mètre s'accroche. Il était pris
+ * là où la coupe rencontre l'axe : au milieu de l'âme, à 18 mm du bord d'une
+ * traverse, et aucun trou ne tombait à sa cote.
  */
 
 const TEXTE = 2.0;
@@ -25,6 +34,13 @@ export interface CoteCumulee {
   readonly vise: Pt;
 }
 
+/** Le zéro d'une ligne de cotes : son abscisse, sur la pièce et sur le papier, et l'ordonnée du point dont il part. */
+export interface Origine {
+  readonly s: number;
+  readonly x: number;
+  readonly depuis?: number;
+}
+
 /**
  * Ligne de cotes cumulées sous (ou sur) une vue. `yLigne` est l'ordonnée papier
  * de la ligne d'origine ; les valeurs sont écrites verticalement, et décalées
@@ -32,42 +48,45 @@ export interface CoteCumulee {
  */
 export function cotesCumulees(
   s: DrawScene,
-  origine: { s: number; x: number },
+  origine: Origine,
   points: readonly CoteCumulee[],
   yLigne: number,
   sens: 1 | -1,
+  hauteur = TEXTE,
 ): number {
   const uniques = [...new Map(points.map((p) => [Math.round(p.s), p])).values()].sort((a, b) => a.s - b.s);
   if (uniques.length === 0) return yLigne;
 
-  // Origine : le petit cercle et le zéro, comme on le dessine à la main.
+  // Origine : le petit cercle et le zéro, comme on le dessine à la main, au droit
+  // de la pointe dont ils partent.
   const yO = yLigne;
-  s.cercle(pt(origine.x, yO), 0.9, 'cotation');
-  s.texte(pt(origine.x - 1.5, yO - sens * 1.2), '0', { hauteur: TEXTE, ancrage: 'droite', ligneDeBase: 'milieu' });
-  const xMax = Math.max(origine.x, ...uniques.map((p) => p.vise.x));
-  s.ligne(pt(origine.x, yO), pt(xMax, yO), 'cotation');
+  const x0 = origine.x;
+  if (origine.depuis !== undefined) s.ligne(pt(x0, origine.depuis), pt(x0, yO - sens * 0.9), 'cotation');
+  s.cercle(pt(x0, yO), 0.9, 'cotation');
+  s.texte(pt(x0 - 1.5, yO - sens * 1.2), '0', { hauteur, ancrage: 'droite', ligneDeBase: 'milieu' });
+  const xMax = Math.max(x0, ...uniques.map((p) => p.vise.x));
+  s.ligne(pt(x0, yO), pt(xMax, yO), 'cotation');
 
-  let xTexte = -Infinity;
-  for (const p of uniques) {
+  // Deux abscisses trop proches pour deux nombres : ils s'écartent, sur un renvoi.
+  const textes = etaler(uniques.map((p) => p.vise.x), ECART_LISIBLE);
+  for (const [i, p] of uniques.entries()) {
     const x = p.vise.x;
+    const xt = textes[i] as number;
     // Ligne d'attache, de la vue jusqu'à la ligne de cote.
     s.ligne(pt(x, p.vise.y - sens * 1.5), pt(x, yO + sens * 0.8), 'cotation');
-    // Le texte se range à droite du précédent s'il le toucherait.
-    const xt = Math.max(x, xTexte + ECART_LISIBLE);
-    if (xt > x + 0.05) {
+    if (Math.abs(xt - x) > 0.05) {
       s.ligne(pt(x, yO + sens * 0.8), pt(xt, yO + sens * 2.4), 'cotation');
     }
-    s.texte(pt(xt + 0.7, yO + sens * 2.4), `${roundMm(p.s - origine.s)}`, {
-      hauteur: TEXTE,
+    s.texte(pt(xt + 0.7, yO + sens * 2.4), decimal(p.s - origine.s, 0), {
+      hauteur,
       rotation: 90,
       ancrage: sens > 0 ? 'gauche' : 'droite',
       ligneDeBase: 'milieu',
     });
-    xTexte = xt;
   }
   // Encombrement de la cotation : la ligne, plus la hauteur du plus long texte.
-  const long = Math.max(...uniques.map((p) => `${roundMm(p.s - origine.s)}`.length));
-  return yO + sens * (2.4 + long * TEXTE * 0.62 + 1);
+  const long = Math.max(...uniques.map((p) => decimal(p.s - origine.s, 0).length));
+  return yO + sens * (2.4 + long * hauteur * 0.62 + 1);
 }
 
 /**
@@ -95,18 +114,14 @@ export function chaineTransversale(
   const x0 = xCote;
   const yDe = (t: number): number => v.P(sCote, t).y;
   s.ligne(pt(x0, yDe(v.tMin)), pt(x0, yDe(v.tMax)), 'cotation');
-  let dernier = -Infinity;
-  for (let i = 0; i < bornes.length; i++) {
-    const y = yDe(bornes[i] as number);
-    s.ligne(pt(x0 - 1, y - 1), pt(x0 + 1, y + 1), 'cotation');
-    if (i === 0) continue;
-    const a = bornes[i - 1] as number;
-    const b = bornes[i] as number;
-    if (b - a < 0.5) continue;
-    // Les textes trop proches s'écartent vers le haut, sans jamais se toucher.
-    const yt = Math.max((yDe(a) + yDe(b)) / 2, dernier + 2.2);
-    s.texte(pt(x0 - 1.6, yt), `${roundMm(b - a)}`, { hauteur: 1.8, ancrage: 'droite', ligneDeBase: 'milieu' });
-    dernier = yt;
+  for (const y of bornes.map(yDe)) s.ligne(pt(x0 - 1, y - 1), pt(x0 + 1, y + 1), 'cotation');
+  const intervalles = bornes.slice(1).flatMap((b, i) => {
+    const a = bornes[i] as number;
+    return b - a < 0.5 ? [] : [{ valeur: b - a, y: (yDe(a) + yDe(b)) / 2 }];
+  });
+  const textes = etaler(intervalles.map((q) => q.y), 2.2);
+  for (const [i, q] of intervalles.entries()) {
+    s.texte(pt(x0 - 1.6, textes[i] as number), nombreDeTrace(q.valeur), { hauteur: 1.8, ancrage: 'droite', ligneDeBase: 'milieu' });
   }
   // Lignes d'attache horizontales, des trous à la chaîne.
   for (const t of ts) {
@@ -116,8 +131,9 @@ export function chaineTransversale(
 }
 
 /**
- * Longueur hors-tout, au-dessus de l'élévation. Elle traverse les
- * interruptions : sa valeur est la vraie, et seul le trait est raccourci.
+ * Longueur hors tout, d'une pointe `a` à l'autre `b`, au-dessus de l'élévation.
+ * Elle traverse les interruptions : sa valeur est la vraie, et seul le trait est
+ * raccourci.
  */
 export function coteDeLongueur(
   s: DrawScene,
@@ -141,4 +157,19 @@ export function coteDeLongueur(
     if (Math.abs(xm - milieu) < demiTexte) continue;
     s.ligne(pt(xm - 1, y - 1.5), pt(xm + 1, y + 1.5), 'cotation');
   }
+}
+
+/**
+ * Longueur des bords d'une pièce coupée de biais, sous sa cote hors tout. Contre
+ * l'attache de l'about `x`, sans la toucher ; au-delà quand la pièce est plus
+ * courte que le texte.
+ */
+export function noterRives(s: DrawScene, x: number, y: number, l: CutLengths, hauteur: number, fenetre: Bbox): void {
+  const texte = phraseDesRives(l);
+  if (!texte) return;
+  const a = (dx: number, ancrage: 'droite' | 'gauche') => (b: DrawScene): void => {
+    b.texte(pt(x + dx, y), texte, { hauteur, ancrage });
+  };
+  // Une pièce plus courte que sa note : passé les bulles de repère, et le nombre de sa cote.
+  poserAuMieux(s, [a(-1.2, 'droite'), ...[1.2, 8, 14, 20].map((dx) => a(dx, 'gauche'))], fenetre);
 }

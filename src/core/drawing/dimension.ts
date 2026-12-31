@@ -1,4 +1,6 @@
+import { decimal } from '../math/nombre';
 import { rad2deg, roundMm } from '../math/tolerance';
+import { largeurTexte } from './metriques';
 import { pt, type DrawScene, type Pt } from './scene';
 
 /**
@@ -26,6 +28,10 @@ export interface CoteOptions {
   readonly texte?: string;
   /** Trace les lignes d'attache jusqu'à l'objet coté. */
   readonly attaches?: boolean;
+  /** Longueur des pointes (mm) : une chaîne serrée en demande de plus courtes. */
+  readonly pointe?: number;
+  /** Où s'écrit le nombre, de 0 à 1 le long de la cote : au milieu, sauf si un axe y passe. */
+  readonly position?: number;
 }
 
 const norme = (a: Pt, b: Pt): number => Math.hypot(b.x - a.x, b.y - a.y);
@@ -70,19 +76,20 @@ export function coteLineaire(
 
   const texte = opts.texte ?? `${opts.prefixe ?? ''}${roundMm(valeur)}${opts.suffixe ?? ''}`;
   const hauteur = opts.hauteurTexte ?? HAUTEUR_TEXTE;
-  const placeInterieure = l > 2 * FLECHE_L + texte.length * hauteur * 0.6;
+  const pointe = opts.pointe ?? FLECHE_L;
+  const placeInterieure = l > 2 * pointe + texte.length * hauteur * 0.6;
 
   if (placeInterieure) {
     s.ligne(a2, b2, 'cotation');
-    fleche(s, a2, ux, uy);
-    fleche(s, b2, -ux, -uy);
+    fleche(s, a2, ux, uy, pointe);
+    fleche(s, b2, -ux, -uy, pointe);
   } else {
     // Cote serrée : flèches tournées vers l'extérieur et texte reporté à côté.
-    s.ligne(pt(a2.x - ux * FLECHE_L * 2, a2.y - uy * FLECHE_L * 2), a2, 'cotation');
-    s.ligne(b2, pt(b2.x + ux * FLECHE_L * 2, b2.y + uy * FLECHE_L * 2), 'cotation');
+    s.ligne(pt(a2.x - ux * pointe * 2, a2.y - uy * pointe * 2), a2, 'cotation');
+    s.ligne(b2, pt(b2.x + ux * pointe * 2, b2.y + uy * pointe * 2), 'cotation');
     s.ligne(a2, b2, 'cotation');
-    fleche(s, a2, -ux, -uy);
-    fleche(s, b2, ux, uy);
+    fleche(s, a2, -ux, -uy, pointe);
+    fleche(s, b2, ux, uy, pointe);
   }
 
   // Rotation ramenée dans (−90°, 90°] : une cote se lit toujours de gauche à
@@ -90,14 +97,18 @@ export function coteLineaire(
   let angle = rad2deg(Math.atan2(uy, ux));
   while (angle > 90) angle -= 180;
   while (angle <= -90) angle += 180;
+  // ⚠ Tracée à rebours, la cote garde son texte à l'endroit : il change alors de
+  // côté du trait, et de bout. Sans cela le trait barrait le nombre.
+  const rebours = ux < -1e-9 || (Math.abs(ux) <= 1e-9 && uy < 0);
+  const part = opts.position ?? 0.5;
   const milieu = placeInterieure
-    ? pt((a2.x + b2.x) / 2, (a2.y + b2.y) / 2)
-    : pt(b2.x + ux * (FLECHE_L * 2 + 1), b2.y + uy * (FLECHE_L * 2 + 1));
+    ? pt(a2.x + part * (b2.x - a2.x), a2.y + part * (b2.y - a2.y))
+    : pt(b2.x + ux * (pointe * 2 + 1), b2.y + uy * (pointe * 2 + 1));
 
-  const dTexte = placeInterieure ? 1.0 : 0;
+  const dTexte = placeInterieure ? (rebours ? -1 : 1) : 0;
   s.texte(pt(milieu.x + nx * dTexte, milieu.y + ny * dTexte), texte, {
     hauteur,
-    ancrage: placeInterieure ? 'centre' : 'gauche',
+    ancrage: placeInterieure ? 'centre' : rebours ? 'droite' : 'gauche',
     ligneDeBase: placeInterieure ? 'bas' : 'milieu',
     rotation: angle,
   });
@@ -106,34 +117,43 @@ export function coteLineaire(
 /**
  * Chaîne de cotes : les cotes partielles alignées sur une même ligne, plus la
  * cote totale au-dessus. C'est la présentation attendue sur un plan d'atelier.
+ *
+ * La première se trace à rebours : trop courte pour son nombre, elle l'écrit
+ * alors hors de la chaîne, et non sur la cote suivante.
+ *
+ * ⚠ Les valeurs s'arrondissent en CUMULÉ, depuis le début de la chaîne : chacune
+ * pour soi, « 55 + 589 + 55 » faisait 699 sous une platine de 700.
  */
 export function chaineDeCotes(
   s: DrawScene,
   points: readonly Pt[],
   decalage: number,
   valeurs: readonly number[],
-  opts: { readonly total?: boolean; readonly decalageTotal?: number } = {},
+  opts: CoteOptions & { readonly total?: boolean; readonly decalageTotal?: number } = {},
 ): void {
   if (points.length < 2) return;
+  const { total: avecTotal, decalageTotal, ...cote } = opts;
+  let cumul = 0;
+  const entieres = valeurs.map((v) => {
+    const avant = roundMm(cumul);
+    cumul += v;
+    return roundMm(cumul) - avant;
+  });
   for (let i = 0; i < points.length - 1; i++) {
-    coteLineaire(
-      s,
-      points[i] as Pt,
-      points[i + 1] as Pt,
-      decalage,
-      valeurs[i] ?? 0,
-      { attaches: true },
-    );
+    const a = points[i] as Pt;
+    const b = points[i + 1] as Pt;
+    const options = { attaches: true, ...cote };
+    if (i === 0 && points.length > 2) coteLineaire(s, b, a, -decalage, entieres[i] ?? 0, options);
+    else coteLineaire(s, a, b, decalage, entieres[i] ?? 0, options);
   }
-  if (opts.total !== false && points.length > 2) {
-    const total = valeurs.reduce((a, b) => a + b, 0);
+  if (avecTotal !== false && points.length > 2) {
     coteLineaire(
       s,
       points[0] as Pt,
       points[points.length - 1] as Pt,
-      opts.decalageTotal ?? decalage + 10,
-      total,
-      { attaches: false },
+      decalageTotal ?? decalage + 10,
+      cumul,
+      { ...cote, attaches: false },
     );
   }
 }
@@ -141,6 +161,8 @@ export function chaineDeCotes(
 /**
  * Cote d'entraxes répétés, notée « n × entraxe = total ». Une seule cote
  * remplace n cotes identiques : c'est plus court à lire et sans ambiguïté.
+ *
+ * L'entraxe prend une décimale quand, au millimètre, l'égalité serait fausse.
  */
 export function coteRepetee(
   s: DrawScene,
@@ -149,65 +171,52 @@ export function coteRepetee(
   decalage: number,
   nombre: number,
   entraxe: number,
+  opts: CoteOptions = {},
 ): void {
-  coteLineaire(s, a, b, decalage, nombre * entraxe, {
-    texte: `${nombre} × ${roundMm(entraxe)} = ${roundMm(nombre * entraxe)}`,
-  });
-}
-
-/** Cote angulaire : arc entre deux directions partant d'un sommet. */
-export function coteAngulaire(
-  s: DrawScene,
-  sommet: Pt,
-  angleDebut: number,
-  angleFin: number,
-  rayon: number,
-  valeurDeg: number,
-  opts: { readonly hauteurTexte?: number } = {},
-): void {
-  s.arc(sommet, rayon, angleDebut, angleFin, 'cotation');
-  const milieu = (angleDebut + angleFin) / 2;
-  const r = rayon + 1.8;
-  s.texte(
-    pt(sommet.x + Math.cos(milieu) * r, sommet.y + Math.sin(milieu) * r),
-    `${valeurDeg.toFixed(1)}°`,
-    {
-      hauteur: opts.hauteurTexte ?? 2.2,
-      ancrage: 'centre',
-      ligneDeBase: 'milieu',
-    },
-  );
+  const total = nombre * entraxe;
+  const juste = nombre * roundMm(entraxe) === roundMm(total);
+  const texte = `${nombre} × ${juste ? roundMm(entraxe) : decimal(entraxe, 1)} = ${roundMm(total)}`;
+  coteLineaire(s, a, b, decalage, total, nombre > 1 ? { ...opts, texte } : opts);
 }
 
 /**
  * Cote de niveau : le triangle normalisé posé sur la ligne, avec l'altitude en
- * mètres. C'est la notation utilisée pour les hauteurs d'un bâtiment.
+ * mètres. C'est la notation utilisée pour les hauteurs d'un bâtiment. `sens` dit
+ * de quel côté du triangle elle s'écrit : +1 à droite, −1 à gauche.
  */
-export function coteNiveau(s: DrawScene, at: Pt, altitudeMm: number, longueurTrait = 18): void {
+export function coteNiveau(s: DrawScene, at: Pt, altitudeMm: number, longueurTrait = 18, sens: 1 | -1 = 1): void {
   const t = 2.4;
   s.polyligne([pt(at.x, at.y), pt(at.x - t, at.y + t * 1.6), pt(at.x + t, at.y + t * 1.6)], true, 'cotation');
-  s.ligne(at, pt(at.x + longueurTrait, at.y), 'cotation');
-  s.texte(pt(at.x + longueurTrait - 1, at.y + 1.2), formatNiveau(altitudeMm), {
+  s.ligne(at, pt(at.x + sens * longueurTrait, at.y), 'cotation');
+  s.texte(pt(at.x + sens * (longueurTrait - 1), at.y + 1.2), formatNiveau(altitudeMm), {
     hauteur: 2.2,
-    ancrage: 'droite',
+    ancrage: sens > 0 ? 'droite' : 'gauche',
   });
 }
 
-/** Altitude en mètres avec trois décimales et signe explicite : « +7.000 ». */
+/** Altitude en mètres, trois décimales et signe explicite : « +7,000 », et « ±0,000 » pour le niveau de référence. */
 export function formatNiveau(mm: number): string {
-  const m = mm / 1000;
-  const signe = m >= 0 ? '+' : '−';
-  return `${signe}${Math.abs(m).toFixed(3)}`;
+  const arrondi = Math.round(mm);
+  const signe = arrondi === 0 ? '±' : arrondi > 0 ? '+' : '−';
+  return `${signe}${decimal(Math.abs(arrondi) / 1000, 3)}`;
+}
+
+const HAUTEUR_REPERE = 2.5;
+/** Trois signes y tiennent : toutes les bulles d'un dossier courant ont la même taille. */
+const RAYON_BULLE = 4.2;
+
+/**
+ * Rayon d'une bulle : le repère tient dedans, coins compris.
+ * ⚠ Choisi planche par planche (3,2 mm sur les plans d'assemblage), il laissait
+ * « GC3 » dépasser des deux côtés, le cercle passant sur ses lettres.
+ */
+export function rayonDeBulle(repere: string): number {
+  return Math.max(RAYON_BULLE, Math.hypot(largeurTexte(repere, HAUTEUR_REPERE, true), HAUTEUR_REPERE) / 2 + 0.35);
 }
 
 /** Bulle de repère : le cercle contenant le repère de la pièce, et son attache. */
-export function bulleRepere(
-  s: DrawScene,
-  at: Pt,
-  vers: Pt,
-  repere: string,
-  rayon = 4.5,
-): void {
+export function bulleRepere(s: DrawScene, at: Pt, vers: Pt, repere: string): void {
+  const rayon = rayonDeBulle(repere);
   const l = norme(at, vers);
   if (l > 1e-9) {
     const ux = (vers.x - at.x) / l;
@@ -216,7 +225,7 @@ export function bulleRepere(
   }
   s.cercle(at, rayon, 'reperage');
   s.texte(at, repere, {
-    hauteur: 2.5,
+    hauteur: HAUTEUR_REPERE,
     ancrage: 'centre',
     ligneDeBase: 'milieu',
     gras: true,
@@ -224,12 +233,13 @@ export function bulleRepere(
   });
 }
 
-/** Pointe de flèche pleine, orientée par (ux, uy). */
-function fleche(s: DrawScene, at: Pt, ux: number, uy: number): void {
-  const bx = at.x + ux * FLECHE_L;
-  const by = at.y + uy * FLECHE_L;
-  const nx = -uy * FLECHE_D;
-  const ny = ux * FLECHE_D;
+/** Pointe de flèche pleine en `at` ; (ux, uy) va de la pointe vers la queue. */
+export function fleche(s: DrawScene, at: Pt, ux: number, uy: number, l = FLECHE_L): void {
+  const bx = at.x + ux * l;
+  const by = at.y + uy * l;
+  const demi = (FLECHE_D * l) / FLECHE_L;
+  const nx = -uy * demi;
+  const ny = ux * demi;
   s.remplissage(
     [pt(at.x, at.y), pt(bx + nx, by + ny), pt(bx - nx, by - ny)],
     [],

@@ -131,15 +131,18 @@ describe('export PDF', () => {
   });
 
   it('produit des pages aux dimensions physiques du format', async () => {
-    const blob = sheetToPdf(feuille('plan')); // A3 paysage
-    const texte = await blob.text();
-    // 420 × 297 mm, exprimés en points : 1190,55 × 841,89.
-    const boite = /\/MediaBox \[([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+)\]/.exec(texte);
-    expect(boite).not.toBeNull();
-    const largeur = Number(boite?.[3]);
-    const hauteur = Number(boite?.[4]);
-    expect((largeur / 72) * 25.4).toBeCloseTo(FORMATS.A3.largeur, 0);
-    expect((hauteur / 72) * 25.4).toBeCloseTo(FORMATS.A3.hauteur, 0);
+    // Un A2, un A3, un A4, tous en paysage. L'A3 : 420 × 297 mm, soit 1190,55 × 841,89 points.
+    const formats = new Set<string>();
+    for (const planche of [feuille('plan'), feuille('detail-genou'), feuille('debit-PA1')]) {
+      const texte = await sheetToPdf(planche).text();
+      const boite = /\/MediaBox \[([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+)\]/.exec(texte);
+      expect(boite).not.toBeNull();
+      const [largeur, hauteur] = [Number(boite?.[3]), Number(boite?.[4])];
+      expect((largeur / 72) * 25.4).toBeCloseTo(FORMATS[planche.format].largeur, 0);
+      expect((hauteur / 72) * 25.4).toBeCloseTo(FORMATS[planche.format].hauteur, 0);
+      formats.add(planche.format);
+    }
+    expect([...formats].sort()).toEqual(['A2', 'A3', 'A4']);
   });
 
   it('inscrit les propriétés du document', async () => {

@@ -46,10 +46,12 @@ export function limiteElancement(role: MemberRole): number {
      * Pannes, lisses et potelets : fléchis, et maintenus sur toute leur longueur
      * par le bac qu'ils portent. Leur élancement hors plan ne décrit aucun mode
      * de ruine réel — la limite ne sert qu'à écarter les sections absurdes.
+     * Les chevêtres d'ouverture aussi : fléchis, à peine comprimés.
      */
     case 'panne':
     case 'lisse':
     case 'potelet':
+    case 'chevetre':
       return 350;
     /*
      * ⚠ AUCUNE limite sur les barres tendues seules — contreventements et

@@ -1,122 +1,22 @@
 import { getProfile } from '../../catalog/index';
-import { boltGrid, hole, pitchFor, type Hole } from '../../geometry/holes';
+import { hole, type Hole } from '../../geometry/holes';
 import { fibreAbscissa, memberFrame, type Member } from '../../geometry/member';
 import { add, dot, normalize, scale, sub, v3, type Vec3 } from '../../math/vec3';
 import { sectionOutline, type Pt2 } from '../../geometry/section';
-import { holeDiameter, minEdgeDistance, type BoltSpec } from '../../model/connections';
+import { entraxeDesBoulons, holeDiameter, minEdgeDistance, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import { frameStations } from '../../model/grid';
 import type { Plate, PlateHole } from '../types';
-import { colineaires, contourAutourDesTrous, couperDemiPlan, longueurAxe, proche, rectangle } from './geom';
+import { contourAutourDesTrous, couperDemiPlan, longueurAxe } from './geom';
 
 /**
- * ÉCLISSES DE CONTINUITÉ ET GOUSSETS DE TREILLIS.
- *
- * Les deux transmettent un effort par CONTACT BOULONNÉ sur des tôles
- * rapportées, et non par une platine soudée d'about : c'est ce qui les sépare
- * des platines, et ce qui justifie qu'ils vivent ensemble. Dans les deux cas les
- * barres assemblées sont PERCÉES — elles partent donc percées de l'atelier, ce
- * que leur plan de débit doit dire.
- */
-
-/**
- * Éclissage d'une traverse débitée en deux tronçons.
- *
- * Deux éclisses d'âme, une de chaque côté, boulonnées à travers les âmes des
- * deux tronçons. Les DEUX tronçons reçoivent la même grille de perçage,
- * symétrique par rapport au joint : c'est ce qui permet de les assembler dans un
- * sens ou dans l'autre, et c'est la même grille que celle des éclisses.
- */
-export function eclisses(
-  p: ProjectParams,
-  members: readonly Member[],
-  plates: Plate[],
-  ajouter: (memberId: string, h: Hole[]) => void,
-): void {
-  const sp = p.connections.splice;
-  const bolt = sp.bolt;
-  const dTrou = holeDiameter(bolt);
-  const pince = Math.max(2 * dTrou, minEdgeDistance(bolt));
-  const pas = 3 * dTrou;
-
-  // On repère les joints : deux tronçons de traverse qui se touchent bout à bout.
-  const traverses = members.filter((m) => m.role === 'traverse');
-  const vus = new Set<string>();
-
-  for (const a of traverses) {
-    for (const b of traverses) {
-      if (a === b) continue;
-      if (!proche(a.end, b.start, 1)) continue;
-      // ⚠ Deux tronçons se touchent aussi au FAÎTAGE, mais en changeant de
-      // direction : ce n'est pas un joint d'éclissage, c'est un nœud. Un joint
-      // d'éclisse suppose deux tronçons colinéaires.
-      if (!colineaires(a, b)) continue;
-      const cle = [a.id, b.id].sort().join('|');
-      if (vus.has(cle)) continue;
-      vus.add(cle);
-
-      const profil = getProfile(a.profileId);
-      if (profil.shape !== 'I') continue;
-      const f = memberFrame(a);
-      const joint = a.end;
-      const la = Math.hypot(joint.x - a.start.x, joint.y - a.start.y, joint.z - a.start.z);
-
-      // Rangées réparties sur la hauteur d'âme utile, et DEUX files de boulons
-      // de chaque côté du joint : une seule file ne transmettrait pas le moment.
-      const hAme = profil.h - 2 * profil.tf;
-      const pitch = pitchFor(hAme, sp.rows, pince);
-      const rangees = boltGrid(sp.rows, 1, pitch, 0).map((g) => g.z);
-      const distances = [pince, pince + pas]; // depuis le joint
-
-      // Perçages des deux tronçons, symétriques par rapport au joint : les deux
-      // tronçons se percent donc à l'identique depuis leur about de joint.
-      const trous = (depuisLAbout: (d: number) => number): Hole[] =>
-        rangees.flatMap((z) =>
-          distances.map((d) =>
-            hole(depuisLAbout(d), { y: 0, z }, bolt, 'y', 'ame', `${a.id}-ECa`),
-          ),
-        );
-      ajouter(a.id, trous((d) => la - d));
-      ajouter(b.id, trous((d) => d));
-
-      // Deux éclisses, une par face d'âme, à cheval sur le joint.
-      const largeur = 2 * (pince + pas) + 2 * pince;
-      const hauteur = hAme - 4;
-      const trousTole = rangees.flatMap((z) =>
-        distances.flatMap((d) => [
-          { at: { y: -d, z }, d: dTrou },
-          { at: { y: d, z }, d: dTrou },
-        ]),
-      );
-      for (const cote of [1, -1] as const) {
-        plates.push({
-          id: `${a.id}-EC${cote > 0 ? 'a' : 'b'}`,
-          kind: 'eclisse',
-          grade: a.grade,
-          thickness: sp.thickness,
-          outline: rectangle(largeur, hauteur),
-          holes: trousTole,
-          pairedWith: null,
-          // Boulonnée des deux côtés du joint, soudée à rien : elle part en vrac.
-          porteur: null,
-          origin: add(joint, scale(f.ay, (cote * (profil.tw + sp.thickness)) / 2)),
-          u: f.ax,
-          v: f.az,
-          mark: '',
-          position: `éclisse d’âme — ${a.position}`,
-        });
-      }
-    }
-  }
-}
-
-/**
- * Goussets : une tôle par nœud de treillis, dans le plan de la ferme, et les
+ * GOUSSETS DE TREILLIS : une tôle par nœud, dans le plan de la ferme, et les
  * perçages correspondants dans les barres de treillis qui y aboutissent.
  *
  * Chaque barre reçoit ses trous à une pince de son about, alignés sur son axe et
  * traversant l'aile plaquée contre le gousset.
  */
+
 /**
  * Position, dans la section, du boulon qui plaque une barre de treillis sur son
  * gousset.
@@ -151,8 +51,8 @@ function fibreDeBoulonnage(profil: ReturnType<typeof getProfile>, bolt: BoltSpec
  */
 export function trusquinage(profil: { a: number; t: number; r: number }, bolt: BoltSpec): number {
   const cle = (0.75 * bolt.d) / Math.cos(Math.PI / 6);
-  const mini = profil.t + profil.r + cle;
-  const maxi = profil.a - minEdgeDistance(bolt);
+  const mini = Math.ceil(profil.t + profil.r + cle);
+  const maxi = Math.floor(profil.a - minEdgeDistance(bolt));
   const usuel = Math.round((0.55 * profil.a + 1) / 5) * 5;
   return Math.max(mini, Math.min(maxi, usuel));
 }
@@ -175,7 +75,7 @@ export function goussets(
   const bolt = gu.bolt;
   const dTrou = holeDiameter(bolt);
   const pince = Math.max(gu.edgeMargin, minEdgeDistance(bolt));
-  const entraxe = 3 * dTrou;
+  const entraxe = entraxeDesBoulons(bolt);
 
   const treillis = members.filter(
     (m) => m.role === 'montant' || m.role === 'diagonale',
@@ -288,11 +188,20 @@ export function goussets(
       const sNoeud = dot(q, f.ax);
       const ecart = sub(q, scale(f.ax, sNoeud));
       if (Math.hypot(ecart.x, ecart.y, ecart.z) > 1) continue;
+      /** Où commence et où finit le métal de la membrure, à cette hauteur de sa section. */
+      const etendue = (q: { y: number; z: number }): [number, number] => {
+        const [a, b] = [fibreAbscissa(f, c.start, c.cutStart, q), fibreAbscissa(f, c.start, c.cutEnd, q)];
+        return [Math.min(a, b), Math.max(a, b)];
+      };
+      /*
+       * ⚠ Le nœud est sur l'AXE : c'est là qu'on lit si la membrure y va. À hauteur des
+       * trous, sous un arbalétrier talon en haut, la coupe d'aplomb du faîtage arrête
+       * le métal avant le nœud : les deux moitiés de la ferme n'y étaient plus boulonnées.
+       */
+      const [debut, fin] = etendue({ y: 0, z: 0 });
+      if (sNoeud < debut - 1 || sNoeud > fin + 1) continue;
       const fibre = fibreDeBoulonnage(getProfile(c.profileId), bolt);
-      const a = fibreAbscissa(f, c.start, c.cutStart, fibre);
-      const b = fibreAbscissa(f, c.start, c.cutEnd, fibre);
-      const [sMin, sMax] = [Math.min(a, b), Math.max(a, b)];
-      if (sNoeud < sMin - 1 || sNoeud > sMax + 1) continue;
+      const [sMin, sMax] = etendue(fibre);
       let abscisses = [sNoeud - entraxe / 2, sNoeud + entraxe / 2];
       if ((abscisses[0] as number) < sMin + pince) abscisses = [sMin + pince, sMin + pince + entraxe];
       if ((abscisses[1] as number) > sMax - pince) abscisses = [sMax - pince - entraxe, sMax - pince];
@@ -301,16 +210,12 @@ export function goussets(
         const r = add(scale(f.ax, sb - sNoeud), scale(f.az, fibre.z));
         brut.push({ at: { y: r.y, z: r.z }, d: dTrou });
       }
-      // Le gousset ne dépasse pas la membrure du côté opposé au treillis : ni
-      // au-dessus de l'arbalétrier — où sont les pannes —, ni sous l'entrait.
+      // Le gousset ne dépasse pas la membrure du côté opposé au treillis : en retrait de
+      // l'arbalétrier, sur lequel les pannes se posent, à fleur sous l'entrait.
       const haut = { y: f.az.y, z: f.az.z };
       const cote = Math.sign(vers.reduce((t, u) => t + u.y * haut.y + u.z * haut.z, 0)) || -1;
-      const hauteurs = sectionOutline(getProfile(c.profileId), 1).outer.map((x) => x.z);
-      rognures.push(
-        cote < 0
-          ? { n: haut, c: Math.max(...hauteurs) - 5 }
-          : { n: { y: -haut.y, z: -haut.z }, c: -Math.min(...hauteurs) },
-      );
+      const hauteurs = sectionOutline(getProfile(c.profileId), 1).outer.map((x) => -cote * x.z);
+      rognures.push({ n: { y: -cote * haut.y, z: -cote * haut.z }, c: Math.max(...hauteurs) - (c.role === 'membrure-sup' ? 5 : 0) });
     }
 
     // Les deux cornières d'une barre double percent le MÊME trou du gousset :

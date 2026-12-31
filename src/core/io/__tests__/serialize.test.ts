@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { buildBom } from '../../bom/index';
+import { valoriser } from '../../bom/valorisation';
+import { buildProject } from '../../build/buildProject';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { isValid, rubriqueDe, validateProject } from '../../model/validate';
 import {
@@ -44,7 +47,7 @@ describe('sérialisation du projet', () => {
 
   it('produit un JSON lisible et versionné', () => {
     const texte = serializeProject(DEFAULT_PROJECT);
-    expect(texte).toContain('\n  "version": 5');
+    expect(texte).toContain('\n  "version": 6');
     expect(JSON.parse(texte).grid.span).toBe(20000);
   });
 
@@ -355,6 +358,86 @@ describe('retouches des planches dans le fichier', () => {
     expect(deserializeProject(JSON.stringify(ancien)).project.connections.columnBase.anchorClass).toBe('4.6');
   });
 
+  it('ouvre un fichier du format 5 SANS lui ajouter de couverture ni de bardage', () => {
+    /*
+     * ⚠ Le prix d'un projet enregistré a peut-être été remis au client. L'ouvrir
+     * dans une version qui chiffre l'enveloppe ne doit pas le changer d'un euro.
+     */
+    const ancien = JSON.parse(serializeProject(DEFAULT_PROJECT)) as Record<string, unknown>;
+    delete ancien['enveloppe'];
+    for (const cle of ['enveloppe', 'poseEnveloppe', 'faconnes', 'gouttiere', 'portail', 'porte', 'chassis']) delete (ancien['prix'] as Record<string, unknown>)[cle];
+    ancien['version'] = 5;
+    const { project, issues } = deserializeProject(JSON.stringify(ancien));
+    expect(project.enveloppe.couverture.enabled).toBe(false);
+    expect(project.enveloppe.bardage.enabled).toBe(false);
+    expect(project.prix).toEqual(DEFAULT_PROJECT.prix);
+    expect(issues.filter((i) => i.path.startsWith('enveloppe'))).toEqual([]);
+    const v = valoriser(buildBom(project, buildProject(project)), project.finition, project.prix);
+    expect(Object.keys(v.parLot).sort()).toEqual(['charpente', 'traitement']);
+    expect(v.nonChiffres).toEqual(expect.arrayContaining(['couverture', 'bardage']));
+  });
+
+  it('ouvre un fichier du format 5 SANS lui ajouter de raidisseurs de poteau', () => {
+    // Ses plans ne les montraient pas, et ses poteaux sont peut-être déjà débités.
+    const ancien = JSON.parse(serializeProject(DEFAULT_PROJECT)) as { version: number; connections: Record<string, unknown> };
+    delete ancien.connections['raidisseurs'];
+    ancien.version = 5;
+    const { project, issues } = deserializeProject(JSON.stringify(ancien));
+    expect(project.connections.raidisseurs).toEqual({ ...DEFAULT_PROJECT.connections.raidisseurs, bas: false, haut: false });
+    expect(project.connections.rafterToColumn).toEqual(DEFAULT_PROJECT.connections.rafterToColumn);
+    expect(issues).toEqual([]);
+    const model = buildProject(project);
+    expect(model.plates.some((pl) => pl.kind === 'raidisseur')).toBe(false);
+    // Au format courant, un projet neuf les porte, et les garde à la relecture.
+    expect(deserializeProject(serializeProject(DEFAULT_PROJECT)).project.connections.raidisseurs).toEqual({ bas: true, haut: true, epaisseur: 15 });
+  });
+
+  it('nomme encore les assemblages illisibles d’un fichier du format 5', () => {
+    const ancien = { ...(JSON.parse(serializeProject(DEFAULT_PROJECT)) as Record<string, unknown>), version: 5, connections: 'boulons' };
+    expect(() => deserializeProject(JSON.stringify(ancien))).toThrow(/connections/);
+  });
+
+  it('relit la couverture et le bardage sans perte, et refuse un système inconnu', () => {
+    const p: ProjectParams = {
+      ...DEFAULT_PROJECT,
+      enveloppe: {
+        couverture: { ...DEFAULT_PROJECT.enveloppe.couverture, systeme: 'sandwich-80', teinte: 'RAL 6005' },
+        bardage: { ...DEFAULT_PROJECT.enveloppe.bardage, systeme: 'double-peau', pignonEst: false },
+      },
+    };
+    const texte = serializeProject(p);
+    expect(deserializeProject(texte).project.enveloppe).toEqual(p.enveloppe);
+    // Une double peau est un bardage : la donner en couverture n'a pas de sens.
+    expect(() => deserializeProject(texte.replace('"sandwich-80"', '"double-peau"'))).toThrow(/enveloppe\.couverture\.systeme/);
+    expect(() => deserializeProject(texte.replace('"RAL 6005"', '"RAL 0000"'))).toThrow(/enveloppe\.couverture\.teinte/);
+  });
+
+  it('relit le devis sans perte, et le complète dans un projet qui n’en avait pas', () => {
+    const p: ProjectParams = {
+      ...DEFAULT_PROJECT,
+      devis: { ...DEFAULT_PROJECT.devis, numero: 'D-2026-014', dechets: 'Trois lignes\nde texte\n« accentué »', remise: 2.5, lots: { ...DEFAULT_PROJECT.devis.lots, bardage: 'option' } },
+    };
+    const texte = serializeProject(p);
+    expect(deserializeProject(texte).project.devis).toEqual(p.devis);
+    const { devis: _d, ...sans } = JSON.parse(texte) as Record<string, unknown>;
+    expect(deserializeProject(JSON.stringify(sans)).project.devis).toEqual(DEFAULT_PROJECT.devis);
+  });
+
+  it('refuse un lot ou un régime de TVA inconnu, et signale un taux aberrant sans bloquer', () => {
+    const texte = serializeProject(DEFAULT_PROJECT);
+    expect(() => deserializeProject(texte.replace('"regimeTva": "normal"', '"regimeTva": "toString"'))).toThrow(/devis\.regimeTva/);
+    expect(() => deserializeProject(texte.replace('"chantier": "compris"', '"chantier": "offert"'))).toThrow(/devis\.lots\.chantier/);
+    const { issues } = deserializeProject(texte.replace('"remise": 0', '"remise": 250').replace('"validite": 30', '"validite": 0.5').replace('"date": ""', '"date": "2026-02-31"'));
+    const devis = issues.filter((i) => i.path.startsWith('devis.'));
+    expect(devis.map((i) => i.path).sort()).toEqual(['devis.date', 'devis.remise', 'devis.validite']);
+    expect(devis.every((i) => i.level === 'avertissement')).toBe(true);
+  });
+
+  it('n’écrit rien de l’entreprise dans le fichier du projet', () => {
+    // ⚠ Un projet ouvert chez un confrère ne doit pas porter l'en-tête du premier.
+    expect(serializeProject(DEFAULT_PROJECT)).not.toMatch(/raisonSociale|siret|assureur|logo/i);
+  });
+
   it('relit la grille de prix du projet sans perte', () => {
     const p = { ...DEFAULT_PROJECT, prix: { ...DEFAULT_PROJECT.prix, montage: 450, marge: 8, acier: { ...DEFAULT_PROJECT.prix.acier, S355: 1.4 } } };
     expect(deserializeProject(serializeProject(p)).project.prix).toEqual(p.prix);
@@ -380,6 +463,51 @@ describe('migrations du format', () => {
     return JSON.stringify(o);
   };
   type Assemblages = Record<string, Record<string, unknown>>;
+  /** Le raboutage d'une traverse, avant les platines : deux plats boulonnés sur l'âme. */
+  const eclisses = { enabled: false, thickness: 15, bolt: { d: 20, cls: '10.9' }, rows: 4 };
+
+  it.each([1, 3, 5, 6])('raboute par platines la traverse éclissée d’un fichier du format %s', (version) => {
+    /*
+     * L'épaisseur et les boulons étaient ceux d'éclisses d'âme : une platine de 8 mm ne tient
+     * pas le joint. Il reprend les réglages d'un projet neuf ; seul reste qu'il y en a un.
+     */
+    const lire = (splice: unknown) => deserializeProject(ancien(version, (o) => void ((o['connections'] as Assemblages)['splice'] = splice as Record<string, unknown>)));
+    const neuf = DEFAULT_PROJECT.connections.splice;
+    const mince = { ...eclisses, enabled: true, thickness: 8, bolt: { d: 12, cls: '8.8' }, rows: 2 };
+    expect(lire(mince).project.connections.splice).toEqual({ ...neuf, enabled: true });
+    expect(lire(eclisses).project.connections.splice).toEqual(neuf);
+    expect(lire(mince).issues.filter((i) => i.level === 'erreur')).toEqual([]);
+    // Un champ faux reste nommé.
+    expect(() => lire({ ...eclisses, enabled: 'oui' })).toThrow(/connections\.splice\.enabled/);
+  });
+
+  it('un bâtiment d’une seule travée garde les profils que lui donnait « Portique de pignon distinct »', () => {
+    /*
+     * ⚠ Ses deux portiques sont des pignons : la case leur donnait les profils de pignon, et elle
+     * n'a plus d'objet. Sans ce report, l'ouvrage se rouvrirait avec les profils courants.
+     */
+    const lire = (version: number, nBays: number, distinctGableFrame = true) =>
+      deserializeProject(
+        ancien(version, (o) => {
+          Object.assign(o['grid'] as object, { nBays });
+          Object.assign(o['frame'] as object, { distinctGableFrame, columnProfile: 'IPE 400', rafterProfile: 'IPE 360', gableColumnProfile: 'IPE 300', gableRafterProfile: 'IPE 270' });
+        }),
+      ).project.frame;
+    expect(lire(5, 1)).toMatchObject({ distinctGableFrame: false, columnProfile: 'IPE 300', rafterProfile: 'IPE 270' });
+    // Plus d'une travée, ou case décochée : rien ne bouge.
+    expect(lire(5, 2)).toMatchObject({ distinctGableFrame: true, columnProfile: 'IPE 400', rafterProfile: 'IPE 360', gableColumnProfile: 'IPE 300' });
+    expect(lire(5, 1, false)).toMatchObject({ distinctGableFrame: false, columnProfile: 'IPE 400', rafterProfile: 'IPE 360' });
+    // Au format courant, la case ne compte déjà plus : ce sont les profils courants que l'on voit à l'écran.
+    expect(lire(CURRENT_VERSION, 1)).toMatchObject({ columnProfile: 'IPE 400', rafterProfile: 'IPE 360' });
+  });
+
+  it('garde les platines d’un joint, telles qu’elles sont réglées', () => {
+    const splice = { ...DEFAULT_PROJECT.connections.splice, enabled: true, position: 35, thickness: 25, cols: 4, soudureSemelles: 'pleine-penetration' as const };
+    const p = { ...DEFAULT_PROJECT, connections: { ...DEFAULT_PROJECT.connections, splice } };
+    expect(deserializeProject(serializeProject(p)).project.connections.splice).toEqual(splice);
+    const faux = serializeProject(p).replace('pleine-penetration', 'collée');
+    expect(() => deserializeProject(faux)).toThrow(/connections\.splice\.soudureSemelles/);
+  });
 
   it('ouvre un fichier du format 3, enregistré avant la soudure des semelles sur platine', () => {
     /*
@@ -392,6 +520,7 @@ describe('migrations du format', () => {
       const c = o['connections'] as Assemblages;
       delete c['rafterToColumn']?.['soudureSemelles'];
       delete c['ridge']?.['soudureSemelles'];
+      c['splice'] = { ...eclisses };
     });
     expect(texte).not.toContain('soudureSemelles');
     const { project } = deserializeProject(texte);

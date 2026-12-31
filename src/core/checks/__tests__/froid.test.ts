@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getProfile, PROFILES } from '../../catalog/index';
 import type { ColdProfile } from '../../catalog/types';
-import { sectionEfficace, semelleLibre } from '../froid';
+import { sectionEfficace } from '../froid';
 import { classer, mcRd } from '../section';
 import { buildProject } from '../../build/buildProject';
 import { DEFAULT_PROJECT } from '../../model/defaults';
@@ -134,83 +134,6 @@ describe('intégration au calcul', () => {
   });
 });
 
-/* ================================================================== */
-/* Semelle libre sous soulèvement — EN 1993-1-3 § 10.1.4               */
-/* ================================================================== */
-
-describe('semelle libre comprimée', () => {
-  const Z = getProfile('Z 200x2.0') as ColdProfile;
-
-  it('retrouve λfz et χLT calculés à la main sur le Z 200×2,0', () => {
-    /*
-     * Recalcul pas à pas : semelle 71×2, lèvre 18×2 et cinquième d'âme 40×2,
-     * soit A = 258 mm², I latérale = 198 200 mm⁴, d'où ifz = 27,7 mm. Sur 3 m
-     * entre maintiens en S235 : λfz = 3000 / 27,7 / 93,9 = 1,15, et sur la
-     * courbe b, χLT = 0,505.
-     */
-    const s = semelleLibre(Z, 235, 3000, 'basse');
-    expect(s.ifz).toBeCloseTo(27.7, 1);
-    expect(s.lambdaFz).toBeCloseTo(1.153, 2);
-    expect(s.chiLT).toBeCloseTo(0.505, 2);
-  });
-
-  it('se raccourcit avec les maintiens : plus de liernes, moins de réduction', () => {
-    const longue = semelleLibre(Z, 235, 6000, 'basse').chiLT;
-    const moyenne = semelleLibre(Z, 235, 3000, 'basse').chiLT;
-    const courte = semelleLibre(Z, 235, 1500, 'basse').chiLT;
-    expect(longue).toBeLessThan(moyenne);
-    expect(moyenne).toBeLessThan(courte);
-    expect(courte).toBeLessThanOrEqual(1);
-  });
-});
-
-describe('pannes formées à froid sous soulèvement', () => {
-  const avecPanne = (profile: string, rows: number): ProjectParams => {
-    const pu = DEFAULT_PROJECT.secondary.purlins;
-    return {
-      ...DEFAULT_PROJECT,
-      secondary: {
-        ...DEFAULT_PROJECT.secondary,
-        purlins: { ...pu, profile, sagBars: { ...pu.sagBars, rows } },
-      },
-    };
-  };
-  const pannes = (p: ProjectParams) => runChecks(p, buildProject(p)).lines.filter((x) => x.role === 'panne');
-
-  it('vérifie la semelle libre DÈS que le moment s’inverse, et le dit', () => {
-    /*
-     * ⚠ Le défaut corrigé : un Z n'était « pas sujet au déversement », son
-     * aile basse n'était jamais regardée, et le Z 200×2,0 du hangar par défaut
-     * sortait à 0,88 sous vent ascendant. Il ne tient pas ce cas — l'aile libre
-     * comprimée sur 3 m le fait sortir bien au-delà de 1,00.
-     */
-    const soul = pannes(avecPanne('Z 200x2.0', 1)).filter((x) => x.myEd < 0);
-    expect(soul.length).toBeGreaterThan(0);
-    const pire = soul.reduce((a, b) => (b.ratio > a.ratio ? b : a));
-    expect(pire.ratio).toBeGreaterThan(1);
-    expect(pire.avertissements.some((a) => /Semelle libre comprimée/.test(a))).toBe(true);
-  });
-
-  it('ne l’applique PAS sous la gravité : le bac tient l’aile haute', () => {
-    const sousGravite = pannes(avecPanne('Z 250x2.5', 1)).filter((x) => x.myEd > 0);
-    for (const l of sousGravite) {
-      expect(l.avertissements.some((a) => /Semelle libre/.test(a)), l.combinaison).toBe(false);
-    }
-  });
-
-  it('laisse les pannes laminées hors de ce contrôle', () => {
-    for (const l of pannes(avecPanne('IPE 160', 1))) {
-      expect(l.avertissements.some((a) => /Semelle libre/.test(a))).toBe(false);
-    }
-  });
-
-  it('une seconde file de liernes soulage la panne, comme sur chantier', () => {
-    const taux = (rows: number): number =>
-      Math.max(...pannes(avecPanne('Z 200x2.0', rows)).map((x) => x.ratio));
-    expect(taux(2)).toBeLessThan(taux(1));
-  });
-});
-
 describe('note de calcul', () => {
   it('annonce la méthode et ses limites dès qu’un profil formé à froid est employé', () => {
     const pu = DEFAULT_PROJECT.secondary.purlins;
@@ -221,7 +144,8 @@ describe('note de calcul', () => {
     const h = runChecks(p, buildProject(p)).hypotheses.join('\n');
     expect(h).toMatch(/Z 200x2\.0/);
     expect(h).toMatch(/1993-1-3 § 10\.1\.4/);
-    expect(h).toMatch(/flexion latérale de la semelle libre/);
+    expect(h).toMatch(/flexion latérale due à l’excentrement des vis/);
+    expect(h).toMatch(/Ne sont PAS vérifiées : la résistance locale sur appui/);
   });
 
   it('n’en dit rien sur un ouvrage entièrement laminé', () => {

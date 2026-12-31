@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   FAMILY_LABELS,
   FAMILY_ORDER,
@@ -93,6 +93,7 @@ export function ChampNombre({
   max,
   unite,
   largeur = 82,
+  precision,
 }: {
   valeur: number;
   onChange: (v: number) => void;
@@ -101,20 +102,31 @@ export function ChampNombre({
   max?: number;
   unite?: string;
   largeur?: number;
+  /** Précise l'étiquette accessible : plusieurs champs sur une ligne, ou une case de tableau. */
+  precision?: string;
 }): JSX.Element {
   const [brouillon, setBrouillon] = useState(String(valeur));
   const annule = useRef(false);
-  // Une valeur changée ailleurs (annulation, ouverture de fichier) l'emporte.
-  useEffect(() => setBrouillon(String(valeur)), [valeur]);
+  const ref = useMemo(() => (precision ? libellerAvec(precision) : libeller), [precision]);
+  const [essais, setEssais] = useState(0);
+  /*
+   * Le champ réaffiche la valeur du PROJET : quand elle change ailleurs (annulation,
+   * ouverture de fichier), et après chaque saisie. ⚠ « 5,4 » travées, arrondies à 5
+   * par la fiche, restaient écrites au-dessus d'un bâtiment de 5.
+   *
+   * Effet de MISE EN PAGE : un effet ordinaire passe après la touche suivante, et une
+   * flèche gardée enfoncée y perdait un pas sur deux.
+   */
+  useLayoutEffect(() => setBrouillon(String(valeur)), [valeur, essais]);
   const appliquer = (texte: string): void => {
     const v = texte.trim() === '' ? NaN : Number(texte);
     if (Number.isFinite(v) && v !== valeur) onChange(v);
-    else setBrouillon(String(valeur));
+    setEssais((n) => n + 1);
   };
   return (
     <>
       <input
-        ref={libeller}
+        ref={ref}
         type="number"
         value={brouillon}
         step={pas}
@@ -232,6 +244,49 @@ export function ChampTexte({
           setBrouillon(valeur);
           e.currentTarget.blur();
         }
+      }}
+    />
+  );
+}
+
+/**
+ * Texte de plusieurs lignes, validé à la SORTIE du champ — comme ChampTexte, et
+ * pour la même raison. Entrée va à la ligne ; Échap rend le texte d'origine.
+ */
+export function ChampTexteLong({
+  valeur,
+  onChange,
+  lignes = 3,
+  placeholder,
+}: {
+  valeur: string;
+  onChange: (v: string) => void;
+  lignes?: number;
+  placeholder?: string;
+}): JSX.Element {
+  const [brouillon, setBrouillon] = useState(valeur);
+  const annule = useRef(false);
+  useEffect(() => setBrouillon(valeur), [valeur]);
+  return (
+    <textarea
+      ref={libeller}
+      rows={lignes}
+      value={brouillon}
+      {...(placeholder ? { placeholder } : {})}
+      onChange={(e) => setBrouillon(e.target.value)}
+      onBlur={() => {
+        if (annule.current) {
+          annule.current = false;
+          return;
+        }
+        const v = brouillon.trim();
+        if (v !== valeur) onChange(v);
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return;
+        annule.current = true;
+        setBrouillon(valeur);
+        e.currentTarget.blur();
       }}
     />
   );

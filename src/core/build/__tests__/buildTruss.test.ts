@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getProfile } from '../../catalog/index';
 import { cutLengths, memberFrame, type Member } from '../../geometry/member';
+import { minEdgeDistance } from '../../model/connections';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { leftSlopeRad, rafterLength, ridgeHeight, ridgeY } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
@@ -282,11 +283,41 @@ describe('ferme treillis — double cornière dos à dos', () => {
     expect(lb.min).toBeCloseTo(la.min, 6);
   });
 
-  it('les compte comme deux pièces distinctes au repérage', () => {
+  it('leur donne deux repères si l’une est la gauche de l’autre, un seul si elle se retourne', () => {
+    /*
+     * La membrure basse est percée pareil de ses deux bouts : retournée bout pour
+     * bout, une cornière est l'autre. La membrure haute, coupée d'aplomb au
+     * faîtage et percée en rive, ne l'est pas.
+     */
     const [a, b] = parRole(barres, 'membrure-inf') as [Member, Member];
-    // Deux cornières symétriques ne sont pas interchangeables en atelier.
-    expect(a.mark).not.toBe(b.mark);
+    expect(a.mark).toBe(b.mark);
+    const [c, d] = parRole(barres, 'membrure-sup') as [Member, Member];
+    expect(c.mark).not.toBe(d.mark);
   });
+
+  for (const patch of [{ type: 'warren', warrenWithPosts: true }, { type: 'warren', warrenWithPosts: false }, { type: 'pratt' }, { type: 'howe', straightTie: false }, { type: 'polonceau' }] as const) {
+    it(`est symétrique : à droite du faîtage, ${JSON.stringify(patch)} n’a que des pièces de gauche, retournées`, () => {
+      /*
+       * ⚠ Les montants tournaient tous leur talon du même côté : ceux de droite,
+       * qui abordent l'arbalétrier par l'autre bord, sortaient 5 mm plus longs que
+       * leurs jumeaux de gauche, et les diagonales du faîtage de 55. Onze repères
+       * de montants pour six pièces, et autant de goussets en double.
+       */
+      const model = buildProject(projetTreillis(patch));
+      const enFace = (y: number): number => 2 * ridgeY(G) - y;
+      const bouts = (m: Member): [number, number][] => [[m.start.y, m.start.z], [m.end.y, m.end.z]];
+      const cle = (l: readonly [number, number][]): string => l.map(([y, z]) => `${Math.round(y)}:${Math.round(z)}`).sort().join('|');
+      const ferme = model.members.filter((m) => m.id.startsWith('2-') && m.role !== 'poteau');
+      for (const m of ferme) {
+        const jumelles = ferme.filter((x) => x.role === m.role && cle(bouts(x)) === cle(bouts(m).map(([y, z]) => [enFace(y), z])));
+        expect(jumelles.map((x) => x.mark), m.position).toContain(m.mark);
+      }
+      const goussets = model.plates.filter((x) => x.kind === 'gousset' && Math.abs(x.origin.x - 2 * G.baySpacing) < 1);
+      expect(goussets.length).toBeGreaterThan(5);
+      const reperes = (droite: boolean): string[] => goussets.filter((x) => (droite ? x.origin.y > ridgeY(G) + 1 : x.origin.y < ridgeY(G) - 1)).map((x) => x.mark).sort();
+      expect(reperes(true)).toEqual(reperes(false));
+    });
+  }
 
   it('n’édite pas de doublon si le profil n’est pas une cornière', () => {
     const tubes = projetTreillis({
@@ -297,5 +328,38 @@ describe('ferme treillis — double cornière dos à dos', () => {
     });
     const b = premiereFerme(buildProject(tubes).members);
     expect(parRole(b, 'membrure-inf')).toHaveLength(1);
+  });
+});
+
+describe('platine de tête du poteau, sous l’entrait', () => {
+  /**
+   * ⚠ Elle avait la largeur du poteau. Les cornières de l'entrait, elles, se percent à 60 mm de
+   * l'axe en L 100 : à la rive même de la platine d'un IPE 240, et 10 mm au-delà en L 120.
+   */
+  it.each([
+    ['IPE 240', 'L 80x80x8'],
+    ['IPE 240', 'L 120x120x12'],
+    ['IPE 300', 'L 100x100x10'],
+    ['HEA 160', 'L 100x100x10'],
+    ['HEA 300', 'L 100x100x10'],
+  ])('poteau %s, entrait en %s : chaque boulon garde sa pince', (poteau, entrait) => {
+    const base = projetTreillis({ bottomChordProfile: entrait });
+    const p: ProjectParams = { ...base, frame: { ...base.frame, columnProfile: poteau } };
+    const pince = minEdgeDistance(p.connections.gusset.bolt);
+    const pr = getProfile(poteau);
+    const platines = buildProject(p).plates.filter((x) => x.id.endsWith('-PLT'));
+    expect(platines.length).toBeGreaterThan(0);
+    for (const pl of platines) {
+      const [ys, zs] = [pl.outline.map((q) => q.y), pl.outline.map((q) => q.z)];
+      expect(pl.holes, pl.id).toHaveLength(4);
+      for (const h of pl.holes) {
+        const duBord = Math.min(h.at.y - Math.min(...ys), Math.max(...ys) - h.at.y, h.at.z - Math.min(...zs), Math.max(...zs) - h.at.z);
+        expect(duBord, pl.id).toBeGreaterThanOrEqual(pince);
+      }
+      // Jamais plus étroite que le poteau, ni plus large qu'il ne faut.
+      const [largeur, duTrou] = [Math.max(...ys) - Math.min(...ys), Math.max(...pl.holes.map((h) => Math.abs(h.at.y)))];
+      expect(largeur, pl.id).toBeGreaterThanOrEqual(pr.b);
+      expect(largeur, pl.id).toBeLessThanOrEqual(Math.max(pr.b, 2 * (duTrou + pince) + 10));
+    }
   });
 });

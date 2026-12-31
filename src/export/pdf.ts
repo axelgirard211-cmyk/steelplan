@@ -1,8 +1,11 @@
 import { jsPDF } from 'jspdf';
 import { versCp1252 } from './glyphes';
 import { flattenArc, flattenCircle, hatchLines } from '../core/drawing/hatch';
+import { PAGE_DEVIS, type PageDevis } from '../core/devis/miseEnPage';
+import { aPeindre } from '../core/drawing/degagement';
 import { FORMATS, type SheetFormat } from '../core/drawing/layout';
-import { LAYER_STYLES, type DrawEntity, type Pt } from '../core/drawing/scene';
+import { CORPS_PAR_HAUTEUR } from '../core/drawing/metriques';
+import { LAYER_STYLES, type DrawEntity, type DrawScene, type Pt } from '../core/drawing/scene';
 import type { Sheet } from '../core/drawing/sheet';
 
 /**
@@ -51,7 +54,7 @@ export function sheetsToPdf(sheets: readonly Sheet[], opts: PdfOptions = {}): Bl
 
   for (const [i, sheet] of sheets.entries()) {
     if (i > 0) doc.addPage(dimensions(sheet.format), 'landscape');
-    dessinerPlanche(doc, sheet);
+    dessinerScene(doc, sheet.scene, FORMATS[sheet.format].hauteur);
   }
   return doc.output('blob');
 }
@@ -61,6 +64,24 @@ export function sheetToPdf(sheet: Sheet, opts: PdfOptions = {}): Blob {
   return sheetsToPdf([sheet], opts);
 }
 
+/** Produit le devis client : A4 portrait, le logo posé à sa place sur la première page. */
+export function devisToPdf(pages: readonly PageDevis[], logo: string | null, opts: PdfOptions = {}): Blob {
+  if (pages.length === 0) throw new Error('Aucune page à exporter.');
+  const format: [number, number] = [PAGE_DEVIS.largeur, PAGE_DEVIS.hauteur];
+  const doc = new jsPDF({ unit: 'mm', format, orientation: 'portrait', compress: opts.compresser !== false });
+  doc.setProperties({ title: opts.titre ?? 'Devis', creator: 'SteelPlan', author: opts.auteur ?? '' });
+  for (const [i, page] of pages.entries()) {
+    if (i > 0) doc.addPage(format, 'portrait');
+    const z = page.logo;
+    if (z && logo) {
+      const type = logo.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+      doc.addImage(logo, type, z.min.x, PAGE_DEVIS.hauteur - z.max.y, z.max.x - z.min.x, z.max.y - z.min.y);
+    }
+    dessinerScene(doc, page.scene, PAGE_DEVIS.hauteur);
+  }
+  return doc.output('blob');
+}
+
 function dimensions(format: SheetFormat): [number, number] {
   const f = FORMATS[format];
   return [f.largeur, f.hauteur];
@@ -68,8 +89,7 @@ function dimensions(format: SheetFormat): [number, number] {
 
 /* ------------------------------------------------------------------ */
 
-function dessinerPlanche(doc: jsPDF, sheet: Sheet): void {
-  const h = FORMATS[sheet.format].hauteur;
+function dessinerScene(doc: jsPDF, scene: DrawScene, h: number): void {
   // Le dessin a son Y vers le haut, le PDF vers le bas : on retourne une fois.
   const Y = (y: number): number => h - y;
 
@@ -79,7 +99,7 @@ function dessinerPlanche(doc: jsPDF, sheet: Sheet): void {
   doc.setLineCap('round');
   doc.setLineJoin('round');
 
-  for (const e of sheet.scene.entities) {
+  for (const e of aPeindre(scene.entities)) {
     appliquerStyle(doc, e);
     switch (e.kind) {
       case 'ligne':
@@ -168,7 +188,7 @@ function ecrireTexte(
   doc.setFont('helvetica', e.gras ? 'bold' : 'normal');
   // Même facteur qu'à l'écran : la hauteur nominale du dessin est une hauteur de
   // caractère, la taille de police la déborde légèrement.
-  doc.setFontSize(e.hauteur * 1.35 * MM_EN_POINTS);
+  doc.setFontSize(e.hauteur * CORPS_PAR_HAUTEUR * MM_EN_POINTS);
 
   const align = { gauche: 'left', centre: 'center', droite: 'right' } as const;
   const baseline = { bas: 'alphabetic', milieu: 'middle', haut: 'hanging' } as const;

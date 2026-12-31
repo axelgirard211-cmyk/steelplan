@@ -20,14 +20,20 @@ export function factoriser(A: readonly (readonly number[])[]): { lu: Float64Arra
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) lu[i * n + j] = (A[i] as readonly number[])[j] as number;
   const piv = new Int32Array(n);
 
-  // ⚠ Le critère de pivot nul doit être RELATIF à l'échelle de la matrice. Les
+  // ⚠ Le critère de pivot nul doit être RELATIF aux raideurs en jeu. Les
   // termes de rigidité d'une charpente valent 10⁵ à 10⁹ ; comparer un pivot à
   // 10⁻¹² absolu laisse passer les mécanismes, dont le pivot résiduel n'est nul
   // qu'aux arrondis près — soit 10⁻⁴ ici. Le solveur rendait alors des
   // déplacements absurdes sans rien signaler : c'est le pire comportement possible.
-  let echelle = 0;
-  for (let k = 0; k < n * n; k++) echelle = Math.max(echelle, Math.abs(lu[k] as number));
-  const seuil = Math.max(1e-12, echelle * 1e-10);
+  //
+  // ⚠ Et relatif à SA COLONNE, pas à toute la matrice : une colonne est un degré de
+  // liberté, déplacement ou rotation, et ses raideurs n'ont pas l'unité de l'autre.
+  // Trente centimètres de HEB 600 raidissent un nœud de 5·10¹² N·mm par radian : le
+  // seuil montait à 600 N/mm, plus que ce qui tient en tête un portique sur poteaux
+  // légers. Il sortait « non tenu », et son rapport sans un seul taux.
+  const seuils = new Float64Array(n);
+  for (let k = 0; k < n * n; k++) seuils[k % n] = Math.max(seuils[k % n] as number, Math.abs(lu[k] as number));
+  for (let col = 0; col < n; col++) seuils[col] = Math.max(1e-12, (seuils[col] as number) * 1e-10);
 
   for (let col = 0; col < n; col++) {
     // Pivot : la plus grande valeur absolue de la colonne restante.
@@ -44,7 +50,7 @@ export function factoriser(A: readonly (readonly number[])[]): { lu: Float64Arra
       }
     }
     const pivot = lu[col * n + col] as number;
-    if (Math.abs(pivot) < seuil) {
+    if (Math.abs(pivot) < (seuils[col] as number)) {
       throw new Error('Système singulier : la structure n’est pas tenue (appuis insuffisants ou mécanisme).');
     }
     for (let r = col + 1; r < n; r++) {

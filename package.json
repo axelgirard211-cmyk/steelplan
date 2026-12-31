@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:fichier": "tsc --noEmit && vite build --mode fichier",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",

@@ -146,6 +146,19 @@ describe('mécanisme', () => {
     expect(() => resoudre(K, [0, 0, 1])).toThrow(/appuis insuffisants ou mécanisme/);
   });
 
+  it('ne prend pas une raideur modeste pour un mécanisme parce qu’une autre, d’une autre unité, est énorme', () => {
+    // ⚠ Cent newtons par millimètre dans un sens, un million de kN·m par radian dans l'autre : rien d'instable.
+    const x = resoudre(
+      [
+        [100, 0],
+        [0, 1.2e12],
+      ],
+      [250, 3e9],
+    );
+    expect(x[0]).toBeCloseTo(2.5, 12);
+    expect(x[1]).toBeCloseTo(2.5e-3, 12);
+  });
+
   it('refuse une matrice nulle', () => {
     expect(() => factoriser([[0, 0], [0, 0]])).toThrow(/Système singulier/);
   });

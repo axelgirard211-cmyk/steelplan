@@ -7,10 +7,8 @@ import {
 } from '../../core/model/finition';
 import { useStructuralModel } from '../../state/derived';
 import { useProjectStore } from '../../state/store';
-import { ChampTexte, libeller, libellerAvec } from '../champs';
+import { ChampNombre, ChampTexte, libeller } from '../champs';
 import { num } from '../format';
-
-const EPAISSEUR = libellerAvec('épaisseur sèche');
 
 /**
  * TRAITEMENT DE SURFACE.
@@ -112,22 +110,13 @@ export function FinitionFiche(): JSX.Element {
           <>
             <dt>Zinc annoncé</dt>
             <dd>
-              <input
-                ref={libeller}
-                type="number"
-                value={f.zincMicrons}
-                step={5}
+              <ChampNombre
+                valeur={f.zincMicrons}
+                pas={5}
                 min={45}
-                style={{ width: 82, textAlign: 'right' }}
-                onWheel={(e) => e.currentTarget.blur()}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  if (Number.isFinite(v)) {
-                    edit('Épaisseur de zinc', (d) => void (d.finition.zincMicrons = v));
-                  }
-                }}
-              />{' '}
-              µm
+                unite="µm"
+                onChange={(v) => edit('Épaisseur de zinc', (d) => void (d.finition.zincMicrons = v))}
+              />
             </dd>
             {/*
               ⚠ L'épaisseur exigible dépend de celle de l'ACIER : annoncer une
@@ -168,25 +157,21 @@ function Couche({ index }: { index: number }): JSX.Element {
     <>
       <dt>{couche.nom}</dt>
       <dd>
-        <input
-          ref={EPAISSEUR}
-          type="number"
-          value={couche.epaisseur}
-          step={10}
+        <ChampNombre
+          valeur={couche.epaisseur}
+          pas={10}
           min={0}
-          style={{ width: 62, textAlign: 'right' }}
-          onWheel={(e) => e.currentTarget.blur()}
-          onChange={(e) => {
-            const v = Number(e.target.value);
-            if (Number.isFinite(v) && v >= 0) {
-              edit(`Épaisseur ${couche.nom}`, (d) => {
-                const c = d.finition.couches[index];
-                if (c) c.epaisseur = v;
-              });
-            }
+          unite="µm"
+          largeur={62}
+          precision="épaisseur sèche"
+          onChange={(v) => {
+            if (v < 0) return;
+            edit(`Épaisseur ${couche.nom}`, (d) => {
+              const c = d.finition.couches[index];
+              if (c) c.epaisseur = v;
+            });
           }}
         />{' '}
-        µm{' '}
         <ChampTexte
           valeur={couche.ral}
           placeholder="RAL"

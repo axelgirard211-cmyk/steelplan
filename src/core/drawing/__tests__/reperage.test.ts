@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { buildProject } from '../../build/buildProject';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { TEMPLATES } from '../../model/templates';
+import { coinsDuTexte } from '../geometrie2d';
+import { fenetreDe } from '../layout';
 import type { DrawEntity } from '../scene';
 import type { Sheet } from '../sheet';
 import { sheetFacade, type Face } from '../sheets/facades';
 import { buildSheets } from '../buildSheets';
+import { sheetElevations } from '../sheets/elevations';
 import { sheetCoupe } from '../sheets/ensemble';
 
 const FACES: Face[] = ['avant', 'arriere', 'ouest', 'est'];
@@ -28,22 +31,16 @@ interface Boite {
   texte: string;
 }
 
-/**
- * Boîtes des textes de repérage d'une planche.
- *
- * ⚠ La largeur est ESTIMÉE, exactement comme le fait le placeur. C'est
- * volontaire : le test doit mesurer ce que le placeur croit occuper, pas ce que
- * la police occupera vraiment — sinon il vérifierait la police et non le
- * placement.
- */
+/** Boîtes des textes de repérage d'une planche, telles qu'elles s'impriment. */
 function boites(s: Sheet): Boite[] {
   return s.scene.entities
     .filter((e): e is Extract<DrawEntity, { kind: 'texte' }> => e.kind === 'texte')
     .filter((e) => e.layer === 'reperage')
     .map((e) => {
-      const l = e.texte.length * e.hauteur * 0.7;
-      const x0 = e.ancrage === 'droite' ? e.at.x - l : e.ancrage === 'centre' ? e.at.x - l / 2 : e.at.x;
-      return { x0, y0: e.at.y, x1: x0 + l, y1: e.at.y + e.hauteur, texte: e.texte };
+      const coins = coinsDuTexte(e);
+      const xs = coins.map((c) => c.x);
+      const ys = coins.map((c) => c.y);
+      return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys), texte: e.texte };
     });
 }
 
@@ -94,6 +91,31 @@ describe('repérage des pièces', () => {
         }
       }
       expect(fautes, fautes.join('\n')).toHaveLength(0);
+    }
+  });
+
+  it('garde chaque étiquette dans la fenêtre de dessin', () => {
+    for (const gabarit of TEMPLATES) {
+      const p = gabarit.build();
+      const m = buildProject(p);
+      for (const s of [...planches(p), sheetElevations(m, p, { ...OPTS, meta: p.meta })]) {
+        const f = fenetreDe(s.format);
+        const dehors = boites(s).filter((b) => b.x0 < f.min.x || b.x1 > f.max.x || b.y0 < f.min.y || b.y1 > f.max.y);
+        expect(dehors.map((b) => b.texte), `${gabarit.id} / ${s.titre}`).toEqual([]);
+      }
+    }
+  });
+
+  it('ne fait partir du même point aucune paire d’étiquettes', () => {
+    // La lierne et la panne qu'elle traverse se désignaient au même endroit : laquelle est PA1 ?
+    for (const gabarit of TEMPLATES) {
+      const p = gabarit.build();
+      const m = buildProject(p);
+      for (const s of [...planches(p), sheetElevations(m, p, { ...OPTS, meta: p.meta })]) {
+        const accroches = s.scene.entities.flatMap((e) => (e.kind === 'cercle' && e.layer === 'reperage' && e.r === 0.5 ? [e.c] : []));
+        const communes = accroches.filter((a, i) => accroches.slice(0, i).some((b) => Math.hypot(a.x - b.x, a.y - b.y) < 1));
+        expect(communes, `${gabarit.id} / ${s.titre}`).toEqual([]);
+      }
     }
   });
 

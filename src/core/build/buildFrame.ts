@@ -1,11 +1,15 @@
 import { getProfile } from '../catalog/index';
 import { miterCut, squareCut, type CutPlane, type Member } from '../geometry/member';
+import { profilsDuPortique } from '../model/frame';
 import { frameStations, leftSlopeRad, rafterLength, ridgeHeight, ridgeY } from '../model/grid';
 import type { ProjectParams } from '../model/project';
+import type { CoteDeVersant } from '../model/versants';
 import { add, cross, dot, normalize, scale, sub, v3, EX, EY, type Vec3 } from '../math/vec3';
-import { consoleDeDebord, debordStructurel, genou, pointDeRive } from './genou';
+import { consoleDeDebord, genou, pointDeRive } from './genou';
 import { tieLevel, tieZ } from './buildTruss';
 import { sousLEntrait } from './connections/platines';
+import { positionDuRaccord } from './raccord';
+import { riveDeToiture } from './secondaire/pannes';
 import type { Haunch } from './types';
 
 /**
@@ -30,15 +34,8 @@ function appuiTreillis(p: ProjectParams): boolean {
 }
 
 /** Profils de la file `i` : les pignons peuvent être allégés. */
-function profilsFile(p: ProjectParams, i: number): { poteau: string; traverse: string } {
-  const pignon = i === 0 || i === p.grid.nBays;
-  const f = p.frame;
-  const distinct = f.distinctGableFrame && pignon;
-  return {
-    poteau: distinct ? f.gableColumnProfile : f.columnProfile,
-    traverse: distinct ? f.gableRafterProfile : f.rafterProfile,
-  };
-}
+const profilsFile = (p: ProjectParams, i: number): { readonly poteau: string; readonly traverse: string } =>
+  profilsDuPortique(p, i === 0 || i === p.grid.nBays);
 
 /**
  * Relèvement du portique de la file `i` (mm, vertical).
@@ -196,20 +193,21 @@ function poteau(
 /* ------------------------------------------------------------------ */
 
 export function buildSolidRafters(p: ProjectParams): { members: Member[]; haunches: Haunch[] } {
+  const files = p.frame.enabled ? frameStations(p.grid).map((x, i) => traversesDeFile(p, x, i)) : [];
+  return { members: files.flatMap((f) => f.members), haunches: files.flatMap((f) => f.haunches) };
+}
+
+/**
+ * Les traverses de la file `i`, à l'abscisse `x`, avec leurs consoles et leurs jarrets.
+ *
+ * `joint` à faux les pose d'une pièce : la place du joint dépend de celle des potelets, qui se
+ * règlent eux-mêmes sur la traverse.
+ */
+export function traversesDeFile(p: ProjectParams, x: number, i: number, joint = p.connections.splice.enabled): { members: Member[]; haunches: Haunch[] } {
   const members: Member[] = [];
   const haunches: Haunch[] = [];
-  if (!p.frame.enabled) return { members, haunches };
-
-  const g = p.grid;
-  for (const [i, x] of frameStations(g).entries()) {
-    const profils = profilsFile(p, i);
-    const file = `file ${i + 1}`;
-    if (g.roofType === 'monopente') {
-      monopente(members, haunches, p, x, i, file, profils.traverse);
-    } else {
-      bipente(members, haunches, p, x, i, file, profils.traverse);
-    }
-  }
+  const poser = p.grid.roofType === 'monopente' ? monopente : bipente;
+  poser(members, haunches, p, x, i, `file ${i + 1}`, profilsFile(p, i).traverse, joint);
   return { members, haunches };
 }
 
@@ -221,6 +219,7 @@ function bipente(
   i: number,
   file: string,
   profilTraverse: string,
+  joint: boolean,
 ): void {
   const g = p.grid;
   const f = p.frame;
@@ -237,9 +236,6 @@ function bipente(
   const kneeG = genou(p, genouG, rampantG, profilPoteau, profilTraverse, f.haunch.enabled);
   const kneeD = genou(p, genouD, rampantD, profilPoteau, profilTraverse, f.haunch.enabled);
 
-  // ÉCLISSAGE : au-delà d'une certaine portée, une traverse ne se transporte
-  // pas d'un seul tenant. On la débite en deux tronçons raccordés par éclisses,
-  // coupés d'équerre face à face — c'est le boulonnage qui reprend la continuité.
   /*
    * ⚠ Au faîtage, chaque traverse s'arrête à UNE ÉPAISSEUR DE PLATINE du point
    * de travail, comme au genou : les deux platines se plaquent l'une sur l'autre
@@ -248,8 +244,8 @@ function bipente(
    */
   const coupeFaitageG = recul(miterCut(faitage, faitageVersG, faitageVersD), p.connections.ridge.thickness);
   const coupeFaitageD = recul(miterCut(faitage, faitageVersD, faitageVersG), p.connections.ridge.thickness);
-  pousserTraverse(members, p, `${i}-TG`, profilTraverse, genouG, faitage, upRampant(rampantG), kneeG.coupeTraverse, coupeFaitageG, `${file} — versant gauche`);
-  pousserTraverse(members, p, `${i}-TD`, profilTraverse, faitage, genouD, upRampant(normalize(sub(genouD, faitage))), coupeFaitageD, kneeD.coupeTraverse, `${file} — versant droit`);
+  pousserTraverse(members, p, `${i}-TG`, profilTraverse, genouG, faitage, upRampant(rampantG), kneeG.coupeTraverse, coupeFaitageG, `${file} — versant gauche`, joint ? pointDuRaccord(p, 'gauche', genouG, rampantG) : null);
+  pousserTraverse(members, p, `${i}-TD`, profilTraverse, faitage, genouD, upRampant(normalize(sub(genouD, faitage))), coupeFaitageD, kneeD.coupeTraverse, `${file} — versant droit`, joint ? pointDuRaccord(p, 'droite', genouD, rampantD) : null);
 
   /*
    * DÉBORD DE TOITURE À L'ÉGOUT : une CONSOLE, pièce distincte boulonnée sur la
@@ -269,8 +265,8 @@ function bipente(
   }
   if (f.ridgeHaunch.enabled) {
     haunches.push(
-      jarret(`${i}-JFG`, f.ridgeHaunch.length, f.ridgeHaunch.depth, hTraverse, profilTraverse, p, surLaCoupe(faitage, faitageVersG, coupeFaitageG), faitageVersG, `${file} — renfort faîtage gauche`),
-      jarret(`${i}-JFD`, f.ridgeHaunch.length, f.ridgeHaunch.depth, hTraverse, profilTraverse, p, surLaCoupe(faitage, faitageVersD, coupeFaitageD), faitageVersD, `${file} — renfort faîtage droit`),
+      jarret(`${i}-JFG`, f.ridgeHaunch.length, f.ridgeHaunch.depth, hTraverse, profilTraverse, p, surLaCoupe(faitage, faitageVersG, coupeFaitageG), faitageVersG, `${file} — renfort faîtage gauche`, versLeBas(coupeFaitageG)),
+      jarret(`${i}-JFD`, f.ridgeHaunch.length, f.ridgeHaunch.depth, hTraverse, profilTraverse, p, surLaCoupe(faitage, faitageVersD, coupeFaitageD), faitageVersD, `${file} — renfort faîtage droit`, versLeBas(coupeFaitageD)),
     );
   }
 }
@@ -283,6 +279,7 @@ function monopente(
   i: number,
   file: string,
   profilTraverse: string,
+  joint: boolean,
 ): void {
   const g = p.grid;
   const f = p.frame;
@@ -298,24 +295,7 @@ function monopente(
   // Le débord n'existe qu'à l'égout, côté bas : c'est là que la panne de rive est posée.
   poserConsole(members, p, i, file, 'G', genouG, rampant, profilPoteau, profilTraverse);
 
-  members.push({
-    id: `${i}-TR`,
-    role: 'traverse',
-    profileId: profilTraverse,
-    grade: f.grade,
-    start: genouG,
-    end: genouD,
-    up: upRampant(rampant),
-    mirrored: false,
-    holes: [],
-    notches: [],
-    porteur: null,
-    cutStart: kneeG.coupeTraverse,
-    cutEnd: kneeD.coupeTraverse,
-    mark: '',
-    assemblage: '',
-    position: `${file} — versant`,
-  });
+  pousserTraverse(members, p, `${i}-TR`, profilTraverse, genouG, genouD, upRampant(rampant), kneeG.coupeTraverse, kneeD.coupeTraverse, `${file} — versant`, joint ? pointDuRaccord(p, 'gauche', genouG, rampant) : null);
 
   if (f.haunch.enabled) {
     const h = getProfile(profilTraverse).h;
@@ -343,7 +323,7 @@ function poserConsole(
   profilPoteau: string,
   profilTraverse: string,
 ): void {
-  const debord = debordStructurel(p);
+  const debord = riveDeToiture(p).porteur;
   if (debord <= 0) return;
   const rive = pointDeRive(travail, versLeFaitage, debord);
   const versRive = normalize(sub(rive, travail));
@@ -370,10 +350,18 @@ function poserConsole(
   });
 }
 
+/** Le point de travail du joint d'une traverse livrée en deux tronçons. */
+function pointDuRaccord(p: ProjectParams, cote: CoteDeVersant, egout: Vec3, versLeHaut: Vec3): Vec3 {
+  return add(egout, scale(versLeHaut, positionDuRaccord(p, cote)));
+}
+
 /**
- * Pose une traverse — en une pièce, ou en deux tronçons éclissés à mi-rampant si
- * l'éclissage est demandé. Le point d'éclissage est un point de travail comme un
- * autre : les deux tronçons y sont sciés d'équerre.
+ * Pose une traverse — en une pièce, ou en deux tronçons, quand elle est trop longue pour le
+ * camion ou pour le bain de galvanisation.
+ *
+ * Le joint est un point de travail comme un autre : les deux tronçons y sont sciés d'équerre,
+ * chacun à une épaisseur de platine, comme au faîtage. ⚠ Le modèle de calcul lit les points de
+ * travail : il voit donc une traverse continue, et le joint reçoit ses efforts.
  */
 function pousserTraverse(
   members: Member[],
@@ -386,6 +374,7 @@ function pousserTraverse(
   cutA: ReturnType<typeof squareCut>,
   cutB: ReturnType<typeof squareCut>,
   position: string,
+  joint: Vec3 | null,
 ): void {
   const commun = {
     role: 'traverse' as const,
@@ -400,33 +389,34 @@ function pousserTraverse(
     assemblage: '',
   };
 
-  if (!p.connections.splice.enabled) {
+  if (!joint) {
     members.push({ ...commun, id, start: a, end: b, cutStart: cutA, cutEnd: cutB, position });
     return;
   }
 
   const axe = normalize(sub(b, a));
-  const milieu = v3((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+  const ep = p.connections.splice.thickness;
+  // ⚠ La traverse de droite se dessine du faîtage à l'égout : son premier tronçon est celui du haut.
+  const lieux = b.z >= a.z ? ['bas', 'haut'] : ['haut', 'bas'];
   members.push({
     ...commun,
     id: `${id}a`,
     start: a,
-    end: milieu,
+    end: joint,
     cutStart: cutA,
-    cutEnd: squareCut(milieu, axe, 1),
-    position: `${position} (tronçon bas)`,
+    cutEnd: recul(squareCut(joint, axe, 1), ep),
+    position: `${position} (tronçon ${lieux[0]})`,
   });
   members.push({
     ...commun,
     id: `${id}b`,
-    start: milieu,
+    start: joint,
     end: b,
-    cutStart: squareCut(milieu, axe, -1),
+    cutStart: recul(squareCut(joint, axe, -1), ep),
     cutEnd: cutB,
-    position: `${position} (tronçon haut)`,
+    position: `${position} (tronçon ${lieux[1]})`,
   });
 }
-
 
 /**
  * Direction « haut de section » d'une traverse : perpendiculaire au rampant,
@@ -439,6 +429,12 @@ export function upRampant(rampant: Vec3): Vec3 {
 /** Plan de coupe ramené de `t` vers l'intérieur de la barre (sa normale sort de la barre). */
 function recul(c: CutPlane, t: number): CutPlane {
   return { point: sub(c.point, scale(c.normal, t)), normal: c.normal };
+}
+
+/** Direction qui descend dans un plan de coupe d'about, sans quitter le plan du portique. */
+function versLeBas(c: CutPlane): Vec3 {
+  const d = v3(0, c.normal.z, -c.normal.y);
+  return normalize(d.z <= 0 ? d : scale(d, -1));
 }
 
 /** Point où l'axe parti de `origine` selon `direction` rencontre le plan de coupe. */
@@ -458,6 +454,7 @@ function jarret(
   origine: Vec3,
   direction: Vec3,
   position: string,
+  down = v3(0, 0, -1),
 ): Haunch {
   const d = normalize(direction);
   return {
@@ -467,11 +464,12 @@ function jarret(
     root: origine,
     tip: v3(origine.x + d.x * longueur, origine.y + d.y * longueur, origine.z + d.z * longueur),
     /*
-     * ⚠ Racine VERTICALE : le jarret s'applique d'aplomb contre la platine
-     * d'about, elle-même verticale. Perpendiculaire à la traverse, sa racine
-     * laissait un coin vide au bas de la platine, à l'endroit même du cordon.
+     * ⚠ La racine suit la PLATINE d'about, contre laquelle elle s'applique : d'aplomb au genou,
+     * dans le plan bissecteur au faîtage. Perpendiculaire à la traverse, elle laissait un coin
+     * vide au bas de la platine, à l'endroit même du cordon ; d'aplomb sous un faîtage qui
+     * penche, elle s'en écartait de neuf centimètres.
      */
-    down: v3(0, 0, -1),
+    down,
     rootDepth: hauteurTotale - hTraverse,
     // Rattaché à sa traverse par la géométrie, une fois tout le modèle construit.
     porteur: null,

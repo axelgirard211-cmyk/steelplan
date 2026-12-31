@@ -1,6 +1,7 @@
 # Dépendances et sorties de build : elles se reconstruisent.
 node_modules/
 dist/
+dist-fichier/
 coverage/
 *.tsbuildinfo
 

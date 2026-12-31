@@ -1,14 +1,16 @@
+import { decimal } from '../../math/nombre';
+import { depasse } from '../../math/tolerance';
 import type { Frame2dResult, Node2 } from '../../analysis/frame2d';
 import type { FrameAnalysisModel } from '../../analysis/frameModel';
 import type { Combination } from '../../analysis/loadCases';
 import type { StructuralModel } from '../../build/types';
 import { getProfile } from '../../catalog/index';
 import { longueurDeposee } from '../../geometry/weld';
-import { courseDeTete } from '../../build/secondaire/facades';
+import { courseDeTete } from '../../build/secondaire/coiffe';
 import type { ProjectParams } from '../../model/project';
 import { designationBoulon, fbRd, fvRd } from '../boulons';
 import { resistanceParMm } from '../soudures';
-import type { AppuiPotelet } from '../types';
+import type { PiedDeFacade } from '../types';
 import { assembler, verif, type AssemblageCheck } from './types';
 
 /**
@@ -79,18 +81,19 @@ export function releverCourses(
   comb: Combination,
   acc: Map<string, CoursePotelet>,
 ): void {
-  for (const po of model.members.filter((m) => m.role === 'potelet' && Math.abs(m.start.x - fm.x) < 1)) {
+  // Les potelets des DEUX pignons : le portique de rive vaut pour l'un et l'autre.
+  for (const po of model.members.filter((m) => m.role === 'potelet')) {
     const dz = deplacementVerticalAuDroit(fm, res, po.start.y);
     if (dz === null) continue;
     const actuel = acc.get(po.mark);
-    if (!actuel || Math.abs(dz) > actuel.mm) acc.set(po.mark, { mm: Math.abs(dz), combinaison: `${comb.id} — ${comb.label}` });
+    if (!actuel || depasse(Math.abs(dz), actuel.mm)) acc.set(po.mark, { mm: Math.abs(dz), combinaison: `${comb.id} — ${comb.label}` });
   }
 }
 
 export function verifierTetesDePotelets(
   p: ProjectParams,
   model: StructuralModel,
-  appuis: readonly AppuiPotelet[],
+  appuis: readonly PiedDeFacade[],
   courses: ReadonlyMap<string, CoursePotelet> = new Map(),
 ): AssemblageCheck[] {
   const bolt = p.connections.gusset.bolt;
@@ -106,7 +109,7 @@ export function verifierTetesDePotelets(
     const nB = g.holes.length;
     const ys = g.holes.map((h) => h.at.y).sort((x, y) => x - y);
     const entraxe = nB > 1 ? (ys[nB - 1] as number) - (ys[0] as number) : 0;
-    const demiLargeur = Math.max(...g.outline.map((q) => q.y));
+    const [rive0, rive1] = [Math.min(...g.outline.map((q) => q.y)), Math.max(...g.outline.map((q) => q.y))];
 
     // Âme du potelet : rien ne borde le trou dans le sens du vent avant les
     // semelles ; vers le haut, la pince est la distance à la tête.
@@ -123,7 +126,7 @@ export function verifierTetesDePotelets(
     // boulon peut se trouver au bout de l'oblong.
     const zs = g.outline.map((q) => q.z);
     const pincesGousset = {
-      e1: demiLargeur - Math.max(...g.holes.map((h) => Math.abs(h.at.y))),
+      e1: Math.min(...g.holes.map((h) => Math.min(h.at.y - rive0, rive1 - h.at.y))),
       p1: entraxe,
       e2: Math.min(...g.holes.map((h) => Math.min(h.at.z - Math.min(...zs), Math.max(...zs) - h.at.z))) - courseDeTete(p),
     };
@@ -136,8 +139,8 @@ export function verifierTetesDePotelets(
       libelle: `Tête de potelet ${a.mark} — gousset ${g.position.includes('faîtage') ? 'sous la platine de faîtage' : 'sous la traverse'}`,
       boulon: `${nB} × ${designationBoulon(bolt)} en oblongs ±${courseDeTete(p)} mm`,
       sollicitations:
-        `V = ${a.v.toFixed(1).replace('.', ',')} kN (réaction de tête, vent de pignon)` +
-        (course ? ` ; flèche de la traverse au droit du potelet ${course.mm.toFixed(1).replace('.', ',')} mm (${course.combinaison})` : ''),
+        `V = ${decimal(a.v, 1)} kN (réaction de tête, vent de pignon)` +
+        (course ? ` ; flèche de la traverse au droit du potelet ${decimal(course.mm, 1)} mm (${course.combinaison})` : ''),
       combinaison: a.combinaison,
       verifs: [
         verif('cisaillement des boulons', V / nB / 1000, fvRd(bolt) / 1000, 'kN'),

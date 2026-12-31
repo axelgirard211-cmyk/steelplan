@@ -182,9 +182,16 @@ export function chargesEquivalentes(
 /* ------------------------------------------------------------------ */
 
 interface DonneesElement {
-  readonly k: number[][];
-  readonly T: number[][];
   readonly L: number;
+  /** Cosinus directeurs : le passage du repère global au repère de la barre. */
+  readonly c: number;
+  readonly s: number;
+  /** Rigidités EA/L, 12EI/L³, 6EI/L², 4EI/L et 2EI/L ; seule la première pour une barre articulée. */
+  readonly ea: number;
+  readonly a1: number;
+  readonly a2: number;
+  readonly a3: number;
+  readonly a4: number;
   readonly dofs: readonly number[];
 }
 
@@ -255,7 +262,8 @@ function assembler(input: Frame2dInput): Rigidite {
       const kgi = kg[i] as number[];
       for (let j = 0; j < 6; j++) ligne[dofs[j] as number] = (ligne[dofs[j] as number] as number) + (kgi[j] as number);
     }
-    elements.push({ k, T, L, dofs });
+    const flexion = e.articule ? 0 : (e.E * e.I) / L;
+    elements.push({ L, c, s, ea: (e.E * e.A) / L, a1: (12 * flexion) / L ** 2, a2: (6 * flexion) / L, a3: 4 * flexion, a4: 2 * flexion, dofs });
   }
 
   // Appuis : on élimine les degrés bloqués plutôt que de pénaliser, ce qui évite
@@ -285,11 +293,16 @@ export function solveFrame2d(input: Frame2dInput): Frame2dResult {
   }
 
   // Charges réparties : leurs équivalents nodaux passent au second membre, en repère global.
+  const ajouter = (dof: number, v: number): void => void (F[dof] = (F[dof] as number) + v);
   const fes = input.elements.map((e, n) => {
-    const { T, L, dofs } = r.elements[n] as DonneesElement;
+    const { L, c, s, dofs } = r.elements[n] as DonneesElement;
     const fe = chargesEquivalentes(e.qPerp, e.qAxial, L, e.articule ?? false);
-    const feGlobal = multiplierVecteur(transposer(T), fe);
-    for (let i = 0; i < 6; i++) F[dofs[i] as number] = (F[dofs[i] as number] as number) + (feGlobal[i] as number);
+    for (const k of [0, 3]) {
+      const [fx, fz, m] = [fe[k] as number, fe[k + 1] as number, fe[k + 2] as number];
+      ajouter(dofs[k] as number, c * fx - s * fz);
+      ajouter(dofs[k + 1] as number, s * fx + c * fz);
+      ajouter(dofs[k + 2] as number, m);
+    }
     return fe;
   });
 
@@ -302,21 +315,29 @@ export function solveFrame2d(input: Frame2dInput): Frame2dResult {
     for (const [k, i] of libres.entries()) d[i] = dr[k] as number;
   }
 
-  // Efforts d'extrémité, repère local.
-  const endForces: EndForces[] = r.elements.map(({ k, T, dofs }, n) => {
+  /*
+   * Efforts d'extrémité, repère local : k · T · d − charges équivalentes, écrit
+   * terme à terme. Les produits de matrices pleines, aux trois quarts nulles,
+   * prenaient à eux seuls la moitié du temps de toutes les vérifications.
+   */
+  const endForces: EndForces[] = r.elements.map(({ c, s, ea, a1, a2, a3, a4, dofs }, n) => {
     const fe = fes[n] as number[];
-    const dGlobal = dofs.map((i) => d[i] as number);
-    const dLocal = multiplierVecteur(T, dGlobal);
-    const f = multiplierVecteur(k, dLocal).map((v, i) => v - (fe[i] as number));
+    const dg = (i: number): number => d[dofs[i] as number] as number;
+    // Allongement, déplacement relatif en travers, rotations d'about.
+    const du = c * (dg(0) - dg(3)) + s * (dg(1) - dg(4));
+    const dw = c * (dg(1) - dg(4)) - s * (dg(0) - dg(3));
+    const [t1, t2] = [dg(2), dg(5)];
+    const normal = ea * du;
+    const tranchant = a1 * dw + a2 * (t1 + t2);
     // Convention de sortie : N positif en traction, donc l'about d'origine
     // change de signe.
     return {
-      N1: -(f[0] as number),
-      V1: f[1] as number,
-      M1: -(f[2] as number),
-      N2: f[3] as number,
-      V2: f[4] as number,
-      M2: f[5] as number,
+      N1: -(normal - (fe[0] as number)),
+      V1: tranchant - (fe[1] as number),
+      M1: -(a2 * dw + a3 * t1 + a4 * t2 - (fe[2] as number)),
+      N2: -normal - (fe[3] as number),
+      V2: -tranchant - (fe[4] as number),
+      M2: a2 * dw + a4 * t1 + a3 * t2 - (fe[5] as number),
     };
   });
 
@@ -414,8 +435,4 @@ function multiplier(a: readonly number[][], b: readonly number[][]): number[][] 
       return s;
     }),
   );
-}
-
-function multiplierVecteur(a: readonly number[][], v: readonly number[]): number[] {
-  return a.map((ligne) => ligne.reduce((s, x, j) => s + x * (v[j] as number), 0));
 }

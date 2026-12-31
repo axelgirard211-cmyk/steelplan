@@ -1,8 +1,8 @@
 import { getProfile } from '../../catalog/index';
 import { EN_ATTENTE, hole, type Hole } from '../../geometry/holes';
 import { memberFrame, type Member } from '../../geometry/member';
-import { add, dot, scale, sub } from '../../math/vec3';
-import { holeDiameter, minEdgeDistance } from '../../model/connections';
+import { add, dot, scale, sub, type Vec3 } from '../../math/vec3';
+import { attacheDePanne } from '../../model/attacheDePanne';
 import type { ProjectParams } from '../../model/project';
 import { distanceAuSegment, longueurAxe, pointSurLAxe } from './geom';
 
@@ -15,84 +15,46 @@ import { distanceAuSegment, longueurAxe, pointSurLAxe } from './geom';
  */
 
 /**
- * Échantignoles : chaque panne est fixée sur la pièce porteuse par deux boulons,
- * à chaque croisement. La panne est donc percée dans sa semelle inférieure au
- * droit de chaque portique.
+ * Échantignolles : chaque panne est fixée sur la pièce porteuse par deux boulons, à chaque
+ * croisement. Sa semelle inférieure est donc percée au droit de chaque portique, là où
+ * `attacheDePanne` place les boulons ; la cornière l'est en face.
  */
-/**
- * Où percer la semelle inférieure d'une panne, dans le repère de sa section.
- *
- * ⚠ Deux repères à ne pas confondre. `z` est la cote de la semelle depuis le
- * CENTRE DE GRAVITÉ — donc −h/2 sur un profil symétrique, mais −cz sur un Z,
- * dont les ailes inégales décalent le centre de gravité. `yCentre` est le milieu
- * de la semelle : zéro sur un I, dont l'aile est centrée sur l'âme, mais décalé
- * sur un Z ou un C, dont l'aile part d'un seul côté.
- *
- * ⚠⚠ Sans ce décalage, les deux boulons se posaient de part et d'autre de l'axe
- * — soit, sur un Z, l'un dans la semelle et l'AUTRE DANS LE VIDE. Le profil
- * n'était de toute façon pas percé du tout : la génération s'arrêtait aux
- * seules formes en I et en U, et une panne formée à froid serait partie en
- * peinture sans un trou pour la fixer.
- *
- * Renvoie `null` pour une forme sans semelle où poser un boulon vertical.
- */
-export function semelleInferieure(
-  profil: ReturnType<typeof getProfile>,
-): { z: number; yCentre: number } | null {
-  if (profil.shape === 'I' || profil.shape === 'U') {
-    return { z: -profil.h / 2, yCentre: 0 };
-  }
-  if (profil.shape === 'Z' || profil.shape === 'C') {
-    // L'aile basse du catalogue est la plus large, et part vers les y positifs.
-    return { z: -profil.cz, yCentre: (profil.t + profil.aile) / 2 - profil.cy };
-  }
-  return null;
-}
-
 export function attachesDePannes(
   p: ProjectParams,
   members: readonly Member[],
   ajouter: (memberId: string, h: Hole[]) => void,
 ): void {
   if (!p.secondary.purlins.enabled) return;
-  const bolt = p.connections.secondaryBolt;
-  const entraxe = 3 * holeDiameter(bolt);
-
-  // ⚠ Une pince est indispensable : un boulon posé à l'about même déchirerait la
-  // semelle, et de toute façon aucun outil ne perce à 0 mm du bout d'une barre.
-  const pince = Math.max(2 * holeDiameter(bolt), minEdgeDistance(bolt));
+  const { purlinCleat, secondaryBolt: bolt } = p.connections;
+  const corniere = purlinCleat.enabled ? getProfile(purlinCleat.profile) : undefined;
   const attaches = members.filter((m) => m.role === 'attache');
 
   for (const pa of members.filter((m) => m.role === 'panne')) {
-    const profil = getProfile(pa.profileId);
-    const semelle = semelleInferieure(profil);
-    if (!semelle) continue;
+    const { z, ys, rangs } = attacheDePanne(getProfile(pa.profileId), corniere, bolt);
     const l = longueurAxe(pa);
-    if (l < 4 * pince) continue; // panne trop courte pour être boulonnée aux deux bouts
+    if (ys.length === 0 || l < 4 * Math.max(...rangs)) continue; // sans semelle où percer, ou trop courte pour l'être aux deux bouts
 
     const fPanne = memberFrame(pa);
 
-    // Une panne débitée par travée repose sur un appui à chacun de ses abouts,
-    // le boulon étant reculé de sa pince.
-    for (const s of [pince, l - pince]) {
+    // Une panne débitée par travée repose sur un appui à chacun de ses abouts.
+    for (const s of rangs.flatMap((r) => [r, l - r])) {
       // ⚠ Le boulon n'est pas sur l'axe de la panne mais dans sa SEMELLE
       // INFÉRIEURE : c'est depuis ce point-là qu'il faut chercher la cornière,
       // sinon on la cherche à 120 mm de sa position réelle et on ne la trouve pas.
       const point = add(
         pointSurLAxe(pa, s),
-        scale(fPanne.az, semelle.z),
+        scale(fPanne.az, z),
       );
       // Tolérance déduite de l'empilage réel des pièces, pas choisie au hasard.
-      const portee = -semelle.z + getProfile(p.connections.purlinCleat.profile).h + 20;
-      const cleat = attaches.find((c) => distanceAuSegment(point, c) < portee);
+      const portee = -z + getProfile(purlinCleat.profile).h + 20;
+      const cleat = laPlusProche(attaches, point, portee);
       const provenance = cleat ? cleat.id : 'échantignole';
 
       const trousPanne: Hole[] = [];
       const trousCleat: Hole[] = [];
-      for (let k = 0; k < 2; k++) {
-        const y = semelle.yCentre + (k - 0.5) * entraxe;
+      for (const y of ys) {
         trousPanne.push(
-          hole(s, { y, z: semelle.z }, bolt, 'z', 'semelle-inf', provenance),
+          hole(s, { y, z }, bolt, 'z', 'semelle-inf', provenance),
         );
         if (cleat) {
           const profilCleat = getProfile(cleat.profileId);
@@ -105,7 +67,7 @@ export function attachesDePannes(
            */
           const boulon = add(
             add(pointSurLAxe(pa, s), scale(fPanne.ay, y)),
-            scale(fPanne.az, semelle.z),
+            scale(fPanne.az, z),
           );
           const fCleat = memberFrame(cleat);
           const d = sub(boulon, cleat.start);
@@ -156,4 +118,24 @@ export function percerEnSymetrie(
       .map((h) => ({ ...h, s: longueur - h.s, from: EN_ATTENTE }));
     l.push(...manquants);
   }
+}
+
+/**
+ * La cornière la plus proche d'un point, à moins de `portee`.
+ *
+ * ⚠ La plus proche, pas la première : près de l'égout, la panne de rive et celle
+ * du poteau peuvent n'être qu'à vingt centimètres l'une de l'autre, et la
+ * première trouvée recevait alors les trous de sa voisine.
+ */
+function laPlusProche(attaches: readonly Member[], point: Vec3, portee: number): Member | undefined {
+  let mieux: Member | undefined;
+  let dMin = portee;
+  for (const c of attaches) {
+    // Loin en travers d'un seul axe suffit à l'écarter : le cas de presque toutes.
+    const borne = dMin + longueurAxe(c);
+    if (Math.abs(c.start.x - point.x) > borne || Math.abs(c.start.y - point.y) > borne) continue;
+    const d = distanceAuSegment(point, c);
+    if (d < dMin) [mieux, dMin] = [c, d];
+  }
+  return mieux;
 }

@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
-import { buildBom } from '../core/bom/index';
-import { valoriser } from '../core/bom/valorisation';
-import { horsDomaineSecondOrdre, type ChecksReport } from '../core/checks/types';
-import { checksReport, projetEffectif, structuralModel } from '../state/derived';
+import type { CoupDoeil } from '../core/comparaison/coupDoeil';
+import type { Demande } from '../core/fil/calculs';
+import { sansEtats } from '../core/model/etats';
+import type { ProjectParams } from '../core/model/project';
+import { projetEffectif } from '../state/derived';
 import { useProjectStore } from '../state/store';
+import { calculer, ouvrirCalculs } from './calculsEnFond';
+import type { Fil } from './enFond';
 
 /**
  * L'ÉTAT DU PROJET, d'un coup d'œil — ce que montrent les onglets.
@@ -13,86 +16,77 @@ import { useProjectStore } from '../state/store';
  * existaient, dispersées dans trois onglets ; elles suivent maintenant la
  * saisie, sur les onglets eux-mêmes.
  *
- * ⚠ Calculé APRÈS la frappe, pas pendant : la vérification complète prend
- * jusqu'à cent millisecondes sur un treillis, et la refaire à chaque chiffre
- * tapé figerait le champ. Le rapport est celui, mis en cache, de l'onglet
- * Vérifications : l'ouvrir ensuite ne recalcule rien.
+ * ⚠ Calculé sur un AUTRE FIL. Vérifications et métré attendaient bien la fin de
+ * la frappe, mais tombaient alors sur le fil de l'interface : sur un poste lent,
+ * le champ suivant restait sourd le temps d'un calcul que personne n'attendait.
  */
-export interface EtatDuProjet {
+export interface EtatDuProjet extends CoupDoeil {
   readonly erreurs: number;
   readonly avertissements: number;
-  /** Taux maximal des barres et des assemblages. */
-  readonly tauxMax: number;
-  /** Repères et assemblages au-delà de 1,00. */
-  readonly enDefaut: number;
-  /**
-   * Ossature sous αcr = 3 : aucun de ses taux n'est une vérification.
-   *
-   * ⚠ Distinct de `enDefaut`, et prioritaire sur lui à l'affichage : sans ce
-   * drapeau, une ossature hors domaine dont les taux au premier ordre restent
-   * sous 1,00 passait au vert sur les onglets.
-   */
-  readonly horsDomaine: boolean;
-  readonly masseKg: number;
-  readonly prixHT: number;
 }
 
-/** Ce que les onglets retiennent du rapport de vérification. */
-export function resumerVerifications(
-  rapport: ChecksReport,
-): Pick<EtatDuProjet, 'tauxMax' | 'enDefaut' | 'horsDomaine'> {
-  const assemblages = rapport.assemblages.map((a) => a.ratio);
-  return {
-    tauxMax: Math.max(rapport.maxRatio, ...assemblages, 0),
-    enDefaut: rapport.nonVerifies + assemblages.filter((r) => r > 1).length,
-    horsDomaine: horsDomaineSecondOrdre(rapport) !== null,
-  };
+/** Une rafale de saisies — la flèche d'un champ tenue enfoncée — ne demande qu'un calcul. */
+const DELAI = 150;
+
+/** Dernier état calculé : les étapes de l’en-tête le partagent, et rouvrir la page le retrouve. */
+let dernier: { cle: ProjectParams; valeur: CoupDoeil } | null = null;
+
+let fil: Fil<Demande> | null = null;
+let enVol = false;
+/** Saisie arrivée pendant un calcul. Une seule : les intermédiaires n'intéressent plus personne. */
+let enAttente: (() => void) | null = null;
+
+function demander(cle: ProjectParams, projet: ProjectParams, rendre: (v: CoupDoeil) => void): void {
+  if (enVol) {
+    enAttente = () => demander(cle, projet, rendre);
+    return;
+  }
+  enVol = true;
+  fil ??= ouvrirCalculs();
+  calculer(fil, 'coupDoeil', { projet })
+    .then((valeur) => {
+      dernier = { cle, valeur };
+      rendre(valeur);
+    })
+    // Un calcul qui échoue laisse l'état précédent : les onglets ne mentent
+    // pas, ils attendent la prochaine saisie valide.
+    .catch(() => undefined)
+    .finally(() => {
+      enVol = false;
+      const suivante = enAttente;
+      enAttente = null;
+      suivante?.();
+    });
 }
-
-const DELAI = 350;
-
-/** Dernier état calculé, par projet : les étapes de l’en-tête le partagent. */
-let cache: { cle: unknown; etat: EtatDuProjet } | null = null;
 
 export function useEtatDuProjet(): EtatDuProjet | null {
   const project = useProjectStore((s) => s.project);
   const issues = useProjectStore((s) => s.issues);
-  const [etat, setEtat] = useState<EtatDuProjet | null>(cache?.etat ?? null);
+  const [valeur, setValeur] = useState<CoupDoeil | null>(dernier?.valeur ?? null);
 
   useEffect(() => {
-    if (cache?.cle === project) {
-      setEtat(cache.etat);
+    if (dernier?.cle === project) {
+      setValeur(dernier.valeur);
       return undefined;
     }
+    let vivant = true;
     const t = window.setTimeout(() => {
-      // Un autre composant vient peut-être de le calculer pour ce même projet.
-      if (cache?.cle === project) {
-        setEtat(cache.etat);
-        return;
-      }
-      try {
-        const rapport = checksReport(project);
-        const p = projetEffectif(project);
-        const model = structuralModel(project);
-        const bom = buildBom(p, model);
-        // Les prix de la saisie : une grille corrigée se voit tout de suite.
-        const prix = valoriser(bom, p.finition, project.prix);
-        const e: EtatDuProjet = {
-          erreurs: issues.filter((i) => i.level === 'erreur').length,
-          avertissements: issues.filter((i) => i.level === 'avertissement').length,
-          ...resumerVerifications(rapport),
-          masseKg: bom.totals.massTotal,
-          prixHT: prix.total,
-        };
-        cache = { cle: project, etat: e };
-        setEtat(e);
-      } catch {
-        // Un calcul qui échoue laisse l'état précédent : les onglets ne mentent
-        // pas, ils attendent la prochaine saisie valide.
-      }
+      // Le dernier ouvrage valide, aux prix de la saisie : une grille corrigée se voit tout de suite.
+      const projet = { ...sansEtats(projetEffectif(project)), prix: project.prix, retouches: [] };
+      demander(project, projet, (v) => {
+        if (vivant) setValeur(v);
+      });
     }, DELAI);
-    return () => window.clearTimeout(t);
-  }, [project, issues]);
+    return () => {
+      vivant = false;
+      window.clearTimeout(t);
+    };
+  }, [project]);
 
-  return etat;
+  if (!valeur) return null;
+  return {
+    ...valeur,
+    erreurs: issues.filter((i) => i.level === 'erreur').length,
+    avertissements: issues.filter((i) => i.level === 'avertissement').length,
+  };
 }

@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { getProfile } from '../core/catalog/index';
 import { cordonsDAttache } from '../core/build/connections/chevetres';
 import { fenteDuPlat } from '../core/build/connections/contreventement';
+import { boutDeLAileSur } from '../core/build/connections/contreventementFerme';
 import type { Plate, StructuralModel } from '../core/build/types';
 import { fibreAbscissa, memberFrame, sectionPointAt, type Member } from '../core/geometry/member';
+import { bordsSoudes } from '../core/geometry/raidisseur';
 import { sectionOutline, type Pt2 } from '../core/geometry/section';
+import type { Weld } from '../core/geometry/weld';
 import type { Vec3 } from '../core/math/vec3';
 import { contourJarret } from '../core/build/jarret';
 
@@ -74,7 +77,15 @@ export function weldBeadGeometry(model: StructuralModel, seg = 6): THREE.BufferG
       const ys = gousset.outline.filter((q) => Math.abs(q.z) < 0.5).map((q) => q.y);
       const p0 = add3(gousset.origin, scale3(u, Math.min(...ys)));
       const p1 = add3(gousset.origin, scale3(u, Math.max(...ys)));
-      deuxCordons(positions, normals, p0, p1, n, gousset.thickness / 2, v, cote);
+      const aile = barre ? boutDeLAileSur(gousset, barre) : null;
+      if (barre && aile !== null) {
+        // À plat sous une aile : un cordon au bout de l'aile, l'autre au fond, sous elle.
+        const versLAile = scale3(memberFrame(barre).az, -1);
+        const face = scale3(versLAile, gousset.thickness / 2);
+        const auBout = add3(face, scale3(v, aile));
+        unCordon(positions, normals, add3(p0, auBout), add3(p1, auBout), v, versLAile, cote);
+        unCordon(positions, normals, add3(p0, face), add3(p1, face), scale3(v, -1), scale3(versLAile, -1), cote);
+      } else deuxCordons(positions, normals, p0, p1, n, gousset.thickness / 2, v, cote);
       rendus.push(w.id);
       continue;
     }
@@ -97,6 +108,23 @@ export function weldBeadGeometry(model: StructuralModel, seg = 6): THREE.BufferG
       const levre = (w.id.endsWith('2') ? -1 : 1) * (getProfile(barre.profileId).h / 2);
       const le = (y: number): Vec3 => add3(add3(tole.origin, scale3(u, y)), scale3(v, levre));
       deuxCordons(positions, normals, le(fond - engage), le(fond), n, tole.thickness / 2, scale3(v, Math.sign(levre)), cote);
+      rendus.push(w.id);
+      continue;
+    }
+    // Raidisseur : au bord de chaque semelle, ou de l'âme, des deux côtés de la tôle.
+    if (barre && tole?.kind === 'raidisseur') {
+      const { u, w: v, n } = repereDeTole(tole);
+      const point = (q: Pt2): Vec3 => add3(tole.origin, add3(scale3(u, q.y), scale3(v, q.z)));
+      for (const x of bordsSoudes(tole.outline).filter((q) => (q.sur === 'ame') === (w.lieu === 'ame'))) {
+        const vers = x.sur === 'ame' ? u : scale3(v, -Math.sign(x.a.z));
+        deuxCordons(positions, normals, point(x.a), point(x.b), n, tole.thickness / 2, vers, cote);
+      }
+      rendus.push(w.id);
+      continue;
+    }
+    // Plat qui ferme un poteau : par-dessous, là où il ne déborde pas, chaque cordon à sa gorge.
+    if (barre && tole?.kind === 'plat-tete') {
+      poserCordon(positions, normals, barre, tole.origin, w.throat, seg, w.lieu);
       rendus.push(w.id);
       continue;
     }
@@ -156,18 +184,18 @@ function deuxCordons(
 ): void {
   for (const signe of [1, -1]) {
     const decal = scale3(lateral, signe * demi);
-    const a0 = vec(add3(p0, decal));
-    const a1 = vec(add3(p1, decal));
-    const dehors = vec(scale3(lateral, signe * cote));
-    const long = vec(scale3(lePongDeLaParoi, cote));
-    const b0 = a0.clone().add(dehors);
-    const b1 = a1.clone().add(dehors);
-    const c0 = a0.clone().add(long);
-    const c1 = a1.clone().add(long);
-    bandeau(positions, normals, a0, a1, b1, b0);
-    bandeau(positions, normals, b0, b1, c1, c0);
-    bandeau(positions, normals, c0, c1, a1, a0);
+    unCordon(positions, normals, add3(p0, decal), add3(p1, decal), scale3(lateral, signe), lePongDeLaParoi, cote);
   }
+}
+
+/** Un cordon dans l'angle p0 → p1 : une jambe vers `dehors`, l'autre vers `monte`. */
+function unCordon(positions: number[], normals: number[], p0: Vec3, p1: Vec3, dehors: Vec3, monte: Vec3, cote: number): void {
+  const [a0, a1] = [vec(p0), vec(p1)];
+  const [b0, b1] = [p0, p1].map((q) => vec(add3(q, scale3(dehors, cote)))) as [THREE.Vector3, THREE.Vector3];
+  const [c0, c1] = [p0, p1].map((q) => vec(add3(q, scale3(monte, cote)))) as [THREE.Vector3, THREE.Vector3];
+  bandeau(positions, normals, a0, a1, b1, b0);
+  bandeau(positions, normals, b0, b1, c1, c0);
+  bandeau(positions, normals, c0, c1, a1, a0);
 }
 
 const vec = (p: Vec3): THREE.Vector3 => new THREE.Vector3(p.x, p.y, p.z);
@@ -198,6 +226,8 @@ function poserCordon(
   origineTole: Vec3,
   gorge: number,
   seg: number,
+  /** Dans un I seulement, sous ses semelles ou le long de son âme ; tout le tour, sinon. */
+  dedans?: Weld['lieu'],
 ): void {
   const f = memberFrame(m);
   const profil = getProfile(m.profileId);
@@ -215,12 +245,21 @@ function poserCordon(
   const cote3 = gorge * COTE_SUR_GORGE;
 
   const n2 = normalesSortantes(contour);
+  const sousSemelle = profil.shape === 'I' ? profil.h / 2 - profil.tf : Infinity;
+  const retenu = (p0: Pt2, p1: Pt2): boolean => {
+    if (!dedans) return true;
+    const [bas, haut] = [Math.min(Math.abs(p0.z), Math.abs(p1.z)), Math.max(Math.abs(p0.z), Math.abs(p1.z))];
+    return haut < sousSemelle + 0.5 && (dedans === 'ame') === bas < sousSemelle - 0.5;
+  };
 
   for (let k = 0; k < contour.length; k++) {
     const p0 = contour[k] as Pt2;
     const p1 = contour[(k + 1) % contour.length] as Pt2;
-    const t0 = triangle(f, m, plan, p0, n2[k] as Pt2, sortie, cote3);
-    const t1 = triangle(f, m, plan, p1, n2[k] as Pt2, sortie, cote3);
+    if (!retenu(p0, p1)) continue;
+    // En bout de semelle, la normale moyenne sort du profil : le cordon du plat, lui, s'y arrête.
+    const n = dedans ? { y: p1.z - p0.z, z: p0.y - p1.y } : (n2[k] as Pt2);
+    const t0 = triangle(f, m, plan, p0, n, sortie, cote3);
+    const t1 = triangle(f, m, plan, p1, n, sortie, cote3);
 
     // Trois bandeaux : le flanc contre le profil, la face contre la tôle,
     // l'hypoténuse visible. Seule cette dernière se voit vraiment, mais fermer
@@ -244,12 +283,14 @@ function triangle(
   // Point de la surface du profil, à l'aplomb de la face de la tôle.
   const s = fibreAbscissa(f, m.start, plan, p);
   const surface = sectionPointAt(f, m.start, s, p);
+  const face = new THREE.Vector3(sortie.x, sortie.y, sortie.z).normalize();
+  // Couché sur la tôle, qui n'est pas toujours d'équerre à la barre.
   const dehors = new THREE.Vector3(
     f.ay.x * n.y + f.az.x * n.z,
     f.ay.y * n.y + f.az.y * n.z,
     f.ay.z * n.y + f.az.z * n.z,
-  ).normalize();
-  const recul = new THREE.Vector3(sortie.x, sortie.y, sortie.z).normalize().multiplyScalar(-cote);
+  ).projectOnPlane(face).normalize();
+  const recul = face.clone().multiplyScalar(-cote);
 
   const aTole = new THREE.Vector3(surface.x, surface.y, surface.z);
   const aPiece = aTole.clone().add(recul);

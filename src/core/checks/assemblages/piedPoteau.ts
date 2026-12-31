@@ -1,14 +1,15 @@
+import { decimal } from '../../math/nombre';
+import { depasse } from '../../math/tolerance';
 import { getGrade, getProfile } from '../../catalog/index';
 import type { SteelGradeId } from '../../catalog/types';
 import {
   FCK,
   positionsDesAncrages,
   type BasePlateParams,
-  type BoltSpec,
   type ClasseTige,
 } from '../../model/connections';
 import { GAMMA_M0 } from '../section';
-import { aireResistante, GAMMA_M2 } from '../boulons';
+import { AIRE_DE_TIGE, GAMMA_M2 } from '../boulons';
 import type { Reaction } from '../reactions';
 import { assembler, verif, type AssemblageCheck, type VerifAssemblage } from './types';
 
@@ -58,9 +59,8 @@ export interface ResistancesTige {
  * le calcul « boulon » surestimait sa résistance au cisaillement de 140 %.
  */
 export function resistancesTige(diametre: number, classe: ClasseTige): ResistancesTige {
-  const d = Math.min(30, Math.max(12, diametre)) as BoltSpec['d'];
   const { fyb, fub } = TIGES[classe] ?? TIGES['4.6'];
-  const as = aireResistante({ d, cls: '8.8' }); // As ne dépend que du diamètre
+  const as = AIRE_DE_TIGE[diametre] ?? 0;
   const alphaBc = 0.44 - 0.0003 * Math.min(640, Math.max(235, fyb));
   return {
     ftRd: (0.9 * fub * as) / GAMMA_M2,
@@ -92,7 +92,7 @@ export function verifierPiedPoteau(c: ContextePied, ...cas: readonly Reaction[])
   let pire: AssemblageCheck | null = null;
   for (const r of cas) {
     const v = verifierCas(c, r);
-    if (!pire || v.ratio > pire.ratio) pire = v;
+    if (!pire || depasse(v.ratio, pire.ratio)) pire = v;
   }
   return pire ?? verifierCas(c, { fz: 0, fy: 0, m: 0, combinaison: '—' });
 }
@@ -192,7 +192,7 @@ function verifierCas(c: ContextePied, r: Reaction): AssemblageCheck {
     libelle: c.libelle,
     boulon: `${cb.anchorCount} tiges M${cb.anchorDiameter} ${cb.anchorClass}`,
     // N, V et M d'une même combinaison ; N négatif : soulèvement.
-    sollicitations: `N = ${r.fz.toFixed(1)} kN · V = ${r.fy.toFixed(1)} kN · M = ${r.m.toFixed(1)} kN·m`,
+    sollicitations: `N = ${decimal(r.fz, 1)} kN · V = ${decimal(r.fy, 1)} kN · M = ${decimal(r.m, 1)} kN·m`,
     combinaison: r.combinaison,
     verifs,
     nonCouvert,

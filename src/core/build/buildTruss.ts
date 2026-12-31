@@ -1,12 +1,15 @@
 import { getProfile } from '../catalog/index';
+import type { Profile } from '../catalog/types';
 import { memberFrame, miterCut, squareCut, type CutPlane, type Member, type MemberRole } from '../geometry/member';
 import { add, cross, dot, normalize, scale, sub, v3, EX, type Vec3 } from '../math/vec3';
 import { sectionOutline } from '../geometry/section';
+import { profilsDuPortique } from '../model/frame';
 import { frameStations, ridgeHeight, ridgeY, roofZ, type GridParams } from '../model/grid';
 import type { ProjectParams } from '../model/project';
-import { debordStructurel, pointDeRive } from './genou';
+import { pointDeRive } from './genou';
+import { piedSousPanne, riveDeToiture } from './secondaire/pannes';
 import { degagerLesNoeuds } from './degagementTreillis';
-import { reserveSousArbaletrier } from './connections/contreventementFerme';
+import { sensDeLaSection } from './sensDesSections';
 import type { TrussParams } from '../model/truss';
 
 /** Abouts imposés à une membrure : ébout le long de l'axe, ou plan de coupe. */
@@ -88,7 +91,7 @@ export function buildTruss(p: ProjectParams): Member[] {
   for (const [i, x] of frameStations(p.grid).entries()) {
     const depuis = out.length;
     ferme(out, p, x, i, `ferme ${i + 1}`);
-    degagerLesNoeuds(out, depuis, JEU_DE_TREILLIS);
+    degagerLesNoeuds(out, depuis, JEU_DE_TREILLIS, p.grid.roofType === 'monopente' ? null : ridgeY(p.grid));
   }
   return out;
 }
@@ -128,16 +131,11 @@ function ferme(out: Member[], p: ProjectParams, x: number, i: number, file: stri
    * point de la section le plus avancé vers la membrure, de la face réelle de
    * celle-ci, plus un jeu d'atelier.
    */
-  /*
-   * Sous l'arbalétrier, le jeu réserve aussi la place de la tôle d'attache de
-   * la poutre au vent, boulonnée sous son aile couchée, et de ses écrous.
-   */
-  const jeuHaut = JEU_DE_TREILLIS + reserveSousArbaletrier(p);
-  const jeuA = (surLeHaut: boolean): number => (surLeHaut ? jeuHaut : JEU_DE_TREILLIS);
-  const reculA = (p0: Vec3, versLInterieur: Vec3, axe: Vec3, profilBarre: string): number => {
+  const reculA = (p0: Vec3, versLInterieur: Vec3, hautDeBarre: Vec3, profilBarre: string): number => {
     const surLeHaut = Math.abs(p0.z - roofZ(g, p0.y)) < Math.abs(p0.z - tieZ(g, t, p0.y));
     const chaine = surLeHaut ? T : B;
-    const profilMembrure = surLeHaut ? t.topChordProfile : t.bottomChordProfile;
+    const membrure = getProfile(surLeHaut ? t.topChordProfile : t.bottomChordProfile);
+    const sens = sensDeLaSection(surLeHaut ? 'membrure-sup' : 'membrure-inf', membrure);
 
     /*
      * Direction locale de la membrure : celle des segments qui aboutissent au
@@ -158,7 +156,7 @@ function ferme(out: Member[], p: ProjectParams, x: number, i: number, file: stri
     }
     if (directions.length === 0) directions.push(meilleur.dir);
 
-    const hauteurs = (id: string): number[] => sectionOutline(getProfile(id), 1).outer.map((q) => q.z);
+    const hauteurs = (pr: Profile): number[] => sectionOutline(pr, 1).outer.map((q) => q.z);
     return Math.max(
       ...directions.map((dir) => {
         // Normale à la membrure, dans le plan de la ferme, tournée vers la barre.
@@ -166,10 +164,10 @@ function ferme(out: Member[], p: ProjectParams, x: number, i: number, file: stri
         const signe = dot(versLInterieur, hautMembrure) >= 0 ? 1 : -1;
         const n = scale(hautMembrure, signe);
         const sin = Math.max(Math.sqrt(0.15), dot(versLInterieur, n)); // borne : pas de recul infini
-        const face = Math.max(...hauteurs(profilMembrure).map((z) => z * signe));
-        const penche = dot(upDansLePlan(axe), n);
-        const avance = Math.min(...hauteurs(profilBarre).map((z) => z * penche));
-        return (face + jeuA(surLeHaut) - avance) / sin;
+        const face = Math.max(...hauteurs(membrure).map((z) => z * sens * signe));
+        const penche = dot(hautDeBarre, n);
+        const avance = Math.min(...hauteurs(getProfile(profilBarre)).map((z) => z * penche));
+        return (face + JEU_DE_TREILLIS - avance) / sin;
       }),
     );
   };
@@ -183,11 +181,21 @@ function ferme(out: Member[], p: ProjectParams, x: number, i: number, file: stri
     position: string,
     abouts: Abouts = {},
   ): void => {
+    const u = normalize(sub(b, a));
     if (role !== 'montant' && role !== 'diagonale') {
-      emit(out, p, id, role, profileId, a, b, position, abouts.ebout, abouts.coupes);
+      const haut = scale(upDansLePlan(u), sensDeLaSection(role, getProfile(profileId)));
+      emit(out, p, id, role, profileId, a, b, haut, position, abouts.ebout, abouts.coupes);
       return;
     }
-    const u = normalize(sub(b, a));
+    /*
+     * ⚠ Rien, dans l'axe d'un montant d'aplomb, ne dit de quel côté tourner son
+     * talon. Tous le tournaient du même : à droite du faîtage, ils abordaient
+     * l'arbalétrier par l'autre bord et sortaient 5 mm plus longs que leurs
+     * jumeaux de gauche. Tourné vers le faîtage des deux côtés, le versant de
+     * droite est celui de gauche retourné, pièce pour pièce.
+     */
+    const aDroite = g.roofType !== 'monopente' && (a.y + b.y) / 2 > (T[iFaitage] as Vec3).y + 1;
+    const haut = Math.abs(u.y) < 1e-9 && aDroite ? scale(upDansLePlan(u), -1) : upDansLePlan(u);
     /*
      * ⚠ L'ébout passe par les PLANS DE COUPE, jamais par les points d'about.
      * Ceux-ci sont les points de travail : le modèle de calcul y construit ses
@@ -195,11 +203,18 @@ function ferme(out: Member[], p: ProjectParams, x: number, i: number, file: stri
      * triangulation — la ferme devient un mécanisme, et le solveur refuse de la
      * résoudre. La barre raccourcit, son épure ne bouge pas.
      */
-    emit(out, p, id, role, profileId, a, b, position, {
-      debut: reculA(a, u, u, profileId),
-      fin: reculA(b, scale(u, -1), u, profileId),
+    emit(out, p, id, role, profileId, a, b, haut, position, {
+      debut: reculA(a, u, haut, profileId),
+      fin: reculA(b, scale(u, -1), haut, profileId),
     });
   };
+
+  /*
+   * ⚠ L'entrait repose sur la tête du poteau : il est PROLONGÉ au-delà du nœud
+   * d'appui jusqu'au nu extérieur du poteau. Arrêté sur l'axe, il ne couvrait
+   * que la moitié de la tête, et rien ne s'y boulonnait.
+   */
+  const appui = getProfile(profilsDuPortique(p, i === 0 || i === g.nBays).poteau).h / 2;
 
   /*
    * --- Membrures, en une pièce par versant ---
@@ -210,7 +225,7 @@ function ferme(out: Member[], p: ProjectParams, x: number, i: number, file: stri
    * d'appui devient un point intérieur de la membrure, ce que le modèle de
    * calcul sait traiter.
    */
-  const debord = debordStructurel(p);
+  const debord = riveDeToiture(p).porteur;
   const rive = (appui: Vec3, versLeHaut: Vec3): Vec3 => pointDeRive(appui, normalize(versLeHaut), debord);
   const T0 = T[0] as Vec3;
   const TN = noeud(T, N);
@@ -222,7 +237,16 @@ function ferme(out: Member[], p: ProjectParams, x: number, i: number, file: stri
   const onglet = (q: Vec3, versSoi: Vec3, versVoisin: Vec3): CutPlane =>
     miterCut(q, normalize(versSoi), normalize(versVoisin));
   if (g.roofType === 'monopente') {
-    emettre(`${i}-MS`, 'membrure-sup', t.topChordProfile, rive(T0, sub(TN, T0)), TN, `${file} — arbalétrier`);
+    /*
+     * ⚠ En tête, l'arbalétrier dépasse le poteau lui aussi. Arrêté sur l'axe, il manquait sous
+     * la dernière panne : l'aile dressée de son échantignolle tombe cinq centimètres plus haut
+     * sur le versant, et toute la file partait en pièces volantes, sans un cordon.
+     */
+    const rampant = normalize(sub(TN, T0));
+    const aile = Math.max(...piedSousPanne(p, 'gauche', upDansLePlan(rampant)).map((q) => dot(q, rampant)));
+    emettre(`${i}-MS`, 'membrure-sup', t.topChordProfile, rive(T0, sub(TN, T0)), TN, `${file} — arbalétrier`, {
+      ebout: { debut: 0, fin: -Math.max(appui, aile + JEU_DE_TREILLIS) },
+    });
   } else {
     const F = noeud(T, iFaitage);
     const G0 = rive(T0, sub(F, T0));
@@ -235,14 +259,6 @@ function ferme(out: Member[], p: ProjectParams, x: number, i: number, file: stri
     });
   }
 
-  /*
-   * ⚠ L'entrait repose sur la tête du poteau : il est PROLONGÉ au-delà du nœud
-   * d'appui jusqu'au nu extérieur du poteau. Arrêté sur l'axe, il ne couvrait
-   * que la moitié de la tête, et rien ne s'y boulonnait.
-   */
-  const pignon = i === 0 || i === g.nBays;
-  const profilPoteau = pignon && p.frame.distinctGableFrame ? p.frame.gableColumnProfile : p.frame.columnProfile;
-  const appui = getProfile(profilPoteau).h / 2;
   if (t.straightTie || g.roofType === 'monopente') {
     emettre(`${i}-MI`, 'membrure-inf', t.bottomChordProfile, B[0] as Vec3, noeud(B, N), `${file} — entrait`, {
       ebout: { debut: -appui, fin: -appui },
@@ -421,6 +437,7 @@ function emit(
   profileId: string,
   a: Vec3,
   b: Vec3,
+  up: Vec3,
   position: string,
   ebout: { debut: number; fin: number } = { debut: 0, fin: 0 },
   coupes: Abouts['coupes'] = {},
@@ -448,7 +465,7 @@ function emit(
     grade: p.truss.grade,
     start: a,
     end: b,
-    up: upDansLePlan(axe),
+    up,
     mirrored: false,
     holes: [],
     notches: [],

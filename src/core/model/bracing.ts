@@ -16,7 +16,8 @@ export interface BracingSet {
   readonly profile: string;
   /**
    * Indices des travées contreventées (0 = première travée).
-   * Vide ⇒ placement automatique : première et dernière travée.
+   * Vide ⇒ placement automatique : première et dernière travée, ou la plus proche
+   * qu'aucune ouverture ne gêne pour une palée (voir `build/palees`).
    */
   readonly bays: readonly number[];
 }

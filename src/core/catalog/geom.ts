@@ -145,6 +145,37 @@ export function plasticModulus(rects: readonly Rect[], axis: 'y' | 'z'): number 
   return s;
 }
 
+/** Tranches d'un arc de raccordement : l'aire d'un congé est juste à mieux que 1 %. */
+const TRANCHES = 12;
+
+/**
+ * Cornière laminée : grande aile `a` dressée, petite aile `a2` à plat, congé `r` au
+ * talon et bouts d'ailes arrondis de `r / 2` (EN 10056-1).
+ * ⚠ Les deux rectangles seuls donnaient l'aire à 1 % près, mais mettaient trop de
+ * matière au BOUT des ailes : l'inertie faible sortait 2 à 4 % au-dessus des tables.
+ */
+export function angleGeometry(a: number, a2: number, t: number, r: number): RectSetProps {
+  const r2 = r / 2;
+  /** Distance de l'arc de rayon `rayon` à la tangente, au milieu de la i-ème tranche. */
+  const fleche = (rayon: number, i: number): number => {
+    const x = ((i + 0.5) * rayon) / TRANCHES;
+    return rayon - Math.sqrt(rayon * rayon - (rayon - x) ** 2);
+  };
+  const tranches = Array.from({ length: TRANCHES }, (_, i) => i);
+  return rectSetProps([
+    rect(0, t, 0, a - r2),
+    rect(t, a2 - r2, 0, t),
+    ...tranches.flatMap((i) => {
+      const [p, p2] = [r / TRANCHES, r2 / TRANCHES];
+      return [
+        rect(t + i * p, t + (i + 1) * p, t, t + fleche(r, i)),
+        rect(0, t - fleche(r2, i), a - (i + 1) * p2, a - i * p2),
+        rect(a2 - (i + 1) * p2, a2 - i * p2, 0, t - fleche(r2, i)),
+      ];
+    }),
+  ]);
+}
+
 /* ------------------------------------------------------------------ */
 /* Sections tubulaires — formules fermées exactes                      */
 /* ------------------------------------------------------------------ */

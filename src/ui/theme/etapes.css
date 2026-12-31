@@ -142,7 +142,28 @@ body {
   color: var(--texte-doux);
 }
 
-.entete-droite .notice.discret::before {
+/* Un message prend deux lignes plutôt que d'écraser Enregistrer et le nom du projet. */
+.entete-droite .notice:not(.discret) {
+  max-width: 250px;
+  line-height: 1.3;
+  text-align: right;
+  white-space: normal;
+}
+
+.entete-droite .notice.erreur {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  max-width: 300px;
+  color: var(--erreur);
+}
+
+.entete-droite button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.entete-droite .notice.discret:not(:empty)::before {
   content: '';
   display: inline-block;
   width: 7px;
@@ -232,6 +253,26 @@ button.icone-seule {
   color: var(--texte-doux);
 }
 
+/* L'usage sans réseau : une ligne d'état, pas une commande. */
+.menu-etat {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 2px;
+  padding: 8px 10px 2px;
+  border-top: 1px solid var(--bord);
+  font-size: 12px;
+  color: var(--texte-doux);
+}
+
+.menu-etat.pret svg {
+  color: var(--ok);
+}
+
+.menu-etat.echec {
+  color: var(--alerte);
+}
+
 /* ---- Contrôle segmenté : un seul choix visible parmi quelques-uns ---- */
 
 .segmente {
@@ -313,6 +354,11 @@ button.icone-seule {
   width: auto;
 }
 
+/* … et se rangent côte à côte : étirées, elles éloignaient chaque champ de son libellé. */
+.projet-fiches:last-child .grille-fiches {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+}
+
 /* ---- Fenêtres étroites ---- */
 
 /* L'état de la sauvegarde cède le premier, puis le nom du projet (il reste
@@ -355,6 +401,11 @@ button.icone-seule {
   .sous-barre .segmente span {
     display: none;
   }
+
+  /* ⚠ Le point d'« Enregistrer • » faisait passer les boutons à la ligne : tout descendait à la première retouche. */
+  .entete-droite button.primaire {
+    padding-inline: 11px;
+  }
 }
 
 /* ---- Nomenclatures : les mots à gauche, les nombres à droite ---- */
@@ -362,6 +413,12 @@ button.icone-seule {
 table.profils th.texte,
 table.profils td.texte {
   text-align: left;
+}
+
+/* Une colonne de phrases passe à la ligne, et laisse aux nombres leur place à l'écran. */
+table.profils td.long {
+  min-width: 13em;
+  white-space: normal;
 }
 
 /* Les raccourcis du menu se lisent comme une indication, pas comme des touches. */

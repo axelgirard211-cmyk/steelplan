@@ -1,12 +1,13 @@
 import { getProfile } from '../../catalog/index';
 import { contourJarret } from '../../build/jarret';
-import type { Haunch } from '../../build/types';
+import type { StructuralModel } from '../../build/types';
 import { memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { add, scale, type Vec3 } from '../../math/vec3';
+import { largeurTexte } from '../metriques';
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import { appliquer, project, type Transform2D, type ViewDir } from '../view';
-import { silhouette } from './ensemble';
+import { silhouette } from '../silhouette';
 
 /**
  * TRACÉ ET ÉTIQUETAGE DES VUES DE REPÉRAGE.
@@ -33,7 +34,7 @@ export interface Etiquette {
 
 /** Boîte qu'occupe un texte centré en `c`. */
 function boiteDe(c: Pt, texte: string, h = H_REPERE): Bbox {
-  const l = texte.length * 0.62 * h + 1.2;
+  const l = largeurTexte(texte, h, true) + 1.2;
   return { min: pt(c.x - l / 2, c.y - h / 2 - 0.6), max: pt(c.x + l / 2, c.y + h / 2 + 0.6) };
 }
 
@@ -102,16 +103,18 @@ export function tracerSection(s: DrawScene, t: Transform2D, m: Member, v: ViewDi
   s.polyligne(contour, true, 'contour');
 }
 
-/** Un jarret, dans le plan du portique. */
-export function tracerJarret(s: DrawScene, t: Transform2D, j: Haunch, v: ViewDir): void {
-  const k = contourJarret(j);
-  s.polyligne([k.haut, k.bas, k.pointe].map((q) => appliquer(t, project(q, v))), true, 'contour');
-}
-
-/** Bulle d'axe : un cercle et sa lettre ou son numéro. */
-export function bulleDAxe(s: DrawScene, c: Pt, texte: string): void {
-  s.cercle(c, 4, 'reperage');
-  s.texte(c, texte, { hauteur: 2.6, gras: true, ancrage: 'centre', ligneDeBase: 'milieu', layer: 'reperage' });
+/**
+ * Les jarrets du portique posé en `x`, vus en travers ; de côté, leur poteau les cache.
+ *
+ * ⚠ Sous la traverse, comme ils se découpent. La coupe les faisait partir de l'AXE de
+ * la traverse, et les façades de pignon les oubliaient.
+ */
+export function tracerJarrets(s: DrawScene, t: Transform2D, model: StructuralModel, x: number, v: ViewDir, fort: boolean): void {
+  for (const j of model.haunches) {
+    if (Math.abs(j.root.x - x) >= 1) continue;
+    const k = contourJarret(j);
+    s.polyligne([k.haut, k.bas, k.pointe].map((q) => appliquer(t, project(q, v))), true, fort ? 'contour' : 'contour-fin');
+  }
 }
 
 /** La barre est-elle vue en bout dans cette vue ? */

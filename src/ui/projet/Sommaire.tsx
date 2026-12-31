@@ -99,7 +99,8 @@ export function Sommaire({
         ref={champ}
         type="search"
         className="recherche"
-        placeholder="Rechercher un paramètre  ( / )"
+        placeholder="Rechercher un paramètre"
+        title="Raccourci : /"
         aria-label="Rechercher un paramètre"
         value={requete}
         onChange={(e) => setRequete(e.target.value)}

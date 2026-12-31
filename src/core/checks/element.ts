@@ -1,7 +1,9 @@
+import { decimal } from '../math/nombre';
 import { fyForThickness, getGrade, getProfile } from '../catalog/index';
 import type { Profile, SteelGradeId } from '../catalog/types';
 import type { MemberRole } from '../geometry/member';
-import { chi, chiLT, courbes, inertieFaible, mbRd, nbRd, sujetAuDeversement } from './buckling';
+import { chi, chiLT, courbes, inertieFaible, mbRd, nbRd } from './buckling';
+import { chiLTFroid } from './deversementFroid';
 import { elancement } from './elancement';
 import {
   CM_UNIFORME,
@@ -113,7 +115,7 @@ export function verifierElement(
   const froid = p.shape === 'Z' || p.shape === 'C';
   if (c.cls === 4 && !froid) {
     avertissements.push(
-      `Section de classe 4 (${c.gouverne} : ${c.rapport.toFixed(1)} > ${c.limite.toFixed(1)}) : ` +
+      `Section de classe 4 (${c.gouverne} : ${decimal(c.rapport, 1)} > ${decimal(c.limite, 1)}) : ` +
         'le voilement local n’est pas couvert, résultat indicatif uniquement.',
     );
   }
@@ -125,7 +127,7 @@ export function verifierElement(
   if (reduc < 1) {
     avertissements.push(
       `Effort tranchant supérieur à la moitié de la résistance plastique : ` +
-        `limite d’élasticité réduite de ${((1 - reduc) * 100).toFixed(0)} % dans l’âme.`,
+        `limite d’élasticité réduite de ${decimal((1 - reduc) * 100, 0)} % dans l’âme.`,
     );
   }
   const fyRed = fy * reduc;
@@ -172,7 +174,9 @@ export function verifierElement(
    * venaient des CORNIÈRES de treillis, que `sujetAuDeversement` écarte
    * désormais (χLT = 1).
    */
-  const lt = Math.abs(s.myEd) > 0 ? chiLT(p, fy, c.cls, l.lLT) : null;
+  // Une panne ou une lisse à froid est tenue par son bac (`semelleLibre.ts`) ; un chevêtre, par rien.
+  const libre = role === 'chevetre' && (p.shape === 'Z' || p.shape === 'C') ? p : null;
+  const lt = Math.abs(s.myEd) > 0 ? (libre ? chiLTFroid(libre, fy, l.lLT) : chiLT(p, fy, c.cls, l.lLT)) : null;
   const mb = lt ? mbRd(p, fy, c.cls, lt.chiLT) : 0;
 
   /**
@@ -196,7 +200,7 @@ export function verifierElement(
     lambdaZ: xz.lambdaBar,
     mbRd: mb,
     mzRk: mczRd(p, fy, c.cls),
-    torsion: sujetAuDeversement(p) && lt !== null && lt.chiLT < 1,
+    torsion: lt !== null && lt.chiLT < 1,
     cm: s.cm ?? CM_UNIFORME,
   });
   const ratioDeversement = mb > 0 ? Math.abs(s.myEd) / mb : 0;
@@ -209,7 +213,7 @@ export function verifierElement(
 
   if (xz.lambdaBar > 3) {
     avertissements.push(
-      `Élancement hors plan λ̄ = ${xz.lambdaBar.toFixed(1)} : élément très élancé, ` +
+      `Élancement hors plan λ̄ = ${decimal(xz.lambdaBar, 1)} : élément très élancé, ` +
         'maintiens latéraux à revoir.',
     );
   }
@@ -222,7 +226,7 @@ export function verifierElement(
   const el = elancement(p, role, l.lcrY, l.lcrZ);
   if (el.ratio > 1) {
     avertissements.push(
-      `Élancement λ = ${el.lambda.toFixed(0)} au-delà de la limite de bonne pratique ` +
+      `Élancement λ = ${decimal(el.lambda, 0)} au-delà de la limite de bonne pratique ` +
         `(${el.limite}) : barre trop fine pour être montée et tenue droite.`,
     );
   }
@@ -257,7 +261,8 @@ export function longueurMaintien(
   role: MemberRole,
   longueur: number,
   entraxePannes: number,
-  entraxeLisses: number,
+  /** Plus grande longueur que les lisses laissent libre sur ce poteau (voir `lisses.ts`). */
+  entreLisses: number,
   maille = longueur,
 ): number {
   // La console porte des pannes comme la traverse qu'elle prolonge.
@@ -265,7 +270,7 @@ export function longueurMaintien(
     return entraxePannes > 0 ? Math.min(entraxePannes, longueur) : longueur;
   }
   if (role === 'poteau') {
-    return entraxeLisses > 0 ? Math.min(entraxeLisses, longueur) : longueur;
+    return Math.min(entreLisses, longueur);
   }
   if (ROLES_TREILLIS.includes(role)) {
     // Barres de treillis : la maille, c'est-à-dire la distance entre nœuds.

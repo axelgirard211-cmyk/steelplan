@@ -1,5 +1,8 @@
+import { decimal } from '../math/nombre';
 import type { SteelGradeId } from '../catalog/types';
-import { buildingLength, type GridParams } from './grid';
+import { buildingLength, roofZ, type GridParams } from './grid';
+import { tropCourte } from './longueurs';
+import { PLAFONDS } from './plafonds';
 
 /**
  * OUVERTURES DE FAÇADE — portails, portes et châssis.
@@ -110,27 +113,42 @@ export function refusOuverture(
   if (o.largeur <= 0 || o.hauteur <= 0) {
     return 'largeur et hauteur doivent être positives';
   }
+  const courte =
+    tropCourte('la largeur', o.largeur, 100, PLAFONDS.entraxe) ??
+    tropCourte('la hauteur', o.hauteur, 100, PLAFONDS.hauteur) ??
+    tropCourte('l’allège', o.allege, 10, PLAFONDS.hauteur);
+  if (courte) return courte;
   if (o.position < 0 || o.position + o.largeur > L) {
     return (
-      `déborde de la façade : ${(o.position / 1000).toFixed(2)} à ` +
-      `${((o.position + o.largeur) / 1000).toFixed(2)} m pour une façade de ` +
-      `${(L / 1000).toFixed(2)} m`
+      `déborde de la façade : ${decimal(o.position / 1000, 2)} à ` +
+      `${decimal((o.position + o.largeur) / 1000, 2)} m pour une façade de ` +
+      `${decimal(L / 1000, 2)} m`
     );
   }
   if (o.allege < 0) return 'allège négative';
   /*
-   * ⚠ Le linteau doit rester SOUS L'ÉGOUT. Au-dessus commence le rampant, dont
-   * la hauteur varie le long de la façade : un chevêtre y serait à cheval sur
-   * une pente, et ce n'est plus une ouverture de bardage mais un percement de
-   * toiture, que SteelPlan ne traite pas.
+   * ⚠ Le linteau doit rester SOUS LE TOIT : au-dessus, ce n'est plus une ouverture
+   * de bardage mais un percement de toiture, que SteelPlan ne traite pas.
    */
-  if (o.allege + o.hauteur > g.eaveHeight) {
-    return (
-      `dépasse l’égout : tête à ${((o.allege + o.hauteur) / 1000).toFixed(2)} m ` +
-      `pour un égout à ${(g.eaveHeight / 1000).toFixed(2)} m`
-    );
+  const tete = o.allege + o.hauteur;
+  const toit = toitAuDessus(o, g);
+  if (tete > toit) {
+    const m = (z: number): string => `${decimal(z / 1000, 2)} m`;
+    return toit > g.eaveHeight + 1
+      ? `dépasse le toit : tête à ${m(tete)} pour un toit à ${m(toit)} à cet endroit`
+      : `dépasse l’égout : tête à ${m(tete)} pour un égout à ${m(toit)}`;
   }
   return null;
+}
+
+/**
+ * Altitude du toit au-dessus d'une ouverture, au plus bas de ses deux bords (mm) : l'égout d'un
+ * long pan, la rive haute d'un bâtiment à une pente, le rampant d'un pignon.
+ */
+function toitAuDessus(o: Ouverture, g: GridParams): number {
+  if (o.face === 'long-pan-gauche') return roofZ(g, 0);
+  if (o.face === 'long-pan-droit') return roofZ(g, g.span);
+  return Math.min(roofZ(g, o.position), roofZ(g, o.position + o.largeur));
 }
 
 /**

@@ -26,6 +26,12 @@ import { GAMMA_M0 } from '../section';
 export interface GeometrieTroncon {
   /** Longueur efficace de la ligne de plastification (mm). */
   readonly leff: number;
+  /**
+   * Longueur efficace du MODE 2, si elle diffère : seules les lignes NON
+   * circulaires s'y développent (tableau 6.4), une ligne circulaire ne laissant
+   * pas la tôle faire levier sur les boulons. À défaut, `leff`.
+   */
+  readonly leff2?: number;
   /** Épaisseur de la platine (mm). */
   readonly tp: number;
   /** Distance de l'axe du boulon à la face de l'âme, congé déduit (mm). */
@@ -60,16 +66,16 @@ export function troncon(
     return { ftRd: somme, mode: 'boulons' };
   }
 
-  // Moment plastique de la ligne de plastification (N·mm).
-  const mpl = (0.25 * g.leff * g.tp * g.tp * fy) / GAMMA_M0;
+  // Moment plastique d'une ligne de plastification (N·mm).
+  const mpl = (leff: number): number => (0.25 * leff * g.tp * g.tp * fy) / GAMMA_M0;
 
   // Mode 1 : la platine plastifie sur ses deux lignes, les boulons tiennent.
-  const mode1 = (4 * mpl) / g.m;
+  const mode1 = (4 * mpl(g.leff)) / g.m;
 
   // Mode 2 : plastification côté âme, ruine des boulons côté bord.
   // n est le bras de levier de l'effet de levier, plafonné à 1,25 m.
   const n = Math.min(g.e, 1.25 * g.m);
-  const mode2 = (2 * mpl + n * somme) / (g.m + n);
+  const mode2 = (2 * mpl(g.leff2 ?? g.leff) + n * somme) / (g.m + n);
 
   // Mode 3 : la platine est assez épaisse pour ne pas plier.
   const mode3 = somme;

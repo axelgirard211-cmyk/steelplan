@@ -1,3 +1,5 @@
+import { decimal } from '../math/nombre';
+import { depasse } from '../math/tolerance';
 import type { SteelGradeId } from '../catalog/types';
 import type { MemberRole } from '../geometry/member';
 import type { Combination } from '../analysis/loadCases';
@@ -101,12 +103,30 @@ export interface NonVerifie {
   readonly raison: string;
 }
 
-/** Réaction d'un pied de potelet (kN). */
-export interface AppuiPotelet {
+/** Réaction d'un pied de façade, articulé : potelet de pignon ou montant d'ouverture (kN). */
+export interface PiedDeFacade {
   readonly mark: string;
+  readonly role: 'potelet' | 'chevetre';
   readonly n: number;
   readonly v: number;
   readonly combinaison: string;
+  /** Poids de la barre et de ce qu'elle porte, sans coefficient. */
+  readonly poids: number;
+  /** Réaction du vent de façade, sans coefficient. */
+  readonly ventSeul: number;
+}
+
+/**
+ * Ce qu'une palée de long-pan rend à ses deux pieds sous le vent de pignon,
+ * sans coefficient et dans les deux sens (kN).
+ */
+export interface ReactionPalee {
+  /** Repères des deux pieds de la travée contreventée. */
+  readonly pieds: readonly [string, string];
+  /** Effort horizontal le long du long-pan, au pied de la diagonale tendue. */
+  readonly h: number;
+  /** Soulèvement de ce pied, et compression de l'autre. */
+  readonly n: number;
 }
 
 export interface ChecksReport {
@@ -120,14 +140,16 @@ export interface ChecksReport {
    */
   readonly reactions: readonly EnveloppeAppui[];
   /**
-   * Pieds de potelets, articulés : l'effort tranchant MAXIMAL sur toutes les
-   * combinaisons ELU, avec celle qui le produit.
+   * Pieds de potelets et de montants d'ouverture, articulés : l'effort tranchant
+   * MAXIMAL sur toutes les combinaisons ELU, avec celle qui le produit.
    *
    * ⚠ Pas l'effort de la ligne de vérification : celle-ci garde la combinaison
    * qui gouverne le TAUX — l'élancement, pour un potelet court, qui ne dépend
    * d'aucune — et annonçait alors au maçon un pied sans effort de vent.
    */
-  readonly piedsPotelets: readonly AppuiPotelet[];
+  readonly piedsDeFacade: readonly PiedDeFacade[];
+  /** Pieds des travées contreventées en long-pan, sous le vent de pignon. */
+  readonly palees: readonly ReactionPalee[];
   /**
    * Vérification des ASSEMBLAGES, distincte de celle des barres.
    *
@@ -173,13 +195,30 @@ export const AVERTISSEMENT =
 export function horsDomaineSecondOrdre(rapport: Pick<ChecksReport, 'secondOrdre'>): string | null {
   const s = rapport.secondOrdre;
   if (s?.classe !== 'instable') return null;
-  const alpha = s.alphaCr > 0 ? `αcr = ${s.alphaCr.toFixed(1).replace('.', ',')}` : 'αcr non calculable';
+  const alpha = s.alphaCr > 0 ? `αcr = ${decimal(s.alphaCr, 1)}` : 'αcr non calculable';
   return (
     `Ossature hors domaine (${alpha}, sous le seuil de 3) : l’EN 1993-1-1 exige une analyse au ` +
     'second ordre, que SteelPlan ne fait pas. Les taux du portique sont ceux du premier ordre, ' +
     'sans amplification : ils ne valent pas vérification. Raidir l’ossature — pieds encastrés, ' +
     'jarrets, traverse plus haute — la ramène dans le domaine couvert.'
   );
+}
+
+/** Ce qu'on retient d'un rapport quand il n'y a la place que d'un chiffre. */
+export function resumerVerifications(rapport: ChecksReport): {
+  /** Taux maximal des barres et des assemblages. */
+  readonly tauxMax: number;
+  /** Repères et assemblages au-delà de 1,00. */
+  readonly enDefaut: number;
+  /** Ossature sous αcr = 3 : aucun de ses taux n'est une vérification. */
+  readonly horsDomaine: boolean;
+} {
+  const assemblages = rapport.assemblages.map((a) => a.ratio);
+  return {
+    tauxMax: Math.max(rapport.maxRatio, ...assemblages, 0),
+    enDefaut: rapport.nonVerifies + assemblages.filter((r) => r > 1).length,
+    horsDomaine: horsDomaineSecondOrdre(rapport) !== null,
+  };
 }
 
 /**
@@ -191,8 +230,9 @@ export function horsDomaineSecondOrdre(rapport: Pick<ChecksReport, 'secondOrdre'
  * que la ligne la plus défavorable ferait disparaître la flèche du rapport — la
  * vérification aurait bien eu lieu, mais son résultat serait invisible.
  *
- * Chaque taux garde la trace de la combinaison qui l'a produit : celle affichée
- * est celle du taux gouvernant.
+ * La combinaison affichée est celle du taux gouvernant. ⚠ L'élancement ne dépend
+ * d'aucune : la ligne montre alors celle qui sollicite le plus la barre, au lieu de la
+ * première venue — un potelet sortait à « My = 0 » sous une charge de toiture.
  */
 export function fusionner(a: CheckLine, b: CheckLine): CheckLine {
   const ratios: Ratios = {
@@ -204,8 +244,9 @@ export function fusionner(a: CheckLine, b: CheckLine): CheckLine {
     elancement: Math.max(a.ratios.elancement, b.ratios.elancement),
   };
   const { ratio, gouverne } = pire(ratios);
-  const source = b.ratios[gouverne] > a.ratios[gouverne] ? b : a;
-  const cotéFleche = b.ratios.fleche > a.ratios.fleche ? b : a;
+  const juge = (r: Ratios): number => (gouverne === 'elancement' ? Math.max(r.section, r.cisaillement, r.flambement, r.stabilite) : r[gouverne]);
+  const source = depasse(juge(b.ratios), juge(a.ratios)) ? b : a;
+  const cotéFleche = depasse(b.ratios.fleche, a.ratios.fleche) ? b : a;
   return {
     ...source,
     ratios,

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { calepiner, tauxDeChute } from '../../core/bom/calepinage';
+import { calepiner, tauxDeChute, type CalepinageProfil } from '../../core/bom/calepinage';
 import { imbriquer } from '../../core/bom/imbrication';
 import { CLASSES_EXECUTION, type ClasseExecution } from '../../core/model/atelier';
 import { useStructuralModel } from '../../state/derived';
@@ -24,7 +24,9 @@ export function AtelierFiche(): JSX.Element {
     const c = calepiner(model, a);
     const t = imbriquer(model, a);
     const commandee = c.reduce((s, x) => s + x.masseCommandee, 0) + t.reduce((s, x) => s + x.masseCommandee, 0);
-    const pire = [...c].sort((x, y) => tauxDeChute(y) - tauxDeChute(x))[0];
+    // Le profil qui perd le plus d'ACIER : 60 % de chute sur une barre de 40 kg ne valent pas un coup de fil.
+    const perdu = (x: CalepinageProfil): number => tauxDeChute(x) * x.masseCommandee;
+    const pire = c.filter((x) => tauxDeChute(x) > 0.25).sort((x, y) => perdu(y) - perdu(x))[0];
     return {
       barres: c.reduce((s, x) => s + x.barres, 0),
       toles: t.reduce((s, x) => s + x.toles, 0),
@@ -74,11 +76,12 @@ export function AtelierFiche(): JSX.Element {
           {bilan.barres} barres, {bilan.toles} tôles — {num(bilan.commandee, 0)} kg achetés, dont{' '}
           {num(bilan.chute, 0)} kg de chutes
         </dd>
-        {bilan.pire && tauxDeChute(bilan.pire) > 0.25 && (
+        {bilan.pire && (
           <>
             <dt>À surveiller</dt>
             <dd className="derive">
-              {bilan.pire.profil} : {num(tauxDeChute(bilan.pire) * 100, 0)} % de chute — commander à longueur ?
+              {bilan.pire.profil} : {num(tauxDeChute(bilan.pire) * 100, 0)} % de chute, soit{' '}
+              {num(tauxDeChute(bilan.pire) * bilan.pire.masseCommandee, 0)} kg — commander à longueur ?
             </dd>
           </>
         )}

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { buildFrameModel, chargerModele, secondaryLoadKnM2 } from '../../analysis/frameModel';
+import { buildFrameModel, chargerModele } from '../../analysis/frameModel';
 import { solveFrame2d } from '../../analysis/frame2d';
 import { intensities } from '../../analysis/loadCases';
+import { poidsMort } from '../../analysis/poidsMort';
 import { runChecks } from '../../checks/index';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
@@ -40,7 +41,7 @@ function projet(type: TrussType, patch: Partial<ProjectParams['truss']> = {}): P
 function flecheMax(p: ProjectParams): { valeur: number; y: number } {
   const model = buildProject(p);
   const fm = buildFrameModel(p, model);
-  const q = intensities(p.loads, secondaryLoadKnM2(p, model));
+  const q = intensities(p.loads, poidsMort(p, model));
   const res = solveFrame2d(
     chargerModele(fm, p, q, {
       id: 'T',

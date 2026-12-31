@@ -2,12 +2,11 @@ import { getProfile } from '../../catalog/index';
 import { fibreAbscissa, memberFrame, type Member } from '../../geometry/member';
 import type { Pt2 } from '../../geometry/section';
 import { add, cross, dot, normalize, scale, sub, type Vec3 } from '../../math/vec3';
-import { holeDiameter, minEdgeDistance, type BoltSpec } from '../../model/connections';
+import { entraxeDesBoulons, holeDiameter, minEdgeDistance, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import type { Plate } from '../types';
-import { enveloppe, rectangle } from './geom';
+import { contourAutourDesTrous, couperDemiPlan, rectangle } from './geom';
 import { dispositionSurCorniere } from './contreventementFerme';
-import { hole, type Hole } from '../../geometry/holes';
 
 /**
  * ATTACHES DES DIAGONALES DE CONTREVENTEMENT — plat soudé dans le tube fendu,
@@ -33,11 +32,10 @@ import { hole, type Hole } from '../../geometry/holes';
  */
 
 /**
- * Où se fixe le gousset : soudé sur l'âme ou la semelle d'un profil en I ; sur
- * une cornière d'arbalétrier, soudé contre la grande aile (`aile`) ou boulonné
- * sous l'aile couchée (`sous-aile`) — voir `contreventementFerme`.
+ * Où se soude le gousset : sur l'âme ou la semelle d'un profil en I ; sous l'aile couchée d'une
+ * cornière d'arbalétrier, ou contre son aile dressée — voir `contreventementFerme`.
  */
-export type TypeDAppui = 'ame' | 'semelle' | 'aile' | 'sous-aile';
+export type TypeDAppui = 'ame' | 'semelle' | 'aile-couchee' | 'aile-dressee';
 
 /**
  * Disposition d'une attache, dans le repère de la maille : les distances λ se
@@ -72,15 +70,7 @@ export interface Disposition {
   readonly largeurPlat: number;
   /** Épaisseur du plat (mm). */
   readonly epaisseur: number;
-  /** Épaisseur du gousset, si elle diffère de celle du plat (mm). */
-  readonly epaisseurGousset?: number;
-  /**
-   * Boulons qui fixent le gousset sur la pièce porteuse quand il n'y est pas
-   * soudé, dans le repère du gousset ; et leur ligne dans la section de la pièce,
-   * avec l'abscisse du point de travail.
-   */
-  readonly boulonsDAppui?: readonly Pt2[];
-  readonly ligneDAppui?: { readonly y: number; readonly z: number; readonly s: number };
+  readonly epaisseurGousset: number;
   readonly bolt: BoltSpec;
   /** Plage permise au gousset le long de la pièce porteuse, depuis le point de travail. */
   readonly limites: readonly [number, number];
@@ -149,10 +139,13 @@ export function dispositionDAttache(
   if (c2 < 0.2 || Math.abs(dot(a, n)) > 1e-6) return null;
 
   const t = p.connections.gusset.thickness;
+  // Le gousset se soude sur le plat de l'âme, ou sur la largeur de la semelle : ni dans un congé, ni au-delà.
+  const place = type === 'ame' ? pr.h / 2 - pr.tf - pr.r : pr.b / 2;
+  if (Math.abs(decalage) - t / 2 > place) return null;
   const bolt = p.connections.gusset.bolt;
   const d0 = holeDiameter(bolt);
   const pince = Math.max(1.5 * d0, minEdgeDistance(bolt));
-  const entraxe = 3 * d0;
+  const entraxe = entraxeDesBoulons(bolt);
   const largeurPlat = Math.ceil((diametreTube + 20) / 10) * 10;
 
   /*
@@ -229,6 +222,7 @@ export function dispositionDAttache(
     bout: lambda1 - pince,
     largeurPlat,
     epaisseur: t,
+    epaisseurGousset: t,
     bolt,
     limites: [bas, haut],
   };
@@ -252,7 +246,6 @@ export function attachesDeContreventement(
   p: ProjectParams,
   attaches: readonly AttacheCV[],
   plates: Plate[],
-  ajouter: (memberId: string, h: Hole[]) => void = () => {},
 ): void {
   const grade = p.bracing.grade;
   const noeuds = new Map<string, Disposition[]>();
@@ -266,19 +259,7 @@ export function attachesDeContreventement(
     noeuds.set(cle, [...(noeuds.get(cle) ?? []), d]);
   }
   let k = 0;
-  for (const ds of noeuds.values()) {
-    const g = goussetDuNoeud(ds, `GC${k++}`, grade);
-    plates.push(g);
-    // Gousset boulonné : la pièce porteuse est percée au droit de ses boulons.
-    const d = ds[0] as Disposition;
-    if (d.boulonsDAppui && d.ligneDAppui) {
-      const l = d.ligneDAppui;
-      ajouter(
-        d.appui,
-        d.boulonsDAppui.map((b) => hole(l.s + b.y, { y: l.y, z: l.z }, d.bolt, 'z', 'semelle-inf', g.id)),
-      );
-    }
-  }
+  for (const ds of noeuds.values()) plates.push(goussetDuNoeud(ds, `GC${k++}`, grade));
 }
 
 function platDeTube(at: AttacheCV, grade: Plate['grade']): Plate {
@@ -312,27 +293,10 @@ function goussetDuNoeud(ds: readonly Disposition[], suffixe: string, grade: Plat
   const trous = ds.flatMap((x) =>
     x.boulons.map((l) => ({ y: l * dot(x.a, d.e1), z: l * dot(x.a, d.e2) - d.face })),
   );
-  const r = pince / Math.cos(Math.PI / 8);
-  const points: Pt2[] = trous.flatMap((h) =>
-    Array.from({ length: 8 }, (_, i) => ({
-      y: h.y + r * Math.cos(((i + 0.5) * Math.PI) / 4),
-      z: h.z + r * Math.sin(((i + 0.5) * Math.PI) / 4),
-    })),
-  );
   const ys = trous.map((h) => h.y);
-  const appuis = d.boulonsDAppui ?? [];
-  // Soudé : il s'appuie sur la pièce par son bord ; boulonné : il entoure ses boulons d'appui.
-  if (appuis.length === 0) points.push({ y: Math.min(...ys) - pince, z: 0 }, { y: Math.max(...ys) + pince, z: 0 });
-  points.push(
-    ...appuis.flatMap((h) =>
-      Array.from({ length: 8 }, (_, i) => ({
-        y: h.y + r * Math.cos(((i + 0.5) * Math.PI) / 4),
-        z: h.z + r * Math.sin(((i + 0.5) * Math.PI) / 4),
-      })),
-    ),
-  );
+  const bord = [{ y: Math.min(...ys) - pince, z: 0 }, { y: Math.max(...ys) + pince, z: 0 }];
   const [bas, haut] = d.limites;
-  const contour = decouper(enveloppe(points), bas, haut).map((q) => ({
+  const contour = decouper(contourAutourDesTrous(trous, pince, bord), bas, haut).map((q) => ({
     y: Math.round(q.y * 10) / 10,
     z: Math.max(0, Math.round(q.z * 10) / 10),
   }));
@@ -340,11 +304,11 @@ function goussetDuNoeud(ds: readonly Disposition[], suffixe: string, grade: Plat
     id: `${d.appui}-${suffixe}`,
     kind: 'gousset-cv',
     grade,
-    thickness: d.epaisseurGousset ?? d.epaisseur,
+    thickness: d.epaisseurGousset,
     outline: contour,
-    holes: [...trous, ...appuis].map((h) => ({ at: h, d: holeDiameter(d.bolt) })),
+    holes: trous.map((h) => ({ at: h, d: holeDiameter(d.bolt) })),
     pairedWith: null,
-    porteur: d.type === 'sous-aile' ? null : d.appui,
+    porteur: d.appui,
     origin: add(add(d.travail, scale(d.n, d.gousset)), scale(d.e2, d.face)),
     u: d.e1,
     v: d.e2,
@@ -356,8 +320,8 @@ function goussetDuNoeud(ds: readonly Disposition[], suffixe: string, grade: Plat
 const POSE: Readonly<Record<TypeDAppui, string>> = {
   ame: 'soudé sur l’âme',
   semelle: 'soudé sur la semelle',
-  aile: 'soudé contre la grande aile de l’arbalétrier',
-  'sous-aile': 'boulonné sous l’aile couchée de l’arbalétrier',
+  'aile-couchee': 'soudé à plat sous l’aile couchée de l’arbalétrier',
+  'aile-dressee': 'soudé contre l’aile dressée de l’arbalétrier',
 };
 
 /** Longueur du cordon d'un gousset : son bord posé sur la pièce porteuse (z = 0). */
@@ -390,20 +354,7 @@ export function fenteDuPlat(
 
 /* ------------------------------------------------------------------ */
 
-/** Découpe d'un polygone convexe entre deux droites y = bas et y = haut. */
+/** Polygone convexe rogné entre les deux droites y = bas et y = haut. */
 function decouper(poly: readonly Pt2[], bas: number, haut: number): Pt2[] {
-  const coupe = (pts: readonly Pt2[], dedans: (q: Pt2) => boolean, y0: number): Pt2[] => {
-    const out: Pt2[] = [];
-    for (let i = 0; i < pts.length; i++) {
-      const a = pts[i] as Pt2;
-      const b = pts[(i + 1) % pts.length] as Pt2;
-      if (dedans(a)) out.push(a);
-      if (dedans(a) !== dedans(b)) {
-        const t = (y0 - a.y) / (b.y - a.y);
-        out.push({ y: y0, z: a.z + t * (b.z - a.z) });
-      }
-    }
-    return out;
-  };
-  return coupe(coupe(poly, (q) => q.y >= bas, bas), (q) => q.y <= haut, haut);
+  return couperDemiPlan(couperDemiPlan(poly, { y: -1, z: 0 }, -bas), { y: 1, z: 0 }, haut);
 }

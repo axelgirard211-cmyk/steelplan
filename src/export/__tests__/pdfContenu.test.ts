@@ -199,6 +199,16 @@ describe('flux de contenu du PDF', () => {
     expect(entete).toContain('/Helvetica');
   });
 
+  it('interrompt un trait au passage d’un nombre', async () => {
+    // Le nombre est écrit en dernier, sur un fond blanc posé après le trait.
+    const s = new DrawScene().texte(pt(50, 60), '36000').ligne(pt(54, 40), pt(54, 80), 'axe');
+    const flux = await contenu(s);
+    const [trait, fond, nombre] = [/\bS\b/, /\b1\.? g\b/, /\(36000\)/].map((r) => flux.search(r));
+    expect(trait).toBeGreaterThan(-1);
+    expect(fond).toBeGreaterThan(trait!);
+    expect(nombre).toBeGreaterThan(fond!);
+  });
+
   it('n’écrit aucune coordonnée non finie', async () => {
     const s = new DrawScene();
     s.arc(pt(50, 50), 10, 0, Math.PI / 2, 'cotation');

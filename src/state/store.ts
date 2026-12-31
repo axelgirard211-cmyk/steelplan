@@ -1,8 +1,9 @@
 import { applyPatches, enablePatches, produceWithPatches, type Draft, type Patch } from 'immer';
 import { create } from 'zustand';
+import { controler } from '../core/build/controle';
 import { DEFAULT_PROJECT } from '../core/model/defaults';
 import type { ProjectParams } from '../core/model/project';
-import { validateProject, type Issue } from '../core/model/validate';
+import type { Issue } from '../core/model/validate';
 
 enablePatches();
 
@@ -40,7 +41,7 @@ interface AppState {
 
 export const useProjectStore = create<AppState>((set, get) => ({
   project: DEFAULT_PROJECT,
-  issues: validateProject(DEFAULT_PROJECT),
+  issues: controler(DEFAULT_PROJECT),
   past: [],
   future: [],
   chargement: 0,
@@ -50,14 +51,14 @@ export const useProjectStore = create<AppState>((set, get) => ({
     if (redo.length === 0) return; // édition sans effet : on n'encombre pas l'historique
     set((s) => ({
       project: next,
-      issues: validateProject(next),
+      issues: controler(next),
       past: [...s.past, { label, redo, undo }],
       future: [],
     }));
   },
 
   loadProject(p) {
-    set((s) => ({ project: p, issues: validateProject(p), past: [], future: [], chargement: s.chargement + 1 }));
+    set((s) => ({ project: p, issues: controler(p), past: [], future: [], chargement: s.chargement + 1 }));
   },
 
   undo() {
@@ -67,7 +68,7 @@ export const useProjectStore = create<AppState>((set, get) => ({
     const next = applyPatches(project, last.undo as Patch[]);
     set((s) => ({
       project: next,
-      issues: validateProject(next),
+      issues: controler(next),
       past: past.slice(0, -1),
       future: [last, ...s.future],
     }));
@@ -80,7 +81,7 @@ export const useProjectStore = create<AppState>((set, get) => ({
     const next = applyPatches(project, first.redo as Patch[]);
     set((s) => ({
       project: next,
-      issues: validateProject(next),
+      issues: controler(next),
       past: [...s.past, first],
       future: future.slice(1),
     }));

@@ -1,7 +1,9 @@
-import type { StructuralModel } from '../build/types';
+import type { Plate, StructuralModel } from '../build/types';
 import { plateMassKg } from '../build/buildProject';
+import { compareReperes } from '../build/marks';
+import { estUnTroncon } from '../build/raccord';
 import { elementsAFabriquer, tolesLibres } from '../drawing/sheets/element';
-import { cutLengths, type MemberRole } from '../geometry/member';
+import { cutLengths, type Member, type MemberRole } from '../geometry/member';
 
 /**
  * COLISAGE — comment l'ouvrage monte sur le camion.
@@ -63,22 +65,29 @@ export interface Colisage {
    * 15 m qu'on aurait glissée dans un colis « parce qu'il restait de la charge »
    * arrive au portail de l'usine et n'en sort pas.
    */
-  readonly horsGabarit: readonly {
-    readonly mark: string;
-    readonly longueur: number;
-    /** Masse du lot écarté : elle manque au camion, elle doit rester comptée. */
-    readonly masse: number;
-  }[];
+  readonly horsGabarit: readonly HorsGabarit[];
   readonly transport: ContraintesTransport;
 }
 
+export interface HorsGabarit {
+  readonly mark: string;
+  readonly longueur: number;
+  /** Masse du lot écarté : elle manque au camion, elle doit rester comptée. */
+  readonly masse: number;
+  /** Le réglage qui la raccourcit, s'il y en a un. */
+  readonly remede: 'en-deux' | 'en-k' | null;
+}
+
 /**
- * Phases de montage, dans l'ordre où la grue les prend.
+ * Phases de montage, dans l'ordre où la grue les prend. L'ordre de montage du
+ * chantier les reprend : un colisage qui en suivrait un autre le ferait mentir.
  *
- * Elles reprennent celles du plan de repérage : un colisage qui suivrait un
- * autre ordre ferait mentir le plan de montage.
+ * ⚠ Les contreventements viennent AVANT l'ossature secondaire, et ce n'est pas
+ * un détail d'ordonnancement : tant qu'une travée n'est pas contreventée, elle
+ * ne tient que par la grue. Poser les pannes d'abord revient à charger une
+ * structure qui n'est pas encore stable.
  */
-const PHASES: readonly { readonly titre: string; readonly roles: readonly MemberRole[] }[] = [
+export const PHASES: readonly { readonly titre: string; readonly roles: readonly MemberRole[] }[] = [
   { titre: '1 — Poteaux et potelets', roles: ['poteau', 'potelet'] },
   {
     titre: '2 — Traverses et fermes',
@@ -89,6 +98,12 @@ const PHASES: readonly { readonly titre: string; readonly roles: readonly Member
   { titre: '4 — Pannes, lisses et liernes', roles: ['panne', 'lisse', 'chevetre', 'lierne', 'attache', 'equerre'] },
   { titre: '5 — Pièces ajoutées au projet', roles: ['libre'] },
 ];
+
+/**
+ * Les barres qu'une tôle libre accompagne : celles d'une palée pour son gousset,
+ * les fermes pour toutes les autres.
+ */
+export const roleDeLaTole = (pl: Pick<Plate, 'kind'>): MemberRole => (pl.kind === 'gousset-cv' ? 'contreventement' : 'traverse');
 
 export function colisage(
   model: StructuralModel,
@@ -108,19 +123,20 @@ export function colisage(
 
   /*
    * Ce qu'on charge : un repère, combien, quelle longueur, quel poids. Les
-   * TÔLES LIBRES — éclisses, goussets — y entrent comme les éléments : soudées à
+   * TÔLES LIBRES — les goussets — y entrent comme les éléments : soudées à
    * rien, elles n'appartiennent à aucun, et n'étaient donc chargées sur aucun
    * camion. Sur une halle à fermes treillis, c'étaient deux tonnes et demie de
    * goussets qui ne partaient pas.
    */
-  type ACharger = { mark: string; profileId: string; role: MemberRole; quantite: number; longueur: number; unitaire: number };
+  type ACharger = { mark: string; profileId: string; role: MemberRole; quantite: number; longueur: number; unitaire: number; remede: HorsGabarit['remede'] };
   const chargeables: ACharger[] = elements.map((e) => ({
     mark: e.repere,
     profileId: e.membre.profileId,
     role: e.membre.role,
     quantite: e.quantite,
-    longueur: cutLengths(e.membre).max,
+    longueur: cutLengths(e.membre).horsTout,
     unitaire: e.masseUnitaire,
+    remede: remedeDe(e.membre),
   }));
   const libres = new Map<string, ACharger>();
   for (const pl of tolesLibres(model)) {
@@ -134,16 +150,16 @@ export function colisage(
     libres.set(pl.mark, {
       mark: pl.mark,
       profileId: `Tôle ép. ${pl.thickness}`,
-      // Elles accompagnent les traverses éclissées et les fermes qu'elles assemblent.
-      role: 'traverse',
+      role: roleDeLaTole(pl),
       quantite: 1,
       longueur: Math.max(Math.max(...ys) - Math.min(...ys), Math.max(...zs) - Math.min(...zs)),
       unitaire: plateMassKg(pl),
+      remede: null,
     });
   }
   chargeables.push(...libres.values());
 
-  const horsGabarit: { mark: string; longueur: number; masse: number }[] = [];
+  const horsGabarit: HorsGabarit[] = [];
   const colis: Colis[] = [];
   let numero = 0;
 
@@ -151,11 +167,12 @@ export function colisage(
     /*
      * Les plus longues d'abord : elles fixent l'encombrement du colis, et les
      * courtes viennent ensuite remplir la charge restante. L'ordre inverse
-     * fabriquerait des colis courts à moitié vides.
+     * fabriquerait des colis courts à moitié vides. À longueur égale, l'ordre des
+     * repères : le bordereau se coche pièce en main, TR1A avant TR1B.
      */
     const aCharger = chargeables
       .filter((e) => phase.roles.includes(e.role))
-      .sort((a, b) => b.longueur - a.longueur);
+      .sort((a, b) => Math.round(b.longueur) - Math.round(a.longueur) || compareReperes(a.mark, b.mark));
 
     let courant: LigneColis[] = [];
     let masse = 0;
@@ -178,7 +195,7 @@ export function colisage(
       const n = e.quantite;
       const longueur = e.longueur;
       if (longueur > transport.longueurUtile) {
-        horsGabarit.push({ mark: e.mark, longueur, masse: e.unitaire * n });
+        horsGabarit.push({ mark: e.mark, longueur, masse: e.unitaire * n, remede: e.remede });
         continue;
       }
       const unitaire = e.unitaire;
@@ -217,6 +234,52 @@ export function colisage(
     horsGabarit,
     transport,
   };
+}
+
+/** Une traverse d'une pièce se livre en deux tronçons ; une diagonale raccourcit en K. */
+function remedeDe(m: Member): HorsGabarit['remede'] {
+  if (m.role === 'traverse' && !estUnTroncon(m.id)) return 'en-deux';
+  return m.role === 'contreventement' && /-d\d$/.test(m.id) ? 'en-k' : null;
+}
+
+/**
+ * Que faire des pièces que le véhicule ne reçoit pas : d'abord les réglages qui les raccourcissent.
+ *
+ * ⚠ L'écran les renvoyait toutes « au bureau d'études », même la traverse, dont le logiciel sait
+ * poser le joint et le vérifier.
+ */
+export function remedesHorsGabarit(c: Colisage): string[] {
+  const reste = c.horsGabarit.filter((h) => h.remede === null).map((h) => h.mark);
+  return [
+    ...(c.horsGabarit.some((h) => h.remede === 'en-deux') ? ['Une traverse peut se livrer en deux tronçons (Concevoir → Paramètres, fiche « Assemblages »).'] : []),
+    ...(c.horsGabarit.some((h) => h.remede === 'en-k') ? ['Une diagonale est bien plus courte posée en K (Concevoir → Paramètres, fiche « Contreventements »).'] : []),
+    ...(reste.length > 0 ? [`${reste.join(', ')} : convoi exceptionnel, ou joint à prévoir au bureau d’études.`] : []),
+  ];
+}
+
+/**
+ * Camions à réserver, AU MOINS : les colis s'y chargent dans l'ordre du montage,
+ * tant que la charge utile le permet.
+ *
+ * ⚠ À la masse seulement. Des fermes ou des traverses à jarret remplissent un
+ * plateau bien avant ses 26 tonnes : le nombre est un plancher, pas une promesse.
+ */
+export function camionsAuMoins(c: Colisage): number {
+  let camions = 0;
+  let masse = Infinity;
+  for (const colis of c.colis) {
+    if (masse + colis.masse > c.transport.chargeUtile) {
+      camions += 1;
+      masse = 0;
+    }
+    masse += colis.masse;
+  }
+  return camions;
+}
+
+/** « 2 camions au moins », tel qu'on l'écrit à l'écran et sur le bordereau. */
+export function enCamions(n: number): string {
+  return `${n} camion${n > 1 ? 's' : ''} au moins`;
 }
 
 /**

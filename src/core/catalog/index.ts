@@ -15,7 +15,7 @@ import {
   Z_DIMS,
   type DimensionsFroid,
 } from './froid';
-import { chsProps, hollowCornerRadius, rect, rectSetProps, roundedRectProps } from './geom';
+import { angleGeometry, chsProps, hollowCornerRadius, rect, rectSetProps, roundedRectProps } from './geom';
 import { HEA_ROWS } from './hea';
 import { HEB_ROWS } from './heb';
 import { HEM_ROWS } from './hem';
@@ -109,9 +109,8 @@ function buildU(row: RawURow, family: ProfileFamily): UProfile {
 /** Cornière issue des tables (ailes égales). */
 function buildLFromTable(row: RawLRow): LProfile {
   const [id, a, a2, t, r, A, G, Iy, Wely, Iz, Welz, Ieta, imin, cy, cz] = row;
-  // Les tables ne publient pas les modules plastiques des cornières :
-  // on les calcule sur la section idéalisée (congés négligés).
-  const geo = angleGeometry(a, a2, t);
+  // Les tables ne publient pas les modules plastiques des cornières : on les calcule.
+  const geo = angleGeometry(a, a2, t, r);
   return {
     id,
     family: a === a2 ? 'L' : 'LI',
@@ -141,15 +140,10 @@ function buildLFromTable(row: RawLRow): LProfile {
   };
 }
 
-/** Section idéalisée d'une cornière : deux rectangles disjoints. */
-function angleGeometry(a: number, a2: number, t: number) {
-  return rectSetProps([rect(0, t, 0, a), rect(t, a2, 0, t)]);
-}
-
 /** Cornière calculée depuis ses dimensions (ailes inégales). */
 function buildLFromDims(dims: readonly [string, number, number, number, number]): LProfile {
   const [id, a, a2, t, r] = dims;
-  const p = angleGeometry(a, a2, t);
+  const p = angleGeometry(a, a2, t, r);
   return {
     id,
     family: a === a2 ? 'L' : 'LI',
@@ -425,6 +419,11 @@ export function getProfile(id: string): Profile {
 }
 
 /** Profils d'une famille donnée, dans l'ordre du catalogue. */
+/** Panne ou lisse Z ou C : le profileur la livre galvanisée, à longueur et percée. */
+export function formeAFroid(p: Pick<Profile, 'shape'>): boolean {
+  return p.shape === 'Z' || p.shape === 'C';
+}
+
 export function profilesByFamily(family: ProfileFamily): readonly Profile[] {
   return PROFILES.filter((p) => p.family === family);
 }

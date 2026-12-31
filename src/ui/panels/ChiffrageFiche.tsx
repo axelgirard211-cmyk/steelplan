@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { lireGrilleEntreprise, memoriserGrilleEntreprise } from '../../core/io/grilleEntreprise';
-import { GRILLE_PAR_DEFAUT, type GrillePrix } from '../../core/model/prix';
+import { systemeEnveloppe, type SystemeEnveloppeId } from '../../core/model/enveloppe';
+import { GRILLE_PAR_DEFAUT, type GrillePrix, type TableDePrix } from '../../core/model/prix';
 import { useProjectStore } from '../../state/store';
 import { ChampNombre } from '../champs';
 
@@ -12,9 +13,17 @@ import { ChampNombre } from '../champs';
  * se recalcule à chaque saisie, dans l'onglet Nomenclatures.
  */
 
-type Numerique = Exclude<keyof GrillePrix, 'acier'>;
+type Numerique = Exclude<keyof GrillePrix, TableDePrix>;
 
-const CHAMPS: readonly { readonly cle: Numerique; readonly libelle: string; readonly unite: string; readonly pas: number }[] = [
+interface Champ {
+  readonly cle: Numerique;
+  readonly libelle: string;
+  readonly unite: string;
+  readonly pas: number;
+}
+
+const ATELIER: readonly Champ[] = [
+  { cle: 'froid', libelle: 'Profils à froid, percés et galvanisés', unite: '€/kg', pas: 0.05 },
   { cle: 'boulon', libelle: 'Boulon posé', unite: '€', pas: 0.1 },
   { cle: 'heureAtelier', libelle: 'Heure d’atelier', unite: '€/h', pas: 1 },
   { cle: 'heureParPiece', libelle: 'Temps par pièce', unite: 'h', pas: 0.05 },
@@ -23,6 +32,17 @@ const CHAMPS: readonly { readonly cle: Numerique; readonly libelle: string; read
   { cle: 'galvanisation', libelle: 'Galvanisation', unite: '€/m²', pas: 0.5 },
   { cle: 'transport', libelle: 'Transport', unite: '€/t', pas: 5 },
   { cle: 'montage', libelle: 'Montage et levage', unite: '€/t', pas: 10 },
+];
+const ENVELOPPE: readonly Champ[] = [
+  { cle: 'faconnes', libelle: 'Façonnés posés', unite: '€/m', pas: 1 },
+  { cle: 'gouttiere', libelle: 'Gouttière posée', unite: '€/m', pas: 1 },
+];
+const FERMETURES: readonly Champ[] = [
+  { cle: 'portail', libelle: 'Portail posé', unite: '€/m²', pas: 10 },
+  { cle: 'porte', libelle: 'Porte posée', unite: '€/u', pas: 10 },
+  { cle: 'chassis', libelle: 'Châssis posé', unite: '€/m²', pas: 10 },
+];
+const VENTE: readonly Champ[] = [
   { cle: 'fraisGeneraux', libelle: 'Frais généraux', unite: '%', pas: 1 },
   { cle: 'aleas', libelle: 'Aléas', unite: '%', pas: 1 },
   { cle: 'marge', libelle: 'Marge', unite: '%', pas: 1 },
@@ -30,6 +50,8 @@ const CHAMPS: readonly { readonly cle: Numerique; readonly libelle: string; read
 
 export function ChiffrageFiche(): JSX.Element {
   const prix = useProjectStore((s) => s.project.prix);
+  const enveloppe = useProjectStore((s) => s.project.enveloppe);
+  const ouvertures = useProjectStore((s) => s.project.ouvertures);
   const edit = useProjectStore((s) => s.edit);
   const [message, setMessage] = useState<string | null>(null);
   const [entreprise, setEntreprise] = useState(() => lireGrilleEntreprise());
@@ -42,6 +64,27 @@ export function ChiffrageFiche(): JSX.Element {
     setMessage(t);
     setTimeout(() => setMessage(null), 3500);
   };
+  const champ = (c: Champ): JSX.Element => (
+    <Ligne key={c.cle} libelle={c.libelle}>
+      <ChampNombre
+        valeur={prix[c.cle]}
+        pas={c.pas}
+        min={0}
+        {...(c.unite === '%' ? { max: 100 } : {})}
+        unite={c.unite}
+        onChange={(v) => edit(`Grille de prix — ${c.libelle.toLowerCase()}`, (d) => void (d.prix[c.cle] = v))}
+      />
+    </Ligne>
+  );
+
+  // Seuls les systèmes retenus se chiffrent : dix lignes de prix inutilisées n'aident personne.
+  const systemes = [
+    ...new Set([
+      ...(enveloppe.couverture.enabled ? [enveloppe.couverture.systeme] : []),
+      ...(enveloppe.bardage.enabled ? [enveloppe.bardage.systeme] : []),
+    ]),
+  ];
+  const poses = new Set(ouvertures.enabled ? ouvertures.items.map((o) => o.type) : []);
 
   return (
     <div className="fiche">
@@ -58,18 +101,13 @@ export function ChiffrageFiche(): JSX.Element {
             />
           </Ligne>
         ))}
-        {CHAMPS.map((c) => (
-          <Ligne key={c.cle} libelle={c.libelle}>
-            <ChampNombre
-              valeur={prix[c.cle]}
-              pas={c.pas}
-              min={0}
-              {...(c.unite === '%' ? { max: 100 } : {})}
-              unite={c.unite}
-              onChange={(v) => edit(`Grille de prix — ${c.libelle.toLowerCase()}`, (d) => void (d.prix[c.cle] = v))}
-            />
-          </Ligne>
+        {ATELIER.map(champ)}
+        {systemes.map((id) => (
+          <PrixDuSysteme key={id} id={id} />
         ))}
+        {systemes.length > 0 && ENVELOPPE.map(champ)}
+        {FERMETURES.filter((c) => poses.has(c.cle as 'portail' | 'porte' | 'chassis')).map(champ)}
+        {VENTE.map(champ)}
       </dl>
       <div className="barre-outils">
         <button
@@ -98,10 +136,33 @@ export function ChiffrageFiche(): JSX.Element {
         </button>
       </div>
       <p className="note">
-        {message ??
-          'À zéro, transport, montage, frais généraux, aléas et marge restent hors du total, et le chiffrage le dit.'}
+        {message ?? 'Un poste laissé à zéro reste hors du total, et le chiffrage le nomme parmi les postes non chiffrés.'}
       </p>
     </div>
+  );
+}
+
+/** Fourniture et pose d'un système de couverture ou de bardage. */
+function PrixDuSysteme({ id }: { id: SystemeEnveloppeId }): JSX.Element {
+  const prix = useProjectStore((s) => s.project.prix);
+  const edit = useProjectStore((s) => s.edit);
+  const nom = systemeEnveloppe(id).court;
+  const saisie = (table: 'enveloppe' | 'poseEnveloppe', quoi: string): JSX.Element => (
+    <Ligne libelle={`${nom}, ${quoi}`}>
+      <ChampNombre
+        valeur={prix[table][id]}
+        pas={0.5}
+        min={0}
+        unite="€/m²"
+        onChange={(v) => edit(`${nom} — ${quoi}`, (d) => void (d.prix[table] = { ...d.prix[table], [id]: v }))}
+      />
+    </Ligne>
+  );
+  return (
+    <>
+      {saisie('enveloppe', 'fourniture')}
+      {saisie('poseEnveloppe', 'pose')}
+    </>
   );
 }
 

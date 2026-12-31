@@ -6,8 +6,9 @@ import { runChecks } from '../../checks/index';
 import { kFlambementPlan } from '../../checks/buckling';
 import { horsDomaineSecondOrdre } from '../../checks/types';
 import { solveFrame2d } from '../frame2d';
-import { buildFrameModel, chargerModele, currentFrameX, secondaryLoadKnM2 } from '../frameModel';
+import { buildFrameModel, chargerModele, currentFrameX } from '../frameModel';
 import { combinations, intensities } from '../loadCases';
+import { poidsMort } from '../poidsMort';
 import { classer, defautAplomb, sensibilite } from '../secondOrdre';
 
 /**
@@ -30,7 +31,7 @@ function modele(p: ProjectParams): ReturnType<typeof buildFrameModel> & { tribut
 function premierCas(p: ProjectParams): ReturnType<typeof chargerModele> {
   const m = buildProject(p);
   const fm = modele(p);
-  const q = intensities(p.loads, secondaryLoadKnM2(p, m));
+  const q = intensities(p.loads, poidsMort(p, m));
   const comb = combinations(p.loads).find((c) => c.id === 'ELU-1');
   return chargerModele(fm, p, q, comb as NonNullable<typeof comb>);
 }
@@ -141,7 +142,7 @@ describe('αcr — EN 1993-1-1 § 5.2.1(4)B', () => {
      */
     const m = buildProject(P);
     const fm = modele(P);
-    const q = intensities(P.loads, secondaryLoadKnM2(P, m));
+    const q = intensities(P.loads, poidsMort(P, m));
     const uplift = combinations(P.loads).find((c) => c.factors.G === 1 && c.factors.W === 1.5);
     expect(uplift).toBeDefined();
     const s = sensibilite(fm, chargerModele(fm, P, q, uplift as NonNullable<typeof uplift>));
@@ -228,7 +229,7 @@ describe('αcr < 3 : l’absence de second ordre est DITE, pas compensée', () =
   function pireSensibilite(p: ProjectParams): ReturnType<typeof sensibilite> {
     const m = buildProject(p);
     const fm = modele(p);
-    const q = intensities(p.loads, secondaryLoadKnM2(p, m));
+    const q = intensities(p.loads, poidsMort(p, m));
     return combinations(p.loads)
       .map((c) => sensibilite(fm, chargerModele(fm, p, q, c)))
       .reduce((a, b) => (b.alphaCr < a.alphaCr ? b : a));

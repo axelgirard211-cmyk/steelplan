@@ -1,6 +1,9 @@
+import { PAGE_DEVIS, type PageDevis } from '../core/devis/miseEnPage';
+import { aPeindre } from '../core/drawing/degagement';
 import { FORMATS, type SheetFormat } from '../core/drawing/layout';
 import { hatchLines } from '../core/drawing/hatch';
-import { LAYER_STYLES, type DrawEntity, type Pt } from '../core/drawing/scene';
+import { CORPS_PAR_HAUTEUR } from '../core/drawing/metriques';
+import { LAYER_STYLES, type DrawEntity, type DrawScene, type Pt } from '../core/drawing/scene';
 import type { Sheet } from '../core/drawing/sheet';
 
 /**
@@ -22,11 +25,35 @@ export interface SvgOptions {
 }
 
 export function sheetToSvg(sheet: Sheet, opts: SvgOptions = {}): string {
-  const f = FORMATS[sheet.format];
+  return feuilleToSvg(sheet.scene, FORMATS[sheet.format], sheet.titre, opts);
+}
+
+/**
+ * Une page du devis, avec le logo à sa place.
+ *
+ * ⚠ L'image vient du poste et a été contrôlée à la lecture (`data:` PNG ou JPEG,
+ * rien d'autre) ; elle est tout de même échappée comme un texte.
+ */
+export function pageDevisToSvg(page: PageDevis, titre: string, logo: string | null): string {
+  const z = page.logo;
+  const image =
+    z && logo
+      ? `<image x="${n(z.min.x)}" y="${n(PAGE_DEVIS.hauteur - z.max.y)}" width="${n(z.max.x - z.min.x)}" height="${n(z.max.y - z.min.y)}" href="${echapper(logo)}"/>`
+      : '';
+  return feuilleToSvg(page.scene, PAGE_DEVIS, titre, {}, image);
+}
+
+function feuilleToSvg(
+  scene: DrawScene,
+  f: { readonly largeur: number; readonly hauteur: number },
+  titre: string,
+  opts: SvgOptions,
+  image = '',
+): string {
   const encre = opts.encre ?? '#111318';
   const papier = opts.papier === undefined ? '#ffffff' : opts.papier;
 
-  const corps = sheet.scene.entities.map((e) => entiteToSvg(e, f.hauteur, encre, papier)).join('\n');
+  const corps = aPeindre(scene.entities).map((e) => entiteToSvg(e, f.hauteur, encre, papier)).join('\n');
   const fond =
     papier === null
       ? ''
@@ -34,8 +61,9 @@ export function sheetToSvg(sheet: Sheet, opts: SvgOptions = {}): string {
 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${f.largeur}mm" height="${f.hauteur}mm"`,
-    ` viewBox="0 0 ${f.largeur} ${f.hauteur}" role="img" aria-label="${echapper(sheet.titre)}">`,
+    ` viewBox="0 0 ${f.largeur} ${f.hauteur}" role="img" aria-label="${echapper(titre)}">`,
     fond,
+    image,
     `<g stroke-linecap="round" stroke-linejoin="round" fill="none">`,
     corps,
     `</g></svg>`,
@@ -88,7 +116,7 @@ function entiteToSvg(e: DrawEntity, hFeuille: number, encre: string, papier: str
       const rot = e.rotation !== 0 ? ` transform="rotate(${n(-e.rotation)} ${x} ${y})"` : '';
       return (
         `<text x="${x}" y="${y}" font-family="Helvetica, Arial, sans-serif"` +
-        ` font-size="${n(e.hauteur * 1.35)}" fill="${encre}" stroke="none"` +
+        ` font-size="${n(e.hauteur * CORPS_PAR_HAUTEUR)}" fill="${encre}" stroke="none"` +
         ` text-anchor="${ancrage}" dominant-baseline="${base}"` +
         `${e.gras ? ' font-weight="600"' : ''}${rot}>${echapper(e.texte)}</text>`
       );

@@ -5,13 +5,15 @@ import {
   cutAngle,
   cutAngleDeg,
   cutLengths,
+  fibreAbscissa,
+  inclinaisonDeCoupe,
   memberFrame,
   miterCut,
   squareCut,
   type Member,
 } from '../member';
 import { deg2rad, rad2deg } from '../../math/tolerance';
-import { EY, EZ, normalize, sub, v3 } from '../../math/vec3';
+import { EY, EZ, normalize, sub, v3, type Vec3 } from '../../math/vec3';
 
 const rel = (a: number, b: number): number => Math.abs(a - b) / Math.abs(b);
 
@@ -283,5 +285,37 @@ describe('longueurs et angles de coupe', () => {
     });
     expect(cutAngleDeg(montante, 'end')).toBe(cutAngleDeg(descendante, 'start'));
     expect(cutLengths(montante).max).toBeCloseTo(cutLengths(descendante).max, 6);
+  });
+
+  /*
+   * Une scie a deux réglages, un par plan : une coupe biaise dans le plan des
+   * semelles et une coupe biaise dans celui de l'âme ont le même angle total et
+   * ne sont pas la même coupe.
+   */
+  it('sépare l’inclinaison d’une coupe dans le plan de l’âme et dans celui des semelles', () => {
+    const [a, b] = [deg2rad(12), deg2rad(5)];
+    // Couchée suivant X, `up` vertical : y est la largeur, z la hauteur.
+    const m = (normale: Vec3): Member =>
+      barre({ start: v3(0, 0, 0), end: v3(4000, 0, 0), up: EZ, cutEnd: { point: v3(4000, 0, 0), normal: normalize(normale) } });
+    // La coupe recule vers le haut : le plan x + tan(a)·z = cste.
+    const ame = inclinaisonDeCoupe(m(v3(1, 0, Math.tan(a))), 'end');
+    expect(ame.ame).toBeCloseTo(-a, 9);
+    expect(ame.semelles).toBeCloseTo(0, 9);
+    // Et ici elle avance avec la largeur.
+    const semelles = inclinaisonDeCoupe(m(v3(1, -Math.tan(b), 0)), 'end');
+    expect(semelles.ame).toBeCloseTo(0, 9);
+    expect(semelles.semelles).toBeCloseTo(b, 9);
+    // D'équerre : zéro partout, et le sens de la normale n'y change rien.
+    expect(inclinaisonDeCoupe(m(v3(1, 0, 0)), 'start')).toEqual({ ame: 0, semelles: 0 });
+    expect(inclinaisonDeCoupe(m(v3(-1, 0, -Math.tan(a))), 'end').ame).toBeCloseTo(-a, 9);
+  });
+
+  it('suit la fibre : l’abscisse de la coupe avance de la tangente de l’inclinaison', () => {
+    const m = barre({ start: v3(0, 0, 0), end: v3(4000, 0, 0), up: EZ, cutEnd: { point: v3(4000, 0, 0), normal: normalize(v3(1, 0.2, -0.3)) } });
+    const f = memberFrame(m);
+    const i = inclinaisonDeCoupe(m, 'end');
+    const s = (y: number, z: number): number => fibreAbscissa(f, m.start, m.cutEnd, { y, z });
+    expect(s(0, 100) - s(0, 0)).toBeCloseTo(100 * Math.tan(i.ame), 6);
+    expect(s(100, 0) - s(0, 0)).toBeCloseTo(100 * Math.tan(i.semelles), 6);
   });
 });

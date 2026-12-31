@@ -37,6 +37,23 @@ const AIRE_RESISTANTE: Readonly<Record<BoltDiameter, number>> = {
   30: 561,
 };
 
+/** La même pour toutes les tiges d'ancrage, pas gros : π/4 · (d − 0,9382 · pas)². */
+export const AIRE_DE_TIGE: Readonly<Record<number, number>> = {
+  ...AIRE_RESISTANTE,
+  8: 36.6,
+  10: 58,
+  18: 192,
+  33: 694,
+  36: 817,
+  39: 976,
+  42: 1121,
+  45: 1306,
+  48: 1473,
+  52: 1758,
+  56: 2030,
+  64: 2676,
+};
+
 /** Résistance ultime du boulon (N/mm²), EN 1993-1-8 tableau 3.1. */
 const FUB: Readonly<Record<BoltClass, number>> = { '8.8': 800, '10.9': 1000 };
 

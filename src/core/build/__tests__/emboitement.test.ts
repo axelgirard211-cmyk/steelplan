@@ -8,6 +8,8 @@ import { add, dot, scale, sub, type Vec3 } from '../../math/vec3';
 
 const dist = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 import { buildProject } from '../buildProject';
+import { ouverturesValides } from '../secondaire/ouvertures';
+import type { ProjectParams } from '../../model/project';
 
 /**
  * EMBOÎTEMENT DES PIÈCES.
@@ -152,7 +154,7 @@ const defauts = (membres: readonly Member[]): [string, number][] =>
   [...interpenetrations(membres).entries()].filter(([cle]) => !TRAVERSEES_LEGITIMES.has(cle));
 
 describe('projet par défaut', () => {
-  const membres = buildProject(DEFAULT_PROJECT).members;
+  const { members: membres, plates } = buildProject(DEFAULT_PROJECT);
 
   it('ne laisse AUCUNE pièce enfoncée dans une autre', () => {
     expect(
@@ -164,8 +166,9 @@ describe('projet par défaut', () => {
   it('arase la tête de poteau dans le plan du dessus de traverse', () => {
     /*
      * La traverse s'arrête contre le poteau ; le poteau, lui, monte jusqu'au
-     * plan de la couverture — ni au-dessous, où la traverse le dominerait sans
-     * appui, ni au-dessus, où il heurterait l'échantignolle de la sablière.
+     * plan de la couverture, le plat qui le ferme compris — ni au-dessous, où la
+     * traverse le dominerait sans appui, ni au-dessus, où il heurterait
+     * l'échantignolle de la sablière.
      */
     for (const poteau of membres.filter((m) => m.role === 'poteau')) {
       const traverse = membres.find(
@@ -174,8 +177,10 @@ describe('projet par défaut', () => {
       const f = memberFrame(traverse);
       const dessus = add(poteau.end, scale(f.az, getProfile(traverse.profileId).h / 2));
       const plan = poteau.cutEnd;
+      const plat = plates.find((pl) => pl.kind === 'plat-tete' && pl.porteur === poteau.id)!;
       expect(Math.abs(dot(plan.normal, f.az)), poteau.position).toBeCloseTo(1, 6);
-      expect(dot(sub(dessus, plan.point), plan.normal), poteau.position).toBeCloseTo(0, 6);
+      expect(Math.abs(dot(sub(dessus, plan.point), plan.normal)), poteau.position).toBeCloseTo(plat.thickness, 6);
+      expect(Math.abs(dot(sub(dessus, plat.origin), plan.normal)), `${poteau.position} : plat`).toBeCloseTo(plat.thickness / 2, 6);
     }
   });
 
@@ -244,6 +249,38 @@ describe('autres configurations', () => {
       for (const [cle, n] of defauts(buildProject(p).members)) {
         expect(n, `${nom} — ${cle}`).toBeLessThanOrEqual(SEUIL);
       }
+    }
+  });
+
+  it('des potelets avancés jusqu’aux lisses, entre des poteaux à larges semelles, n’enfoncent rien', () => {
+    const cas = (columnProfile: string, profile: string, grid: Partial<ProjectParams['grid']> = {}): ProjectParams => ({
+      ...DEFAULT_PROJECT,
+      grid: { ...DEFAULT_PROJECT.grid, ...grid },
+      frame: { ...DEFAULT_PROJECT.frame, columnProfile },
+      secondary: { ...DEFAULT_PROJECT.secondary, gablePosts: { ...DEFAULT_PROJECT.secondary.gablePosts, profile } },
+    });
+    expect(DEFAULT_PROJECT.bracing.gable.enabled).toBe(true);
+    for (const [nom, p] of [
+      ['HEA 300 et IPE 240', cas('HEA 300', 'IPE 240')],
+      ['HEB 300 et IPE 160', cas('HEB 300', 'IPE 160')],
+      ['HEB 300 et IPE 160, une seule pente', cas('HEB 300', 'IPE 160', { roofType: 'monopente' })],
+    ] as const) {
+      expect(Object.fromEntries(defauts(buildProject(p).members)), nom).toEqual({});
+    }
+  });
+
+  it('une ouverture plus haute que l’égout n’enfonce rien de plus', () => {
+    for (const [nom, grid, o] of [
+      ['long pan haut', { roofType: 'monopente' as const }, { face: 'long-pan-droit' as const, position: 7000, hauteur: 7000 }],
+      ['pignon pentu', { slope: 40, slopeRight: 40 }, { face: 'pignon-ouest' as const, position: 6000, hauteur: 7000 }],
+    ] as const) {
+      const nu: ProjectParams = { ...DEFAULT_PROJECT, grid: { ...DEFAULT_PROJECT.grid, ...grid } };
+      const perce: ProjectParams = {
+        ...nu,
+        ouvertures: { enabled: true, profile: 'UPE 160', grade: 'S235', items: [{ id: 'P1', type: 'portail', largeur: 3000, allege: 0, ...o }] },
+      };
+      expect(ouverturesValides(perce), nom).toHaveLength(1);
+      expect(defauts(buildProject(perce).members), nom).toEqual(defauts(buildProject(nu).members));
     }
   });
 });

@@ -12,6 +12,7 @@ describe('rubriques de l’onglet Projet', () => {
       'truss.nPanels',
       'secondary.purlins.spacing',
       'ouvertures.profile',
+      'enveloppe.couverture.systeme',
       'bracing.wall.bays',
       'connections.ridge.rows',
       'site.altitude',
@@ -32,7 +33,7 @@ describe('rubriques de l’onglet Projet', () => {
      * règle fin — et garde ses valeurs quand il est masqué.
      */
     const essentiel = RUBRIQUES.filter((r) => !r.avancee).map((r) => r.court);
-    for (const r of ['Trame', 'Toiture', 'Portique', 'Pannes et lisses', 'Ouvertures', 'Site, neige et vent', 'Contrôle du modèle']) {
+    for (const r of ['Trame', 'Toiture', 'Portique', 'Pannes et lisses', 'Ouvertures', 'Couverture et bardage', 'Site, neige et vent', 'Contrôle du modèle']) {
       expect(essentiel).toContain(r);
     }
     expect(RUBRIQUES.filter((r) => r.avancee).length).toBeGreaterThan(5);

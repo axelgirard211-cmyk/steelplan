@@ -1,13 +1,4 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import {
-  buildingLength,
-  footprintArea,
-  leftSlopeRad,
-  rafterLength,
-  ridgeHeight,
-  ridgeY,
-  roofArea,
-} from '../../core/model/grid';
 import { deserializeProject, serializeProject } from '../../core/io/serialize';
 import { rubriqueDe } from '../../core/model/validate';
 import { AssemblagesFiche } from './AssemblagesFiche';
@@ -20,18 +11,28 @@ import { ChiffrageFiche } from './ChiffrageFiche';
 import { AtelierFiche } from './AtelierFiche';
 import { PortiqueFiche } from './PortiqueFiche';
 import { OuverturesFiche } from './OuverturesFiche';
+import { EnveloppeFiche } from './EnveloppeFiche';
 import { SecondaireFiche } from './SecondaireFiche';
 import { SiteFiche } from './SiteFiche';
 import { StructureFiche } from './StructureFiche';
+import { TrameDeduite, TrameFiche } from './TrameFiches';
 import { useProjectStore } from '../../state/store';
 import { useNavigation } from '../../state/navigation';
 import { useAffichage } from '../../state/affichage';
 import { eclairer, Sommaire, type CompteRubrique } from '../projet/Sommaire';
 import { rubriqueParTitre } from '../projet/rubriques';
 import '../theme/projet.css';
-import { ChampLongueur, ChampNombre, marquerLesAides } from '../champs';
-import { mm, num } from '../format';
-import { rad2deg } from '../../core/math/tolerance';
+import { marquerLesAides } from '../champs';
+import { num } from '../format';
+import { usePremiereImagePassee } from '../premiereImage';
+
+/** Ce que montre la page à l'ouverture, et qui se passe du modèle. */
+const AU_PREMIER_ECRAN: ReadonlySet<string> = new Set([
+  'Trame — paramètres',
+  'Trame — grandeurs déduites',
+  'Toiture',
+  'Portique',
+]);
 
 /**
  * Écran de contrôle du modèle : montre côte à côte les PARAMÈTRES saisis et les
@@ -104,9 +105,11 @@ export function ProjetPanel(): JSX.Element {
     memoriserApercu(v);
   };
 
+  // À l'ouverture, les fiches du bas de page, tirées du modèle, laissent passer celles du haut.
+  const imagePassee = usePremiereImagePassee();
   // Une fiche qui porte une erreur se voit de loin, même en faisant défiler.
   const ancre = (titre: string, contenu: JSX.Element): JSX.Element | null =>
-    visible(titre) ? (
+    visible(titre) && (imagePassee || AU_PREMIER_ECRAN.has(titre)) ? (
       <div id={rubriqueParTitre(titre).id} className={(comptes.get(titre)?.erreurs ?? 0) > 0 ? 'ancre-rubrique en-erreur' : 'ancre-rubrique'}>
         {contenu}
       </div>
@@ -123,6 +126,7 @@ export function ProjetPanel(): JSX.Element {
           {ancre('Portique', <PortiqueFiche />)}
           {ancre('Ossature secondaire', <SecondaireFiche />)}
           {ancre('Ouvertures', <OuverturesFiche />)}
+          {ancre('Couverture et bardage', <EnveloppeFiche />)}
           {ancre('Contreventements', <ContreventementFiche />)}
           {ancre('Assemblages', <AssemblagesFiche />)}
           {ancre('Site et charges climatiques', <SiteFiche />)}
@@ -219,89 +223,6 @@ function memoriserApercu(v: boolean): void {
 
 /* ------------------------------------------------------------------ */
 
-function TrameFiche(): JSX.Element {
-  const project = useProjectStore((s) => s.project);
-  const edit = useProjectStore((s) => s.edit);
-  const g = project.grid;
-
-  return (
-    <div className="fiche">
-      <h3>Trame — paramètres</h3>
-      <dl className="paires">
-        <dt>Travées</dt>
-        <dd>
-          <ChampNombre
-            valeur={g.nBays}
-            pas={1}
-            min={1}
-            onChange={(v) => edit('Nombre de travées', (d) => void (d.grid.nBays = Math.round(v)))}
-          />
-        </dd>
-        <dt>Entraxe des portiques</dt>
-        <dd>
-          <ChampLongueur valeur={g.baySpacing} pas={500} onChange={(v) => edit('Entraxe', (d) => void (d.grid.baySpacing = v))} />
-        </dd>
-        <dt>Portée</dt>
-        <dd>
-          <ChampLongueur valeur={g.span} pas={500} onChange={(v) => edit('Portée', (d) => void (d.grid.span = v))} />
-        </dd>
-        <dt>Hauteur à l’égout</dt>
-        <dd>
-          <ChampLongueur valeur={g.eaveHeight} pas={250} onChange={(v) => edit('Hauteur égout', (d) => void (d.grid.eaveHeight = v))} />
-        </dd>
-        <dt>Pente</dt>
-        <dd>
-          <ChampNombre
-            valeur={g.slope}
-            pas={1}
-            unite={g.slopeUnit === 'degres' ? '°' : '%'}
-            onChange={(v) => edit('Pente', (d) => void (d.grid.slope = v))}
-          />
-        </dd>
-      </dl>
-    </div>
-  );
-}
-
-function TrameDeduite(): JSX.Element {
-  const g = useProjectStore((s) => s.project.grid);
-  /*
-   * ⚠ Pendant une saisie invalide, ces grandeurs se calculaient sur la valeur
-   * fautive : une portée négative donnait une emprise de −600 m², affichée
-   * comme un résultat. Tant que la trame est fausse, rien n'en est déduit.
-   */
-  const trameFausse = useProjectStore((s) => s.issues.some((i) => i.level === 'erreur' && i.path.startsWith('grid.')));
-  const v = (texte: () => string): string => (trameFausse ? '—' : texte());
-  return (
-    <div className="fiche">
-      <h3>Trame — grandeurs déduites</h3>
-      <dl className="paires">
-        <dt>Hauteur au faîtage</dt>
-        <dd className="derive">{v(() => `${mm(ridgeHeight(g))} mm`)}</dd>
-        <dt>Position du faîtage</dt>
-        <dd className="derive">{v(() => `${mm(ridgeY(g))} mm`)}</dd>
-        <dt>Pente</dt>
-        <dd className="derive">{v(() => `${num(rad2deg(leftSlopeRad(g)), 2)} °`)}</dd>
-        <dt>Rampant gauche</dt>
-        <dd className="derive">{v(() => `${mm(rafterLength(g, 'gauche'))} mm`)}</dd>
-        <dt>Rampant droit</dt>
-        <dd className="derive">{v(() => `${mm(rafterLength(g, 'droite'))} mm`)}</dd>
-        <dt>Longueur du bâtiment</dt>
-        <dd className="derive">{v(() => `${mm(buildingLength(g))} mm`)}</dd>
-        <dt>Emprise au sol</dt>
-        <dd className="derive">{v(() => `${num(footprintArea(g), 1)} m²`)}</dd>
-        <dt>Toiture développée</dt>
-        <dd className="derive">{v(() => `${num(roofArea(g), 1)} m²`)}</dd>
-      </dl>
-      {trameFausse && (
-        <p className="note" style={{ margin: '8px 0 0' }}>
-          Trame invalide : corrigez les paramètres signalés pour retrouver ces grandeurs.
-        </p>
-      )}
-    </div>
-  );
-}
-
 /** Vérification du format de fichier : aller-retour complet, en direct. */
 function FicheFichier(): JSX.Element {
   const project = useProjectStore((s) => s.project);
@@ -312,7 +233,7 @@ function FicheFichier(): JSX.Element {
     try {
       const relu = serializeProject(deserializeProject(texte).project);
       return relu === texte
-        ? { ok: true, message: `Aller-retour sans perte (${(texte.length / 1024).toFixed(1)} ko).` }
+        ? { ok: true, message: `Aller-retour sans perte (${num(texte.length / 1024, 1)} ko).` }
         : { ok: false, message: 'Le projet relu diffère du projet enregistré.' };
     } catch (e) {
       return { ok: false, message: e instanceof Error ? e.message : String(e) };
@@ -320,7 +241,7 @@ function FicheFichier(): JSX.Element {
   }, [texte]);
 
   return (
-    <div className="fiche" style={{ marginTop: 14 }}>
+    <div className="fiche">
       <h3>Fichier projet (.steelplan)</h3>
       <ul className="anomalies" style={{ marginBottom: 10 }}>
         <li

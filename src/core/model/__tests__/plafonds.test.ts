@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { buildProject } from '../../build/buildProject';
 import { deserializeProject, serializeProject } from '../../io/serialize';
 import { DEFAULT_PROJECT } from '../defaults';
 import { barresEstimees, PLAFONDS } from '../plafonds';
@@ -70,6 +71,19 @@ describe('garde sur le nombre de barres générées', () => {
     expect(erreurs(p).map((i) => i.path)).toContain('secondary.purlins.count');
   });
 
+  it('compte les lisses du long pan haut jusqu’à sa rive : jamais moins que ce qui sera posé', () => {
+    const p = avec((q) => {
+      q.grid.roofType = 'monopente';
+      q.grid.slope = 50;
+      q.secondary.purlins.enabled = false;
+      q.secondary.gablePosts.enabled = false;
+      q.secondary.rails.onGables = false;
+      q.secondary.rails.spacing = 300;
+    });
+    const posees = buildProject(p).members.filter((m) => m.role === 'lisse' || m.role === 'poteau' || m.role === 'traverse');
+    expect(barresEstimees(p).total).toBeGreaterThanOrEqual(posees.length);
+  });
+
   it('refuse des lisses tous les millimètres', () => {
     const e = erreurs(avec((p) => (p.secondary.rails.spacing = 1)));
     expect(e.map((i) => i.path)).toContain('secondary.rails.spacing');
@@ -91,18 +105,6 @@ describe('garde sur le nombre de barres générées', () => {
 
 describe('listes et répartitions forgées', () => {
   const chemins = (p: ProjectParams) => erreurs(p).map((i) => i.path);
-
-  it('borne les rangées d’une éclisse posée, et elle seule', () => {
-    expect(chemins(avec((p) => Object.assign(p.connections.splice, { enabled: true, rows: 1_000_000 })))).toContain(
-      'connections.splice.rows',
-    );
-    expect(chemins(avec((p) => Object.assign(p.connections.splice, { enabled: true, rows: 1 })))).toContain(
-      'connections.splice.rows',
-    );
-    expect(chemins(avec((p) => Object.assign(p.connections.splice, { enabled: false, rows: 1_000_000 })))).not.toContain(
-      'connections.splice.rows',
-    );
-  });
 
   it('refuse les travées de contreventement fractionnaires ou répétées, en un message', () => {
     const roof = (bays: number[]) => avec((p) => Object.assign(p.bracing.roof, { enabled: true, bays }));

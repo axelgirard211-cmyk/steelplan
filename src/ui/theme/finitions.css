@@ -179,6 +179,8 @@ button.primaire:disabled {
 input[type='search'],
 input[type='text'],
 input[type='number'],
+input[type='date'],
+textarea,
 select {
   border-radius: var(--rayon-petit);
   border-color: var(--bord-champ);
@@ -186,6 +188,11 @@ select {
 
 input[type='number'] {
   font-variant-numeric: tabular-nums;
+}
+
+textarea {
+  resize: vertical;
+  line-height: 1.4;
 }
 
 /* ---- Fiches ---- */

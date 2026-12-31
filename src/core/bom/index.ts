@@ -3,6 +3,7 @@ import type { StructuralModel } from '../build/types';
 import type { ProjectParams } from '../model/project';
 import { boltList, type BoltLine } from './boulonnerie';
 import { debitList, toleList, type DebitLine, type ToleLine } from './debit';
+import { enveloppeBom, type EnveloppeBom } from './enveloppe';
 import { projectTotals, weldList, type ProjectTotals, type WeldLine } from './totals';
 
 /**
@@ -17,6 +18,8 @@ export interface Bom {
   readonly toles: readonly ToleLine[];
   readonly bolts: readonly BoltLine[];
   readonly welds: readonly WeldLine[];
+  /** Couverture, bardage et fermetures — hors du tonnage d'acier. */
+  readonly enveloppe: EnveloppeBom;
   readonly totals: ProjectTotals;
 }
 
@@ -30,17 +33,19 @@ export function buildBom(p: ProjectParams, model: StructuralModel): Bom {
     toles,
     bolts,
     welds,
+    enveloppe: enveloppeBom(p),
     totals: projectTotals(p, model, debit, toles, bolts),
   };
 }
 
-export type { BoltLine, DebitLine, ProjectTotals, ToleLine, WeldLine };
+export type { BoltLine, DebitLine, EnveloppeBom, ProjectTotals, ToleLine, WeldLine };
 export { boltLength, boltMass } from './boulonnerie';
 export {
   boulonnerieToCsv,
   chiffrageToCsv,
   colisageToCsv,
   debitToCsv,
+  enveloppeToCsv,
   souduresToCsv,
   tolesToCsv,
   totauxToCsv,

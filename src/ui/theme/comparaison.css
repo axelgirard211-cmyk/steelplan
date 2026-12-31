@@ -1,0 +1,316 @@
+/* ---- Variantes côte à côte ---- */
+
+/*
+ * Le tableau défile dans son cadre : le nom des solutions et le critère lu
+ * restent en vue tous les deux, même à la dernière ligne de la dixième colonne.
+ */
+.comparatif-enveloppe {
+  max-height: calc(100vh - 190px);
+  overflow: auto;
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon);
+  background: var(--fond-panneau);
+}
+
+table.comparatif {
+  border-collapse: separate;
+  border-spacing: 0;
+  /* Une solution ne s'étale pas : deux colonnes restent côte à côte, à portée d'œil. */
+  width: max-content;
+  min-width: min(100%, 560px);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+table.comparatif th,
+table.comparatif td {
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--bord);
+  text-align: left;
+  vertical-align: top;
+}
+
+table.comparatif td,
+table.comparatif thead th:not(.critere) {
+  width: 236px;
+  max-width: 236px;
+}
+
+/* Le critère reste en vue quand on fait défiler dix solutions. */
+table.comparatif tbody th[scope='row'],
+table.comparatif thead th.critere {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 172px;
+  background: var(--fond-panneau);
+  border-right: 1px solid var(--bord);
+  color: var(--texte-doux);
+  font-weight: 500;
+}
+
+table.comparatif tr.titre th {
+  padding-top: 14px;
+  color: var(--texte);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+/* La cellule court sur tout le tableau : c'est le titre, dedans, qui reste en vue. */
+table.comparatif tr.titre span {
+  position: sticky;
+  left: 14px;
+  display: inline-block;
+}
+
+table.comparatif thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--fond-panneau);
+  border-bottom-color: var(--bord-fort);
+  vertical-align: bottom;
+  font-weight: 500;
+}
+
+table.comparatif thead th.critere {
+  z-index: 3;
+}
+
+table.comparatif td:nth-child(2),
+table.comparatif th.en-cours {
+  background: var(--accent-doux);
+}
+
+/* Le prix et la masse : ce qu'on est venu comparer. */
+table.comparatif tr.cle > * {
+  color: var(--texte);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+table.comparatif td.vide {
+  color: var(--texte-doux);
+}
+
+table.comparatif tbody:last-child tr:last-child > * {
+  border-bottom: none;
+}
+
+.entete-variante {
+  display: grid;
+  gap: 6px;
+}
+
+.entete-variante .statut {
+  color: var(--texte-doux);
+  font-size: 11.5px;
+}
+
+.entete-variante input[type='text'] {
+  font-weight: 650;
+}
+
+.entete-variante .marques {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 19px;
+}
+
+.marque-gagnant {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--ok-fond);
+  color: var(--ok);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.entete-variante .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.entete-variante .actions button {
+  padding: 4px 9px;
+  font-size: 12px;
+}
+
+.comparatif .ecart {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.comparatif .ecart.mieux {
+  color: var(--ok);
+}
+
+.comparatif .ecart.moins-bien {
+  color: var(--alerte);
+}
+
+.comparatif .ecart.neutre {
+  color: var(--texte-doux);
+}
+
+.comparatif .jauge {
+  display: block;
+  height: 4px;
+  margin-top: 5px;
+  border-radius: 2px;
+  background: var(--fond-alt);
+}
+
+.comparatif td:nth-child(2) .jauge {
+  background: var(--fond-panneau);
+}
+
+.comparatif .jauge > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.comparatif button.lien {
+  margin-left: 8px;
+}
+
+.comparatif .differences td {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.comparatif .differences summary {
+  cursor: pointer;
+}
+
+.comparatif .differences ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+
+/* ---- Variantes proposées ---- */
+
+.propositions {
+  margin-bottom: 14px;
+}
+
+.essais {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.essais .invite {
+  margin-right: 3px;
+  font-weight: 650;
+}
+
+.essais button[aria-busy='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+  opacity: 1;
+}
+
+.propositions .avancement {
+  margin: 10px 0 0;
+}
+
+.propositions .resultats {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.propositions .resultats .erreur {
+  color: var(--erreur);
+}
+
+.propositions details {
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.propositions summary {
+  width: max-content;
+  color: var(--texte-doux);
+  cursor: pointer;
+}
+
+.propositions dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 10px 26px;
+  margin: 8px 0 0;
+}
+
+.propositions dt {
+  font-weight: 600;
+}
+
+.propositions dd {
+  margin: 0;
+  color: var(--texte-doux);
+  line-height: 1.5;
+}
+
+.propositions .empechement {
+  color: var(--alerte);
+}
+
+/* ---- Ce qui change d'un indice à l'autre ---- */
+
+.barre-outils .depuis {
+  font-size: 13px;
+}
+
+.a-inscrire {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  max-width: 900px;
+}
+
+.a-inscrire button {
+  flex: none;
+}
+
+.changements .resume {
+  max-width: 90ch;
+  margin: 4px 0 18px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.changements section {
+  margin-bottom: 22px;
+}
+
+.changements h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.changements table.profils td {
+  /* Une liste de trous déplacés tient sur deux lignes plutôt que hors de l'écran. */
+  max-width: 460px;
+  white-space: normal;
+}
+
+.rien-a-comparer {
+  max-width: 640px;
+}
+
+.rien-a-comparer p {
+  line-height: 1.55;
+}

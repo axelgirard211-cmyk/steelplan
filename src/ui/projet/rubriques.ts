@@ -21,6 +21,7 @@ export const RUBRIQUES: readonly Rubrique[] = [
   { id: 'rubrique-portique', titre: 'Portique', court: 'Portique' },
   { id: 'rubrique-secondaire', titre: 'Ossature secondaire', court: 'Pannes et lisses' },
   { id: 'rubrique-ouvertures', titre: 'Ouvertures', court: 'Ouvertures' },
+  { id: 'rubrique-enveloppe', titre: 'Couverture et bardage', court: 'Couverture et bardage' },
   { id: 'rubrique-contreventements', titre: 'Contreventements', court: 'Contreventements', avancee: true },
   { id: 'rubrique-assemblages', titre: 'Assemblages', court: 'Assemblages', avancee: true },
   { id: 'rubrique-site', titre: 'Site et charges climatiques', court: 'Site, neige et vent' },

@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { MOTIFS, type Proposition } from '../../core/checks/dimensionner';
-import { dimensionnerEnFond, type Avancement } from '../dimensionnerEnFond';
+import type { Proposition } from '../../core/checks/dimensionner';
+import { MOTIFS } from '../../core/checks/motifs';
+import { sansEtats } from '../../core/model/etats';
+import { reporterChangements } from '../../core/model/reporter';
+import { calculerEnFond } from '../calculsEnFond';
+import type { Avancement } from '../enFond';
 import { FAMILY_LABELS } from '../../core/catalog/index';
 import { useProjectStore } from '../../state/store';
 import { num } from '../format';
@@ -26,14 +30,17 @@ export function DimensionnementFiche(): JSX.Element {
   const [changerDeFamille, setChangerDeFamille] = useState(false);
   const [assemblages, setAssemblages] = useState(true);
   const interrompre = useRef<(() => void) | null>(null);
+  /** Le projet dont la recherche est partie : c'est par rapport à lui qu'elle a changé quelque chose. */
+  const depart = useRef(project);
   // Quitter l'onglet interrompt une recherche en cours : personne ne la lirait.
   useEffect(() => () => interrompre.current?.(), []);
 
   const lancer = (): void => {
     setCalcul(true);
     setAvancement(null);
+    depart.current = sansEtats(project);
     // À côté de l'interface : l'écran reste vivant et suit l'avancement.
-    const tache = dimensionnerEnFond(project, { changerDeFamille, assemblages }, setAvancement);
+    const tache = calculerEnFond('dimensionnement', { projet: depart.current, options: { changerDeFamille, assemblages } }, setAvancement);
     interrompre.current = tache.interrompre;
     tache.resultat
       .then(setProp)
@@ -45,35 +52,10 @@ export function DimensionnementFiche(): JSX.Element {
   };
 
   const appliquer = (p: Proposition): void => {
-    // Une seule entrée d'historique : un Ctrl+Z doit défaire TOUTE la
-    // proposition, pas un profil sur huit.
-    edit('Dimensionnement automatique', (d) => {
-      // Seuls les PROFILS changent : la proposition ne touche ni la trame, ni les
-      // charges, ni les assemblages. Écrire les sous-objets entiers ferait perdre
-      // toute modification que l'utilisateur aurait faite pendant la recherche.
-      d.frame.columnProfile = p.projet.frame.columnProfile;
-      d.frame.rafterProfile = p.projet.frame.rafterProfile;
-      d.truss.topChordProfile = p.projet.truss.topChordProfile;
-      d.truss.bottomChordProfile = p.projet.truss.bottomChordProfile;
-      d.truss.postProfile = p.projet.truss.postProfile;
-      d.truss.diagonalProfile = p.projet.truss.diagonalProfile;
-      d.secondary.purlins.profile = p.projet.secondary.purlins.profile;
-      d.secondary.rails.profile = p.projet.secondary.rails.profile;
-      // Les chevêtres suivent les lisses : même hauteur imposée.
-      d.ouvertures.profile = p.projet.ouvertures.profile;
-      d.secondary.gablePosts.profile = p.projet.secondary.gablePosts.profile;
-      d.bracing.roof.profile = p.projet.bracing.roof.profile;
-      d.bracing.wall.profile = p.projet.bracing.wall.profile;
-      d.bracing.gable.profile = p.projet.bracing.gable.profile;
-      // Les réglages d'assemblage : seulement les sous-objets qu'ils touchent.
-      if (p.assemblages && p.assemblages.reglages.length > 0) {
-        d.connections.rafterToColumn = p.projet.connections.rafterToColumn;
-        d.connections.ridge = p.projet.connections.ridge;
-        d.connections.columnBase = p.projet.connections.columnBase;
-        d.connections.gusset = p.projet.connections.gusset;
-        d.secondary.gablePosts.courseTete = p.projet.secondary.gablePosts.courseTete;
-      }
-    });
+    // Seul ce que la recherche a changé s'écrit : une saisie faite pendant qu'elle tournait reste. En
+    // une seule entrée d'historique, pour qu'un Ctrl+Z défasse TOUTE la proposition.
+    const actuel = useProjectStore.getState().project;
+    edit('Dimensionnement automatique', (d) => void Object.assign(d, reporterChangements(depart.current, p.projet, actuel)));
     setProp(null);
   };
 
@@ -105,7 +87,7 @@ export function DimensionnementFiche(): JSX.Element {
             setProp(null);
           }}
         />{' '}
-        Régler aussi les assemblages (platines, tiges d’ancrage, goussets, boulons, oblongs)
+        Régler aussi les assemblages (platines, raidisseurs, tiges d’ancrage, goussets, boulons, oblongs)
       </label>
 
       <button type="button" className="primaire" onClick={lancer} disabled={calcul}>
@@ -163,7 +145,7 @@ function Resultat({
               <th>Actuel</th>
               <th>Proposé</th>
               <th className="nombre">Taux</th>
-              <th className="nombre">kg/m</th>
+              <th className="nombre grandeur">kg/m</th>
               <th>Motif</th>
             </tr>
           </thead>
@@ -171,8 +153,8 @@ function Resultat({
             {prop.changements.map((c) => (
               <tr key={c.poste}>
                 <td>{c.poste}</td>
-                <td>{c.avant}</td>
-                <td>
+                <td className="profil">{c.avant}</td>
+                <td className="profil">
                   <strong>{c.apres}</strong>
                 </td>
                 <td className="nombre">

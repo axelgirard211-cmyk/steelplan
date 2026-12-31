@@ -3,6 +3,7 @@ import { EN_ATTENTE, type Hole } from '../../geometry/holes';
 import { memberFrame, type Member } from '../../geometry/member';
 import { add, dot, scale, sub } from '../../math/vec3';
 import type { ProjectParams } from '../../model/project';
+import { passageDesLiernes } from '../secondaire/pannes';
 
 /**
  * PASSAGES DE LIERNES — le trou que chaque lierne traverse dans l'âme d'une
@@ -36,7 +37,7 @@ export function passagesDeLiernes(
       const l = dot(sub(pa.end, pa.start), f.ax);
       if (s < 0 || s > l) continue;
       // Plan de l'âme : normale = largeur de la panne (y local).
-      const yAme = pr.shape === 'Z' || pr.shape === 'C' ? -pr.cy + pr.t / 2 : 0;
+      const { yAme } = passageDesLiernes(pr);
       const origine = add(pa.start, scale(f.ay, yAme));
       const denom = dot(u, f.ay);
       if (Math.abs(denom) < 1e-9) continue;
@@ -44,7 +45,8 @@ export function passagesDeLiernes(
       if (t <= 0 || t >= 1) continue;
       const q = add(ln.start, scale(u, t));
       const local = sub(q, pa.start);
-      const z = dot(local, f.az);
+      // Au millimètre, comme l'atelier le trace.
+      const z = Math.round(dot(local, f.az));
       if (Math.abs(z) > pr.h / 2) continue;
       ajouter(pa.id, [{ s: dot(local, f.ax), at: { y: yAme, z }, d, through: 'y', part: 'ame', from: ln.id }]);
     }
