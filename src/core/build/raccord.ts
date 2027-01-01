@@ -3,6 +3,7 @@ import { squareCut, type Member } from '../geometry/member';
 import { dot, EX, EZ, v3 } from '../math/vec3';
 import { holeDiameter, minEdgeDistance } from '../model/connections';
 import { leftSlopeRad, rafterLength, rightSlopeRad, roofNormal, roofUphill } from '../model/grid';
+import { noeudsDePoutreAuVent } from '../model/poutreAuVent';
 import type { ProjectParams } from '../model/project';
 import { versantDePannes, type CoteDeVersant } from '../model/versants';
 import { releveDuPortique } from './buildFrame';
@@ -63,7 +64,7 @@ function longueursPrises(p: ProjectParams, cote: CoteDeVersant, L: number): Band
   const alpha = cote === 'gauche' ? leftSlopeRad(g) : rightSlopeRad(g);
   const [cosA, sinA] = [Math.cos(alpha), Math.sin(alpha)];
   const egout = cote === 'gauche' ? 0 : g.span;
-  const attaches = attachesDePoutreAuVent(p, L, cosA);
+  const attaches = attachesDePoutreAuVent(p, cote, L, cosA);
   const auNuDuPoteau = (getProfile(f.columnProfile).h / 2 + c.rafterToColumn.thickness) / cosA;
   const genou = auNuDuPoteau + Math.max(BOUT_LIBRE, f.haunch.enabled ? f.haunch.length : 0);
   const sommet = g.roofType === 'monopente' ? genou : c.ridge.thickness + Math.max(BOUT_LIBRE, f.ridgeHaunch.enabled ? f.ridgeHaunch.length : 0);
@@ -92,10 +93,10 @@ function longueursPrises(p: ProjectParams, cote: CoteDeVersant, L: number): Band
 }
 
 /**
- * Où la poutre au vent se soude sur une traverse, suivant sa longueur (mm) : à ses deux bouts,
- * et en son milieu quand elle est en K. Le gousset est celui que posera `dispositionDAttache`.
+ * Où la poutre au vent se soude sur une traverse, suivant sa longueur (mm) : aux deux bouts de
+ * chacun de ses panneaux, et en leur milieu quand elle est en K. Le gousset est celui que posera `dispositionDAttache`.
  */
-function attachesDePoutreAuVent(p: ProjectParams, L: number, cosA: number): Bande[] {
+function attachesDePoutreAuVent(p: ProjectParams, cote: CoteDeVersant, L: number, cosA: number): Bande[] {
   const { roof } = p.bracing;
   if (!roof.enabled) return [];
   const { d, cls } = p.connections.gusset.bolt;
@@ -130,8 +131,18 @@ function attachesDePoutreAuVent(p: ProjectParams, L: number, cosA: number): Band
     const trous = at.boulons.map((x) => s + x * dot(a, EX));
     return [[Math.min(...trous) - pince, Math.max(...trous) + pince]];
   };
-  const auxBouts = roof.shape === 'k' ? [...gousset(0, L / 2), ...gousset(L, L / 2)] : [...gousset(0, L), ...gousset(L, 0)];
-  if (roof.shape !== 'k') return auxBouts;
-  const bras = [...gousset(L / 2, 0), ...gousset(L / 2, L)];
-  return bras.length === 0 ? auxBouts : [...auxBouts, [Math.min(...bras.map((x) => x[0])), Math.max(...bras.map((x) => x[1]))]];
+  const egout = cote === 'gauche' ? 0 : p.grid.span;
+  const noeuds = noeudsDePoutreAuVent(p, cote).map((y) => Math.abs(y - egout) / cosA);
+  return noeuds.slice(1).flatMap((haut, i) => {
+    const bas = noeuds[i] as number;
+    if (roof.shape !== 'k') return [...gousset(bas, haut), ...gousset(haut, bas)];
+    const milieu = (bas + haut) / 2;
+    // Les deux brins d'un K se partagent le gousset de leur nœud, d'un panneau à l'autre aussi.
+    const suivant = noeuds[i + 2];
+    const brins = suivant === undefined ? [] : gousset(haut, (haut + suivant) / 2);
+    return [...(i === 0 ? gousset(bas, milieu) : []), ...reunir([...gousset(haut, milieu), ...brins]), ...reunir([...gousset(milieu, bas), ...gousset(milieu, haut)])];
+  });
 }
+
+/** Une seule longueur, de la première à la dernière. */
+const reunir = (l: readonly Bande[]): Bande[] => (l.length === 0 ? [] : [[Math.min(...l.map((x) => x[0])), Math.max(...l.map((x) => x[1]))]]);

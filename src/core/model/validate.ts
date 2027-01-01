@@ -10,6 +10,7 @@ import { leftSlopeRad, rafterLength, ridgeHeight, rightSlopeRad } from './grid';
 import { ETATS_MAX } from './etats';
 import { longueursTropCourtes } from './longueurs';
 import { barresEstimees, PLAFONDS } from './plafonds';
+import { croixTropCouchee, VERSANT_EN_PANNEAUX } from './poutreAuVent';
 import type { ProjectParams } from './project';
 import { sansObjet } from './sansObjet';
 import { distribute } from './secondary';
@@ -252,6 +253,12 @@ export function validateProject(p: ProjectParams): Issue[] {
     warn('bracing', 'Aucun contreventement : la stabilité longitudinale du bâtiment n’est pas assurée.');
   }
   if (trameValide) dilatation(p, warn);
+  if (trameValide && croixTropCouchee(p)) {
+    warn(
+      'bracing.roof',
+      `Versant de plus de ${VERSANT_EN_PANNEAUX / 1000} m sans panne : rien ne peut y faire montant, et la poutre au vent garde une seule croix, trop couchée pour bien travailler. Activer les pannes la découpe en panneaux.`,
+    );
+  }
 
   /* --- Assemblages -------------------------------------------------- */
   const platine = (path: string, e: EndPlateParams) => {

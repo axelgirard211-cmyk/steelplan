@@ -4,10 +4,12 @@ import { traveesDePalee } from '../build/palees';
 import type { StructuralModel } from '../build/types';
 import { casDeVent, ventSurPortique } from '../climat/zonesVent';
 import type { Member } from '../geometry/member';
-import type { BracingParams } from '../model/bracing';
 import { buildingLength, ridgeHeight, ridgeY, roofZ } from '../model/grid';
+import { noeudsDePoutreAuVent } from '../model/poutreAuVent';
 import type { ProjectParams } from '../model/project';
 import { estAjoutee } from '../model/retouches3d';
+import { cotesDeVersant } from '../model/versants';
+import { decimal } from '../math/nombre';
 import { approche } from './approche';
 import type { ReactionPalee } from './types';
 
@@ -83,12 +85,35 @@ export function comptesDePalees(p: ProjectParams, model: StructuralModel): Map<s
     const q = palee(p, m);
     noter(apres, `${q.famille}|${q.cote}`, paleeGeneree(m.id)?.palee ?? q.palee);
   }
+  /*
+   * ⚠ Une poutre au vent en panneaux est une chaîne : il en manque un, et elle ne conduit plus rien.
+   * Elle se comptait entière tant qu'il en restait une diagonale.
+   */
+  for (const [k, palees] of apres) {
+    const [famille, cote] = k.split('|') as [Famille, string];
+    if (famille !== 'toiture') continue;
+    const noeuds = noeudsDePoutreAuVent(p, cote === '1' ? 'droite' : 'gauche');
+    if (noeuds.length <= 2) continue;
+    const garnis = new Set<string>();
+    for (const m of diagonales) {
+      const q = palee(p, m);
+      if (q.famille !== famille || q.cote !== cote) continue;
+      garnis.add(`${paleeGeneree(m.id)?.palee ?? q.palee}|${panneauDe(noeuds, m)}`);
+    }
+    for (const x of avant.get(k) ?? []) if (noeuds.slice(1).some((_, i) => !garnis.has(`${x}|${i}`))) palees.delete(x);
+  }
   return new Map(
     [...new Set([...avant.keys(), ...apres.keys()])].map((k) => [
       k,
       { famille: k.split('|')[0] as Famille, avant: avant.get(k)?.size ?? 0, apres: apres.get(k)?.size ?? 0 },
     ]),
   );
+}
+
+/** Le panneau de poutre au vent où se tient cette diagonale : lu sur sa place. */
+function panneauDe(noeuds: readonly number[], m: Member): number {
+  const y = (m.start.y + m.end.y) / 2;
+  return noeuds.slice(1).findIndex((b, i) => (y - (noeuds[i] as number)) * (y - b) <= 0);
 }
 
 /** Côté d'une palée entièrement effacée, dont il ne reste que le nom. */
@@ -240,7 +265,8 @@ function traveesPalees(p: ProjectParams, model: StructuralModel, cote: number): 
 }
 
 /** Ce que le rapport doit dire de ces efforts. */
-export function hypothesesDesPalees({ roof, wall, gable }: BracingParams): string[] {
+export function hypothesesDesPalees(p: ProjectParams, q: ActionIntensities): string[] {
+  const { roof, wall, gable } = p.bracing;
   const poses = [roof, wall, gable].filter((x) => x.enabled);
   if (poses.length === 0) return [];
   return [
@@ -252,5 +278,24 @@ export function hypothesesDesPalees({ roof, wall, gable }: BracingParams): strin
       (poses.some((x) => x.shape !== 'croix')
         ? ' Une diagonale seule ou un brin de K est vérifié tendu et comprimé, au flambement sur toute sa longueur : le vent souffle dans les deux sens.'
         : ''),
+    ...montantsDePoutreAuVent(p, q),
+  ];
+}
+
+/** Coefficient du vent quand il domine, à l'état limite ultime (EN 1990). */
+const GAMMA_VENT = 1.5;
+
+/**
+ * ⚠ Une poutre au vent en panneaux comprime les pannes de ses nœuds, d'une traverse à l'autre. Leur
+ * taux ne compte que la flexion : le rapport donne l'effort à y ajouter. En K, les brins vont d'une
+ * traverse à l'autre sans elles.
+ */
+function montantsDePoutreAuVent(p: ProjectParams, q: ActionIntensities): string[] {
+  const enPanneaux = cotesDeVersant(p).some((c) => noeudsDePoutreAuVent(p, c).length > 2);
+  const n = (GAMMA_VENT * ventParPalee(p, q)) / 1000;
+  if (!p.bracing.roof.enabled || p.bracing.roof.shape === 'k' || !enPanneaux || n <= 0) return [];
+  return [
+    `Poutre au vent en panneaux : chaque diagonale est vérifiée sous l’effort du panneau d’égout, le plus chargé. Les pannes qui font montant à ses nœuds, dans les travées contreventées, ` +
+      `sont comprimées de ${decimal(n, 1)} kN au plus sous le vent de pignon (pondéré à ${decimal(GAMMA_VENT, 1)}). Leur taux ne compte que la flexion : cette compression reste à justifier.`,
   ];
 }

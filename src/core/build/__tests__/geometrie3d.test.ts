@@ -50,11 +50,27 @@ const EN_DEUX_TRONCONS: ProjectParams = {
   bracing: { ...DEFAULT_PROJECT.bracing, roof: { ...DEFAULT_PROJECT.bracing.roof, shape: 'k', profile: 'CHS 88.9x5' } },
   connections: { ...DEFAULT_PROJECT.connections, splice: { ...DEFAULT_PROJECT.connections.splice, enabled: true } },
 };
+/** ⚠ Au-delà de 24 m de versant, la poutre au vent a des nœuds au milieu des traverses : goussets, potelets et joint s'y retrouvent. */
+const grandVersant = (shape: 'croix' | 'k'): ProjectParams => ({
+  ...EN_DEUX_TRONCONS,
+  grid: { ...DEFAULT_PROJECT.grid, span: 52_000, nBays: 1 },
+  frame: { ...DEFAULT_PROJECT.frame, columnProfile: 'HEB 300', rafterProfile: 'IPE 600', haunch: { enabled: true, length: 4000, depth: 1150 } },
+  bracing: { ...DEFAULT_PROJECT.bracing, roof: { ...DEFAULT_PROJECT.bracing.roof, shape } },
+});
+const GRANDE_FERME: ProjectParams = {
+  ...DEFAULT_PROJECT,
+  grid: { ...DEFAULT_PROJECT.grid, span: 52_000, nBays: 1 },
+  frame: { ...DEFAULT_PROJECT.frame, enabled: false },
+  truss: { ...DEFAULT_PROJECT.truss, enabled: true, nPanels: 28, topChordProfile: 'L 120x120x12', doubleAngles: true },
+};
 const PROJETS = [
   ['défaut', DEFAULT_PROJECT] as const,
   ['traverse en deux tronçons', EN_DEUX_TRONCONS] as const,
   ...TEMPLATES.map((t) => [t.id, t.build()] as const),
   ['ouvertures', AVEC_OUVERTURES] as const,
+  ['grand versant, poutre au vent en panneaux', grandVersant('croix')] as const,
+  ['grand versant, poutre au vent en K', grandVersant('k')] as const,
+  ['ferme de 52 m, poutre au vent en panneaux', GRANDE_FERME] as const,
   ['lisses en Z, chevêtres en U', lissesEn('Z 200x2.0', 'UPE 200')] as const,
   ['lisses et chevêtres en C', lissesEn('C 200x2.0', 'C 200x2.0')] as const,
   ['lisses et chevêtres en IPE', lissesEn('IPE 140', 'IPE 140')] as const,

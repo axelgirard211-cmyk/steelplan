@@ -88,7 +88,7 @@ export function hypotheses(
 
   h.push(
     ...hypothesesDesOuvertures(p, q),
-    ...hypothesesDesPalees(p.bracing),
+    ...hypothesesDesPalees(p, q),
     'Interaction flambement + flexion : EN 1993-1-1 § 6.3.3, équations 6.61 et 6.62 avec les ' +
       'facteurs kyy, kyz, kzy, kzz de l’annexe B (méthode 2). Cmy est tiré du diagramme de ' +
       'moment des poteaux et traverses (tableau B.3), 0,95 pour les pannes et lisses ; Cmz et ' +
