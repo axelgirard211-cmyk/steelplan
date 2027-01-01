@@ -1,10 +1,12 @@
 import { getProfile } from '../../catalog/index';
 import { frameStations, ridgeY } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
+import { EY } from '../../math/vec3';
 import { traversesDeFile } from '../buildFrame';
+import { jarretsParTraverse } from '../connections/liaisons';
 import { faitages } from '../connections/platines';
-import { altitudeDe, faceDuGousset, penteDe, premiereFace, sousFaces, type SousFace } from '../sousFaces';
-import type { Plate } from '../types';
+import { altitudeDe, faceDuGousset, penteDe, premiereFace, sousFaces, type Pignon, type SousFace } from '../sousFaces';
+import type { Haunch, Plate } from '../types';
 
 /**
  * LA TÊTE DES POTELETS SOUS UN PORTIQUE : où ils s'arrêtent, comment ils se coupent, et de combien
@@ -39,12 +41,17 @@ function facesDuPignon(p: ProjectParams, pignon: 0 | 1): readonly SousFace[] {
   const files = frameStations(p.grid);
   const faces = [0, files.length - 1].map((i) => {
     const { members, haunches } = traversesDeFile(p, files[i] as number, i, false);
-    const plates: Plate[] = [];
-    faitages(p, members, plates);
-    return sousFaces(members, haunches, plates);
+    return facesDuPortique(p, { axe: EY, traverses: members }, haunches);
   });
   lues.set(p, faces);
   return faces[pignon] as readonly SousFace[];
+}
+
+/** Les faces inférieures d'un portique, platines de faîtage comprises. */
+export function facesDuPortique(p: ProjectParams, { axe, traverses }: Pignon, haunches: readonly Haunch[]): SousFace[] {
+  const plates: Plate[] = [];
+  faitages(p, traverses, jarretsParTraverse(haunches, traverses), plates);
+  return sousFaces(traverses, haunches, plates, axe);
 }
 
 /** Tête d'un potelet : l'altitude où s'arrête son axe (mm), et la pente de sa coupe (dz/dy). */
@@ -56,11 +63,10 @@ export interface TeteDePotelet {
 /**
  * La tête suit la face qui la coiffe, et sa semelle garde le jeu sous toutes celles qu'elle croise.
  * Sous les platines de faîtage, qui descendent plus bas que la traverse, elle est d'équerre.
+ *
+ * `demi` : de l'axe du potelet au bord de sa section, le long du pignon.
  */
-export function teteSousLePortique(p: ProjectParams, y: number, pignon: 0 | 1): TeteDePotelet {
-  const faces = facesDuPignon(p, pignon);
-  const demi = getProfile(p.secondary.gablePosts.profile).b / 2;
-  const jeu = jeuSousTraverse(p);
+export function teteSous(faces: readonly SousFace[], y: number, demi: number, jeu: number): TeteDePotelet {
   // La platine de faîtage tient aussi son jeu de côté : la traverse bouge, le potelet non.
   const largeur = (f: SousFace): number => demi + (f.quoi === 'faitage' ? jeu : 0);
   const croisees = faces.filter((f) => f.de.y < y + largeur(f) && f.a.y > y - largeur(f));
@@ -75,6 +81,10 @@ export function teteSousLePortique(p: ProjectParams, y: number, pignon: 0 | 1): 
   }
   return { z, pente };
 }
+
+/** Celle d'un potelet du pignon ouest (0) ou est (1), selon les réglages. */
+export const teteSousLePortique = (p: ProjectParams, y: number, pignon: 0 | 1): TeteDePotelet =>
+  teteSous(facesDuPignon(p, pignon), y, getProfile(p.secondary.gablePosts.profile).b / 2, jeuSousTraverse(p));
 
 /** De combien un potelet peut s'écarter de sa place pour tenir sa tête (mm). */
 const ECART_MAXI = 150;

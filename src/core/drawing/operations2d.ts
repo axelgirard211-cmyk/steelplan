@@ -1,18 +1,19 @@
+import { directionDe, valeurDe } from './annotations';
 import type { EntiteDessin } from './retouches';
-import { pt, type DrawEntity, type Layer, type Pt } from './scene';
+import { pt, type Layer, type Pt } from './scene';
 
 /**
- * OPÉRATIONS DE DAO — décaler, ajuster, prolonger, arc par trois points.
+ * OPÉRATIONS DE DAO — décaler, tracer un arc par trois points, tirer une poignée.
  *
  * Tout en millimètres papier, sans écran : l'éditeur n'en fait que l'appel.
  */
 
 const EPS = 1e-9;
-type Ligne = Extract<DrawEntity, { kind: 'ligne' }>;
 
 const sous = (a: Pt, b: Pt): Pt => pt(a.x - b.x, a.y - b.y);
 const croix = (a: Pt, b: Pt): number => a.x * b.y - a.y * b.x;
 const norme = (a: Pt): number => Math.hypot(a.x, a.y);
+const milieu = (a: Pt, b: Pt): Pt => pt((a.x + b.x) / 2, (a.y + b.y) / 2);
 
 /** Côté d'un point par rapport à la droite (a, b) : +1 à gauche, −1 à droite. */
 function cote(a: Pt, b: Pt, p: Pt): number {
@@ -28,7 +29,7 @@ function decalerSegment(a: Pt, b: Pt, d: number, s: number): [Pt, Pt] {
 }
 
 /** Intersection des DROITES (a, b) et (c, d), ou null si parallèles. */
-function intersectionDroites(a: Pt, b: Pt, c: Pt, d: Pt): Pt | null {
+export function intersectionDroites(a: Pt, b: Pt, c: Pt, d: Pt): Pt | null {
   const r = sous(b, a);
   const s = sous(d, c);
   const den = croix(r, s);
@@ -80,7 +81,7 @@ export function decaler(e: EntiteDessin, d: number, vers: Pt): EntiteDessin | nu
     case 'cercle': {
       const dedans = norme(sous(vers, e.c)) < e.r;
       const r = dedans ? e.r - d : e.r + d;
-      return r > EPS ? { ...e, r } : null;
+      return r > EPS ? deRayon(e, r) : null;
     }
     case 'arc': {
       const dedans = norme(sous(vers, e.c)) < e.r;
@@ -90,6 +91,11 @@ export function decaler(e: EntiteDessin, d: number, vers: Pt): EntiteDessin | nu
     default:
       return null;
   }
+}
+
+/** Le même cercle, de ce rayon : dessiné à sa taille, il ne l'est plus plus gros que nature. */
+export function deRayon({ reel: _, ...e }: Extract<EntiteDessin, { kind: 'cercle' }>, r: number): Extract<EntiteDessin, { kind: 'cercle' }> {
+  return { ...e, r };
 }
 
 /** Arc passant par trois points, de `a` à `c` en passant par `b`. */
@@ -111,156 +117,101 @@ export function arcPar3Points(a: Pt, b: Pt, c: Pt, layer: Layer): EntiteDessin |
 }
 
 /* ------------------------------------------------------------------ */
-/* Intersections d'une droite avec les autres traits                   */
-/* ------------------------------------------------------------------ */
-
-/**
- * Paramètres t (le long de a→b, 0 en a, 1 en b, sur la DROITE entière) où elle
- * coupe les traits donnés : segments de lignes et de polylignes, cercles, arcs.
- */
-export function coupuresDeLaDroite(a: Pt, b: Pt, traits: readonly DrawEntity[]): number[] {
-  const r = sous(b, a);
-  const out: number[] = [];
-  const segment = (c: Pt, d: Pt): void => {
-    const s = sous(d, c);
-    const den = croix(r, s);
-    if (Math.abs(den) < EPS) return;
-    const t = croix(sous(c, a), s) / den;
-    const u = croix(sous(c, a), r) / den;
-    if (u >= -1e-9 && u <= 1 + 1e-9) out.push(t);
-  };
-  const cercle = (c: Pt, rayon: number, arc?: { a0: number; a1: number }): void => {
-    // |a + t r − c|² = rayon²
-    const f = sous(a, c);
-    const A = r.x * r.x + r.y * r.y;
-    const B = 2 * (f.x * r.x + f.y * r.y);
-    const C = f.x * f.x + f.y * f.y - rayon * rayon;
-    const disc = B * B - 4 * A * C;
-    if (disc < 0 || A < EPS) return;
-    for (const t of [(-B - Math.sqrt(disc)) / (2 * A), (-B + Math.sqrt(disc)) / (2 * A)]) {
-      if (arc) {
-        const p = pt(a.x + t * r.x - c.x, a.y + t * r.y - c.y);
-        let ang = Math.atan2(p.y, p.x);
-        const debut = Math.min(arc.a0, arc.a1);
-        while (ang < debut) ang += 2 * Math.PI;
-        while (ang >= debut + 2 * Math.PI) ang -= 2 * Math.PI;
-        if (ang > Math.max(arc.a0, arc.a1) + 1e-9) continue;
-      }
-      out.push(t);
-    }
-  };
-  for (const e of traits) {
-    if (e.kind === 'ligne') segment(e.a, e.b);
-    else if (e.kind === 'polyligne') {
-      for (let i = 0; i + 1 < e.points.length; i++) segment(e.points[i] as Pt, e.points[i + 1] as Pt);
-      if (e.fermee && e.points.length > 2) segment(e.points[e.points.length - 1] as Pt, e.points[0] as Pt);
-    } else if (e.kind === 'cercle') cercle(e.c, e.r);
-    else if (e.kind === 'arc') cercle(e.c, e.r, { a0: e.a0, a1: e.a1 });
-  }
-  return out;
-}
-
-/** Paramètre du point le plus proche de p sur la droite a→b. */
-function parametre(a: Pt, b: Pt, p: Pt): number {
-  const r = sous(b, a);
-  const l2 = r.x * r.x + r.y * r.y;
-  return l2 < EPS ? 0 : ((p.x - a.x) * r.x + (p.y - a.y) * r.y) / l2;
-}
-
-/**
- * AJUSTER : retire d'une ligne le tronçon cliqué, entre les deux traits qui
- * l'encadrent. Rend les morceaux qui restent (un, deux ou aucun), ou `null` si
- * aucun trait ne la coupe — rien à ajuster.
- */
-export function ajuster(l: Ligne, clic: Pt, autres: readonly DrawEntity[]): Ligne[] | null {
-  const ts = coupuresDeLaDroite(l.a, l.b, autres).filter((t) => t > 1e-6 && t < 1 - 1e-6);
-  if (ts.length === 0) return null;
-  const tc = Math.min(1, Math.max(0, parametre(l.a, l.b, clic)));
-  const avant = Math.max(0, ...ts.filter((t) => t < tc));
-  const apres = Math.min(1, ...ts.filter((t) => t > tc));
-  const point = (t: number): Pt => pt(l.a.x + t * (l.b.x - l.a.x), l.a.y + t * (l.b.y - l.a.y));
-  const morceaux: Ligne[] = [];
-  if (avant > 1e-6) morceaux.push({ ...l, a: l.a, b: point(avant) });
-  if (apres < 1 - 1e-6) morceaux.push({ ...l, a: point(apres), b: l.b });
-  return morceaux;
-}
-
-/**
- * PROLONGER : allonge la ligne, par le bout le plus proche du clic, jusqu'au
- * premier trait qu'elle rencontre ; `null` si elle n'en rencontre aucun.
- */
-export function prolonger(l: Ligne, clic: Pt, autres: readonly DrawEntity[]): Ligne | null {
-  const versB = parametre(l.a, l.b, clic) >= 0.5;
-  const ts = coupuresDeLaDroite(l.a, l.b, autres);
-  const point = (t: number): Pt => pt(l.a.x + t * (l.b.x - l.a.x), l.a.y + t * (l.b.y - l.a.y));
-  if (versB) {
-    const t = Math.min(...ts.filter((x) => x > 1 + 1e-6));
-    return Number.isFinite(t) ? { ...l, b: point(t) } : null;
-  }
-  const t = Math.max(...ts.filter((x) => x < -1e-6));
-  return Number.isFinite(t) ? { ...l, a: point(t) } : null;
-}
-
-/* ------------------------------------------------------------------ */
 /* Poignées                                                            */
 /* ------------------------------------------------------------------ */
 
 export interface Poignee {
   readonly p: Pt;
+  /** Au milieu d'un côté : elle le tire tout entier. */
+  readonly cote?: true;
+  /** Sur un contour : le plus long des côtés qui y touchent (mm papier). Un arrondi est fait de dizaines de petits. */
+  readonly trait?: number;
   /** L'entité, la poignée amenée en `q`. */
   readonly vers: (q: Pt) => EntiteDessin;
 }
 
 /**
- * Poignées d'une entité, comme en DAO : bouts et milieu d'une ligne (le
- * milieu la déplace), sommets d'une polyligne, centre et quadrants d'un cercle
- * (le centre le déplace, un quadrant change son rayon), point d'insertion d'un
- * texte, origines et ligne d'une cote.
+ * Poignées d'une entité, comme en DAO : bouts et milieu d'une ligne (le milieu la
+ * déplace), sommets et côtés d'une polyligne, centre et quadrants d'un cercle (le
+ * centre le déplace, un quadrant change son rayon), bouts et milieu d'un arc, point
+ * d'insertion d'un texte, origines et ligne d'une cote, points d'un repère.
  */
 export function poigneesDe(e: EntiteDessin): Poignee[] {
   const decale = (p: Pt, q: Pt, o: Pt): Pt => pt(o.x + q.x - p.x, o.y + q.y - p.y);
   switch (e.kind) {
     case 'ligne': {
-      const m = pt((e.a.x + e.b.x) / 2, (e.a.y + e.b.y) / 2);
+      const m = milieu(e.a, e.b);
       return [
         { p: e.a, vers: (q) => ({ ...e, a: q }) },
         { p: e.b, vers: (q) => ({ ...e, b: q }) },
-        { p: m, vers: (q) => ({ ...e, a: decale(m, q, e.a), b: decale(m, q, e.b) }) },
+        { p: m, cote: true, vers: (q) => ({ ...e, a: decale(m, q, e.a), b: decale(m, q, e.b) }) },
       ];
     }
     case 'polyligne':
     case 'hachure':
     case 'remplissage': {
       const l = e.kind === 'polyligne' ? e.points : e.contour;
-      return l.map((p, i) => ({
-        p,
-        vers: (q: Pt): EntiteDessin => {
-          const n = l.map((x, j) => (j === i ? q : x));
-          return e.kind === 'polyligne' ? { ...e, points: n } : { ...e, contour: n };
-        },
-      }));
+      const avec = (n: readonly Pt[]): EntiteDessin => (e.kind === 'polyligne' ? { ...e, points: n } : { ...e, contour: n });
+      const ferme = e.kind !== 'polyligne' || e.fermee;
+      const longueurs = l.map((p, i) => (i === l.length - 1 && !ferme ? 0 : norme(sous(l[(i + 1) % l.length] as Pt, p))));
+      // Le plus long côté garde ses poignées, si petit que soit le contour à l'écran.
+      const premier = longueurs.indexOf(Math.max(...longueurs));
+      const trait = (i: number): number => (i === premier ? Infinity : (longueurs[i] ?? 0));
+      const sommets = l.map((p, i) => ({ p, trait: Math.max(trait(i), trait((i + l.length - 1) % l.length)), vers: (q: Pt): EntiteDessin => avec(l.map((x, j) => (j === i ? q : x))) }));
+      // Le milieu d'un côté le tire tout entier, parallèle à lui-même : on élargit ainsi un rectangle.
+      const cotes = l.slice(0, ferme ? l.length : l.length - 1).map((p, i) => {
+        const k = (i + 1) % l.length;
+        const m = milieu(p, l[k] as Pt);
+        return { p: m, cote: true as const, trait: trait(i), vers: (q: Pt): EntiteDessin => avec(l.map((x, j) => (j === i || j === k ? decale(m, q, x) : x))) };
+      });
+      return [...sommets, ...cotes];
     }
     case 'cercle':
       return [
         { p: e.c, vers: (q) => ({ ...e, c: q }) },
         ...[0, 1, 2, 3].map((k) => ({
           p: pt(e.c.x + e.r * Math.cos((k * Math.PI) / 2), e.c.y + e.r * Math.sin((k * Math.PI) / 2)),
-          vers: (q: Pt): EntiteDessin => ({ ...e, r: Math.max(0.01, norme(sous(q, e.c))) }),
+          vers: (q: Pt): EntiteDessin => deRayon(e, Math.max(0.01, norme(sous(q, e.c)))),
         })),
       ];
-    case 'arc':
-      return [{ p: e.c, vers: (q) => ({ ...e, c: q }) }];
+    case 'arc': {
+      const sur = (a: number): Pt => pt(e.c.x + e.r * Math.cos(a), e.c.y + e.r * Math.sin(a));
+      const [a, m, b] = [sur(e.a0), sur((e.a0 + e.a1) / 2), sur(e.a1)];
+      const par = (x: Pt, y: Pt, z: Pt): EntiteDessin => arcPar3Points(x, y, z, e.layer) ?? e;
+      return [
+        { p: e.c, vers: (q) => ({ ...e, c: q }) },
+        { p: a, vers: (q) => par(q, m, b) },
+        { p: b, vers: (q) => par(a, m, q) },
+        { p: m, vers: (q) => par(a, q, b) },
+      ];
+    }
     case 'texte':
       return [{ p: e.at, vers: (q) => ({ ...e, at: q }) }];
     case 'cote': {
-      const l = norme(sous(e.b, e.a)) || 1;
-      const n = pt(-(e.b.y - e.a.y) / l, (e.b.x - e.a.x) / l);
-      const m = pt((e.a.x + e.b.x) / 2 + n.x * e.decalage, (e.a.y + e.b.y) / 2 + n.y * e.decalage);
+      const d = directionDe(e);
+      const n = pt(-Math.sin(d), Math.cos(d));
+      // Au milieu de la ligne de cote : c'est elle qu'on éloigne ou qu'on rapproche.
+      const t = ((e.b.x - e.a.x) * Math.cos(d) + (e.b.y - e.a.y) * Math.sin(d)) / 2;
+      const m = pt(e.a.x + t * Math.cos(d) + n.x * e.decalage, e.a.y + t * Math.sin(d) + n.y * e.decalage);
       return [
         { p: e.a, vers: (q) => ({ ...e, a: q }) },
         { p: e.b, vers: (q) => ({ ...e, b: q }) },
         { p: m, vers: (q) => ({ ...e, decalage: (q.x - e.a.x) * n.x + (q.y - e.a.y) * n.y }) },
       ];
     }
+    case 'cote-rayon':
+      return [{ p: e.vers, vers: (q) => ({ ...e, vers: q }) }];
+    case 'cote-angle': {
+      const [a0, v] = [Math.atan2(e.a.y - e.sommet.y, e.a.x - e.sommet.x), (valeurDe(e) * Math.PI) / 180];
+      const m = pt(e.sommet.x + e.r * Math.cos(a0 + v / 2), e.sommet.y + e.r * Math.sin(a0 + v / 2));
+      return [
+        { p: e.sommet, vers: (q) => ({ ...e, sommet: q }) },
+        { p: e.a, vers: (q) => ({ ...e, a: q }) },
+        { p: e.b, vers: (q) => ({ ...e, b: q }) },
+        { p: m, vers: (q) => ({ ...e, r: Math.max(1, norme(sous(q, e.sommet))) }) },
+      ];
+    }
+    case 'repere':
+      return e.points.map((p, i) => ({ p, vers: (q: Pt): EntiteDessin => ({ ...e, points: e.points.map((x, j) => (j === i ? q : x)) }) }));
   }
 }

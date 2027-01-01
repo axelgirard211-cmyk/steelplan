@@ -15,6 +15,7 @@ import { leftSlopeRad, rightSlopeRad } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { isValid, validateProject } from '../../model/validate';
 import { buildProject } from '../buildProject';
+import { tronconsBoulonnes } from '../connections/raccords';
 import type { Plate, StructuralModel } from '../types';
 
 /**
@@ -105,7 +106,7 @@ describe.each(CAS)('faîtage d’un toit à $nom', ({ p }) => {
     const fm = buildFrameModel(p, m);
     for (const comb of combinations(charges).filter((c) => c.kind === 'ELU')) {
       const res = solveFrame2d(chargerModele(fm, p, q, comb));
-      const lu = effortsAuxNoeuds(fm, res, comb, { amplification: 1, portique: '' }).faitage!;
+      const lu = effortsAuxNoeuds(fm, res, comb, { amplification: 1, portique: '', boulonnes: tronconsBoulonnes(m.plates) }).faitage!;
       const sommet = Math.max(...fm.nodes.map((x) => x.z));
       const abouts = fm.segments.flatMap((s, i) => {
         const f = res.endForces[i]!;

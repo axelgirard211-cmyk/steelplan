@@ -3,6 +3,7 @@ import { buildBom } from '../../bom/index';
 import { buildProject } from '../../build/buildProject';
 import { runChecks } from '../../checks/index';
 import { AVERTISSEMENT } from '../../checks/types';
+import { effacerTout } from '../../edition3d/ensemble';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { buildSheets } from '../buildSheets';
 import { largeurTexte } from '../metriques';
@@ -29,6 +30,24 @@ describe('note de pré-dimensionnement', () => {
     const sortes = planches.map((s) => s.id.replace(/-\d+$/, ''));
     expect(sortes.slice(0, taux)).toEqual(Array(taux).fill('note-taux'));
     expect([...new Set(sortes)]).toEqual(['note-taux', 'note-assemblages', 'note-hypotheses']);
+  });
+
+  it('dit sous les taux qu’un portique retouché n’en a pas', () => {
+    const r = effacerTout(P, model, ['2-PG']);
+    const p = { ...P, freeMembers: r.freeMembers, retouches3d: r.retouches3d };
+    const l = sheetsNote(runChecks(p, buildProject(p)), { page: 1, total: 99, meta: P.meta }).flatMap(textes);
+    expect(l.some((t) => t.startsWith('⚠ 1 portique(s) retouché(s) à la main sans aucun taux'))).toBe(true);
+    expect(l.some((t) => t.startsWith('⚠ 8 barre(s) dont un bout ne tient plus à rien'))).toBe(true);
+    expect(planches.flatMap(textes).some((t) => /sans aucun taux|ne tient plus/.test(t))).toBe(false);
+  });
+
+  it('dit d’une charpente effacée qu’elle ne vérifie rien, au lieu d’un taux de zéro', () => {
+    const r = effacerTout(P, model, [...model.members, ...model.plates].map((x) => x.id));
+    const p = { ...P, freeMembers: r.freeMembers, retouches3d: r.retouches3d };
+    const l = sheetsNote(runChecks(p, buildProject(p)), { page: 1, total: 99, meta: P.meta }).flatMap(textes).join(' ');
+    expect(l).toContain('Aucun repère n’a de taux de travail');
+    expect(l).not.toContain('Taux de travail maximal');
+    expect(planches.flatMap(textes).join(' ')).toContain('Taux de travail maximal');
   });
 
   it('imprime CHAQUE assemblage, toutes ses vérifications et ce qui n’est pas couvert', () => {

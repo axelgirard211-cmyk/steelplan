@@ -12,7 +12,7 @@ import { bulleDeFile } from '../reperage';
 import { DrawScene, pt, type Bbox, type Pt } from '../scene';
 import type { Sheet } from '../sheet';
 import { sheetsDescenteDeCharges } from './fondationsCharges';
-import { designationDesPieds, sheetsScellement } from './fondationsScellement';
+import { designationDesPieds, designationDesTiges, sheetsScellement } from './fondationsScellement';
 
 /**
  * DOSSIER DE FONDATIONS : implantation des tiges, scellement, descente de charges.
@@ -25,8 +25,9 @@ import { designationDesPieds, sheetsScellement } from './fondationsScellement';
  */
 export function sheetsFondations(model: StructuralModel, p: ProjectParams, rapport: ChecksReport, opts: FondationsOptions): Sheet[] {
   const types = scellements(model, p);
-  if (types.length === 0) return [];
-  return [sheetImplantation(model, p, types, opts), ...sheetsScellement(types, p, opts), ...sheetsDescenteDeCharges(model, rapport, opts)];
+  // Sans tige à sceller, l'étude béton attend tout de même ses charges.
+  const tiges = types.length > 0 ? [sheetImplantation(model, p, types, opts), ...sheetsScellement(types, p, opts)] : [];
+  return [...tiges, ...sheetsDescenteDeCharges(model, rapport, opts)];
 }
 
 export interface FondationsOptions {
@@ -110,7 +111,7 @@ function sheetImplantation(model: StructuralModel, p: ProjectParams, types: read
     s.polyligne((contours[i] as Pt[]).map((q) => P(q.x, q.y)), true, 'contour-fin');
     for (const { at, d } of platine.holes) {
       const q = surLeSol(platine, at.y, at.z);
-      s.cercle(P(q.x, q.y), Math.max(0.5, d / 2 / echelle), 'contour');
+      s.trou(P(q.x, q.y), d / 2 / echelle, 0.5);
     }
   }
 
@@ -151,7 +152,7 @@ function sheetImplantation(model: StructuralModel, p: ProjectParams, types: read
   }
 
   poserReperes(s, pieds, contours, P, { L, l, files });
-  notes(s, model, p, types, { min, max: pt(max.x, min.y + NOTES - 4) });
+  notes(s, p, types, { min, max: pt(max.x, min.y + NOTES - 4) });
 
   const titre = 'Implantation des tiges d’ancrage';
   dessinerCadre(s, format, { meta: opts.meta, titre, echelle, page: opts.page, total: opts.total });
@@ -221,20 +222,20 @@ function poserReperes(
 /* ------------------------------------------------------------------ */
 
 /** Ce que le plan ne dit pas en traits : référence des niveaux, équerrage, platines, gabarit. */
-function notes(s: DrawScene, model: StructuralModel, p: ProjectParams, types: readonly Scellement[], zone: Bbox): void {
+function notes(s: DrawScene, p: ProjectParams, types: readonly Scellement[], zone: Bbox): void {
   const n = p.grid.nBays + 1;
   const diagonale = Math.hypot(buildingLength(p.grid), p.grid.span);
-  const jeux = model.plates.filter((pl) => pl.kind === 'platine-pied').flatMap((pl) => pl.holes.map((h) => (h.d - p.connections.columnBase.anchorDiameter) / 2));
+  const jeu = Math.min(...types.flatMap((t) => t.tiges.map((q) => (q.trou - q.d) / 2)));
   const platines = [...new Set(types.map((t) => t.mark))].map((mark) => {
     const memes = types.filter((t) => t.mark === mark);
     const t = memes[0] as Scellement;
-    return `${mark} : ${designationDesPieds(t, memes.reduce((n, x) => n + x.pieds.length, 0))}, ${t.tiges.length} M${t.tige.d}`;
+    return `${mark} : ${designationDesPieds(t, memes.reduce((n, x) => n + x.pieds.length, 0))}, ${designationDesTiges(t)}`;
   });
   const lignes = [
     'Cotes en mm, prises aux axes des files et des façades. Niveau 0,000 : dessus des platines de poteaux.',
     `Équerrage : les deux diagonales A1–B${n} et B1–A${n} mesurent ${milliers(diagonale)} mm.`,
     `Platines  —  ${platines.join('  ·  ')}. Position des tiges et niveaux sur la planche de scellement.`,
-    `Sceller au gabarit : une tige n’a que ${decimal(Math.min(...jeux), 0)} mm de jeu dans le trou de sa platine, qui est percée avant que le béton ne soit coulé.`,
+    `Sceller au gabarit : une tige n’a que ${decimal(jeu, Number.isInteger(jeu) ? 0 : 1)} mm de jeu dans le trou de sa platine, qui est percée avant que le béton ne soit coulé.`,
   ];
   s.ligne(pt(zone.min.x, zone.max.y), zone.max, 'contour-fin');
   for (const [i, t] of lignes.entries()) s.texte(pt(zone.min.x, zone.max.y - 5 - i * 4.4), t, { hauteur: 2.3, gras: i === 1 });

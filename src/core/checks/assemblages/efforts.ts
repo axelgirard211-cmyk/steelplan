@@ -1,7 +1,6 @@
 import type { EndForces, Frame2dResult } from '../../analysis/frame2d';
 import type { FrameAnalysisModel, Segment } from '../../analysis/frameModel';
 import type { Combination } from '../../analysis/loadCases';
-import { tronconSuivant } from '../../build/raccord';
 import { getProfile } from '../../catalog/index';
 
 /**
@@ -69,12 +68,13 @@ export interface EffortsDuPortique {
  *
  * `amplification` est celle du second ordre, la même que pour les barres : un
  * genou d'ossature souple prend les mêmes moments majorés que son poteau.
+ * `boulonnes` dit à quel tronçon chaque tronçon de traverse est assemblé.
  */
 export function effortsAuxNoeuds(
   fm: FrameAnalysisModel,
   res: Frame2dResult,
   comb: Combination,
-  options: { readonly amplification: number; readonly portique: string },
+  options: { readonly amplification: number; readonly portique: string; readonly boulonnes: ReadonlyMap<string, string> },
 ): EffortsDuPortique {
   const combinaison = `${comb.id} — ${comb.label}`;
   const a = options.amplification;
@@ -104,7 +104,7 @@ export function effortsAuxNoeuds(
     });
   }
 
-  const { sommet, joints } = noeudsDeTraverses(fm, roles);
+  const { sommet, joints } = noeudsDeTraverses(fm, roles, options.boulonnes);
   const raccords = joints.flatMap((noeud): EffortsDeRaccord[] => {
     const t = plusFlechi(fm, res, noeud, 'traverse');
     if (!t) return [];
@@ -147,27 +147,33 @@ function rolesParNoeud(fm: FrameAnalysisModel): Map<number, Set<string>> {
 }
 
 /**
- * Les nœuds que partagent DEUX traverses, et elles seules : le faîtage, où elles
- * changent de direction, et les joints de continuité, où l'une prolonge l'autre.
+ * Les nœuds que partagent DEUX traverses, et elles seules : le faîtage, d'où toutes
+ * descendent, et les joints de continuité, où l'une prolonge l'autre.
  * Un bâtiment monopente n'a pas de faîtage : il n'y a rien à y assembler.
  *
  * ⚠ Le faîtage était « le plus haut de ces nœuds » : la traverse d'un monopente
  * livrée en deux tronçons s'en découvrait un, en plein milieu de sa pente.
  */
-function noeudsDeTraverses(fm: FrameAnalysisModel, roles: ReadonlyMap<number, ReadonlySet<string>>): { sommet: number | null; joints: number[] } {
+function noeudsDeTraverses(
+  fm: FrameAnalysisModel,
+  roles: ReadonlyMap<number, ReadonlySet<string>>,
+  boulonnes: ReadonlyMap<string, string>,
+): { sommet: number | null; joints: number[] } {
   let sommet: number | null = null;
   let zMax = -Infinity;
   const joints: number[] = [];
   for (const [n, s] of roles) {
     if (!s.has('traverse') || s.size !== 1) continue;
-    const barres = [...new Set(fm.segments.filter((x) => x.a === n || x.b === n).map((x) => x.memberId))];
+    const abouts = fm.segments.filter((x) => x.a === n || x.b === n);
+    const barres = [...new Set(abouts.map((x) => x.memberId))];
     if (barres.length < 2) continue;
-    if (barres.some((id) => barres.includes(tronconSuivant(id) ?? ''))) {
+    if (barres.some((id) => barres.includes(boulonnes.get(id) ?? ''))) {
       joints.push(n);
       continue;
     }
     const z = fm.nodes[n]?.z ?? -Infinity;
-    if (z > zMax) {
+    const monte = abouts.some((x) => (fm.nodes[x.a === n ? x.b : x.a]?.z ?? 0) > z);
+    if (!monte && z > zMax) {
       zMax = z;
       sommet = n;
     }

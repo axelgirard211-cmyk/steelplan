@@ -49,11 +49,27 @@ export function tauxDuPoste(poste: Poste, model: StructuralModel, rapport: Check
   const concernes = reperesDuPoste(poste, model);
   if (concernes.size === 0) return 0;
   const lignes = lignesDuPoste(poste, model, rapport);
-  if (lignes.length !== concernes.size) return Infinity;
+  // Une pièce que la main a mise hors du calcul n'empêche pas de régler les autres.
+  const horsCalcul = rapport.nonVerifiables.filter((x) => x.retouche && concernes.has(x.mark)).length;
+  if (lignes.length === 0 || lignes.length + horsCalcul !== concernes.size) return Infinity;
   const partagees = poste.partage ? reperesDuPoste(poste.partage, model) : new Set();
   const partage = rapport.lines.filter((l) => partagees.has(l.mark)).map((l) => poste.partage?.taux(l) ?? 0);
   return Math.max(0, ...partage, ...lignes.map((l) => l.ratio));
 }
+
+/**
+ * Reste-t-il à ce poste une pièce qu'un autre profil ferait passer ?
+ *
+ * ⚠ Celles que la main a mises hors du calcul n'en sont pas : une panne dont on a effacé
+ * l'appui n'a de taux sous aucun profil. Le poste essayait tout le catalogue, puis sortait
+ * « aucun profil ne tient ». Un portique qui tombe en est une : un poteau trop faible y suffit.
+ */
+export const resteARegler = (poste: Poste, model: StructuralModel, rapport: ChecksReport): boolean =>
+  model.members.some((m) => {
+    if (!poste.concerne(m)) return false;
+    const r = rapport.parPiece.get(m.id);
+    return !r || r.ligne !== null || (r.tombe === true && poste.perimetre === 'portique');
+  });
 
 const reperesDuPoste = (poste: Pick<Poste, 'concerne'>, model: StructuralModel): Set<string> =>
   new Set(model.members.filter(poste.concerne).map((m) => m.mark));

@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { getProfile } from '../../catalog/index';
 import { cutAngleDeg, cutLengths, fibreAbscissa, memberFrame, type Member } from '../../geometry/member';
-import { add, cross, dot, normalize, scale, sub } from '../../math/vec3';
+import { add, cross, dot, EY, normalize, scale, sub, v3 } from '../../math/vec3';
 import { holeDiameter } from '../../model/connections';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { bracedBays } from '../../model/bracing';
-import { buildingLength, frameStations, ridgeHeight, ridgeY, roofZ } from '../../model/grid';
+import { buildingLength, ridgeHeight, ridgeY, roofZ } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { listerBoulons } from '../bolts';
-import { basDePlatineDeGenou } from '../buildFrame';
 import { buildProject } from '../buildProject';
-import { fenteDuPlat, longueurDeFente } from '../connections/contreventement';
+import { attachesDeContreventement, dispositionDAttache, fenteDuPlat, longueurDeFente, type AttacheCV } from '../connections/contreventement';
 import { groupByMark } from '../marks';
 import { sheetDebit } from '../../drawing/sheets/debit';
 import type { Plate } from '../types';
@@ -414,8 +413,8 @@ describe('contreventements — attaches des diagonales', () => {
     expect(surSemelle).toHaveLength(8);
     for (const g of surSemelle) {
       const po = parId.get(g.porteur ?? '') as Member;
-      const i = frameStations(DEFAULT_PROJECT.grid).findIndex((x) => Math.abs(x - po.start.x) < 1);
-      const bas = basDePlatineDeGenou(DEFAULT_PROJECT, i, po.start.y < G.span / 2 ? 'gauche' : 'droite') as number;
+      const platine = M.plates.find((pl) => pl.id === `${po.id}-PLA`) as Plate;
+      const bas = Math.min(...platine.outline.map((q) => point(platine, q).z));
       expect(Math.max(...g.outline.map((q) => point(g, q).z)), g.id).toBeLessThan(bas);
     }
   });
@@ -447,5 +446,20 @@ describe('contreventements — attaches des diagonales', () => {
     // 2 travées × 2 long pans × (deux pieds de brin + le nœud commun).
     expect(gk).toHaveLength(12);
     expect(gk.filter((g) => g.holes.length === 4)).toHaveLength(4);
+  });
+
+  it('⚠ n’en pose qu’un, de quelque poussière que le calcul écarte ces deux brins', () => {
+    const po = buildProject(P).members.find((m) => m.id === '1-PG') as Member;
+    // Un nœud et un repère juste sur une demie, comme dans un bâtiment tourné de trente degrés : arrondis, ils tombaient de part et d'autre.
+    const brin = (tube: string, sens: 1 | -1, e: number): AttacheCV => {
+      const d = dispositionDAttache(P, po, scale(add(po.start, po.end), 0.5), normalize(v3(1, 0, sens)), EY, 0, 60.3);
+      if (!d) throw new Error('attache refusée');
+      return { tube, bout: 'start', disposition: { ...d, travail: v3(6000.5 + e, 0.5 + e, 3000.5 + e), e2: v3(Math.cos(Math.PI / 6), 0.5 + e, 0) } };
+    };
+    for (const e of [0, 1e-11, -1e-11]) {
+      const toles: Plate[] = [];
+      attachesDeContreventement(P, [brin('k1', 1, 0), brin('k2', -1, e)], toles);
+      expect(toles.filter((pl) => pl.kind === 'gousset-cv').map((g) => g.holes.length), `${e}`).toEqual([4]);
+    }
   });
 });

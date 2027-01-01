@@ -1,6 +1,7 @@
 import { decimal } from '../math/nombre';
 import { POSTES } from '../bom/valorisation';
 import { ouverturesRefusees } from '../build/secondaire/refusDesOuvertures';
+import { direSansAppui, type ResumeDesVerifications } from '../checks/types';
 import { siretValide } from '../model/entreprise';
 import { GRILLE_PAR_DEFAUT } from '../model/prix';
 import type { LotDuDevis, SourcesDevis } from './devis';
@@ -26,7 +27,7 @@ export interface Manque {
   readonly quoi: string;
 }
 
-export function controlerDevis({ projet: p, valorisation: v, entreprise: e, tauxMax }: SourcesDevis, lots: readonly LotDuDevis[]): ControleDevis {
+export function controlerDevis({ projet: p, valorisation: v, entreprise: e, verification }: SourcesDevis, lots: readonly LotDuDevis[]): ControleDevis {
   const d = p.devis;
   const vide = (x: string): boolean => x.trim() === '';
   const manquantes: Manque[] = [];
@@ -57,7 +58,7 @@ export function controlerDevis({ projet: p, valorisation: v, entreprise: e, taux
     if (si) alertes.push(texte);
   };
   alerte(lots.length > 0 && retenus.length === 0, 'Aucun lot n’est compris : le total est nul.');
-  alerte(tauxMax !== undefined && tauxMax > 1, `L’ossature ne tient pas (taux de travail ${decimal(tauxMax ?? 0, 2)}) : dimensionnez-la avant de donner un prix.`);
+  if (verification) for (const r of reserves(verification)) alerte(true, r);
   for (const { ouverture, raison } of ouverturesRefusees(p)) {
     alerte(true, `Ouverture ${ouverture.id} écartée du bâtiment, donc du prix : ${raison}.`);
   }
@@ -69,4 +70,17 @@ export function controlerDevis({ projet: p, valorisation: v, entreprise: e, taux
     'L’autoliquidation ne vise que des travaux posés : une fourniture seule se facture avec la TVA.',
   );
   return { manquantes, alertes };
+}
+
+/** Ce qui manque à la charpente pour qu'on en donne un prix : tenir, et l'avoir vérifié. */
+function reserves(r: ResumeDesVerifications): string[] {
+  const portiques = (n: number, un: string, des: string): string => (n === 1 ? `Un portique ${un}` : `${n} portiques ${des}`);
+  return [
+    ...(r.tombent > 0 ? [`${portiques(r.tombent, 'ne tient pas tel qu’il est dessiné', 'ne tiennent pas tels qu’ils sont dessinés')} : à reprendre avant de donner un prix.`] : []),
+    ...(r.sansAppui > 0 ? [`${direSansAppui(r.sansAppui)} : à reprendre avant de donner un prix.`] : []),
+    ...(r.tauxMax > 1 ? [`L’ossature ne tient pas (taux de travail ${decimal(r.tauxMax, 2)}) : dimensionnez-la avant de donner un prix.`] : []),
+    ...(r.horsDomaine ? ['Ossature hors du domaine de calcul : ses taux de travail ne valent pas vérification.'] : []),
+    ...(r.horsCalcul > 0 ? [`${portiques(r.horsCalcul, 'retouché à la main n’est pas vérifié', 'retouchés à la main ne sont pas vérifiés')}.`] : []),
+    ...(r.sansTaux ? ['Aucune pièce de la charpente n’est vérifiée.'] : []),
+  ];
 }

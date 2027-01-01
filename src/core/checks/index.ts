@@ -1,15 +1,23 @@
-import { buildFrameModel, chargerModele, currentFrameX, type FrameAnalysisModel } from '../analysis/frameModel';
+import { chargerModele, currentFrameX, modeleDuPlan } from '../analysis/frameModel';
 import { solveFrame2d, type Frame2dResult } from '../analysis/frame2d';
 import { actionsElementaires, combinaisonsSecondaires, combinations, intensities, type CasNeige, type Combination } from '../analysis/loadCases';
 import { poidsMort } from '../analysis/poidsMort';
 import { chargesClimatiques, modeleDeCharges } from '../climat/index';
 import { casDeVent } from '../climat/zonesVent';
+import { lettresDesPieds } from '../analysis/pieds';
+import { plansDePortique, rassembler } from '../analysis/plans';
+import { barresAssemblees, enMorceaux, supposeesSolidaires } from '../analysis/retouches';
+import { tronconsBoulonnes } from '../build/connections/raccords';
 import { compareReperes } from '../build/marks';
 import type { StructuralModel } from '../build/types';
+import { blocDeplace } from '../edition3d/bloc';
 import { depasse } from '../math/tolerance';
-import { frameStations } from '../model/grid';
 import type { ProjectParams } from '../model/project';
-import { longueursLibresDesPoteaux } from './lisses';
+import { aLaMain } from '../model/retouches3d';
+import { aAssemblerDepuisLaMain, boutsLibres, sansLesLachees } from './appuis';
+import { maintiensDesPortiques } from './maintiens';
+import { reprises } from './reprises';
+import { ABOUTEE, DEPLACEE_D_UN_BLOC, homologues, retouchesAuRapport, SANS_ASSEMBLAGE, SuiviDesPieces, type Semblable } from './retouches';
 import { effortsAuxNoeuds, verifierAssemblages, type EffortsDuPortique } from './assemblages/index';
 import { sensibilite, type SensibiliteSecondOrdre } from '../analysis/secondOrdre';
 import { lignesDuPortique, releverReactions } from './portique';
@@ -19,7 +27,7 @@ import { checkSecondary } from './secondary';
 import { diagonalesSansAttache, verifierAttachesDeContreventement } from './assemblages/contreventement';
 import { releverCourses, verifierTetesDePotelets, type CoursePotelet } from './assemblages/potelets';
 import { hypotheses } from './hypotheses';
-import { fusionner, type CheckLine, type ChecksReport } from './types';
+import { fusionner, type CheckLine, type ChecksReport, type TauxDePiece } from './types';
 
 /**
  * ORCHESTRATION DES VÉRIFICATIONS.
@@ -43,7 +51,16 @@ import { fusionner, type CheckLine, type ChecksReport } from './types';
  */
 export type Perimetre = 'tout' | 'portique' | 'secondaire';
 
+const SANS_PIECE: ReadonlyMap<string, TauxDePiece> = new Map();
+
 export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: Perimetre = 'tout'): ChecksReport {
+  const bloc = blocDeplace(p, model);
+  if (!bloc) return verifier(p, model, perimetre);
+  const rapport = verifier(bloc.projet, bloc.modele, perimetre);
+  return perimetre === 'tout' ? { ...rapport, hypotheses: [DEPLACEE_D_UN_BLOC, ...rapport.hypotheses] } : rapport;
+}
+
+function verifier(p: ProjectParams, model: StructuralModel, perimetre: Perimetre): ChecksReport {
   const t0 = performance.now();
   const complet = perimetre === 'tout';
   /*
@@ -80,42 +97,23 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
    * rive. Leur attribuer une travée entière doublait leur charge en silence, et
    * condamnait un bâtiment parfaitement correct sans que rien dans le rapport ne
    * permette de comprendre pourquoi.
+   *
+   * Chaque portique analysé REPRÉSENTE tous ceux qui lui ressemblent : c'est ce
+   * qui permet de sortir une descente de charges complète sans en analyser vingt
+   * identiques. Celui que la main a retouché ne ressemble qu'à lui-même.
    */
-  const files = frameStations(p.grid);
-  /*
-   * Chaque portique analysé REPRÉSENTE plusieurs files réelles : le courant vaut
-   * pour toutes les files intérieures, celui de rive pour les deux extrémités.
-   * C'est cette correspondance qui permet de sortir une descente de charges
-   * complète sans analyser vingt portiques identiques.
-   */
-  const aVerifier: {
-    fm: FrameAnalysisModel;
-    tributary: number;
-    represente: readonly number[];
-  }[] = [];
-  const demiTravee = p.grid.baySpacing / 2;
-
-  const xCourant = currentFrameX(p);
-  const ilExisteUnPortiqueCourant = files.length > 2;
-  if (ilExisteUnPortiqueCourant) {
-    const courant = buildFrameModel(p, model, xCourant);
-    if (courant.segments.length > 0) {
-      aVerifier.push({
-        fm: courant,
-        tributary: p.grid.baySpacing,
-        represente: files.map((_, i) => i).slice(1, -1),
-      });
-    }
+  const { plans, isolees } = plansDePortique(p, model);
+  const assemblees = aLaMain(p) ? barresAssemblees(model) : null;
+  const suivi = assemblees ? new SuiviDesPieces(isolees, assemblees) : null;
+  const libres = assemblees ? boutsLibres(model, assemblees) : null;
+  /** Le modèle que le calcul retient : ce qui n'a plus d'appui ne porte rien, et ne maintient personne. */
+  const tenu = libres ? sansLesLachees(model, libres.laches) : model;
+  if (suivi && libres) {
+    suivi.lacher(libres.laches);
+    for (const m of libres.aboutees) suivi.exclure(m, ABOUTEE);
+    if (complet) suivi.solidaires(aAssemblerDepuisLaMain(p, libres.aAssembler).map((m) => m.id));
   }
-
-  const rive = buildFrameModel(p, model, files[0] ?? 0);
-  if (rive.segments.length > 0) {
-    aVerifier.push({
-      fm: rive,
-      tributary: demiTravee,
-      represente: files.length > 1 ? [0, files.length - 1] : [0],
-    });
-  }
+  const groupes = perimetre === 'secondaire' ? [] : rassembler(plans, currentFrameX(p));
 
   const meilleures = new Map<string, CheckLine>();
   const retenir = (ligne: CheckLine): void => {
@@ -124,19 +122,6 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
   };
 
   const reperes = new Map(model.members.map((m) => [m.id, m.mark]));
-  /** Pièces homologues d'une barre dans les files représentées, elle comprise. */
-  const homologues = (memberId: string, represente: readonly number[]): string[] => {
-    const coupe = memberId.indexOf('-');
-    return coupe < 0 ? [memberId] : represente.map((j) => `${j}-${memberId.slice(coupe + 1)}`);
-  };
-  /** Leurs repères, quand ils diffèrent du sien. */
-  const autresReperes = (memberId: string | undefined, represente: readonly number[]): string[] => {
-    if (!memberId) return [];
-    const sien = reperes.get(memberId);
-    return [...new Set(homologues(memberId, represente).map((id) => reperes.get(id)).filter((r): r is string => r !== undefined && r !== sien))];
-  };
-  const libres = longueursLibresDesPoteaux(model);
-
   const enveloppe = new EnveloppeReactions();
   /*
    * Sensibilité au second ordre : on retient la PLUS DÉFAVORABLE de toutes les
@@ -147,68 +132,86 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
   let pireSensibilite: SensibiliteSecondOrdre | null = null;
   const courses = new Map<string, CoursePotelet>();
   const effortsAssemblages: EffortsDuPortique[] = [];
+  const boulonnes = tronconsBoulonnes(tenu.plates);
+  const tenus = maintiensDesPortiques(tenu, assemblees);
+  /** Plus grande longueur de poteau sans lisse que le calcul ait retenue (mm). */
+  let poteauLibre = 0;
 
-  for (const { fm, tributary, represente } of perimetre === 'secondaire' ? [] : aVerifier) {
-    const chargé = { ...fm, tributary };
-    // Le poteau analysé répond pour le moins tenu des siens : une ouverture ôte ses lisses à l'un d'eux.
-    const entreLisses = (memberId: string): number => {
-      const l = homologues(memberId, represente).flatMap((id) => libres.get(id) ?? []);
-      return l.length > 0 ? Math.max(...l) : Infinity;
-    };
-    for (const comb of combs.flatMap(sensDAplomb)) {
-      const input = chargerModele(chargé, p, q, comb);
-      let res: Frame2dResult;
-      try {
-        res = solveFrame2d(input);
-      } catch {
-        // Structure non tenue pour cette combinaison : on passe plutôt que de
-        // faire échouer tout le rapport. L'absence de résultat se voit.
-        continue;
-      }
-      const sens = sensibilite(chargé, input);
-      if (!pireSensibilite || sens.alphaCr < pireSensibilite.alphaCr) pireSensibilite = sens;
+  for (const { calcule, plans: represente } of groupes) {
+    const raison = suivi?.sortieDuPlan(calcule);
+    if (raison) {
+      suivi?.sansCalcul(represente, raison);
+      continue;
+    }
+    const nom = calcule.rive ? 'portique de rive' : 'portique courant';
+    const portique = assemblees && represente.length < 2 ? `portique ${calcule.nom}` : nom;
+    const semblables: Semblable[] = represente.map((plan) => ({ plan, homologue: homologues(calcule, plan) }));
+    const parMaintien = tenus(calcule, semblables);
 
-      for (const ligne of lignesDuPortique(p, model, chargé, input, res, comb, reperes, sens, entreLisses)) {
-        retenir(ligne);
+    const entier = modeleDuPlan(p, calcule, assemblees);
+    const lettres = lettresDesPieds(p, entier);
+
+    for (const fm of assemblees ? enMorceaux(entier) : [entier]) {
+      const solidaires = assemblees ? supposeesSolidaires(fm, assemblees) : null;
+      if (solidaires) suivi?.solidaires(solidaires);
+      let tient = false;
+      for (const comb of combs.flatMap(sensDAplomb)) {
+        const input = chargerModele(fm, p, q, comb);
+        let res: Frame2dResult;
+        try {
+          res = solveFrame2d(input);
+        } catch {
+          // Structure non tenue pour cette combinaison : on passe plutôt que de
+          // faire échouer tout le rapport. L'absence de résultat se voit.
+          continue;
+        }
+        tient = true;
+        const sens = sensibilite(fm, input);
+        if (!pireSensibilite || sens.alphaCr < pireSensibilite.alphaCr) pireSensibilite = sens;
+
+        for (const { portiques, libre } of parMaintien) {
+          for (const brute of lignesDuPortique(p, fm, input, res, comb, reperes, sens, libre)) {
+            const ligne = solidaires?.has(brute.memberId ?? '') ? { ...brute, avertissements: [...brute.avertissements, SANS_ASSEMBLAGE] } : brute;
+            /*
+             * ⚠ Le portique analysé vaut pour ceux qu'il REPRÉSENTE, mais leurs
+             * pièces n'ont pas toujours son repère : un arbalétrier percé pour la
+             * poutre au vent en prend un autre. Chacun reçoit la ligne de sa pièce
+             * homologue, sans quoi il sortirait du rapport sans vérification.
+             */
+            const pieces = portiques.flatMap((x) => x.homologue(ligne.memberId ?? '') ?? []);
+            const sien = pieces.some((m) => m.id === ligne.memberId) ? [ligne.mark] : [];
+            for (const mark of new Set([...sien, ...pieces.map((m) => m.mark)])) retenir({ ...ligne, mark });
+            if (suivi) for (const m of pieces) suivi.noter(m, ligne);
+            if (ligne.role === 'poteau') poteauLibre = Math.max(poteauLibre, ligne.lcrZ);
+          }
+        }
+        if (!complet) continue;
+        releverReactions(enveloppe, fm, res, `${comb.id} — ${comb.label}`, lettres, semblables);
+        // Flèche de la traverse de RIVE au droit des potelets : la course de leurs oblongs.
+        if (comb.kind === 'ELS' && calcule.rive) for (const plan of represente) releverCourses(tenu, { ...fm, x: plan.x }, res, comb, courses);
         /*
-         * ⚠ Le portique analysé vaut pour les files qu'il REPRÉSENTE, mais leurs
-         * pièces n'ont pas toujours son repère : un trou de plus, et l'une d'elles en
-         * prend un autre. Chacun reçoit la ligne de sa pièce homologue, sans quoi il
-         * sortirait du rapport sans vérification.
+         * ⚠ TOUS les portiques servent aux assemblages. Un seul détail part en
+         * atelier pour tous, mais il ne se pose pas sur les mêmes profils : un
+         * portique de pignon distinct reçoit la même platine sur un poteau plus
+         * mince. Et un bâtiment d'une seule travée n'a que des portiques de rive :
+         * à ne lire que le courant, son genou n'était pas vérifié du tout.
          */
-        for (const autre of autresReperes(ligne.memberId, represente)) retenir({ ...ligne, mark: autre });
+        if (comb.kind === 'ELU') effortsAssemblages.push(effortsAuxNoeuds(fm, res, comb, { amplification: sens.amplification, portique, boulonnes }));
       }
-      if (!complet) continue;
-      releverReactions(enveloppe, chargé, res, `${comb.id} — ${comb.label}`, represente, files);
-      // Flèche de la traverse de RIVE au droit des potelets : la course de leurs oblongs.
-      if (comb.kind === 'ELS' && Math.abs(fm.x - (files[0] ?? 0)) < 1) releverCourses(model, fm, res, comb, courses);
-      /*
-       * ⚠ Les DEUX portiques servent aux assemblages. Un seul détail part en
-       * atelier pour tous, mais il ne se pose pas sur les mêmes profils : un
-       * portique de pignon distinct reçoit la même platine sur un poteau plus
-       * mince. Et un bâtiment d'une seule travée n'a que des portiques de rive :
-       * à ne lire que le courant, son genou n'était pas vérifié du tout.
-       */
-      if (comb.kind === 'ELU') {
-        const portique = tributary >= p.grid.baySpacing ? 'portique courant' : 'portique de rive';
-        effortsAssemblages.push(effortsAuxNoeuds(chargé, res, comb, { amplification: sens.amplification, portique }));
+      if (!tient) suivi?.instable(fm, semblables);
+      if (!tient || !complet) continue;
+      // Les actions une à une, pour l'étude béton : le solveur est linéaire, un pas de plus par action suffit.
+      for (const action of actionsElementaires(combs)) {
+        try {
+          releverReactions(enveloppe, fm, solveFrame2d(chargerModele(fm, p, q, action, 'parfait')), action.label, lettres, semblables, 'action');
+        } catch {
+          // Structure non tenue sous cette action : les combinaisons l'ont déjà laissée sans résultat.
+        }
       }
     }
   }
 
-  // Les actions une à une, pour l'étude béton : le solveur est linéaire, un pas de plus par action suffit.
-  for (const { fm, tributary, represente } of complet ? aVerifier : []) {
-    const chargé = { ...fm, tributary };
-    for (const action of actionsElementaires(combs)) {
-      try {
-        releverReactions(enveloppe, chargé, solveFrame2d(chargerModele(chargé, p, q, action, 'parfait')), action.label, represente, files, 'action');
-      } catch {
-        // Structure non tenue : les combinaisons l'ont déjà laissée sans résultat.
-      }
-    }
-  }
-
-  const secondaire = perimetre === 'portique' ? { lines: [], piedsDeFacade: [], tractions: [], exclus: [] } : checkSecondary(p, model, q, combinaisonsSecondaires(combs));
+  const secondaire = perimetre === 'portique' ? { lines: [], piedsDeFacade: [], tractions: [], exclus: [] } : checkSecondary(p, tenu, q, combinaisonsSecondaires(combs), suivi ? { parts: reprises(p, tenu), suivi } : null);
   for (const ligne of secondaire.lines) retenir(ligne);
 
   const reactions = enveloppe.resultat();
@@ -219,22 +222,29 @@ export function runChecks(p: ProjectParams, model: StructuralModel, perimetre: P
     lines,
     reactions,
     piedsDeFacade: secondaire.piedsDeFacade,
-    palees: complet ? reactionsDePalees(p, q) : [],
+    palees: complet ? reactionsDePalees(p, q, assemblees ? tenu : null) : [],
     assemblages: complet
       ? parTaux(
           [
             ...verifierAssemblages(p, effortsAssemblages, reactions),
-            ...verifierAttachesDeContreventement(p, model, secondaire.tractions),
-            ...verifierTetesDePotelets(p, model, secondaire.piedsDeFacade, courses),
+            ...verifierAttachesDeContreventement(p, tenu, secondaire.tractions),
+            ...verifierTetesDePotelets(p, tenu, secondaire.piedsDeFacade, courses),
           ],
           (a) => a.id,
         )
       : [],
-    nonVerifiables: secondaire.exclus,
+    nonVerifiables: [...secondaire.exclus, ...(suivi?.nonVerifies(meilleures) ?? [])],
     byMark,
+    parPiece: suivi?.parPiece() ?? SANS_PIECE,
+    horsCalcul: suivi?.horsCalcul ?? [],
+    sansAppui: suivi?.sansAppui ?? [],
     combinations: combs,
     hypotheses: complet
-      ? [...hypotheses(p, model, poids, q, pireSensibilite, secondaire.piedsDeFacade), ...diagonalesSansAttache(model, secondaire.tractions)]
+      ? [
+          ...(suivi ? retouchesAuRapport(p, model, tenu, suivi) : []),
+          ...hypotheses(p, model, poids, q, pireSensibilite, poteauLibre, secondaire.piedsDeFacade),
+          ...diagonalesSansAttache(tenu, secondaire.tractions),
+        ]
       : [],
     secondOrdre: pireSensibilite,
     chargesSaisies: p.site.mode === 'manuel',
@@ -270,8 +280,6 @@ function parTaux<T extends { readonly ratio: number }>(liste: readonly T[], repe
 function sensDAplomb(comb: Combination): readonly Combination[] {
   return comb.factors.W ? [comb] : [comb, { ...comb, windDirection: comb.windDirection > 0 ? -1 : 1 }];
 }
-
-/* ------------------------------------------------------------------ */
 
 export { hypotheses } from './hypotheses';
 export * from './types';

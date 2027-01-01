@@ -136,13 +136,13 @@ export function poserAuMieux(s: DrawScene, essais: readonly ((brouillon: DrawSce
 
 /**
  * Écarte une file de textes d'au moins `ecart`, au plus près des positions
- * demandées (croissantes), sans descendre sous `mini`.
+ * demandées (croissantes), sans descendre sous `mini` ni monter au-delà de `maxi`.
  *
  * ⚠ Un paquet trop serré s'ouvre DES DEUX CÔTÉS. Repousser chaque nombre après le
  * précédent faisait dériver toute la file du même côté : sur la section d'un
  * poteau, la cote du premier trou se lisait en face du troisième.
  */
-export function etaler(positions: readonly number[], ecart: number, mini = -Infinity): number[] {
+export function etaler(positions: readonly number[], ecart: number, mini = -Infinity, maxi = Infinity): number[] {
   // Ramenés les uns contre les autres, les textes doivent rester dans l'ordre : deux
   // paquets qui se dépassent n'en font plus qu'un, à leur position moyenne.
   const paquets: { somme: number; n: number }[] = [];
@@ -154,11 +154,19 @@ export function etaler(positions: readonly number[], ecart: number, mini = -Infi
     }
     paquets.push(q);
   });
-  return paquets.flatMap((q) => Array.from({ length: q.n }, () => Math.max(mini, q.somme / q.n))).map((u, i) => u + i * ecart);
+  const premierMaxi = maxi - (positions.length - 1) * ecart;
+  return paquets.flatMap((q) => Array.from({ length: q.n }, () => Math.max(mini, Math.min(premierMaxi, q.somme / q.n)))).map((u, i) => u + i * ecart);
 }
 
 /** Côté d'un carreau (mm papier) : de l'ordre d'une étiquette. */
 const CARREAU = 12;
+
+/**
+ * Au-delà, on est loin de toute feuille : deux A0 de part et d'autre (carreaux).
+ * ⚠ Une cote partie à l'infini, faute de pièce dans la vue, faisait tourner sans fin.
+ */
+const LOIN = 256;
+const carreau = (x: number): number => Math.max(-LOIN, Math.min(LOIN, Math.floor(x / CARREAU)));
 
 /**
  * Traits rangés par carreau de la feuille : une étiquette ne regarde que ceux de
@@ -201,8 +209,8 @@ export class Voisinage {
   }
 
   private chaque(zone: Boite, faire: (cle: number, carreau: Boite) => void): void {
-    for (let i = Math.floor(zone.x0 / CARREAU); i <= Math.floor(zone.x1 / CARREAU); i++) {
-      for (let j = Math.floor(zone.y0 / CARREAU); j <= Math.floor(zone.y1 / CARREAU); j++) {
+    for (let i = carreau(zone.x0); i <= carreau(zone.x1); i++) {
+      for (let j = carreau(zone.y0); j <= carreau(zone.y1); j++) {
         faire(i * 65536 + j, { x0: i * CARREAU, y0: j * CARREAU, x1: (i + 1) * CARREAU, y1: (j + 1) * CARREAU });
       }
     }

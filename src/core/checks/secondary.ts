@@ -14,6 +14,8 @@ import { avecSonVent, chargesDesPannes, enTete, neigeEtExploitation, type Charge
 import { semelleLibreComprimee } from './semelleLibre';
 import type { TractionDiagonale } from './assemblages/contreventement';
 import { comprimeeAussi, effortDeDiagonale } from './palees';
+import type { Reprise, Reprises } from './reprises';
+import type { SuiviDesPieces } from './retouches';
 import { fusionner, pire, type CheckLine, type NonVerifie, type PiedDeFacade } from './types';
 
 /**
@@ -31,48 +33,65 @@ import { fusionner, pire, type CheckLine, type NonVerifie, type PiedDeFacade } f
  */
 
 const E = 210_000;
+const SANS_RETOUCHE: Reprises = new Map();
 
 export function checkSecondary(
   p: ProjectParams,
   model: StructuralModel,
   q: ActionIntensities,
   combs: readonly Combination[],
+  retouches: { readonly parts: Reprises; readonly suivi: SuiviDesPieces } | null = null,
 ): { lines: CheckLine[]; exclus: NonVerifie[]; piedsDeFacade: PiedDeFacade[]; tractions: TractionDiagonale[] } {
+  const parts = retouches?.parts ?? SANS_RETOUCHE;
   const bandes = bandesDesLisses(p, model);
   const bande = (m: Member): number => bandes.get(m.id) ?? 0;
   const chevetres = chargesDesChevetres(p, model, q, bandes);
   const pannes = chargesDesPannes(p, model, q);
-  // Un représentant par repère : deux pièces interchangeables ont, par construction, la même
-  // vérification. Sauf une lisse, posée à plusieurs niveaux : la plus chargée répond pour toutes.
-  // Et sauf autour d'une ouverture : le même montant borde un portail de 5 m et une porte de
-  // 1 m, et tous comptent.
-  const parRepere = new Map<string, Member[]>();
+  /*
+   * Un représentant par repère : deux pièces interchangeables ont, par construction, la
+   * même vérification. ⚠ Sauf une lisse, posée à plusieurs niveaux : la plus chargée répond
+   * pour toutes. Sauf autour d'une ouverture — le même montant borde un portail de 5 m et une
+   * porte de 1 m —, et sauf si la main a changé ce qui les entoure : de deux pannes identiques,
+   * celle dont la voisine est effacée porte davantage. Il y a alors un représentant par charge
+   * reprise.
+   */
+  const parRepere = new Map<string, Member[][]>();
+  const empreinte = (m: Member): string => JSON.stringify([parts.get(m.id) ?? null, chevetres.has(m.id), chevetres.get(m.id) ?? null, Math.round(bande(m))]);
   for (const m of model.members) {
-    if (PORTIQUE.includes(m.role)) continue;
-    const deja = parRepere.get(m.mark) ?? [];
-    const i = chevetres.has(m.id) ? -1 : deja.findIndex((x) => !chevetres.has(x.id));
-    if (i < 0) deja.push(m);
-    else if (bande(m) > bande(deja[i] as Member)) deja[i] = m;
-    parRepere.set(m.mark, deja);
+    if (PORTIQUE.includes(m.role) || retouches?.suivi.ecartee(m)) continue;
+    const l = parRepere.get(m.mark) ?? [];
+    parRepere.set(m.mark, l);
+    const parCharge = retouches !== null || chevetres.has(m.id);
+    const i = l.findIndex(([x]) => x !== undefined && (parCharge ? empreinte(x) === empreinte(m) : !chevetres.has(x.id)));
+    if (i < 0) l.push([m]);
+    else if (parCharge) l[i]?.push(m);
+    else if (bande(m) > bande(l[i]?.[0] as Member)) l[i] = [m];
   }
 
   const lines: CheckLine[] = [];
   const exclus: NonVerifie[] = [];
   const piedsDeFacade: PiedDeFacade[] = [];
   const tractions: TractionDiagonale[] = [];
-  for (const pieces of parRepere.values()) {
-    const m = pieces[0] as Member;
+  for (const groupes of parRepere.values()) {
+    const m = groupes[0]?.[0] as Member;
     const raison = RAISONS[m.role];
     if (raison) {
       exclus.push({ mark: m.mark, role: m.role, raison });
       continue;
     }
+    // La main a défait son ouverture : ce que reçoit cette barre ne se lit plus nulle part.
+    const defaite = (x: Member): boolean => retouches !== null && (chevetres.get(x.id) === null || (x.role === 'chevetre' && !chevetres.has(x.id)));
+    for (const x of groupes.flat().filter(defaite)) retouches?.suivi.exclure(x, x.role === 'chevetre' ? CHEVETRE_SEUL : LISSE_DE_TETE_SEULE);
+    const semblables = groupes.filter((l) => !l.some(defaite));
+    if (semblables.length === 0) continue;
+
     let meilleure: CheckLine | null = null;
     let pied: PiedDeFacade | null = null;
     let traction: TractionDiagonale | null = null;
     // Une panne et une lierne se vérifient partout où leur repère est posé : chaque versant, faîtage.
     const partout = pannes.get(m.mark) ?? [undefined];
-    for (const [piece, panne, comb] of pieces.flatMap((x) => partout.flatMap((v) => combs.map((c) => [x, v, c] as const)))) {
+    for (const [pareilles, panne, comb] of semblables.flatMap((x) => partout.flatMap((v) => combs.map((c) => [x, v, c] as const)))) {
+      const piece = pareilles[0] as Member;
       /*
        * ⚠ Une panne reçoit le vent dans les DEUX sens : aspirée (dépression) ou
        * poussée (pression descendante, EN 1991-1-4 tableau 7.4a, valeurs
@@ -84,11 +103,14 @@ export function checkSecondary(
       const vents: readonly (VentDePanne | undefined)[] = (m.role === 'panne' && comb.factors.W && panne?.vents) || [undefined];
       let ligne: CheckLine | null = null;
       const charge = chevetres.get(piece.id);
-      const sens: readonly (1 | -1)[] = comprimeeAussi(p, piece) ? [1, -1] : [1];
+      const sens: readonly (1 | -1)[] = comprimeeAussi(p, piece) || parts.get(piece.id)?.seule ? [1, -1] : [1];
       for (const vent of vents) {
         for (const signe of sens) {
-          const l = verifier(p, q, comb, piece, bande(piece), charge, panne, vent, signe);
-          if (l) ligne = ligne ? fusionner(ligne, l) : l;
+          const brute = verifier(p, q, comb, piece, bande(piece), charge ?? undefined, panne, vent, signe, parts.get(piece.id));
+          if (!brute) continue;
+          const l = retouches?.suivi.dite(brute, pareilles) ?? brute;
+          ligne = ligne ? fusionner(ligne, l) : l;
+          if (retouches) for (const y of pareilles) retouches.suivi.noter(y, brute);
         }
       }
       if (ligne) meilleure = meilleure ? fusionner(meilleure, ligne) : ligne;
@@ -146,6 +168,9 @@ const RAISONS: Partial<Record<MemberRole, string>> = {
   libre: 'barre ajoutée manuellement : son rôle statique n’est pas connu du logiciel',
 };
 
+const CHEVETRE_SEUL = 'un montant de son ouverture manque, ou ne tient plus : ce que cette barre reçoit de la façade n’est pas connu';
+const LISSE_DE_TETE_SEULE = 'un montant de l’ouverture qu’elle tient manque, ou ne tient plus : ce que l’autre lui apporte n’est pas connu';
+
 const PORTIQUE: readonly MemberRole[] = [
   'poteau',
   'traverse',
@@ -172,6 +197,8 @@ function verifier(
   vent: VentDePanne | undefined,
   /** −1 : la diagonale comprimée, sous le vent contraire. */
   signe: 1 | -1 = 1,
+  /** Ce que la main a changé à ce qu'elle reprend. */
+  part: Reprise = {},
 ): CheckLine | null {
   const g = (a: ActionId): number => comb.factors[a] ?? 0;
   const profil = getProfile(m.profileId);
@@ -200,19 +227,21 @@ function verifier(
 
     case 'panne': {
       if (!panne) return null;
+      // Une voisine effacée élargit la bande reprise : couverture, neige et vent la suivent.
+      const large = part.entraxe === undefined ? 1 : part.entraxe / panne.bande;
       // Charges par m² de RAMPANT : la bande reprise vaut l'entraxe. ⚠ La couverture seule :
       // `gToit` compte déjà les pannes, dont le poids était pris deux fois — et retenait trop
       // une panne soulevée.
-      const gv = (g('G') * q.gCouverture * panne.bande) / 1000 + g('G') * poidsPropre;
-      const vertical = gv + neigeEtExploitation(q, comb, panne.projection);
+      const gv = (g('G') * q.gCouverture * panne.bande * large) / 1000 + g('G') * poidsPropre;
+      const vertical = gv + neigeEtExploitation(q, comb, panne.projection * large);
       // Vent : perpendiculaire au rampant ; la dépression s'oppose à la gravité,
       // la pression descendante s'y ajoute.
-      qFort = vertical * Math.cos(panne.alpha) + g('W') * (vent?.fort ?? 0);
-      qFaible = Math.abs(vertical * Math.sin(panne.alpha) + g('W') * (vent?.faible ?? 0));
+      qFort = vertical * Math.cos(panne.alpha) + g('W') * (vent?.fort ?? 0) * large;
+      qFaible = Math.abs(vertical * Math.sin(panne.alpha) + g('W') * (vent?.faible ?? 0) * large);
       // Les liernes réduisent la portée de flexion d'axe faible : c'est toute
       // leur raison d'être, et l'ignorer condamnerait des pannes correctes.
       const rangs = p.secondary.purlins.sagBars.enabled ? p.secondary.purlins.sagBars.rows : 0;
-      lFaible = L / (rangs + 1);
+      lFaible = part.entreLiernes ?? L / (rangs + 1);
       limiteFleche = els && lim.purlin > 0 ? L / lim.purlin : 0;
       break;
     }
@@ -227,7 +256,7 @@ function verifier(
     }
 
     case 'potelet': {
-      const e = entraxePotelets(p);
+      const e = part.entraxe ?? entraxePotelets(p);
       qFort = (g('W') * q.wMur * e) / 1000;
       qFaible = 0;
       // Comprimé par son poids et par le pignon qui s'y accroche.
@@ -239,7 +268,7 @@ function verifier(
     // Ni flexion ni flèche à vérifier : ces barres ne travaillent que suivant leur axe.
     case 'contreventement': {
       if (els) return null;
-      nEd = g('W') === 0 ? 0 : signe * g('W') * effortDeDiagonale(p, q, m);
+      nEd = g('W') === 0 ? 0 : signe * g('W') * effortDeDiagonale(p, q, m) * (part.part ?? 1);
       break;
     }
 

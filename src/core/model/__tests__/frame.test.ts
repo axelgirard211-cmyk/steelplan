@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildProject } from '../../build/buildProject';
 import { DEFAULT_PROJECT } from '../defaults';
-import { accorderPignon, portiquesDuBatiment } from '../frame';
+import { accorderPignon } from '../frame';
 import type { ProjectParams } from '../project';
 import { sansObjet } from '../sansObjet';
 import { validateProject } from '../validate';
@@ -29,28 +29,6 @@ describe('portique de pignon distinct', () => {
 
   it('ne touche à rien quand les pignons sont ceux du bâtiment', () => {
     expect(accorderPignon(f)).toEqual(f);
-  });
-});
-
-describe('les portiques que l’on nomme', () => {
-  const distinct = { ...f, columnProfile: 'HEB 300', rafterProfile: 'IPE 360', distinctGableFrame: true, gableColumnProfile: 'IPE 300', gableRafterProfile: 'IPE 270' };
-  const [courant, pignon] = [{ poteau: 'HEB 300', traverse: 'IPE 360' }, { poteau: 'IPE 300', traverse: 'IPE 270' }];
-  const de = (frame: typeof f, nBays = 5): ReturnType<typeof portiquesDuBatiment> => portiquesDuBatiment({ frame, grid: { nBays } });
-
-  it('le pignon s’ajoute aux portiques courants quand il a ses profils', () => {
-    expect(de(distinct)).toEqual({ courant, pignon });
-    expect(de({ ...distinct, distinctGableFrame: false })).toEqual({ courant, pignon: null });
-  });
-
-  it('coché, mais des mêmes profils, il ne se nomme pas à part', () => {
-    const memes = { ...distinct, gableColumnProfile: 'HEB 300', gableRafterProfile: 'IPE 360' };
-    expect(de(memes)).toEqual({ courant, pignon: null });
-    // Sous une ferme, le profil de traverse ne pose rien : seuls les poteaux comptent.
-    expect(de({ ...memes, enabled: false, gableRafterProfile: 'IPE 270' }).pignon).toBeNull();
-  });
-
-  it('d’une seule travée, les deux portiques sont ceux du bâtiment', () => {
-    expect(de(distinct, 1)).toEqual({ courant, pignon: null });
   });
 });
 

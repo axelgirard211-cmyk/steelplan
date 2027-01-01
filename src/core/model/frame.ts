@@ -67,14 +67,6 @@ export function profilsDuPortique(p: Ossature, pignon: boolean): ProfilsDePortiq
     : { poteau: f.columnProfile, traverse: f.rafterProfile };
 }
 
-/** Les portiques à nommer en décrivant le bâtiment : les courants, et les pignons s'ils en diffèrent. */
-export function portiquesDuBatiment(p: Ossature): { readonly courant: ProfilsDePortique; readonly pignon: ProfilsDePortique | null } {
-  const [courant, pignon] = [profilsDuPortique(p, false), profilsDuPortique(p, true)];
-  // Sous une ferme, le profil de traverse ne pose rien.
-  const autre = pignon.poteau !== courant.poteau || (p.frame.enabled && pignon.traverse !== courant.traverse);
-  return { courant, pignon: autre ? pignon : null };
-}
-
 /** Les profils qu'une pièce prend d'un portique à l'autre, le courant d'abord, chacun une fois. */
 export function profilsEmployes(p: Ossature, piece: keyof ProfilsDePortique): string[] {
   return [...new Set([profilsDuPortique(p, false)[piece], profilsDuPortique(p, true)[piece]])];

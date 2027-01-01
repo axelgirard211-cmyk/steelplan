@@ -44,7 +44,7 @@ export function porteursDesAttaches(members: readonly Member[], plates: readonly
     // ⚠ Les deux cornières d'une membrure sont à la même distance : la première, et non celle
     // que désigne la poussière du calcul, qui change dès qu'on tourne la ferme.
     const dMin = Math.min(...proches.map((x) => x.d));
-    const meilleur = (proches.find((x) => x.d < dMin + AUSSI_PRES) ?? poteaux.find((po) => coiffe(po.m, po.plat, pied)))?.m;
+    const meilleur = (proches.find((x) => x.d < dMin + AUSSI_PRES) ?? poteaux.find((po) => surLaTete(po.m, po.plat, at)))?.m;
     if (meilleur) out.set(at.id, meilleur.id);
   }
   return out;
@@ -58,12 +58,13 @@ export function piedDeLAttache(at: Member): Vec3 {
 }
 
 /**
- * Longueur du pied d'une échantignolle qui pose sur son porteur (mm) : celle de son cordon.
+ * D'où à où le pied d'une échantignolle pose sur son porteur, depuis son début (mm) : là où court
+ * son cordon.
  *
  * ⚠ Sur un IPE 200, le plan demandait 120 mm de cordon là où la semelle n'en a que 100. Sur les
  * deux cornières d'un arbalétrier, chacune n'en reçoit que sa moitié, au bord du gousset.
  */
-export function porteeDeLAttache(at: Member, hote: Member): number {
+export function priseDeLAttache(at: Member, hote: Member): readonly [de: number, a: number] {
   const profil = getProfile(hote.profileId);
   const contour = sectionOutline(profil, 1).outer;
   const sens = sensDeLaSection(hote.role, profil);
@@ -71,9 +72,16 @@ export function porteeDeLAttache(at: Member, hote: Member): number {
   // Un tube rond ne se touche que sur une génératrice : l'échantignolle s'y ajuste, sur son diamètre.
   const face = profil.shape === 'CHS' ? contour : contour.filter((q) => sens * q.z > haut - 0.5);
   const ys = face.map((q) => q.y);
-  const y = dot(sub(piedDeLAttache(at), hote.start), memberFrame(hote).ay);
-  const demi = length(sub(at.end, at.start)) / 2;
-  return Math.max(0, Math.min(y + demi, Math.max(...ys)) - Math.max(y - demi, Math.min(...ys)));
+  const { ay } = memberFrame(hote);
+  const l = length(sub(at.end, at.start));
+  // Où son milieu tombe en travers du porteur, et ce qu'elle y avance par millimètre.
+  const y0 = dot(sub(piedDeLAttache(at), hote.start), ay);
+  const pas = dot(memberFrame(at).ax, ay);
+  // Tournée à la main dans le sens du porteur, elle y pose toute, ou pas du tout.
+  if (Math.abs(pas) < 0.1) return y0 > Math.min(...ys) && y0 < Math.max(...ys) ? [0, l] : [0, 0];
+  const bords = [Math.min(...ys), Math.max(...ys)].map((y) => l / 2 + (y - y0) / pas);
+  const [de, a] = [Math.max(0, Math.min(...bords)), Math.min(l, Math.max(...bords))];
+  return de < a ? [de, a] : [0, 0];
 }
 
 /** La face haute d'une pièce porteuse : où elle est, et d'où à où il y a du métal. */
@@ -118,16 +126,22 @@ function dessusDe(m: Member, plates: readonly Plate[]): Dessus {
 function ecartAuDessus({ m, f, haut, large, s0, s1 }: Dessus, q: Vec3, demiLongueur: number): number {
   const d = sub(q, m.start);
   const s = dot(d, f.ax);
-  if (s < s0 || s > s1 || Math.abs(dot(d, f.ay)) > large + demiLongueur) return Infinity;
+  if (s < s0 || s > s1 || Math.abs(dot(d, f.ay)) > large + demiLongueur - 1) return Infinity;
   return Math.abs(dot(d, f.az) - haut);
 }
 
-/** `q` pose-t-il sur la tête du poteau, à l'aplomb de sa section : sur sa coupe, ou sur le plat qui la ferme ? */
-function coiffe(po: Member, plat: number, q: Vec3): boolean {
+/**
+ * L'échantignolle pose-t-elle sur la tête du poteau, à l'aplomb de sa section : sur sa coupe, ou
+ * sur le plat, épais de `plat`, qui la ferme ?
+ */
+export function surLaTete(po: Member, plat: number, at: Member): boolean {
   const pr = getProfile(po.profileId);
+  const f = memberFrame(po);
+  const q = piedDeLAttache(at);
+  const d = sub(q, po.end);
   return (
-    Math.abs(q.x - po.end.x) < pr.b &&
-    Math.abs(q.y - po.end.y) < pr.h / 2 + 1 &&
+    Math.abs(dot(d, f.ay)) < pr.b / 2 + length(sub(at.end, at.start)) / 2 - 1 &&
+    Math.abs(dot(d, f.az)) < pr.h / 2 + 1 &&
     Math.abs(dot(sub(q, po.cutEnd.point), po.cutEnd.normal) - plat) < PORTEE
   );
 }

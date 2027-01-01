@@ -8,9 +8,11 @@ import type { StructuralModel } from './types';
 
 /** Ce que la charpente laisse libre entre ses poteaux (mm). */
 export interface GabaritLibre {
-  /** De la semelle intérieure d'un poteau à celle d'en face. */
+  /** De la semelle intérieure d'un poteau à celle d'en face ; 0 quand un côté n'en a plus. */
   readonly largeur: number;
-  /** Du pied des poteaux au premier acier de ce qui porte la toiture, au millimètre inférieur. */
+  /** Où sont ces deux semelles, en travers : un poteau déplacé à la main n'est plus à sa file. */
+  readonly nus: readonly [gauche: number, droite: number];
+  /** Du pied des poteaux au premier acier de ce qui porte la toiture, au millimètre inférieur ; 0 sans toiture. */
   readonly hauteur: number;
   /** Ce qui l'arrête. */
   readonly sous: 'jarret' | 'traverse' | 'ferme';
@@ -49,13 +51,14 @@ export function gabaritLibre(model: StructuralModel, file?: number): GabaritLibr
   const poteaux = membres.filter((m) => m.role === 'poteau').map((m) => aretes(m).map((q) => q.y));
   const milieu = poteaux.reduce((s, ys) => s + (ys[0] as number), 0) / Math.max(1, poteaux.length);
   const [aGauche, aDroite] = [poteaux.filter((ys) => (ys[0] as number) < milieu), poteaux.filter((ys) => (ys[0] as number) >= milieu)];
-  const largeur = Math.min(...aDroite.flat()) - Math.max(...aGauche.flat());
+  const nus = [Math.max(...aGauche.flat()), Math.min(...aDroite.flat())] as const;
 
   const tout = [...barres, ...jarrets, ...toles];
   const hauteur = plusBas(tout);
   const entier = (v: number): number => (Number.isFinite(v) ? Math.floor(v + 1e-6) : 0);
   return {
-    largeur: entier(largeur),
+    largeur: entier(nus[1] - nus[0]),
+    nus,
     hauteur: entier(hauteur),
     // Un jarret de faîtage est plus haut que les genoux : il n'arrête rien.
     sous: porteurs.some((m) => m.role === 'membrure-inf') ? 'ferme' : plusBas(jarrets) < plusBas(barres) ? 'jarret' : 'traverse',

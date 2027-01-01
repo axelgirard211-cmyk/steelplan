@@ -10,9 +10,10 @@ import { dessinerCadre } from '../layout';
 import { bulleDeFile } from '../reperage';
 import { DrawScene, pt } from '../scene';
 import type { Sheet } from '../sheet';
-import { emprise, silhouette, tracer } from '../silhouette';
+import { coinsDeSection, embrasser, emprise, silhouette, tracer } from '../silhouette';
 import { appliquer, VUE_PLAN } from '../view';
 import { sectionCoupee, type EnsembleOptions } from './ensemble';
+import { axesDansLaVue } from './habillage';
 
 /**
  * VUE EN PLAN — la première planche du dossier, celle qui situe toutes les autres.
@@ -52,7 +53,8 @@ export function sheetPlan(
   const porteurs = model.members.filter((m) => PORTEURS.has(m.role) && estDebout(m));
   const couches = model.members.filter((m) => !AILLEURS.has(m.role) && !estDebout(m));
 
-  const { format, echelle, t, dessin, fenetre } = cadrerSurFeuille(emprise(couches, VUE_PLAN), MARGES, opts.format);
+  const objet = embrasser(emprise(couches, VUE_PLAN), [...porteurs.flatMap((m) => coinsDeSection(m, VUE_PLAN)), ...axesDansLaVue(g, VUE_PLAN)]);
+  const { format, echelle, t, dessin, fenetre } = cadrerSurFeuille(objet, MARGES, opts.format);
   const s = new DrawScene();
   dessinerCadre(s, format, { meta: opts.meta, titre: 'Vue en plan', echelle, page: opts.page, total: opts.total });
 

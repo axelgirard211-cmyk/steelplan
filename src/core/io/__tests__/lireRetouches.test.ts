@@ -125,6 +125,44 @@ describe('références orphelines', () => {
     expect(e.message).toContain('« retouches[0].ajouts[0].origine »');
   });
 
+  it('relit sur quoi tient une cote, et le titre de sa planche ; refuse une prise inconnue', () => {
+    const cote = { kind: 'cote', a: { x: 0, y: 0 }, b: { x: 10, y: 0 }, decalage: 5, texte: '', layer: 'cotation', echelle: 20 };
+    const brut = [{ planche: 'plan', titre: 'Plan de toiture', masques: [], ajouts: [{ id: 'r1', origine: '', entite: cote, tient: ['extremite', null] }] }];
+    expect(lireRetouches(brut, 'retouches')).toEqual(brut);
+    const e = erreurDe(() => lireRetouches([{ planche: 'plan', ajouts: [{ id: 'r1', origine: '', entite: cote, tient: ['bout'] }] }], 'retouches'));
+    expect(e).toBeInstanceOf(FormatError);
+    expect(e.message).toContain('« retouches[0].ajouts[0].tient[0] »');
+  });
+
+  it('relit la feuille d’une planche ajoutée à la main ; en refuse un format, une échelle ou un poste inconnus', () => {
+    const feuille = { format: 'A2', echelle: 20, postes: ['montage', 'bureau'], modele: '0f3a' };
+    const brut = [{ planche: 'ajoutee-1', titre: 'Croquis de pose', feuille, masques: [], ajouts: [] }];
+    expect(lireRetouches(brut, 'retouches')).toEqual(brut);
+    expect(lireRetouches([{ ...brut[0], feuille: { format: 'A4', echelle: 0 } }], 'retouches')[0]?.feuille).toEqual({ format: 'A4', echelle: 0, postes: [] });
+    for (const [champ, faux] of [['format', { format: 'A0' }], ['echelle', { echelle: 37 }], ['echelle', { echelle: '1:20' }], ['postes[1]', { postes: ['bureau', 'client'] }]] as const) {
+      const e = erreurDe(() => lireRetouches([{ ...brut[0], feuille: { ...feuille, ...faux } }], 'retouches'));
+      expect(e, champ).toBeInstanceOf(FormatError);
+      expect(e.message).toContain(`« retouches[0].feuille.${champ} »`);
+    }
+  });
+
+  it('relit la vue qu’un trait a emportée ; refuse un saut sans largeur, une place ou des coins illisibles', () => {
+    const vue = { id: 'v1', echelle: 20, sauts: [{ x0: 70, x1: 76, reel: 3000 }], zone: { min: { x: 0, y: 0 }, max: { x: 160, y: 10 } }, coins: [{ x: 50, y: 50 }, { x: 40, y: 210 }] };
+    const autre = { ...vue, id: 'v2', retournee: true };
+    const avec = (...vues: unknown[]) => lireRetouches([{ planche: 'plan', ajouts: [{ id: 'r1', origine: '', entite: { ...ligne, vue: 'v1' } }], masques: [], vues }], 'retouches');
+    expect(avec(vue, autre)[0]).toMatchObject({ ajouts: [{ entite: { ...ligne, vue: 'v1' } }], vues: [vue, autre] });
+    for (const [faux, ou] of [
+      // ⚠ On divise par la largeur d'un saut : nulle, la cote qui l'enjambe ne serait plus un nombre.
+      [{ ...vue, sauts: [{ x0: 70, x1: 70, reel: 3000 }] }, 'sauts[0].x1'],
+      [{ ...vue, sauts: [{ x0: 70, x1: 76, reel: -1 }] }, 'sauts[0].reel'],
+      [{ ...vue, echelle: 0 }, 'echelle'],
+      [{ ...vue, zone: { min: { x: 0, y: null }, max: { x: 1, y: 1 } } }, 'zone.min.y'],
+      // Confondus, ses deux coins ne diraient plus où elle est.
+      [{ ...vue, coins: [{ x: 5, y: 5 }, { x: 5, y: 5 }] }, 'coins'],
+      [{ ...vue, coins: [{ x: 5, y: 5 }] }, 'coins[1]'],
+    ] as const) expect(erreurDe(() => avec(vue, faux)).message).toContain(`« retouches[0].vues[1].${ou} »`);
+  });
+
   it('prend une origine absente pour une retouche sans origine', () => {
     expect(lireRetouches([{ planche: 'plan', ajouts: [{ id: 'r1', entite: ligne }] }], 'retouches')[0]?.ajouts[0]?.origine).toBe('');
   });

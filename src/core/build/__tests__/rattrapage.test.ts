@@ -190,6 +190,8 @@ describe('soudures', () => {
     expect(designationSoudure(pourtour)).toMatch(/^a\d+ — angle — pourtour \d+ mm$/);
     const double = M.welds.find((w) => w.type === 'angle-double') as (typeof M.welds)[number];
     expect(designationSoudure(double)).toMatch(/^a\d+ — angle double — 2 × \d+ mm$/);
+    // ⚠ Seize goussets pareils se listaient en deux lignes, à 125 et à 126 mm.
+    expect(designationSoudure({ ...double, length: 125.499999999997 })).toBe(designationSoudure({ ...double, length: 125.5 }));
   });
 
   it('chiffre le métal déposé et la longueur totale de cordon', () => {

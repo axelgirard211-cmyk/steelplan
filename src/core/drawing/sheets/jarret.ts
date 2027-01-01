@@ -111,6 +111,7 @@ function tracerCote(s: DrawScene, c: JarretCouche, profil: IProfile, echelle: nu
   const P = (q: Pt): Pt => pt(o.x + q.x / echelle, o.y + q.y / echelle);
   const { bas, haut, pointe } = sommets(c);
   const [B, H, T] = [P(bas), P(haut), P(pointe)];
+  const debut = s.length;
   s.polyligne([B, T, H], true, 'contour');
 
   // Le dessus de la semelle, d'une rive à l'autre : au-delà, elle s'amincit jusqu'à la pointe.
@@ -119,6 +120,7 @@ function tracerCote(s: DrawScene, c: JarretCouche, profil: IProfile, echelle: nu
   s.ligne(P(pt(bas.x + (haut.x - bas.x) * part, profil.tf)), P(pleine), 'contour-fin');
 
   s.ligne(H, pt(H.x, B.y), 'axe');
+  s.vue(debut, { echelle });
   coteLineaire(s, H, T, 6, Math.hypot(pointe.x - haut.x, haut.y), { hauteurTexte: TEXTE });
   coteLineaire(s, pt(o.x, B.y), pt(o.x, H.y), 10, c.hauteur, { hauteurTexte: TEXTE, attaches: false });
   for (const [x, y] of [[B.x, B.y], [H.x, H.y]] as const) s.ligne(pt(x - 1.5, y), pt(o.x - 12, y), 'cotation');
@@ -165,6 +167,7 @@ function tracerPaire(s: DrawScene, mark: string, c: JarretCouche, profil: IProfi
   const dessus = dessous.map((q) => pt(longueur - q.x, profil.h - q.y));
   const profile = [pt(0, 0), pt(longueur, 0), pt(longueur, profil.h), pt(0, profil.h)].map(P);
   s.texte(pt(fenetre.min.x + 2, o.y + profil.h / echelle + 3), `DEUX JARRETS TÊTE-BÊCHE DANS ${roundMm(longueur)} mm — 1:${echelle}`, { hauteur: TEXTE, gras: true });
+  const debut = s.length;
   s.hachure(profile, [dessous.map(P), dessus.map(P)], 1.4, 45);
   s.polyligne(profile, true, 'contour-fin');
   for (const z of [profil.tf, profil.h - profil.tf]) s.ligne(P(pt(0, z)), P(pt(longueur, z)), 'contour-fin');
@@ -173,6 +176,7 @@ function tracerPaire(s: DrawScene, mark: string, c: JarretCouche, profil: IProfi
     if (c.hauteur / echelle < REPERE_LISIBLE) continue;
     s.texte(P(pt(t.reduce((x, q) => x + q.x, 0) / 3, t.reduce((y, q) => y + q.y, 0) / 3)), mark, { hauteur: TEXTE, ancrage: 'centre', ligneDeBase: 'milieu', layer: 'reperage' });
   }
+  s.vue(debut, { echelle });
   coteLineaire(s, P(pt(0, 0)), P(pt(longueur, 0)), -7, longueur, { hauteurTexte: TEXTE });
   coteLineaire(s, P(pt(0, 0)), P(pt(0, profil.h)), 7, profil.h, { hauteurTexte: TEXTE });
 }
@@ -184,9 +188,11 @@ function sectionALaRacine(s: DrawScene, c: JarretCouche, profil: IProfile, fenet
   const centre = pt(fenetre.max.x - 34, fenetre.max.y - 6 - profil.h / 2 / echelle);
   const P = (q: Pt2): Pt => pt(centre.x + q.y / echelle, centre.y + q.z / echelle);
   const garde = couperDemiPlan(contour, { y: 0, z: 1 }, Math.min(c.hauteur, profil.h) - profil.h / 2).map(P);
+  const debut = s.length;
   s.polyligne(contour.map(P), true, 'cachee');
   s.hachure(garde, [], 1.2, 45);
   s.polyligne(garde, true, 'contour');
+  s.vue(debut, { echelle });
   s.texte(pt(centre.x, centre.y - profil.h / 2 / echelle - 4), `Section à la racine — 1:${echelle}`, { hauteur: 2, ancrage: 'centre' });
 }
 

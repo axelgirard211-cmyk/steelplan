@@ -1,13 +1,16 @@
 import { plateMassKg } from '../build/buildProject';
 import { buildEnveloppe, facadesBardees } from '../build/enveloppe';
 import { haunchMassKg } from '../build/jarret';
+import { telsQueGeneres } from '../build/retouches/origines';
 import { entraxePotelets } from '../build/secondaire/facades';
 import type { PlateKind, StructuralModel } from '../build/types';
-import { cutLengths, memberMassKg, midPoint, type MemberRole } from '../geometry/member';
+import { cutLengths, memberMassKg, midPoint, type Member, type MemberRole } from '../geometry/member';
 import { length, sub, type Vec3 } from '../math/vec3';
 import { systemeEnveloppe } from '../model/enveloppe';
 import { buildingLength } from '../model/grid';
 import type { ProjectParams } from '../model/project';
+import { aLaMain } from '../model/retouches3d';
+import { plansDePortique, poteauxDeFacade, type Facade, type PlanDePortique } from './plans';
 
 /**
  * LE POIDS DE CE QUE LES PORTIQUES PORTENT, lu dans le modèle.
@@ -72,13 +75,7 @@ export function poidsMort(p: ProjectParams, model: StructuralModel): PoidsMort {
   };
   const zoneDuPortique = (c: Vec3): Zone => (zone(c) === 'pignons' ? 'toiture' : zone(c));
 
-  const potelets: number[] = [];
-  const hauteur: [number, number] = [0, 0];
-  let rampants = 0;
   for (const m of model.members) {
-    if (m.role === 'potelet') potelets.push(cutLengths(m).axis);
-    if (RAMPANTS.has(m.role)) rampants += length(sub(m.end, m.start));
-    if (m.role === 'poteau') hauteur[m.start.y < g.span / 2 ? 0 : 1] = length(sub(m.end, m.start));
     if (A_PART.has(m.role)) continue;
     kg[EN_TOITURE.has(m.role) ? 'toiture' : zone(midPoint(m))] += memberMassKg(m);
   }
@@ -97,15 +94,47 @@ export function poidsMort(p: ProjectParams, model: StructuralModel): PoidsMort {
   }
 
   const kNm2 = (masse: number, aireMm2: number): number => (aireMm2 > 0 ? (masse * 9.81) / 1000 / (aireMm2 / 1e6) : 0);
-  // Les deux cornières d'une membrure jumelée occupent la même place : une seule compte.
-  const jumelles = p.truss.enabled && p.truss.doubleAngles ? 2 : 1;
-  const rampant = rampants / jumelles / (g.nBays + 1);
-  // Deux pignons : chacun porte la moitié des potelets, entre ses deux poteaux d'angle.
-  const airePignons = entraxePotelets(p) * (potelets.reduce((t, l) => t + l, 0) + hauteur[0] + hauteur[1]);
+  const aires = airesPortees(p, model);
   return {
-    toiture: kNm2(kg.toiture, L * rampant),
-    longPans: [kNm2(kg.gauche, L * hauteur[0]), kNm2(kg.droite, L * hauteur[1])],
-    pignons: kNm2(kg.pignons, airePignons),
+    toiture: kNm2(kg.toiture, aires.toiture),
+    longPans: [kNm2(kg.gauche, aires.longPans[0]), kNm2(kg.droite, aires.longPans[1])],
+    pignons: kNm2(kg.pignons, aires.pignons),
     bardage: facadesBardees(p).length > 0 ? (bardage * 9.81) / 1000 : 0,
   };
+}
+
+/** Surfaces sur lesquelles le calcul applique ces poids (mm²). */
+interface Aires {
+  readonly toiture: number;
+  readonly longPans: readonly [number, number];
+  readonly pignons: number;
+}
+
+function airesPortees(p: ProjectParams, model: StructuralModel): Aires {
+  const L = buildingLength(p.grid);
+  // Les deux cornières d'une membrure jumelée occupent la même place : une seule compte.
+  const jumelles = p.truss.enabled && p.truss.doubleAngles ? 2 : 1;
+  const long = (l: readonly Member[]): number => l.reduce((t, m) => t + length(sub(m.end, m.start)), 0);
+  const rampants = (l: readonly Member[]): number => long(l.filter((m) => RAMPANTS.has(m.role))) / jumelles;
+
+  const hauteur: [number, number] = [0, 0];
+  for (const m of telsQueGeneres(model, 'poteau')) hauteur[m.start.y < p.grid.span / 2 ? 0 : 1] = long([m]);
+  // Deux pignons : chacun porte la moitié des potelets, entre ses deux poteaux d'angle.
+  const potelets = telsQueGeneres(model, 'potelet').reduce((t, m) => t + cutLengths(m).axis, 0);
+  const pignons = entraxePotelets(p) * (potelets + hauteur[0] + hauteur[1]);
+  if (!aLaMain(p)) return { toiture: L * (rampants(model.members) / (p.grid.nBays + 1)), longPans: [L * hauteur[0], L * hauteur[1]], pignons };
+
+  /*
+   * ⚠ Passée la main, les portiques ne se ressemblent plus : un poteau coupé en
+   * deux comptait pour une façade de demi-hauteur, et le bardage pesait double sur
+   * tous les autres. On additionne ce que chacun porte vraiment.
+   */
+  const plans = plansDePortique(p, model).plans.filter((x) => !x.enPlus);
+  const aire = (longueur: (x: PlanDePortique) => number): number => plans.reduce((t, x) => t + x.largeur * longueur(x), 0);
+  const facade = (cote: Facade): number =>
+    aire((x) => {
+      const facades = poteauxDeFacade(x.barres);
+      return long(x.barres.filter((m) => facades.get(m.id) === cote));
+    });
+  return { toiture: aire((x) => rampants(x.barres)), longPans: [facade('gauche'), facade('droite')], pignons };
 }

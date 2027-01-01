@@ -19,7 +19,7 @@ import { aLEndroit } from '../../geometry/retournements';
 import type { Weld } from '../../geometry/weld';
 import { dot, sub, type Vec3 } from '../../math/vec3';
 import { plateFrame } from '../../build/connections/geom';
-import { fenteDuPlat } from '../../build/connections/contreventement';
+import { engageDansSonTube, fenteDuPlat } from '../../build/connections/contreventement';
 import { getProfile } from '../../catalog/index';
 
 /**
@@ -194,21 +194,13 @@ export function contourDansBarre(
   );
 }
 
-/** Centre d'un contour, pour y poser un repère ou une cote d'implantation. */
-export function milieu(
-  c: readonly { s: number; y: number; z: number }[],
-): { s: number; y: number; z: number } {
-  const n = Math.max(1, c.length);
-  return {
-    s: c.reduce((t, q) => t + q.s, 0) / n,
-    y: c.reduce((t, q) => t + q.y, 0) / n,
-    z: c.reduce((t, q) => t + q.z, 0) / n,
-  };
-}
-
 export interface Implantation {
   readonly pl: Plate;
-  /** Abscisse du centre de la tôle dans le repère de la barre, pour le tracé. */
+  /**
+   * Abscisse du milieu de la tôle dans le repère de la barre, à mi-distance de ses deux
+   * bords : ce que l'assembleur retrouve au mètre. ⚠ La moyenne de ses sommets penche du
+   * côté où elle en a le plus.
+   */
   readonly s: number;
   /**
    * Distance depuis la POINTE de l'about d'origine — la cote que lit
@@ -242,13 +234,14 @@ export function implantations(e: ElementFabrication): Implantation[] {
 
   return e.toles
     .map((pl) => {
-      const s = milieu(contourDansBarre(pl, f, e.membre.start)).s;
+      const etendue = contourDansBarre(pl, f, e.membre.start).map((q) => q.s);
+      const s = (Math.min(...etendue) + Math.max(...etendue)) / 2;
       /*
        * ⚠ Un plat de tube n'est ni à plat sur l'about ni « à x mm » de lui : il
        * est engagé DANS l'about fendu, et en dépasse. Son centre tombe hors de la
        * barre, et la gamme l'annonçait « à −8 mm de l'about origine ».
        */
-      if (pl.kind === 'plat-tube') {
+      if (pl.kind === 'plat-tube' && engageDansSonTube(e.membre, pl)) {
         const fd = fenteDuPlat(e.membre, pl);
         return { pl, s, depuisAbout: 0, about: fd.about, fente: { longueur: fd.longueur, saillie: fd.saillie } };
       }

@@ -1,7 +1,8 @@
 import { getProfile } from '../../catalog/index';
 import { fibreAbscissa, memberFrame, type Member } from '../../geometry/member';
 import type { Pt2 } from '../../geometry/section';
-import { add, cross, dot, normalize, scale, sub, type Vec3 } from '../../math/vec3';
+import { auDixieme } from '../../math/arrondis';
+import { add, cross, distance, dot, normalize, scale, sub, type Vec3 } from '../../math/vec3';
 import { entraxeDesBoulons, holeDiameter, minEdgeDistance, type BoltSpec } from '../../model/connections';
 import type { ProjectParams } from '../../model/project';
 import type { Plate } from '../types';
@@ -102,6 +103,7 @@ const plafond5 = (v: number): number => Math.ceil(v / 5 - 1e-9) * 5;
  * @param plafond  altitude au-dessus de laquelle le gousset ne peut monter, selon
  *   qu'il est sur l'âme ou sur la semelle : le bas de la platine de genou pour un
  *   gousset de semelle de poteau, la réserve de tête pour un potelet.
+ * @param biais    cosinus du biais admis entre le gousset et les semelles, ou l'âme.
  */
 export function dispositionDAttache(
   p: ProjectParams,
@@ -112,6 +114,7 @@ export function dispositionDAttache(
   decalage: number,
   diametreTube: number,
   plafond?: (type: TypeDAppui) => number | undefined,
+  biais = 0.999,
 ): Disposition | null {
   const pr = getProfile(appui.profileId);
   if (pr.shape === 'L') return dispositionSurCorniere(p, appui, travail, a, n, decalage, diametreTube);
@@ -121,11 +124,11 @@ export function dispositionDAttache(
   let type: TypeDAppui;
   let face: number;
   let obstacle: number;
-  if (Math.abs(dot(n, f.az)) > 0.999) {
+  if (Math.abs(dot(n, f.az)) > biais) {
     type = 'ame';
     face = pr.tw / 2;
     obstacle = pr.b / 2;
-  } else if (Math.abs(dot(n, f.ay)) > 0.999) {
+  } else if (Math.abs(dot(n, f.ay)) > biais) {
     type = 'semelle';
     face = pr.h / 2;
     obstacle = pr.h / 2;
@@ -139,9 +142,14 @@ export function dispositionDAttache(
   if (c2 < 0.2 || Math.abs(dot(a, n)) > 1e-6) return null;
 
   const t = p.connections.gusset.thickness;
-  // Le gousset se soude sur le plat de l'âme, ou sur la largeur de la semelle : ni dans un congé, ni au-delà.
+  const gousset = decalage - (decalage >= 0 ? 1 : -1) * t;
+  // Un gousset en biais n'atteint pas l'âme à la même cote qu'un gousset d'équerre.
+  const [paroi, travers] = type === 'ame' ? [f.ay, f.az] : [f.az, f.ay];
+  const vers = dot(e2, paroi);
+  face = (face - Math.sign(vers) * gousset * dot(n, paroi)) / Math.abs(vers);
+  // Il se soude sur le plat de l'âme, ou sur la largeur de la semelle : ni dans un congé, ni au-delà.
   const place = type === 'ame' ? pr.h / 2 - pr.tf - pr.r : pr.b / 2;
-  if (Math.abs(decalage) - t / 2 > place) return null;
+  if (Math.abs(gousset * dot(n, travers) + face * dot(e2, travers)) + t / 2 > place) return null;
   const bolt = p.connections.gusset.bolt;
   const d0 = holeDiameter(bolt);
   const pince = Math.max(1.5 * d0, minEdgeDistance(bolt));
@@ -204,7 +212,6 @@ export function dispositionDAttache(
       (face + 5 + (diametreTube / 2) * Math.abs(c1)) / c2,
     ),
   );
-  const signeDecalage = decalage >= 0 ? 1 : -1;
   return {
     appui: appui.id,
     type,
@@ -214,7 +221,7 @@ export function dispositionDAttache(
     e1,
     e2,
     decalage,
-    gousset: decalage - signeDecalage * t,
+    gousset,
     face,
     boulons: [lambda1, lambda2],
     about,
@@ -248,19 +255,29 @@ export function attachesDeContreventement(
   plates: Plate[],
 ): void {
   const grade = p.bracing.grade;
-  const noeuds = new Map<string, Disposition[]>();
+  const noeuds: { readonly nom: string; readonly ds: [Disposition, ...Disposition[]] }[] = [];
   for (const at of attaches) {
     const d = at.disposition;
     plates.push(platDeTube(at, grade));
-    // Même pièce, même nœud, même plan, et même CÔTÉ de l'âme : deux goussets
-    // de part et d'autre d'une âme ne se confondent pas en une tôle qui la traverse.
-    const cote = `${Math.round(d.e2.x)},${Math.round(d.e2.y)},${Math.round(d.e2.z)}`;
-    const cle = `${d.appui}|${Math.round(d.travail.x)},${Math.round(d.travail.y)},${Math.round(d.travail.z)}|${Math.round(d.gousset)}|${cote}`;
-    noeuds.set(cle, [...(noeuds.get(cle) ?? []), d]);
+    const n = noeuds.find((x) => memeGousset(x.ds[0], d));
+    if (n) n.ds.push(d);
+    // ⚠ Nommé par la diagonale qu'il reçoit, et non par son rang : retirer une
+    // palée renumérotait tous les goussets suivants, et une épaisseur changée à la
+    // main sur l'un d'eux serait passée à son voisin.
+    else noeuds.push({ nom: `GC-${at.tube}-${at.bout === 'start' ? 0 : 1}`, ds: [d] });
   }
-  let k = 0;
-  for (const ds of noeuds.values()) plates.push(goussetDuNoeud(ds, `GC${k++}`, grade));
+  for (const { nom, ds } of noeuds) plates.push(goussetDuNoeud(ds, nom, grade));
 }
+
+/**
+ * Même pièce, même nœud, même plan, et même CÔTÉ de l'âme : deux goussets de part et d'autre d'une
+ * âme ne se confondent pas en une tôle qui la traverse.
+ *
+ * ⚠ À un millimètre près, et non au même millimètre : dans un bâtiment tourné de trente degrés, les
+ * deux brins d'un K tombaient de part et d'autre d'un arrondi, et prenaient deux goussets superposés.
+ */
+const memeGousset = (a: Disposition, b: Disposition): boolean =>
+  a.appui === b.appui && distance(a.travail, b.travail) < 1 && Math.abs(a.gousset - b.gousset) < 1 && dot(a.e2, b.e2) > 0.5;
 
 function platDeTube(at: AttacheCV, grade: Plate['grade']): Plate {
   const d = at.disposition;
@@ -297,8 +314,8 @@ function goussetDuNoeud(ds: readonly Disposition[], suffixe: string, grade: Plat
   const bord = [{ y: Math.min(...ys) - pince, z: 0 }, { y: Math.max(...ys) + pince, z: 0 }];
   const [bas, haut] = d.limites;
   const contour = decouper(contourAutourDesTrous(trous, pince, bord), bas, haut).map((q) => ({
-    y: Math.round(q.y * 10) / 10,
-    z: Math.max(0, Math.round(q.z * 10) / 10),
+    y: auDixieme(q.y),
+    z: Math.max(0, auDixieme(q.z)),
   }));
   return {
     id: `${d.appui}-${suffixe}`,
@@ -324,32 +341,45 @@ const POSE: Readonly<Record<TypeDAppui, string>> = {
   'aile-dressee': 'soudé contre l’aile dressée de l’arbalétrier',
 };
 
-/** Longueur du cordon d'un gousset : son bord posé sur la pièce porteuse (z = 0). */
-export function longueurSoudeeDuGousset(pl: Plate): number {
-  const ys = pl.outline.filter((q) => Math.abs(q.z) < 0.5).map((q) => q.y);
-  return ys.length >= 2 ? Math.max(...ys) - Math.min(...ys) : 0;
-}
-
 /**
  * Engagement d'un plat dans son tube : à quel about, sur quelle longueur — celle
  * de la fente et des cordons —, et de combien il en dépasse.
+ *
+ * ⚠ Lu entre les parois du tube : un coin du plat tiré à la main dix mètres à côté ne
+ * fend pas le tube sur dix mètres.
  */
 export function fenteDuPlat(
   tube: Member,
   pl: Plate,
 ): { about: 'origine' | 'extremite'; longueur: number; saillie: number } {
   const f = memberFrame(tube);
-  const s = pl.outline.map((q) =>
-    dot(sub(add(pl.origin, add(scale(pl.u, q.y), scale(pl.v, q.z))), tube.start), f.ax),
-  );
+  const travers = traversDeFente(tube, pl);
+  const demi = getProfile(tube.profileId).h / 2;
+  const contour = pl.outline.map((q): Pt2 => {
+    const d = sub(add(pl.origin, add(scale(pl.u, q.y), scale(pl.v, q.z))), tube.start);
+    return { y: dot(d, f.ax), z: dot(d, travers) };
+  });
+  const s = couperDemiPlan(couperDemiPlan(contour, { y: 0, z: 1 }, demi), { y: 0, z: -1 }, demi).map((q) => q.y);
+  if (s.length === 0) return { about: 'origine', longueur: 0, saillie: 0 };
   const sMin = Math.min(...s);
   const sMax = Math.max(...s);
   const axe = { y: 0, z: 0 };
   const s0 = fibreAbscissa(f, tube.start, tube.cutStart, axe);
   const s1 = fibreAbscissa(f, tube.start, tube.cutEnd, axe);
   return sMin < s0 + 1e-6
-    ? { about: 'origine', longueur: sMax - s0, saillie: s0 - sMin }
+    ? { about: 'origine', longueur: Math.min(sMax, s1) - s0, saillie: s0 - sMin }
     : { about: 'extremite', longueur: s1 - sMin, saillie: sMax - s1 };
+}
+
+/** D'une lèvre de la fente à l'autre : dans le plan du plat, d'équerre sur l'axe du tube. */
+export function traversDeFente(tube: Member, pl: Plate): Vec3 {
+  return normalize(cross(cross(pl.u, pl.v), memberFrame(tube).ax));
+}
+
+/** Le plat entre-t-il dans un bout du tube, en laissant dehors de quoi le boulonner ? Tiré à la main hors du tube, ou tout entier dedans, il n'y demande plus de fente. */
+export function engageDansSonTube(tube: Member, pl: Plate): boolean {
+  const f = fenteDuPlat(tube, pl);
+  return f.longueur > 1 && f.saillie > 0;
 }
 
 /* ------------------------------------------------------------------ */

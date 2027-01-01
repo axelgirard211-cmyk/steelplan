@@ -256,6 +256,14 @@ describe('la place du joint', () => {
     expect(serre({ ...pannesTous(350), connections: D.connections })).toEqual([]);
   });
 
+  it('tombe sous le jarret quand il n’y a de place nulle part : le genou garde alors ses platines', () => {
+    // Portée de 9 m, jarrets de 3,90 m. Le contrôle le signale ; le jarret, à cheval sur deux tronçons, ne se perd pas.
+    const court = { ...D, grid: { ...D.grid, span: 9000 }, frame: { ...D.frame, haunch: { ...D.frame.haunch, length: 3900 } } };
+    expect(controler(enDeux(court)).map((i) => i.path)).toContain('connections.splice.position');
+    const [entier, coupe] = [buildProject(court), buildProject(enDeux(court))];
+    for (const id of ['0-PG-PLA', '0-PD-PLA']) expect(tole(coupe, id).outline, id).toEqual(tole(entier, id).outline);
+  });
+
   it('se fait là où on le demande quand rien ne s’y trouve', () => {
     const L = rafterLength(D.grid, 'gauche');
     // À 40 %, entre deux pannes et loin des potelets : au centimètre.

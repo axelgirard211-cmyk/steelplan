@@ -44,7 +44,17 @@ function acier(p: ProjectParams): Vec3[] {
 describe('passage libre', () => {
   it('s’arrête au premier acier : la platine du genou, qui pend sous le jarret', () => {
     // Poteaux de 400 mm. Égout à 6 m, 700 mm au genou, et 40 mm de platine en dessous.
-    expect(de(D)).toEqual({ largeur: 19_600, hauteur: 5460, sous: 'jarret', cote: 'droite' });
+    expect(de(D)).toEqual({ largeur: 19_600, nus: [200, 19_800], hauteur: 5460, sous: 'jarret', cote: 'droite' });
+  });
+
+  it('suit un poteau rentré ou effacé à la main', () => {
+    const retouche = (barres: ProjectParams['retouches3d']['barres']) => buildProject({ ...D, retouches3d: { ...D.retouches3d, barres } });
+    const rentre = { x: 0, y: 1000, z: 0 };
+    const file3 = 2 * D.grid.baySpacing;
+    expect(gabaritLibre(retouche({ '2-PG': { debut: rentre, fin: rentre } }), file3)).toMatchObject({ largeur: 18_600, nus: [1200, 19_800] });
+    expect(gabaritLibre(retouche({ '2-PG': { efface: true } }), file3)).toMatchObject({ largeur: 0, hauteur: 5460 });
+    const sansToit = Object.fromEntries([0, 1, 2, 3, 4, 5].flatMap((i) => [`${i}-TG`, `${i}-TD`].map((id) => [id, { efface: true as const }])));
+    expect(gabaritLibre(retouche(sansToit))).toMatchObject({ largeur: 19_600, hauteur: 0 });
   });
 
   it('va jusque sous la traverse sans jarret, et sous l’entrait d’une ferme', () => {

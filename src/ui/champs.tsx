@@ -95,7 +95,8 @@ export function ChampNombre({
   largeur = 82,
   precision,
 }: {
-  valeur: number;
+  /** `null` : les pièces choisies n'ont pas toutes la même. */
+  valeur: number | null;
   onChange: (v: number) => void;
   pas?: number;
   min?: number;
@@ -105,7 +106,8 @@ export function ChampNombre({
   /** Précise l'étiquette accessible : plusieurs champs sur une ligne, ou une case de tableau. */
   precision?: string;
 }): JSX.Element {
-  const [brouillon, setBrouillon] = useState(String(valeur));
+  const ecrite = valeur === null ? '' : String(valeur);
+  const [brouillon, setBrouillon] = useState(ecrite);
   const annule = useRef(false);
   const ref = useMemo(() => (precision ? libellerAvec(precision) : libeller), [precision]);
   const [essais, setEssais] = useState(0);
@@ -117,7 +119,7 @@ export function ChampNombre({
    * Effet de MISE EN PAGE : un effet ordinaire passe après la touche suivante, et une
    * flèche gardée enfoncée y perdait un pas sur deux.
    */
-  useLayoutEffect(() => setBrouillon(String(valeur)), [valeur, essais]);
+  useLayoutEffect(() => setBrouillon(ecrite), [ecrite, essais]);
   const appliquer = (texte: string): void => {
     const v = texte.trim() === '' ? NaN : Number(texte);
     if (Number.isFinite(v) && v !== valeur) onChange(v);
@@ -130,6 +132,7 @@ export function ChampNombre({
         type="number"
         value={brouillon}
         step={pas}
+        {...(valeur === null ? { placeholder: 'varie' } : {})}
         {...(min === undefined ? {} : { min })}
         {...(max === undefined ? {} : { max })}
         style={{ width: largeur, textAlign: 'right' }}
@@ -152,7 +155,7 @@ export function ChampNombre({
           if (e.key === 'Enter') e.currentTarget.blur();
           if (e.key === 'Escape') {
             annule.current = true;
-            setBrouillon(String(valeur));
+            setBrouillon(ecrite);
             e.currentTarget.blur();
           }
         }}
@@ -205,11 +208,17 @@ export function ChampTexte({
   largeur = 220,
   placeholder,
   precision,
+  exige = false,
+  longueur,
 }: {
   valeur: string;
   onChange: (v: string) => void;
   largeur?: number | string;
   placeholder?: string;
+  /** Caractères au plus. */
+  longueur?: number;
+  /** Il faut un texte : vidé, le champ rend celui qu'il avait. */
+  exige?: boolean;
   /** Précise l'étiquette accessible quand plusieurs champs partagent une ligne. */
   precision?: string;
 }): JSX.Element {
@@ -226,7 +235,8 @@ export function ChampTexte({
       return;
     }
     const v = brouillon.trim();
-    if (v !== valeur) onChange(v);
+    if (v === '' && exige) setBrouillon(valeur);
+    else if (v !== valeur) onChange(v);
   };
   return (
     <input
@@ -234,6 +244,7 @@ export function ChampTexte({
       type="text"
       value={brouillon}
       {...(placeholder ? { placeholder } : {})}
+      {...(longueur ? { maxLength: longueur } : {})}
       style={{ width: largeur }}
       onChange={(e) => setBrouillon(e.target.value)}
       onBlur={valider}
@@ -304,17 +315,23 @@ export function ChampProfil({
   onChange,
   familles,
 }: {
-  valeur: string;
+  /** `null` : les pièces choisies n'ont pas toutes le même. */
+  valeur: string | null;
   onChange: (v: string) => void;
   familles?: readonly ProfileFamily[];
 }): JSX.Element {
   const ordre = familles ?? FAMILY_ORDER;
   // Un profil hors des familles proposées reste affichable : un projet ancien ou
   // un fichier édité à la main ne doit pas voir sa valeur remplacée en silence.
-  const horsListe = !PROFILES.some((p) => p.id === valeur && ordre.includes(p.family));
+  const horsListe = valeur !== null && !PROFILES.some((p) => p.id === valeur && ordre.includes(p.family));
 
   return (
-    <select ref={libeller} value={valeur} onChange={(e) => onChange(e.target.value)}>
+    <select ref={libeller} value={valeur ?? ''} onChange={(e) => onChange(e.target.value)}>
+      {valeur === null && (
+        <option value="" disabled>
+          varie
+        </option>
+      )}
       {horsListe && <option value={valeur}>{valeur}</option>}
       {ordre.map((f) => {
         const liste = PROFILES.filter((p) => p.family === f);
@@ -337,11 +354,17 @@ export function ChampNuance({
   valeur,
   onChange,
 }: {
-  valeur: SteelGradeId;
+  /** `null` : les pièces choisies n'ont pas toutes la même. */
+  valeur: SteelGradeId | null;
   onChange: (v: SteelGradeId) => void;
 }): JSX.Element {
   return (
-    <select ref={libeller} value={valeur} onChange={(e) => onChange(e.target.value as SteelGradeId)}>
+    <select ref={libeller} value={valeur ?? ''} onChange={(e) => onChange(e.target.value as SteelGradeId)}>
+      {valeur === null && (
+        <option value="" disabled>
+          varie
+        </option>
+      )}
       {GRADE_IDS.map((g) => (
         <option key={g} value={g}>
           {g}
@@ -387,6 +410,7 @@ export function Bascule({
 /** Familles usuelles par emploi : ce qui se pose réellement en atelier. */
 export const FAMILLES_POTEAU: readonly ProfileFamily[] = ['HEA', 'HEB', 'HEM', 'IPE'];
 export const FAMILLES_TRAVERSE: readonly ProfileFamily[] = ['IPE', 'HEA', 'HEB'];
+export const FAMILLES_JARRET: readonly ProfileFamily[] = ['IPE', 'HEA', 'HEB', 'HEM'];
 /*
  * ⚠ Le FORMÉ À FROID vient en tête pour les pannes et les lisses, parce que
  * c'est ce qui se pose. Un Z 200×2,0 tient le même moment qu'un IPE 120 pour

@@ -106,5 +106,7 @@ export function weldList(model: StructuralModel): WeldLine[] {
       note: existant?.note ?? w.note,
     });
   }
-  return [...lignes.values()].sort((a, b) => b.metres - a.metres);
+  // Au millimètre : à égalité, une ligne ne passe pas devant l'autre pour un arrondi de calcul.
+  const mm = (l: WeldLine): number => Math.round(l.metres * 1000);
+  return [...lignes.values()].sort((a, b) => mm(b) - mm(a));
 }

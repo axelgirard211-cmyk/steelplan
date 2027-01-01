@@ -45,6 +45,10 @@ export interface Hole {
  */
 export const EN_ATTENTE = 'en attente';
 
+/** Deux trous qui n'en font qu'un : percés au même endroit de la même pièce, au centième de millimètre. */
+export const memeTrou = (a: Hole, b: Hole): boolean =>
+  a.d === b.d && a.through === b.through && a.part === b.part && Math.max(Math.abs(a.s - b.s), Math.abs(a.at.y - b.at.y), Math.abs(a.at.z - b.at.z)) < 0.01;
+
 /** Fabrique un perçage à partir d'une spécification de boulon. */
 export function hole(
   s: number,

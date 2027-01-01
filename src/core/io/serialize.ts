@@ -18,6 +18,7 @@ import type { SoudureSemelles } from '../geometry/weld';
 import type { FreeMember, ProjectParams, Revision } from '../model/project';
 import { validateProject, type Issue } from '../model/validate';
 import { lireRetouches } from './lireRetouches';
+import { lireFacultatifsDeBarre, lireRetouches3d } from './lireRetouches3d';
 import { CURRENT_VERSION, FormatError, migrate } from './migrate';
 
 /** Extension et type MIME du format de projet. */
@@ -65,6 +66,8 @@ export function deserializeProject(text: string): LoadResult {
  */
 function mergeWithDefaults(def: unknown, raw: unknown, path: string): unknown {
   if (raw === undefined) return def;
+  // Des fiches indexées par pièce : aucun gabarit par défaut ne dit leurs clés.
+  if (path === 'retouches3d') return lireRetouches3d(raw, path);
 
   if (Array.isArray(def)) {
     if (!Array.isArray(raw)) throw typeError(path, 'une liste', raw);
@@ -213,7 +216,9 @@ function parseFreeMember(raw: unknown, path: string): FreeMember {
     rotation: 0,
     label: '',
   };
-  return mergeWithDefaults(gabarit, raw, path) as FreeMember;
+  const lue = mergeWithDefaults(gabarit, raw, path) as FreeMember;
+  // Un tiret y séparerait la barre de ce que le générateur pose dessus (« LIBRE-L3-PLA »).
+  return { ...lue, id: lue.id.replace(/-/g, '_'), ...lireFacultatifsDeBarre(raw, path) };
 }
 
 /** Une ouverture de façade, relue sur un gabarit explicite. */

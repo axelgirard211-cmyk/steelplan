@@ -1,8 +1,7 @@
 import { decimal, milliers } from '../math/nombre';
-import { distance } from '../math/vec3';
 import { hypothesesClimat } from '../climat/index';
 import { compareReperes } from '../build/marks';
-import type { StructuralModel } from '../build/types';
+import type { Plate, StructuralModel } from '../build/types';
 import type { ProjectParams } from '../model/project';
 import { teteFermee } from '../model/teteDePoteau';
 import type { ActionIntensities } from '../analysis/loadCases';
@@ -11,7 +10,7 @@ import type { SensibiliteSecondOrdre } from '../analysis/secondOrdre';
 import { kFlambementPlan } from './buckling';
 import { hypothesesDesOuvertures } from './chevetres';
 import { hypothesesFroid } from './froid';
-import { bandesDesLisses, longueursLibresDesPoteaux } from './lisses';
+import { bandesDesLisses, niveauxDesLisses } from './lisses';
 import { hypothesesDesPalees } from './palees';
 import type { PiedDeFacade } from './types';
 
@@ -29,6 +28,8 @@ export function hypotheses(
   poids: PoidsMort,
   q: ActionIntensities,
   sens: SensibiliteSecondOrdre | null = null,
+  /** Plus grande longueur de poteau sans lisse que le calcul ait retenue (mm) ; nulle, aucun n'a été calculé. */
+  poteauLibre = 0,
   facades: readonly PiedDeFacade[] = [],
 ): string[] {
   const pied = p.frame.baseFixity === 'encastre' ? 'encastrés' : 'articulés';
@@ -83,7 +84,7 @@ export function hypotheses(
   } else {
     h.push('Aucune panne dans le modèle : le déversement est calculé sur la longueur entière.');
   }
-  h.push(...hypothesesDesLisses(p, model));
+  h.push(...hypothesesDesLisses(p, model, poteauLibre));
 
   h.push(
     ...hypothesesDesOuvertures(p, q),
@@ -153,18 +154,23 @@ export function hypotheses(
 }
 
 /**
- * Sous un portique, un potelet trop étroit ou trop déporté ne reçoit pas de gousset en tête.
- * ⚠ Il restait vérifié appuyé là-haut, et le rapport n'en disait rien.
+ * Sous un portique, un potelet trop étroit ou trop déporté ne reçoit pas de gousset en tête ; et la
+ * main peut effacer celui qu'il a. ⚠ Il restait vérifié appuyé là-haut, et le rapport n'en disait rien.
  */
 function tetesSansGousset(model: StructuralModel, facades: readonly PiedDeFacade[]): string[] {
-  const tenus = new Set(model.plates.filter((pl) => pl.kind === 'gousset-tete').map((pl) => pl.id));
-  const seuls = new Set(model.members.filter((m) => m.role === 'potelet' && !tenus.has(`${m.id}-GT`)).map((m) => m.mark));
-  if (seuls.size === 0) return [];
-  const poussees = facades.filter((x) => seuls.has(x.mark)).map((x) => x.v);
-  return [
-    `Potelets ${[...seuls].sort(compareReperes).join(', ')} vérifiés appuyés en tête, alors que leur gousset n’a pas trouvé de place ` +
-      `sous la traverse : leur attache reste à prévoir au bureau d’études, pour ${decimal(Math.max(0, ...poussees), 1)} kN au plus par potelet.`,
-  ];
+  const goussets = (l: readonly Plate[]): Set<string> => new Set(l.filter((pl) => pl.kind === 'gousset-tete').map((pl) => pl.id));
+  const [tenus, effaces] = [goussets(model.plates), goussets(model.effaces.toles)];
+  const libres = model.members.filter((m) => m.role === 'potelet' && !tenus.has(`${m.id}-GT`));
+  return ([false, true] as const).flatMap((parLaMain) => {
+    const seuls = new Set(libres.filter((m) => effaces.has(`${m.id}-GT`) === parLaMain).map((m) => m.mark));
+    if (seuls.size === 0) return [];
+    const poussees = facades.filter((x) => seuls.has(x.mark)).map((x) => x.v);
+    return [
+      `Potelets ${[...seuls].sort(compareReperes).join(', ')} vérifiés appuyés en tête, alors que leur gousset ` +
+        `${parLaMain ? 'a été effacé à la main' : 'n’a pas trouvé de place sous la traverse'} : leur attache reste à prévoir au bureau ` +
+        `d’études, pour ${decimal(Math.max(0, ...poussees), 1)} kN au plus par potelet.`,
+    ];
+  });
 }
 
 /**
@@ -199,7 +205,7 @@ function chargePermanente(p: ProjectParams, w: PoidsMort): string {
 }
 
 /** Ce que porte une lisse, et la longueur de poteau qu'elles laissent libre : les deux cas les plus durs. */
-function hypothesesDesLisses(p: ProjectParams, model: StructuralModel): string[] {
+function hypothesesDesLisses(p: ProjectParams, model: StructuralModel, poteauLibre: number): string[] {
   const h: string[] = [];
   const bandes = [...bandesDesLisses(p, model).values()];
   if (bandes.length > 0) {
@@ -208,13 +214,12 @@ function hypothesesDesLisses(p: ProjectParams, model: StructuralModel): string[]
         `première, et la moitié de ce qui monte à la toiture pour la dernière. ${milliers(Math.max(...bandes))} mm pour la plus chargée.`,
     );
   }
-  const poteaux = model.members.filter((m) => m.role === 'poteau');
-  const libres = longueursLibresDesPoteaux(model);
-  if (poteaux.length === 0) return h;
-  const tenu = poteaux.some((m) => (libres.get(m.id) ?? 0) < distance(m.start, m.end) - 1);
+  if (poteauLibre === 0) return h;
+  const niveaux = niveauxDesLisses(model);
+  const tenu = model.members.some((m) => m.role === 'poteau' && m.holes.some((t) => niveaux.has(t.from)));
   h.push(
     tenu
-      ? `Maintien latéral des poteaux : ${milliers(Math.max(...libres.values()))} mm au plus, du pied à la première lisse, ` +
+      ? `Maintien latéral des poteaux : ${milliers(poteauLibre)} mm au plus, du pied à la première lisse, ` +
           'd’une lisse à l’autre ou de la dernière à la tête.'
       : 'Maintien latéral des poteaux : aucune lisse ne s’y boulonne, il est pris sur la hauteur entière.',
   );

@@ -5,6 +5,7 @@ import { fibreAbscissa, memberFrame, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
 import { add, scale, type Vec3 } from '../../math/vec3';
 import { dansLaBarre } from '../barre/vue';
+import { SANS_ECHELLE } from '../scale';
 import { pt, type Bbox, type DrawScene, type Pt } from '../scene';
 import type { ElementFabrication } from './element';
 
@@ -92,6 +93,7 @@ export function dessinerVue3D(
   };
 
   // Du plus loin au plus proche ; les faces tournées vers l'arrière ne se voient pas.
+  const debut = s.length;
   const visibles = faces.filter((x) => scal(x.n, D) < 0).sort((a, b) => scal(b.centre, D) - scal(a.centre, D));
   for (const x of visibles) {
     const n = x.n;
@@ -101,6 +103,7 @@ export function dessinerVue3D(
     if (x.aretes === 'contour') s.polyligne(pts, true, 'contour-fin');
     else for (const [i, j] of x.aretes) s.ligne(pts[i] as Pt, pts[j] as Pt, 'contour-fin');
   }
+  s.vue(debut, SANS_ECHELLE);
   s.texte(pt((zone.min.x + zone.max.x) / 2, zone.max.y - 3), 'VUE 3D — raccourcie, non cotée', {
     hauteur: 2.2,
     gras: true,

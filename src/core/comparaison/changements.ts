@@ -2,8 +2,7 @@ import { buildBom } from '../bom/index';
 import { buildProject } from '../build/buildProject';
 import { runChecks } from '../checks/index';
 import { buildSheets } from '../drawing/buildSheets';
-import { appliquerRetouches } from '../drawing/retouches';
-import type { Sheet } from '../drawing/sheet';
+import { suivre, retouchee } from '../drawing/suiviDesRetouches';
 import type { Progres } from '../fil/servir';
 import type { ProjectParams } from '../model/project';
 import { validateProject } from '../model/validate';
@@ -16,6 +15,8 @@ export interface Changements {
   readonly parametres: readonly ParametreModifie[];
   readonly pieces: ComparaisonPieces;
   readonly planches: ComparaisonPlanches;
+  /** Planches de l'état d'arrivée où le modèle a changé sous une retouche : à revoir avant de les envoyer. */
+  readonly aRevoir: readonly string[];
 }
 
 /**
@@ -33,6 +34,7 @@ export function changements(avant: ProjectParams, apres: ProjectParams, progres:
     parametres: parametresModifies(avant, apres),
     pieces: comparerPieces(a, b),
     planches: comparerPlanches(a.planches, b.planches),
+    aRevoir: b.aRevoir,
   };
 }
 
@@ -43,6 +45,11 @@ function dossier(p: ProjectParams, quoi: string) {
   const bom = buildBom(p, model);
   // Les retouches du dessinateur font partie du tirage : une cote ajoutée se réémet.
   const retouches = new Map(p.retouches.map((r) => [r.planche, r]));
-  const planches: Sheet[] = buildSheets(model, p, bom, runChecks(p, model)).map((s) => appliquerRetouches(s, retouches.get(s.id)).sheet);
-  return { model, bom, planches };
+  const generees = buildSheets(model, p, bom, runChecks(p, model));
+  return {
+    model,
+    bom,
+    planches: generees.map((s) => retouchee(s, retouches.get(s.id)).sheet),
+    aRevoir: suivre(generees, retouches).planches.map((x) => x.sheet.id),
+  };
 }

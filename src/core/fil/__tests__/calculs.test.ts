@@ -31,6 +31,8 @@ describe('calculs servis au fil de fond', () => {
     for (const demande of [
       { tache: 'coupDoeil', projet: p },
       { tache: 'bilan', projet: p },
+      { tache: 'taux', projet: p },
+      { tache: 'planches', projet: p },
       { tache: 'dimensionnement', projet: p, options: { assemblages: false } },
     ] as const) {
       const r = executer(demande, rien);

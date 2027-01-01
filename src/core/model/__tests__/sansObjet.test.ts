@@ -167,8 +167,8 @@ describe('réglages sans objet', () => {
       const chemins = Object.keys(LIBELLES).filter(
         (c) =>
           !A_DEUX.has(c) &&
-          // Le traitement et les listes ne se jugent pas sur la géométrie.
-          !/^(finition\.|freeMembers|ouvertures\.items)/.test(c) &&
+          // Le traitement et les listes ne se jugent pas sur la géométrie ; ce que la main a retouché n'est pas un réglage.
+          !/^(finition\.|freeMembers|ouvertures\.items|retouches3d)/.test(c) &&
           // Une seule travée : la palée n'a pas d'autre place.
           !(p.grid.nBays === 1 && c.endsWith('.bays')),
       );

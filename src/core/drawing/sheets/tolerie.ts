@@ -116,12 +116,14 @@ const etendue = (pl: Plate): readonly [number, number] => {
 };
 
 function dessinerDisposition(s: DrawScene, d: Disposition, o: Pt, echelle: number, e: ImbricationEpaisseur, formes: ReadonlyMap<string, Plate>): void {
+  const debut = s.length;
   s.rectangle(o, pt(o.x + e.longueur / echelle, o.y + e.largeur / echelle), 'contour');
   for (const q of d.placements) {
     const contour = contourPose(q, formes.get(q.mark) as Plate).map((p) => pt(o.x + p.x / echelle, o.y + p.y / echelle));
     s.polyligne(contour, true, 'contour-fin');
     nommer(s, q.mark, contour);
   }
+  s.vue(debut, { echelle });
   s.texte(pt(o.x, o.y - 4.5), `Disposition ${d.numero} × ${d.nombre} — ${(d.utilisation * 100).toFixed(0)} % — éch. ${libelleEchelle(echelle)}`, { hauteur: 2.2, gras: true });
 }
 

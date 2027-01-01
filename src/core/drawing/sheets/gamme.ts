@@ -45,6 +45,8 @@ const COTE_GRUGE: Readonly<Record<NotchSide, string>> = {
 export function gammeDeFabrication(
   e: ElementFabrication,
   finition: FinitionParams,
+  /** Les pièces posées à la main : elles ont leur coupe à elles, et décalent les lettres du plan. */
+  aLaMain?: ReadonlySet<string>,
 ): EtapeGamme[] {
   const etapes: EtapeGamme[] = [];
   const pousser = (poste: string, lignes: string[]): void => {
@@ -143,7 +145,7 @@ export function gammeDeFabrication(
   for (const j of e.jarrets) {
     assemblage.push(`${j.mark} — jarret ${getProfile(j.profileId).id}, découpé dans le profil`);
   }
-  const plan = planDeVues(e);
+  const plan = planDeVues(e, aLaMain);
   for (const { mark, ou, nombre } of posesDesPieces(e)) {
     const vue = vueDuRepere(plan, mark);
     assemblage.push(`${mark} × ${nombre} ${ou} — ${vue === 'vue de bout' ? 'cotes sur la' : 'implantées en cotes cumulées,'} ${vue}`);

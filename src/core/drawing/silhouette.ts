@@ -1,7 +1,7 @@
 import { getProfile } from '../catalog/index';
 import { fibreAbscissa, memberFrame, sectionPointAt, type Member } from '../geometry/member';
-import { dot, type Vec3 } from '../math/vec3';
-import { pt, unionBbox, type Bbox, type DrawScene, type Layer, type Pt } from './scene';
+import { add, dot, scale, type Vec3 } from '../math/vec3';
+import { bboxDe, pt, unionBbox, type Bbox, type DrawScene, type Layer, type Pt } from './scene';
 import { appliquer, empriseProjetee, project, type Transform2D, type ViewDir } from './view';
 
 /**
@@ -86,4 +86,28 @@ export function emprise(membres: readonly Member[], v: ViewDir): Bbox {
     b = b ? unionBbox(b, e) : e;
   }
   return b ?? empriseProjetee([], v);
+}
+
+/** Les quatre coins de la section d'une barre, en un point de son axe, projetés. */
+export function coinsDeSection(m: Member, v: ViewDir, ou: Vec3 = m.start): Pt[] {
+  const profil = getProfile(m.profileId);
+  const f = memberFrame(m);
+  return [-1, 1].flatMap((i) => [-1, 1].map((k) => project(add(ou, add(scale(f.ay, (i * profil.b) / 2), scale(f.az, (k * profil.h) / 2))), v)));
+}
+
+/** Ce qui dépasse d'une vue de moins que cela tient dans les marges de sa feuille (mm). */
+const DANS_LES_MARGES = 600;
+
+/**
+ * Agrandit une vue jusqu'aux points qui s'en écartent vraiment : barres vues en
+ * bout et jarrets, qu'`emprise` ne compte pas.
+ *
+ * ⚠ Les pannes et les lisses dépassent le portique de leur hauteur : les compter
+ * toutes réduisait l'échelle de chaque coupe pour rien. Mais un poteau posé à la
+ * main à vingt mètres du bâtiment, vu du dessus, sortait de la feuille.
+ */
+export function embrasser(vue: Bbox, points: readonly Pt[]): Bbox {
+  const d = DANS_LES_MARGES;
+  const loin = points.filter((q) => q.x < vue.min.x - d || q.x > vue.max.x + d || q.y < vue.min.y - d || q.y > vue.max.y + d);
+  return loin.length === 0 ? vue : unionBbox(vue, bboxDe(loin));
 }

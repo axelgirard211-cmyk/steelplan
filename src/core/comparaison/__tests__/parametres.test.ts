@@ -5,8 +5,9 @@ import { LIBELLES, parametresModifies, resumerParametres } from '../parametres';
 
 const D = DEFAULT_PROJECT;
 
-/** Tous les réglages de l'ouvrage, feuille par feuille. */
+/** Tous les réglages de l'ouvrage, feuille par feuille ; les retouches à la main comptent pour une. */
 function feuilles(v: unknown, chemin = ''): string[] {
+  if (chemin === 'retouches3d') return [chemin];
   if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
     return Object.entries(v).flatMap(([k, x]) => feuilles(x, chemin ? `${chemin}.${k}` : k));
   }
@@ -54,6 +55,21 @@ describe('réglages qui diffèrent d’un état à l’autre', () => {
       'poteaux IPE 400 → IPE 450 ; pieds de poteaux articulés → encastrés ; entraxe des pannes 1 800 → 1 500 mm',
     );
     expect(resumerParametres(l, 1)).toBe('poteaux IPE 400 → IPE 450 et 2 autres réglages');
+  });
+
+  it('compte les retouches à la main au lieu de les détailler', () => {
+    const p: ProjectParams = {
+      ...D,
+      retouches3d: {
+        ...D.retouches3d,
+        barres: { '0-PG': { profil: 'IPE 450' }, '1-PG': { efface: true } },
+        trousDeBarre: { '0-PG': { rebouches: [], ajoutes: [{ s: 100, at: { y: 0, z: 0 }, d: 18, through: 'y' }] } },
+        souduresLibres: [{ id: 'S1', type: 'angle', gorge: 4, longueur: 100, continu: true, entre: ['0-PG', '0-TG'], at: { x: 0, y: 0, z: 0 } }],
+      },
+    };
+    const [x, ...reste] = parametresModifies(D, p);
+    expect(reste).toEqual([]);
+    expect(x).toMatchObject({ libelle: 'pièces retouchées à la main', rubrique: 'Édition du modèle 3D', avant: 'aucune', apres: '2 pièces, 1 ajout' });
   });
 
   it('tait le réglage d’un organe absent des deux côtés', () => {

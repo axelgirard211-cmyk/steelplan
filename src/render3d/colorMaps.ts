@@ -39,7 +39,7 @@ export const ROLE_LABELS: Readonly<Record<MemberRole, string>> = {
   diagonale: 'Diagonales',
   contreventement: 'Contreventements',
   lierne: 'Liernes',
-  attache: 'Cornières d’attache',
+  attache: 'Échantignolles',
   equerre: 'Équerres de lisse',
   libre: 'Barres libres',
 };
@@ -100,9 +100,10 @@ export function ratioColor(ratio: number | undefined): number {
  * Aspect de surface d'une pièce : couleur, et surtout comportement optique.
  *
  * ⚠ `metalness` et `roughness` font tout le travail. Un métal ne s'éclaire pas,
- * il reflète : c'est la rugosité qui distingue un acier galvanisé, brillant et
- * un peu bleuté, d'un acier peint, mat et absorbant. Une couleur seule, aussi
- * bien choisie soit-elle, donne du plastique.
+ * il reflète : c'est ce qui distingue un acier galvanisé, qui prend la couleur de
+ * ce qui l'entoure, d'un acier peint, qui garde la sienne. La peinture n'est pas un
+ * métal, même posée dessus. Une couleur seule, aussi bien choisie soit-elle, donne
+ * du plastique.
  */
 export interface Matiere {
   readonly couleur: number;
@@ -111,16 +112,16 @@ export interface Matiere {
 }
 
 /** Acier peint : ossature principale, teinte primaire d'atelier. */
-export const ACIER_PEINT: Matiere = { couleur: 0x5b6774, metalness: 0.28, roughness: 0.56 };
+export const ACIER_PEINT: Matiere = { couleur: 0x808b97, metalness: 0, roughness: 0.42 };
 
 /** Acier galvanisé : ossature secondaire et contreventements, zinc clair. */
-export const ACIER_GALVANISE: Matiere = { couleur: 0xa9b2ba, metalness: 0.92, roughness: 0.34 };
+export const ACIER_GALVANISE: Matiere = { couleur: 0xa3acb3, metalness: 0.6, roughness: 0.42 };
 
 /** Boulonnerie : zinguée, plus brillante encore que les profils. */
-export const ACIER_BOULON: Matiere = { couleur: 0xb9c0c6, metalness: 0.95, roughness: 0.26 };
+export const ACIER_BOULON: Matiere = { couleur: 0xc9cfd4, metalness: 0.8, roughness: 0.3 };
 
 /** Tôles d'assemblage : peintes comme l'ossature qu'elles relient. */
-export const ACIER_TOLE: Matiere = { couleur: 0x6a7683, metalness: 0.3, roughness: 0.52 };
+export const ACIER_TOLE: Matiere = { couleur: 0x8f99a4, metalness: 0, roughness: 0.42 };
 
 /**
  * Aspect réel d'un rôle donné.
@@ -153,11 +154,10 @@ export function couleurDeBarre(
   mode: ColorMode,
   role: MemberRole,
   profileId: string,
-  mark: string,
-  taux: ReadonlyMap<string, number> | null,
+  taux: number | undefined,
 ): number {
   if (mode === 'uniforme') return COULEUR_UNIFORME;
   if (mode === 'profil') return profileColor(profileId);
-  if (mode === 'taux') return ratioColor(taux?.get(mark));
+  if (mode === 'taux') return ratioColor(taux);
   return ROLE_COLORS[role];
 }

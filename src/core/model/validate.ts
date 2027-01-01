@@ -20,6 +20,7 @@ import { verifierEnveloppe } from './validationEnveloppe';
 import { verifierFacades } from './validationFacades';
 import { verifierFerme } from './validationFerme';
 import { verifierGenou } from './validationGenou';
+import { verifierRetouches3d } from './validationRetouches';
 import { verifierJarrets } from './validationJarrets';
 import { verifierPannes } from './validationPannes';
 
@@ -61,6 +62,7 @@ const RUBRIQUES: Partial<Record<keyof ProjectParams, string>> = {
   prix: 'Chiffrage',
   devis: 'Devis client',
   freeMembers: 'Barres libres',
+  retouches3d: 'Édition du modèle 3D',
 };
 
 /** Au-delà, ce n'est plus un toit que ce logiciel sait poser : la traverse longe le poteau (rad). */
@@ -373,6 +375,7 @@ export function validateProject(p: ProjectParams): Issue[] {
     const d = Math.hypot(m.end.x - m.start.x, m.end.y - m.start.y, m.end.z - m.start.z);
     if (d < 1) err(`freeMembers.${m.id}`, 'Barre de longueur nulle.');
   }
+  verifierRetouches3d(p, err);
 
   /* --- Cartouche et historique des indices -------------------------- */
   /*

@@ -9,7 +9,7 @@ import {
   type SystemeEnveloppeId,
   type TeinteRal,
 } from '../../core/model/enveloppe';
-import { useProjetEffectif } from '../../state/derived';
+import { useProjetEffectif, useStructuralModel } from '../../state/derived';
 import { useProjectStore } from '../../state/store';
 import { Bascule, ChampChoix, ChampNombre } from '../champs';
 import { mm, num } from '../format';
@@ -40,7 +40,8 @@ export function EnveloppeFiche(): JSX.Element {
   const e = useProjectStore((s) => s.project.enveloppe);
   const edit = useProjectStore((s) => s.edit);
   const projet = useProjetEffectif();
-  const lots = useMemo(() => enveloppeBom(projet).lots, [projet]);
+  const model = useStructuralModel();
+  const lots = useMemo(() => enveloppeBom(projet, model).lots, [projet, model]);
   const lot = (n: EmploiEnveloppe): LotEnveloppe | undefined => lots.find((l) => l.nature === n);
 
   return (

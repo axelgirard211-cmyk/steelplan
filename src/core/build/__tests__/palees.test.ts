@@ -8,6 +8,7 @@ import { DEFAULT_PROJECT } from '../../model/defaults';
 import { buildingLength } from '../../model/grid';
 import type { Ouverture } from '../../model/ouvertures';
 import type { ProjectParams } from '../../model/project';
+import type { RetoucheDeBarre } from '../../model/retouches3d';
 import { rubriqueDe } from '../../model/validate';
 import { buildProject } from '../buildProject';
 import { controler } from '../controle';
@@ -111,6 +112,19 @@ describe('palée en travers d’un passage', () => {
     expect(devant(p).length).toBeGreaterThan(0);
     expect(signalees(p)).toHaveLength(1);
     expect(signalees(p)[0]).toMatch(/^Ouverture OU1 : la palée de stabilité de la travée 1 passe devant\. .*travée 2/);
+  });
+
+  it('ne se signale plus une fois effacée ou écartée à la main', () => {
+    const barre = avec([portail(0)], (q) => (q.bracing.wall.bays = [0, 4]));
+    const ids = devant(barre).map((x) => x.split(' ')[0] as string);
+    const avecFiche = (fiche: RetoucheDeBarre): ProjectParams => ({
+      ...barre,
+      retouches3d: { ...barre.retouches3d, barres: Object.fromEntries(ids.map((id) => [id, fiche])) },
+    });
+    expect(signalees(avecFiche({ efface: true }))).toEqual([]);
+    const ecart = { x: 0, y: -1000, z: 0 };
+    expect(signalees(avecFiche({ debut: ecart, fin: ecart }))).toEqual([]);
+    expect(signalees(avecFiche({ nuance: 'S355' }))).toHaveLength(1);
   });
 
   it('se signale quand aucune travée n’est libre', () => {

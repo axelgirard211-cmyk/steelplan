@@ -1,4 +1,4 @@
-import { surLeSol, type Pied, type Scellement } from '../../bom/scellements';
+import { lotsDeTiges, surLeSol, type Pied, type Scellement } from '../../bom/scellements';
 import { getProfile } from '../../catalog/index';
 import { memberFrame } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
@@ -147,11 +147,9 @@ function vueEnPlan(s: DrawScene, v: Vue, e: number, zone: Bbox): void {
 
   s.polyligne(v.section.map(P), true, 'contour-fin');
   s.polyligne(v.platine.map(P), true, 'contour');
-  const trou = ((t.pieds[0] as Pied).platine.holes[0]?.d ?? t.tige.d) / 2 / e;
   for (const q of t.tiges) {
-    const c = P(q);
-    s.cercle(c, trou, 'contour-fin');
-    s.cercle(c, t.tige.d / 2 / e, 'contour');
+    s.cercle(P(q), q.trou / 2 / e, 'contour-fin');
+    s.cercle(P(q), q.d / 2 / e, 'contour');
   }
 
   // Tiges depuis les axes, puis déport du pied, puis platine hors tout.
@@ -230,14 +228,17 @@ function coupe(s: DrawScene, v: Vue, e: number, zone: Bbox): void {
   rupture(s, P(f0, haut), P(f1, haut));
 
   // Tiges, rondelles et écrous.
-  const d = t.tige.d;
-  const positions = [...new Set(t.tiges.map((q) => Math.round((surY ? q.y : q.x) * 10) / 10))].sort((a, b) => a - b);
-  for (const x of positions) {
-    s.remplissage(rect(x - d / 2, x + d / 2, t.arase - t.scellement, t.arase + t.depassement), [], 1, 'contour');
-    s.polyligne(rect(x - d / 2, x + d / 2, t.arase - t.scellement, t.arase + t.depassement), true, 'contour');
+  const le = (q: { readonly x: number; readonly y: number }): number => Math.round((surY ? q.y : q.x) * 10) / 10;
+  const positions = [...new Set(t.tiges.map(le))].sort((a, b) => a - b).map((x) => ({ x, d: Math.max(...t.tiges.filter((q) => le(q) === x).map((q) => q.d)) }));
+  // Une tige plus fine que ses voisines dépasse moins : son écrou est moins haut.
+  const depassement = (d: number): number => t.depassement - 2 * (t.tige.d - d);
+  for (const { x, d } of positions) {
+    const tete = t.arase + depassement(d);
+    s.remplissage(rect(x - d / 2, x + d / 2, t.arase - t.scellement, tete), [], 1, 'contour');
+    s.polyligne(rect(x - d / 2, x + d / 2, t.arase - t.scellement, tete), true, 'contour');
     s.polyligne(rect(x - 1.1 * d, x + 1.1 * d, dessus, dessus + 4), true, 'contour-fin');
     s.polyligne(rect(x - 0.87 * d, x + 0.87 * d, dessus + 4, dessus + 4 + 0.8 * d), true, 'contour-fin');
-    s.ligne(P(x, t.arase - t.scellement - 30), P(x, t.arase + t.depassement + 30), 'axe');
+    s.ligne(P(x, t.arase - t.scellement - 30), P(x, tete + 30), 'axe');
   }
 
   // Niveaux. Décalés l'un de l'autre : 55 mm ne font que 3 mm de papier au 1:20.
@@ -246,14 +247,16 @@ function coupe(s: DrawScene, v: Vue, e: number, zone: Bbox): void {
 
   // Longueur scellée et dépassement, relevés sur la tige de droite.
   const xc = bd + 7;
-  const tige = P((positions.at(-1) as number) + d / 2, 0).x;
-  for (const z of [t.arase - t.scellement, t.arase + t.depassement]) s.ligne(pt(tige + 1, P(0, z).y), pt(xc + 1.5, P(0, z).y), 'cotation');
+  const droite = positions.at(-1) as (typeof positions)[number];
+  const sort = depassement(droite.d);
+  const tige = P(droite.x + droite.d / 2, 0).x;
+  for (const z of [t.arase - t.scellement, t.arase + sort]) s.ligne(pt(tige + 1, P(0, z).y), pt(xc + 1.5, P(0, z).y), 'cotation');
   s.ligne(pt(bd, yArase), pt(xc + 1.5, yArase), 'cotation');
   chaineDeCotes(
     s,
-    [t.arase - t.scellement, t.arase, t.arase + t.depassement].map((z) => pt(xc, P(0, z).y)),
+    [t.arase - t.scellement, t.arase, t.arase + sort].map((z) => pt(xc, P(0, z).y)),
     0,
-    [t.scellement, t.depassement],
+    [t.scellement, sort],
     { hauteurTexte: 2.3, pointe: 2.6, attaches: false, total: false },
   );
 }
@@ -264,10 +267,15 @@ function texte(s: DrawScene, v: Vue, p: ProjectParams, zone: Bbox): void {
   const cb = p.connections.columnBase;
   const { platine, porteur } = t.pieds[0] as Pied;
   const cotes = (l: readonly number[]): number => Math.round(Math.max(...l) - Math.min(...l));
+  const lots = lotsDeTiges(t);
+  const trous = [...new Set(t.tiges.map((q) => q.trou))].sort((a, b) => a - b).map((d) => `Ø${d}`);
   const lignes: [string, boolean][] = [
-    [`${t.tiges.length} M${t.tige.d} classe ${t.tige.classe} par pied`, true],
-    [`${t.tiges.length * t.pieds.length} tiges de ${t.tige.longueur} mm, filetage compris`, false],
-    [`Platine ${cotes(platine.outline.map((q) => q.y))} × ${cotes(platine.outline.map((q) => q.z))} × ${platine.thickness} mm, trous Ø${platine.holes[0]?.d ?? '—'}`, false],
+    [`${designationDesTiges(t)} classe ${t.tige.classe} par pied`, true],
+    ...lots.map((l): [string, boolean] => {
+      const n = l.nombre * t.pieds.length;
+      return [`${n} tige${n > 1 ? 's' : ''} ${lots.length > 1 ? `M${l.d} ` : ''}de ${l.longueur} mm, filetage compris`, false];
+    }),
+    [`Platine ${cotes(platine.outline.map((q) => q.y))} × ${cotes(platine.outline.map((q) => q.z))} × ${platine.thickness} mm, trous ${trous.join(' et ')}`, false],
     [`Calage : ${t.calage} mm de mortier sans retrait`, false],
     [`Béton arasé à ${formatNiveau(t.arase)} m`, false],
     ...(porteur.role === 'poteau' ? ([[`Platine vérifiée sur un béton ${cb.concrete}`, false]] as [string, boolean][]) : []),
@@ -305,6 +313,13 @@ function nomDesPieds(t: Scellement, pluriel: boolean): string {
   const s = pluriel ? 's' : '';
   if (role === 'poteau') return `pied${s} de poteau${pluriel ? 'x' : ''}`;
   return role === 'potelet' ? `pied${s} de potelet${s}` : `pied${s} de montant${s} d’ouverture`;
+}
+
+/** « 4 M24 » par pied, ou « 3 M24 et 1 M30 » quand ses trous diffèrent. */
+export function designationDesTiges(t: Scellement): string {
+  return lotsDeTiges(t)
+    .map((l) => `${l.nombre} M${l.d}`)
+    .join(' et ');
 }
 
 /** « 12 pieds de poteaux », « 1 pied de potelet » ; `nombre` quand plusieurs types partagent la platine. */

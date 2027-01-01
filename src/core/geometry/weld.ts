@@ -127,6 +127,14 @@ export function longueurDeposee(w: Weld): number {
 }
 
 /**
+ * Longueur d'un cordon, au millimètre.
+ *
+ * ⚠ Le même gousset, calculé sur deux files, donne 125,5 et 125,499999999997 : seize soudures
+ * pareilles se listaient en deux lignes, à 125 et à 126.
+ */
+const auMillimetre = (w: Weld): number => Math.round(Math.round(w.length * 1e4) / 1e4);
+
+/**
  * Désignation textuelle d'un cordon, telle qu'elle figure dans une nomenclature
  * de soudure : « a5 — angle double — 2 × 350 mm ».
  */
@@ -139,14 +147,14 @@ export function designationSoudure(w: Weld): string {
   }[w.type];
   const nb = w.type === 'angle-double' ? '2 × ' : '';
   const longueur = w.pourtour
-    ? `pourtour ${Math.round(w.length)} mm`
-    : `${nb}${Math.round(w.length)} mm`;
+    ? `pourtour ${auMillimetre(w)} mm`
+    : `${nb}${auMillimetre(w)} mm`;
   return `a${w.throat} — ${forme} — ${longueur}${w.continuous ? '' : ' (interrompu)'}`;
 }
 
 /** Le même en une cote, « a9 2 × 170 » : « 2 × », un brin de chaque côté. */
 export function cordonEnBref(w: Weld): string {
-  const l = Math.round(w.length);
+  const l = auMillimetre(w);
   const interrompu = w.continuous ? '' : ' interrompu';
   if (w.type === 'bout-a-bout') return `pleine pénétration sur ${w.throat} mm, ${l}${interrompu}`;
   if (w.type === 'bouchon') return `bouchon a${w.throat}, ${l}${interrompu}`;

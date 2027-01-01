@@ -1,5 +1,6 @@
 import { getProfile } from '../catalog/index';
 import type { Member } from '../geometry/member';
+import { add } from '../math/vec3';
 import { bracedBays } from '../model/bracing';
 import { buildingLength } from '../model/grid';
 import type { FaceOuverture, Ouverture } from '../model/ouvertures';
@@ -46,6 +47,13 @@ function passeDevant(p: ProjectParams, o: Ouverture, m: Member): boolean {
     a = Math.min(a, Math.max(...bords));
   }
   return a - de > 1e-6;
+}
+
+/** La diagonale telle que la main l'a laissée : effacée, ou déplacée de devant le passage. */
+function commeRetouchee(p: ProjectParams, m: Member): Member[] {
+  const r = p.retouches3d.barres[m.id];
+  if (!r) return [m];
+  return r.efface ? [] : [{ ...m, start: r.debut ? add(m.start, r.debut) : m.start, end: r.fin ? add(m.end, r.fin) : m.end }];
 }
 
 const traveeDe = (p: ProjectParams, m: Member): number => Math.floor((m.start.x + m.end.x) / 2 / p.grid.baySpacing);
@@ -100,7 +108,7 @@ export function avecPaleesPosees(p: ProjectParams): ProjectParams {
 export function passagesBarres(p: ProjectParams): { readonly ouverture: Ouverture; readonly raison: string }[] {
   const passages = ouverturesValides(p).filter(estUnPassage);
   if (passages.length === 0) return [];
-  const diagonales = buildBracing(avecPaleesPosees(p)).members;
+  const diagonales = buildBracing(avecPaleesPosees(p)).members.flatMap((m) => commeRetouchee(p, m));
   return passages.flatMap((o) => {
     const m = diagonales.find((d) => passeDevant(p, o, d));
     if (!m) return [];

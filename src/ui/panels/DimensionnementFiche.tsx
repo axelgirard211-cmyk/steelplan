@@ -55,7 +55,9 @@ export function DimensionnementFiche(): JSX.Element {
     // Seul ce que la recherche a changé s'écrit : une saisie faite pendant qu'elle tournait reste. En
     // une seule entrée d'historique, pour qu'un Ctrl+Z défasse TOUTE la proposition.
     const actuel = useProjectStore.getState().project;
-    edit('Dimensionnement automatique', (d) => void Object.assign(d, reporterChangements(depart.current, p.projet, actuel)));
+    // Ce que la main a mené ailleurs suivra ces profils-là, avec le reste de la saisie : `edit` s'en charge.
+    const { freeMembers, retouches3d } = depart.current;
+    edit('Dimensionnement automatique', (d) => void Object.assign(d, reporterChangements(depart.current, { ...p.projet, freeMembers, retouches3d }, actuel)));
     setProp(null);
   };
 
@@ -127,6 +129,13 @@ function Resultat({
 
   const ass = prop.assemblages;
   if (prop.changements.length === 0 && (!ass || (ass.reglages.length === 0 && ass.insolubles.length === 0))) {
+    if (prop.postes === 0) {
+      return (
+        <p style={{ marginTop: 12 }}>
+          Rien à dimensionner : aucune pièce de la charpente ne prend son profil dans les paramètres.
+        </p>
+      );
+    }
     return (
       <p style={{ marginTop: 12, color: 'var(--ok)' }}>
         Aucun profil plus léger ne tient{ass ? ', et tous les assemblages passent' : ''} : le dimensionnement actuel est

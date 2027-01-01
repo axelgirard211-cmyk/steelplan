@@ -3,7 +3,6 @@ import { internalForces, type Frame2dInput, type Frame2dResult, type Node2 } fro
 import type { FrameAnalysisModel, Segment } from '../analysis/frameModel';
 import type { Combination } from '../analysis/loadCases';
 import type { SensibiliteSecondOrdre } from '../analysis/secondOrdre';
-import type { StructuralModel } from '../build/types';
 import type { SteelGradeId } from '../catalog/types';
 import type { MemberRole } from '../geometry/member';
 import type { ProjectParams } from '../model/project';
@@ -11,6 +10,7 @@ import { kFlambementPlan } from './buckling';
 import { longueurMaille, longueurMaintien, verifierElement } from './element';
 import { cmDepuisDiagramme, type TronconMoment } from './interaction';
 import type { EnveloppeReactions } from './reactions';
+import type { Semblable } from './retouches';
 import { pire, type CheckLine } from './types';
 
 /**
@@ -21,14 +21,14 @@ import { pire, type CheckLine } from './types';
 /** Une ligne de vérification par barre du portique, pour une combinaison. */
 export function lignesDuPortique(
   p: ProjectParams,
-  model: StructuralModel,
   fm: FrameAnalysisModel,
   input: Frame2dInput,
   res: Frame2dResult,
   comb: Combination,
   reperes: ReadonlyMap<string, string>,
   sens: SensibiliteSecondOrdre,
-  entreLisses: (memberId: string) => number,
+  /** Plus grande longueur que lisses ou pannes laissent libre sur une barre, donnée par ses tronçons (mm). */
+  libre: (troncons: readonly string[]) => number,
 ): CheckLine[] {
   const out: CheckLine[] = [];
   for (const [memberId, continue_] of barresContinues(fm)) {
@@ -66,13 +66,8 @@ export function lignesDuPortique(
      */
     const a = sens.amplification;
     const lcrY = longueurMaille(role, longueur, maille, k);
-    const lLT = longueurMaintien(
-      role,
-      longueur,
-      model.spacings.purlins,
-      role === 'poteau' ? entreLisses(memberId) : 0,
-      maille,
-    );
+    const sansMaintien = libre(continue_.barres);
+    const lLT = longueurMaintien(role, longueur, sansMaintien, sansMaintien, maille);
 
     // Flèches : sous combinaisons de service uniquement.
     const fl =
@@ -80,9 +75,9 @@ export function lignesDuPortique(
 
     /*
      * Cmy du tableau B.3, tiré du diagramme de moment de la barre entière, ses
-     * deux tronçons bout à bout : la longueur de flambement dans le plan est
-     * celle de la barre (k = 1) pour les poteaux et traverses d'une ossature
-     * rigide ou souple. Ailleurs, on garde Cm = 1 :
+     * tronçons bout à bout : la longueur de flambement dans le plan est celle de
+     * la barre (k = 1) pour les poteaux et traverses d'une ossature rigide ou
+     * souple. Ailleurs, on garde Cm = 1 :
      *  - barres de treillis : elles flambent sur la maille, pas sur la barre ;
      *  - ossature instable : mode à nœuds déplaçables, Cmy = 0,9 (note du
      *    tableau B.3) ;
@@ -230,35 +225,24 @@ function flecheDe(
 /* Pieds                                                               */
 /* ------------------------------------------------------------------ */
 
-/**
- * Relève les réactions d'un portique analysé sur toutes les files qu'il
- * représente.
- *
- * Le repère d'appui suit la convention des plans : une LETTRE pour la position
- * dans le portique — A le pied de gauche, B celui de droite — et un NUMÉRO pour
- * la file. « B3 » se lit sans légende sur un plan d'implantation.
- */
+/** Relève les réactions d'un portique analysé sur tous ceux qu'il représente. */
 export function releverReactions(
   env: EnveloppeReactions,
   fm: FrameAnalysisModel,
   res: Frame2dResult,
   libelle: string,
-  represente: readonly number[],
-  files: readonly number[],
+  /** Lettre de chaque poteau dans le portique ENTIER, dont `fm` peut n'être qu'un morceau. */
+  lettres: ReadonlyMap<string, string>,
+  represente: readonly Semblable[],
   nature: 'combinaison' | 'action' = 'combinaison',
 ): void {
-  // Les appuis triés de gauche à droite : c'est cet ordre qui donne les lettres.
-  const appuis = [...fm.supports.keys()]
-    .map((i) => ({ i, n: fm.nodes[i] }))
-    .filter((a): a is { i: number; n: Node2 } => a.n !== undefined)
-    .sort((a, b) => a.n.y - b.n.y);
-
-  for (const file of represente) {
-    for (const [k, a] of appuis.entries()) {
-      const r = res.reactions.get(a.i);
-      if (!r) continue;
-      const lettre = String.fromCharCode(65 + k);
-      env.ajouter(`${lettre}${file + 1}`, a.n, files[file] ?? 0, r, libelle, nature);
+  for (const i of [...fm.supports.keys()]) {
+    const r = res.reactions.get(i);
+    const s = fm.segments.find((x) => x.role === 'poteau' && (x.a === i || x.b === i));
+    if (!r || !s) continue;
+    for (const { plan, homologue } of represente) {
+      const poteau = homologue(s.memberId);
+      env.ajouter(`${lettres.get(s.memberId) ?? ''}${plan.nom}`, fm.nodes[i] as Node2, poteau?.start.x ?? plan.x, r, libelle, nature, poteau);
     }
   }
 }

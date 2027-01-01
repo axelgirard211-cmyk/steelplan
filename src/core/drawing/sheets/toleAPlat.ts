@@ -1,9 +1,9 @@
 import type { Plate } from '../../build/types';
 import { contourDeTrou, designationDeTrou } from '../../geometry/holes';
 import type { Pt2 } from '../../geometry/section';
-import { decimal } from '../../math/nombre';
 import { ECART_LISIBLE } from '../barre/axial';
-import { cotesCumulees } from '../barre/cotes';
+import { cotesCumulees, type Largeur } from '../barre/cotes';
+import { inscrire } from '../barre/suites';
 import { chaineDeCotes, coteLineaire, coteRepetee } from '../dimension';
 import { etaler } from '../encombrement';
 import { emprise } from '../geometrie2d';
@@ -29,6 +29,14 @@ const TEXTE = 2.2;
 const DECAL = 7;
 /** Jeu entre la tôle et ses lignes d'attache (mm). */
 const JEU = 1.5;
+/** Ce que les cotes d'un bord laissent aux files de nombres de l'autre : les flancs sur la largeur, la tête et le pied sur la hauteur (mm). */
+const RESERVE = { largeur: 50, hauteur: 45 } as const;
+
+/** La plus grande place qu'une tôle cotée peut prendre sur la feuille (mm). */
+export interface Place {
+  readonly largeur: number;
+  readonly hauteur: number;
+}
 
 /** Une tôle cotée : son échelle, et la place qu'elle prend sur le papier depuis son coin bas gauche. */
 export interface VueDeTole {
@@ -44,10 +52,10 @@ export interface VueDeTole {
  * chaque côté, elle rapetissait les tôles sans raison ou laissait deux chaînes de
  * cotes voisines se chevaucher.
  */
-export function vueDeTole(pl: Plate, nombre: number, largeur: number, hauteur: number): VueDeTole {
+export function vueDeTole(pl: Plate, nombre: number, { largeur, hauteur }: Place): VueDeTole {
   const essayer = (echelle: number): VueDeTole => {
     const brouillon = new DrawScene();
-    tracerTole(brouillon, pl, nombre, echelle, pt(0, 0));
+    tracerTole(brouillon, pl, nombre, echelle, pt(0, 0), { largeur, hauteur });
     return { echelle, place: emprise(brouillon.entities) };
   };
   for (const echelle of ECHELLES) {
@@ -59,25 +67,28 @@ export function vueDeTole(pl: Plate, nombre: number, largeur: number, hauteur: n
 
 /** Une tôle à plat au milieu d'une zone, à la plus grande échelle qui y tienne ; rend cette échelle. */
 export function dessinerToleAPlat(s: DrawScene, pl: Plate, nombre: number, zone: Bbox): number {
-  const { echelle, place } = vueDeTole(pl, nombre, zone.max.x - zone.min.x, zone.max.y - zone.min.y);
+  const maxi: Place = { largeur: zone.max.x - zone.min.x, hauteur: zone.max.y - zone.min.y };
+  const { echelle, place } = vueDeTole(pl, nombre, maxi);
   const milieu = pt((zone.min.x + zone.max.x) / 2, (zone.min.y + zone.max.y) / 2);
-  tracerTole(s, pl, nombre, echelle, pt(milieu.x - (place.min.x + place.max.x) / 2, milieu.y - (place.min.y + place.max.y) / 2));
+  tracerTole(s, pl, nombre, echelle, pt(milieu.x - (place.min.x + place.max.x) / 2, milieu.y - (place.min.y + place.max.y) / 2), maxi);
   return echelle;
 }
 
-/** Trace la tôle, ses cotes et sa légende, le coin bas gauche de son rectangle englobant en `o`. */
-export function tracerTole(s: DrawScene, pl: Plate, nombre: number, echelle: number, o: Pt): void {
+/** Trace la tôle, ses cotes et sa légende, le coin bas gauche de son rectangle englobant en `o`, sans que ses files de nombres sortent de `maxi`. */
+export function tracerTole(s: DrawScene, pl: Plate, nombre: number, echelle: number, o: Pt, maxi: Place): void {
   const [y0, y1] = bornes(pl.outline.map((q) => q.y));
   const [z0, z1] = bornes(pl.outline.map((q) => q.z));
   const P = (q: Pt2): Pt => pt(o.x + (q.y - y0) / echelle, o.y + (q.z - z0) / echelle);
   const [gauche, droite, bas, haut] = [P({ y: y0, z: z0 }).x, P({ y: y1, z: z0 }).x, P({ y: y0, z: z0 }).y, P({ y: y0, z: z1 }).y];
 
+  const debut = s.length;
   s.polyligne(pl.outline.map(P), true, 'contour');
   for (const h of pl.holes) {
     if (h.oblong) s.polyligne(contourDeTrou(h).map(P), true, 'contour');
     else s.cercle(P(h.at), h.d / 2 / echelle, 'contour');
     marquerAxe(s, P(h.at), Math.max(h.d / 2 / echelle + 1.5, 2));
   }
+  s.vue(debut, { echelle });
 
   /*
    * Le contour : chaque sommet se cote du côté dont il est le plus proche. Ceux
@@ -91,31 +102,36 @@ export function tracerTole(s: DrawScene, pl: Plate, nombre: number, echelle: num
   // Contour en cotes cumulées, trous aussi : une seule façon de lire une tôle.
   const cumule = surUnBord.length + surUnFlanc.length > 0;
 
+  // Où se tient une file de nombres : au droit de la tôle, ou un peu au large quand elle est petite.
+  const autour = (a: number, b: number, l: number): Largeur => ({ de: Math.min(a, (a + b - l) / 2), a: Math.max(b, (a + b + l) / 2) });
+  const enLong = autour(gauche, droite, maxi.largeur - RESERVE.largeur);
+  const enHauteur = autour(bas, haut, maxi.hauteur - RESERVE.hauteur);
+
   // Les trous : en haut leurs abscisses, à gauche leurs ordonnées.
   let yHaut = haut;
   let xGauche = gauche;
   const ys = distinctesTriees(pl.holes.map((h) => h.at.y));
   const zs = distinctesTriees(pl.holes.map((h) => h.at.z));
   if (ys.length > 0 && (cumule || serre([y0, ...ys], echelle))) {
-    yHaut = enHaut(s, y0, gauche, ys.map((y) => P({ y, z: z1 })), ys, yHaut);
+    yHaut = enHaut(s, y0, gauche, ys.map((y) => P({ y, z: z1 })), ys, yHaut, enLong);
   } else if (ys.length > 0) {
     coterAxe(s, ys, y0, (y) => P({ y, z: z1 }));
     yHaut += DECAL + (ys.length > 1 ? 6 : 0) + TEXTE;
   }
   if (zs.length > 0 && (cumule || serre([z0, ...zs], echelle))) {
-    xGauche = surLeCote(s, z0, bas, zs.map((z) => P({ y: y0, z })), zs, xGauche, -1);
+    xGauche = surLeCote(s, z0, bas, zs.map((z) => P({ y: y0, z })), zs, xGauche, -1, enHauteur);
   } else if (zs.length > 0) {
     coterAxe(s, zs, z0, (z) => P({ y: y0, z }));
     xGauche -= DECAL + (zs.length > 1 ? 6 : 0) + TEXTE;
   }
 
   // Le contour, une ligne plus au large.
-  if (enTete.length > 0) enHaut(s, y0, gauche, enTete.map(P), enTete.map((q) => q.y), yHaut);
-  if (aGauche.length > 0) surLeCote(s, z0, bas, aGauche.map(P), aGauche.map((q) => q.z), xGauche, -1);
+  if (enTete.length > 0) enHaut(s, y0, gauche, enTete.map(P), enTete.map((q) => q.y), yHaut, enLong);
+  if (aGauche.length > 0) surLeCote(s, z0, bas, aGauche.map(P), aGauche.map((q) => q.z), xGauche, -1, enHauteur);
   let yBas = bas - DECAL - JEU;
-  if (auPied.length > 0) yBas = enBas(s, y0, gauche, [...auPied.map(P), pt(droite, bas)], [...auPied.map((q) => q.y), y1], bas);
+  if (auPied.length > 0) yBas = enBas(s, y0, gauche, [...auPied.map(P), pt(droite, bas)], [...auPied.map((q) => q.y), y1], bas, enLong);
   else coteLineaire(s, pt(gauche, bas), pt(droite, bas), -DECAL, y1 - y0, { hauteurTexte: TEXTE });
-  if (aDroite.length > 0) surLeCote(s, z0, bas, [...aDroite.map(P), pt(droite, haut)], [...aDroite.map((q) => q.z), z1], droite, 1);
+  if (aDroite.length > 0) surLeCote(s, z0, bas, [...aDroite.map(P), pt(droite, haut)], [...aDroite.map((q) => q.z), z1], droite, 1, enHauteur);
   else coteLineaire(s, pt(droite, bas), pt(droite, haut), -DECAL, z1 - z0, { hauteurTexte: TEXTE });
 
   /*
@@ -143,13 +159,13 @@ function serre(abscisses: readonly number[], echelle: number): boolean {
 }
 
 /** Cotes cumulées au-dessus de la tôle, depuis son bord gauche ; rend l'ordonnée où elles s'arrêtent. */
-function enHaut(s: DrawScene, origine: number, x: number, vises: readonly Pt[], valeurs: readonly number[], depuis: number): number {
-  return cotesCumulees(s, { s: origine, x }, valeurs.map((v, i) => ({ s: v, vise: pt((vises[i] as Pt).x, (vises[i] as Pt).y + 2 * JEU) })), depuis + DECAL, 1, TEXTE);
+function enHaut(s: DrawScene, origine: number, x: number, vises: readonly Pt[], valeurs: readonly number[], depuis: number, place: Largeur): number {
+  return cotesCumulees(s, { s: origine, x }, valeurs.map((v, i) => ({ s: v, vise: pt((vises[i] as Pt).x, (vises[i] as Pt).y + 2 * JEU) })), depuis + DECAL, 1, TEXTE, place);
 }
 
 /** Les mêmes au-dessous. */
-function enBas(s: DrawScene, origine: number, x: number, vises: readonly Pt[], valeurs: readonly number[], depuis: number): number {
-  return cotesCumulees(s, { s: origine, x }, valeurs.map((v, i) => ({ s: v, vise: pt((vises[i] as Pt).x, (vises[i] as Pt).y - 2 * JEU) })), depuis - DECAL, -1, TEXTE);
+function enBas(s: DrawScene, origine: number, x: number, vises: readonly Pt[], valeurs: readonly number[], depuis: number, place: Largeur): number {
+  return cotesCumulees(s, { s: origine, x }, valeurs.map((v, i) => ({ s: v, vise: pt((vises[i] as Pt).x, (vises[i] as Pt).y - 2 * JEU) })), depuis - DECAL, -1, TEXTE, place);
 }
 
 /**
@@ -157,7 +173,7 @@ function enBas(s: DrawScene, origine: number, x: number, vises: readonly Pt[], v
  * les valeurs s'écrivent à l'horizontale, écartées quand deux ordonnées sont trop
  * proches pour deux textes. Rend l'abscisse où elles s'arrêtent.
  */
-function surLeCote(s: DrawScene, origine: number, y: number, vises: readonly Pt[], valeurs: readonly number[], depuis: number, sens: 1 | -1): number {
+function surLeCote(s: DrawScene, origine: number, y: number, vises: readonly Pt[], valeurs: readonly number[], depuis: number, sens: 1 | -1, place: Largeur): number {
   const uniques = [...new Map(valeurs.map((v, i) => [Math.round(v), { v, p: vises[i] as Pt }])).values()].sort((a, b) => a.v - b.v);
   const x = depuis + sens * DECAL;
   const xTexte = x + sens * 2.4;
@@ -166,15 +182,19 @@ function surLeCote(s: DrawScene, origine: number, y: number, vises: readonly Pt[
   s.texte(pt(xTexte, y), '0', { hauteur: TEXTE, ancrage, ligneDeBase: 'milieu' });
   s.ligne(pt(x, y), pt(x, Math.max(...uniques.map((u) => u.p.y))), 'cotation');
   // Sans redescendre sur le zéro, écrit à l'origine.
-  const textes = etaler(uniques.map((u) => u.p.y), TEXTE + 0.7, y + TEXTE + 0.7);
+  const [ecart, premier] = [TEXTE + 0.7, y + TEXTE + 0.7];
+  const ecrits = inscrire(uniques, (u) => u.v - origine, (u) => u.p.y, ecart, place.a - premier);
+  const textes = etaler(ecrits.map((q) => q.u), ecart, premier, place.a);
   let large = 0;
-  for (const [i, { v, p }] of uniques.entries()) {
+  for (const [i, { point, texte }] of ecrits.entries()) {
     const yt = textes[i] as number;
-    const nombre = decimal(v - origine, 0);
-    s.ligne(pt(p.x + sens * JEU, p.y), pt(x + sens * 0.8, p.y), 'cotation');
-    if (Math.abs(yt - p.y) > 0.05) s.ligne(pt(x + sens * 0.8, p.y), pt(x + sens * 2.2, yt), 'cotation');
-    s.texte(pt(xTexte, yt), nombre, { hauteur: TEXTE, ancrage, ligneDeBase: 'milieu' });
-    large = Math.max(large, largeurTexte(nombre, TEXTE));
+    if (point) {
+      const { p } = point;
+      s.ligne(pt(p.x + sens * JEU, p.y), pt(x + sens * 0.8, p.y), 'cotation');
+      if (Math.abs(yt - p.y) > 0.05) s.ligne(pt(x + sens * 0.8, p.y), pt(x + sens * 2.2, yt), 'cotation');
+    }
+    s.texte(pt(xTexte, yt), texte, { hauteur: TEXTE, ancrage, ligneDeBase: 'milieu' });
+    large = Math.max(large, largeurTexte(texte, TEXTE));
   }
   return xTexte + sens * large;
 }

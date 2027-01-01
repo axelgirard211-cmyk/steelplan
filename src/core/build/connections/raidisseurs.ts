@@ -1,14 +1,16 @@
 import { getProfile } from '../../catalog/index';
 import type { IProfile } from '../../catalog/types';
 import { semellesDerrierePlatine } from '../../geometry/holes';
-import type { Member } from '../../geometry/member';
+import { memberFrame, type Member } from '../../geometry/member';
 import { contourDuRaidisseur, profondeurDeRaidissage, raidisseurDuPoteau } from '../../geometry/raidisseur';
-import { EX, normalize, scale, sub, v3, type Vec3 } from '../../math/vec3';
+import { enDessous } from '../../math/arrondis';
+import { add, dot, scale, type Vec3 } from '../../math/vec3';
 import type { ProjectParams } from '../../model/project';
 import { teteFermee } from '../../model/teteDePoteau';
 import { genou, type Genou, type PlatDeTete } from '../genou';
 import type { Plate } from '../types';
-import { rectangle, surLAxe } from './geom';
+import { rectangle } from './geom';
+import { axeDuPoteau, lelongDe, reglagesDuGenou, sousJarretAuBout, traverseDuPoteau, type JarretsParTraverse, type TraverseDuPoteau } from './liaisons';
 
 /**
  * CE QUI RAIDIT LE POTEAU AU GENOU, dans le prolongement des semelles de la traverse et de
@@ -28,36 +30,36 @@ import { rectangle, surLAxe } from './geom';
  * jarret, dont la semelle n'a pas d'inclinaison utile à prolonger, ils suivent la pente de la
  * traverse quand il n'y en a pas.
  */
-export function raidisseursDePoteaux(p: ProjectParams, members: readonly Member[], plates: Plate[]): void {
+export function raidisseursDePoteaux(p: ProjectParams, members: readonly Member[], jarrets: JarretsParTraverse, plates: Plate[]): void {
   const { bas } = p.connections.raidisseurs;
   if (!bas && !teteFermee(p)) return;
+  const traverses = members.filter((m) => m.role === 'traverse');
 
   for (const po of members.filter((m) => m.role === 'poteau')) {
     const profil = getProfile(po.profileId);
-    const traverse = members.find((m) => m.role === 'traverse' && surLAxe(po.end, m, 2));
-    if (profil.shape !== 'I' || !traverse) continue;
-    const autreBout = Math.hypot(traverse.start.y - po.end.y, traverse.start.z - po.end.z) < 2 ? traverse.end : traverse.start;
-    const d = normalize(sub(autreBout, po.end));
-    const g = genou(p, po.end, d, po.profileId, traverse.profileId, p.frame.haunch.enabled);
-    if (g.platDeTete) fermer(plates, p, po, profil, g.platDeTete);
-    if (bas) poser(plates, p, po, profil, niveauBas(po, traverse, d, g));
+    const t = traverseDuPoteau(po, traverses);
+    if (profil.shape !== 'I' || !t) continue;
+    const g = genou(p, po.end, t.vers, po.profileId, t.traverse.profileId, sousJarretAuBout(jarrets, t.traverse, po.end), reglagesDuGenou(p, po));
+    if (g.platDeTete) fermer(plates, po, profil, g.platDeTete);
+    if (bas) poser(plates, p, po, profil, niveauBas(po, t, g));
   }
 }
 
 /** Le plat de tête, sur toute la section du poteau. */
-function fermer(plates: Plate[], p: ProjectParams, po: Member, profil: IProfile, plat: PlatDeTete): void {
+function fermer(plates: Plate[], po: Member, profil: IProfile, plat: PlatDeTete): void {
   plates.push({
     id: `${po.id}-PF`,
     kind: 'plat-tete',
     grade: po.grade,
-    thickness: p.connections.raidisseurs.epaisseur,
+    thickness: plat.epaisseur,
     outline: rectangle(profil.b, plat.longueur),
     holes: [],
     pairedWith: null,
     porteur: po.id,
     origin: plat.centre,
-    u: EX,
-    v: plat.sens,
+    u: memberFrame(po).ay,
+    // Lui aussi toujours dans le même sens, d'un poteau du portique à l'autre.
+    v: dot(plat.sens, memberFrame(po).az) >= 0 ? plat.sens : scale(plat.sens, -1),
     mark: '',
     position: `plat de fermeture en tête — ${po.position}`,
   });
@@ -72,33 +74,42 @@ interface Niveau {
 }
 
 /** Là où arrive la semelle basse : celle du jarret, ou de la traverse qui n'en a pas. */
-function niveauBas(po: Member, traverse: Member, d: Vec3, g: Genou): Niveau {
-  const tr = getProfile(traverse.profileId);
+function niveauBas(po: Member, t: TraverseDuPoteau, g: Genou): Niveau {
+  const tr = getProfile(t.traverse.profileId);
   const tf = tr.shape === 'I' || tr.shape === 'U' ? tr.tf : tr.h / 10;
-  const cosA = Math.max(0.2, Math.hypot(d.x, d.y));
+  const cosA = Math.max(0.2, dot(t.vers, g.vers));
+  const c = axeDuPoteau(po);
+  // Tout se compte le long du poteau, depuis son point de travail.
+  const surLePoteau = (k: number): Vec3 => add(po.end, scale(c, k));
   const jarret = semellesDerrierePlatine(tr.h, tf, cosA, g.platine.hauteurUtile)[2];
-  const zHaut = g.platine.zGrille + g.platine.hauteurUtile / 2;
+  const dessus = lelongDe(g.platine.grille, po.end, c) + g.platine.hauteurUtile / 2;
   return jarret
     ? {
-        centre: v3(po.end.x, po.end.y, zHaut - (jarret[0] + jarret[1]) / 2),
-        sens: v3(0, 1, 0),
+        centre: surLePoteau(dessus - (jarret[0] + jarret[1]) / 2),
+        // D'une semelle à l'autre, d'équerre au poteau — toujours dans le même
+        // sens, pour que les deux poteaux d'un portique aient les mêmes tôles.
+        sens: memberFrame(po).az,
         position: `raidisseur au droit du jarret — ${po.position}`,
       }
     : {
-        centre: v3(po.end.x, po.end.y, po.end.z - (tr.h - tf) / 2 / cosA),
-        sens: d,
+        centre: surLePoteau(-(tr.h - tf) / 2 / cosA),
+        sens: t.vers,
         position: `raidisseur au droit de la semelle basse — ${po.position}`,
       };
 }
 
 function poser(plates: Plate[], p: ProjectParams, po: Member, profil: IProfile, n: Niveau): void {
   const r = raidisseurDuPoteau(profil, p.connections.raidisseurs.epaisseur, po.grade);
-  const cos = Math.max(0.2, Math.abs(n.sens.y));
+  const f = memberFrame(po);
+  // ⚠ Borné à 1 : un cosinus arrondi au-dessus donnait la racine d'un nombre négatif.
+  const cos = Math.min(1, Math.max(0.2, Math.abs(dot(n.sens, f.az))));
   // Inclinée, la tôle est plus longue — moins ce que ses chants d'équerre laissent
   // aux semelles, verticales, dans son épaisseur. Au millimètre inférieur, comme on
   // la découpe.
-  const longueur = Math.floor(profondeurDeRaidissage(profil) / cos - r.epaisseur * Math.sqrt(1 / (cos * cos) - 1) + 1e-6);
+  const longueur = enDessous(profondeurDeRaidissage(profil) / cos - r.epaisseur * Math.sqrt(1 / (cos * cos) - 1));
   const outline = contourDuRaidisseur(r, longueur);
+  // ⚠ Du poteau, et non du bâtiment : tourné d'un demi-tour, il échangeait ses deux raidisseurs, et ce que la main avait changé à l'un passait à l'autre.
+  const largeur = f.ay;
   for (const [cote, sx] of [
     ['a', 1],
     ['b', -1],
@@ -112,8 +123,8 @@ function poser(plates: Plate[], p: ProjectParams, po: Member, profil: IProfile, 
       holes: [],
       pairedWith: null,
       porteur: po.id,
-      origin: v3(n.centre.x + sx * (profil.tw / 2 + r.largeur / 2), n.centre.y, n.centre.z),
-      u: v3(sx, 0, 0),
+      origin: add(n.centre, scale(largeur, sx * (profil.tw / 2 + r.largeur / 2))),
+      u: scale(largeur, sx),
       // Même face visible des deux côtés : la tôle de gauche est celle de droite, tournée.
       v: scale(n.sens, sx),
       mark: '',

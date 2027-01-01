@@ -6,7 +6,7 @@
  * une fonction de migration ; on ne modifie JAMAIS une migration déjà publiée.
  */
 
-export const CURRENT_VERSION = 6;
+export const CURRENT_VERSION = 7;
 
 /** Une migration transforme un projet de la version `n` vers `n + 1`. */
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
@@ -62,6 +62,13 @@ const MIGRATIONS: Readonly<Record<number, Migration>> = {
       lues === undefined || estObjet(lues) ? { connections: { raidisseurs: { bas: false, haut: false }, ...lues } } : {};
     return { enveloppe: { couverture: { enabled: false }, bardage: { enabled: false } }, ...raw, ...connections, ...pignonsSeuls(raw) };
   },
+  /*
+   * 6 → 7 : arrivée des retouches du modèle 3D et des barres ajoutées avec un
+   * rôle. Un fichier ancien n'en porte aucune ; la version change pour l'autre
+   * sens, comme en 1 → 2 : un SteelPlan antérieur rendrait au générateur, sans un
+   * mot, tout ce que la main a changé.
+   */
+  6: (raw) => raw,
 };
 
 /** Le portique d'un bâtiment d'une travée, sans la case qui lui donnait des profils de pignon. */

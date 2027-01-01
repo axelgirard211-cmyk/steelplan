@@ -66,7 +66,8 @@ describe('ce qui se règle', () => {
       ];
       return formes.some((f) => ecrans.includes(`d.${f} =`) || ecrans.includes(`d.${f}.bolt =`));
     };
-    const parGroupe = /\.bolt\.|^connections\.secondaryBolt\.|^ouvertures\.items|^finition\.couches|^freeMembers/;
+    // Les barres libres et les retouches ne se saisissent pas dans une fiche : elles se posent en 3D.
+    const parGroupe = /\.bolt\.|^connections\.secondaryBolt\.|^ouvertures\.items|^finition\.couches|^freeMembers|^retouches3d/;
     expect(Object.keys(LIBELLES).filter((c) => !parGroupe.test(c) && !saisi(c))).toEqual([]);
   });
 

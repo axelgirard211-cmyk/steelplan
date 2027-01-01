@@ -32,15 +32,21 @@ export function teteFermee(p: ProjectParams): boolean {
  * platine, et le plat descend encore de son épaisseur.
  *
  * `montee` : pente du toit (tangente) en allant du poteau vers la barre que porte la platine ;
- * négative quand le toit descend vers elle.
+ * négative quand le toit descend vers elle. Les épaisseurs sont celles du projet, sauf si la
+ * main en a donné d'autres à ces deux tôles.
  */
-export function premiereRangeeSousLePlat(p: ProjectParams, po: IProfile, montee: number): number {
+export function premiereRangeeSousLePlat(
+  p: ProjectParams,
+  po: IProfile,
+  montee: number,
+  aLaMain: { readonly epaisseur?: number; readonly epaisseurDuPlat?: number } = {},
+): number {
   if (!teteFermee(p)) return 0;
-  const { bolt, thickness } = p.connections.rafterToColumn;
-  const { epaisseur, gorge } = platDeFermeture(po, p.connections.raidisseurs.epaisseur, p.frame.grade);
+  const { bolt } = p.connections.rafterToColumn;
+  const { epaisseur, gorge } = platDeFermeture(po, aLaMain.epaisseurDuPlat ?? p.connections.raidisseurs.epaisseur, p.frame.grade);
   /** Dessous du plat, à cette distance du nu de la platine. */
   const dessous = (recul: number): number => montee * recul + epaisseur * Math.hypot(1, montee);
-  const nu = thickness + po.tf;
+  const nu = (aLaMain.epaisseur ?? p.connections.rafterToColumn.thickness) + po.tf;
   const rondelle = dessous(nu) + Math.SQRT2 * gorge + rayonDeRondelle(bolt);
   // Rondelle et écrou : la clé travaille jusque-là.
   const cle = dessous(nu + bolt.d) + (0.75 * bolt.d) / Math.cos(Math.PI / 6) + 2;

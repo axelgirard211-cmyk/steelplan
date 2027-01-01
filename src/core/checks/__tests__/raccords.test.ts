@@ -4,6 +4,7 @@ import { buildFrameModel, chargerModele, type FrameAnalysisModel } from '../../a
 import { combinations, intensities, type Combination } from '../../analysis/loadCases';
 import { poidsMort } from '../../analysis/poidsMort';
 import { buildProject } from '../../build/buildProject';
+import { tronconsBoulonnes } from '../../build/connections/raccords';
 import { positionDuRaccord } from '../../build/raccord';
 import { getGrade, getProfile } from '../../catalog/index';
 import { modeleDeCharges } from '../../climat/index';
@@ -90,13 +91,14 @@ describe('joint de continuité — au rapport', () => {
 
 describe('joint de continuité — efforts', () => {
   /** Le portique courant de `p`, chargé comme le bâtiment d'une pièce, sous chaque combinaison ultime. */
-  const analyses = (p: ProjectParams, d: ProjectParams): { fm: FrameAnalysisModel; res: Frame2dResult; comb: Combination }[] => {
+  const analyses = (p: ProjectParams, d: ProjectParams): { fm: FrameAnalysisModel; res: Frame2dResult; comb: Combination; boulonnes: ReadonlyMap<string, string> }[] => {
     const charges = modeleDeCharges(d);
     const q = intensities(charges, poidsMort(d, buildProject(d)));
-    const fm = buildFrameModel(p, buildProject(p));
+    const m = buildProject(p);
+    const [fm, boulonnes] = [buildFrameModel(p, m), tronconsBoulonnes(m.plates)];
     return combinations(charges)
       .filter((c) => c.kind === 'ELU')
-      .map((comb) => ({ fm, res: solveFrame2d(chargerModele(fm, p, q, comb)), comb }));
+      .map((comb) => ({ fm, res: solveFrame2d(chargerModele(fm, p, q, comb)), comb, boulonnes }));
   };
   /** Moment, tranchant et effort normal de la barre `id` à l'abscisse `s` depuis son origine. */
   const effortsA = (fm: FrameAnalysisModel, res: Frame2dResult, id: RegExp, s: number): { m: number; v: number; n: number } => {
@@ -126,8 +128,8 @@ describe('joint de continuité — efforts', () => {
     const p = enDeux(d);
     const s = positionDuRaccord(p, 'gauche');
     const entiere = analyses(d, d);
-    for (const [i, { fm, res, comb }] of analyses(p, d).entries()) {
-      const [r, ...autres] = effortsAuxNoeuds(fm, res, comb, { amplification: 1, portique: 'portique courant' }).raccords;
+    for (const [i, { fm, res, comb, boulonnes }] of analyses(p, d).entries()) {
+      const [r, ...autres] = effortsAuxNoeuds(fm, res, comb, { amplification: 1, portique: 'portique courant', boulonnes }).raccords;
       expect(autres).toHaveLength(d.grid.roofType === 'monopente' ? 0 : 1);
       const { fm: fm0, res: res0 } = entiere[i]!;
       const ref = effortsA(fm0, res0, d.grid.roofType === 'monopente' ? /-T/ : /-TG/, s);
@@ -138,9 +140,9 @@ describe('joint de continuité — efforts', () => {
   });
 
   it('suivent l’amplification du second ordre, comme au genou', () => {
-    const [{ fm, res, comb }] = analyses(P, D) as [ReturnType<typeof analyses>[number]];
-    const a = effortsAuxNoeuds(fm, res, comb, { amplification: 1, portique: '' }).raccords[0]!;
-    const b = effortsAuxNoeuds(fm, res, comb, { amplification: 1.2, portique: '' }).raccords[0]!;
+    const [{ fm, res, comb, boulonnes }] = analyses(P, D) as [ReturnType<typeof analyses>[number]];
+    const a = effortsAuxNoeuds(fm, res, comb, { amplification: 1, portique: '', boulonnes }).raccords[0]!;
+    const b = effortsAuxNoeuds(fm, res, comb, { amplification: 1.2, portique: '', boulonnes }).raccords[0]!;
     expect([b.m / a.m, b.v / a.v, b.n / a.n].map((x) => Math.round(x * 1e6) / 1e6)).toEqual([1.2, 1.2, 1.2]);
   });
 });

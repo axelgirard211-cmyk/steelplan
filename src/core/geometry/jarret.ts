@@ -1,4 +1,4 @@
-import { getProfile } from '../catalog/index';
+import { findProfile, getProfile } from '../catalog/index';
 import { rad2deg } from '../math/tolerance';
 import { add, cross, dot, length, normalize, scale, sub, type Vec3 } from '../math/vec3';
 
@@ -28,7 +28,7 @@ export interface ContourJarret {
 
 /** Ce qui fait la forme d'un jarret, posé dans un modèle ou seulement saisi. */
 export interface FormeDeJarret {
-  /** Profil de la traverse, dans lequel le jarret se découpe. */
+  /** Profil dans lequel il se découpe : celui de la traverse, sauf si la main en a choisi un autre. */
   readonly profileId: string;
   /** Racine et pointe, sur l'axe de la traverse. */
   readonly root: Vec3;
@@ -37,21 +37,23 @@ export interface FormeDeJarret {
   readonly down: Vec3;
   /** Hauteur à la racine, sous la semelle basse de la traverse (mm). */
   readonly rootDepth: number;
+  /** De l'axe de la traverse à sa semelle basse (mm) ; absent, le jarret sort du profil de sa traverse. */
+  readonly sousAxe?: number;
 }
 
 export function contourJarret(h: FormeDeJarret): ContourJarret {
-  const hTraverse = getProfile(h.profileId).h;
+  const sousAxe = h.sousAxe ?? getProfile(h.profileId).h / 2;
   const ax = normalize(sub(h.tip, h.root));
   const down = normalize(h.down);
   // Normale de la traverse, vers le haut de sa section : la composante de −down
   // perpendiculaire à l'axe.
   const n = normalize(sub(scale(down, -1), scale(ax, dot(scale(down, -1), ax))));
   const cos = Math.max(0.2, -dot(down, n));
-  const haut = add(h.root, scale(down, hTraverse / 2 / cos));
+  const haut = add(h.root, scale(down, sousAxe / cos));
   return {
     haut,
     bas: add(haut, scale(down, h.rootDepth)),
-    pointe: sub(h.tip, scale(n, hTraverse / 2)),
+    pointe: sub(h.tip, scale(n, sousAxe)),
   };
 }
 
@@ -103,6 +105,9 @@ export function anglesDuJarret(c: JarretCouche): { readonly racine: number; read
     pointe: rad2deg(Math.atan2(c.hauteur, c.semelle - c.avance)),
   };
 }
+
+/** Un jarret garde du profil une semelle et l'âme qui la borde : il ne se taille que dans un I. */
+export const donneUnJarret = (profileId: string): boolean => findProfile(profileId)?.shape === 'I';
 
 /**
  * Le jarret sort-il du profil de sa traverse ? Il en garde une semelle et ce qu'il y

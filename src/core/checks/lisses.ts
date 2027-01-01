@@ -2,6 +2,7 @@ import { hautDeFacade, piedDuBardage } from '../build/enveloppe';
 import type { StructuralModel } from '../build/types';
 import type { Member } from '../geometry/member';
 import { distance } from '../math/vec3';
+import { buildingLength } from '../model/grid';
 import type { FaceOuverture } from '../model/ouvertures';
 import type { ProjectParams } from '../model/project';
 
@@ -18,7 +19,7 @@ export function bandesDesLisses(p: ProjectParams, model: StructuralModel): Reado
   const murs = new Map<FaceOuverture, Pose[]>();
   for (const m of model.members) {
     if (m.role !== 'lisse') continue;
-    const pose = poseDe(m);
+    const pose = poseDe(p, m);
     const mur = murs.get(pose.face);
     if (mur) mur.push(pose);
     else murs.set(pose.face, [pose]);
@@ -28,7 +29,7 @@ export function bandesDesLisses(p: ProjectParams, model: StructuralModel): Reado
   for (const [face, poses] of murs) {
     const haut = hautDeFacade(p, face);
     for (const x of poses) {
-      const voisines = poses.filter((v) => Math.min(v.b, x.b) - Math.max(v.a, x.a) > 1).map((v) => v.z);
+      const voisines = poses.filter((v) => enRegard(v, x)).map((v) => v.z);
       const dessous = Math.max(...voisines.filter((z) => z < x.z - 1));
       const dessus = Math.min(...voisines.filter((z) => z > x.z + 1));
       out.set(
@@ -41,17 +42,23 @@ export function bandesDesLisses(p: ProjectParams, model: StructuralModel): Reado
   return out;
 }
 
-/** Plus grande longueur de chaque poteau que rien ne retient de côté : sous la première lisse, entre deux, au-dessus de la dernière (mm). */
-export function longueursLibresDesPoteaux(model: StructuralModel): ReadonlyMap<string, number> {
-  const niveaux = new Map(model.members.filter((m) => m.role === 'lisse').map((m) => [m.id, m.start.z]));
-  const out = new Map<string, number>();
-  for (const m of model.members) {
-    if (m.role !== 'poteau') continue;
-    // Celles qui s'y boulonnent, et non toutes celles de la façade : une ouverture en interrompt.
-    const tenues = m.holes.flatMap((h) => niveaux.get(h.from) ?? []).map((z) => z - m.start.z);
-    out.set(m.id, plusGrandIntervalle([0, ...tenues, distance(m.start, m.end)]));
-  }
-  return out;
+/** Altitude de chaque lisse, par identifiant (mm). */
+export const niveauxDesLisses = (model: StructuralModel): ReadonlyMap<string, number> =>
+  new Map(model.members.filter((m) => m.role === 'lisse').map((m) => [m.id, (m.start.z + m.end.z) / 2]));
+
+/**
+ * Plus grande longueur d'un poteau que les lisses de ces `niveaux` laissent libre : sous la première,
+ * entre deux, au-dessus de la dernière (mm).
+ *
+ * ⚠ Il se donne par TOUS ses tronçons : coupé en deux à la main, il n'est pas tenu à son joint.
+ */
+export function longueurLibre(troncons: readonly Member[], niveaux: readonly number[]): number {
+  if (troncons.length === 0) return Infinity;
+  const z = troncons.flatMap((m) => [m.start.z, m.end.z]);
+  const [pied, tete] = [Math.min(...z), Math.max(...z)];
+  const longueur = troncons.reduce((t, m) => t + distance(m.start, m.end), 0);
+  const tenues = niveaux.filter((n) => n > pied && n < tete).map((n) => ((n - pied) / (tete - pied)) * longueur);
+  return plusGrandIntervalle([0, ...tenues, longueur]);
 }
 
 export function plusGrandIntervalle(abscisses: readonly number[]): number {
@@ -70,14 +77,18 @@ interface Pose {
   readonly z: number;
 }
 
-function poseDe({ id, start, end }: Member): Pose {
+function poseDe(p: ProjectParams, { id, start, end }: Member): Pose {
   const longPan = Math.abs(end.x - start.x) > Math.abs(end.y - start.y);
   const [s, e] = longPan ? [start.x, end.x] : [start.y, end.y];
-  // Une lisse se plaque dehors : du côté négatif de la première file, ou au-delà de la dernière.
-  const premiere = (longPan ? start.y : start.x) < 0;
+  // La façade la plus proche : déplacée à la main, une lisse peut passer en deçà de la file qui la portait.
+  const premiere = longPan ? start.y + end.y < p.grid.span : start.x + end.x < buildingLength(p.grid);
   const face = longPan ? (premiere ? 'long-pan-gauche' : 'long-pan-droit') : premiere ? 'pignon-ouest' : 'pignon-est';
-  return { id, face, a: Math.min(s, e), b: Math.max(s, e), z: start.z };
+  return { id, face, a: Math.min(s, e), b: Math.max(s, e), z: (start.z + end.z) / 2 };
 }
+
+/** Deux lisses se partagent la tôle là où l'une passe au-dessus de l'autre, pas pour un bout qui dépasse dans la travée voisine. */
+const enRegard = (x: Pose, y: Pose): boolean =>
+  Math.min(x.b, y.b) - Math.max(x.a, y.a) > 0.1 * Math.min(x.b - x.a, y.b - y.a);
 
 /** Sous la première lisse, la tôle ne tient qu'à elle. Sans lisse courante, le mur pose au sol : la moitié. */
 function sousLaPremiere(p: ProjectParams, z: number): number {

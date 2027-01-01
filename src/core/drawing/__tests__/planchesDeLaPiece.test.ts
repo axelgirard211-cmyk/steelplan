@@ -1,21 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { buildProject } from '../../build/buildProject';
-import { buildBom } from '../../bom/index';
-import { runChecks } from '../../checks/index';
 import { DEFAULT_PROJECT as P } from '../../model/defaults';
-import { buildSheets } from '../buildSheets';
-import { indexDesTextes, planchesDeLaPiece } from '../planchesDeLaPiece';
+import { planchesDeLaPiece } from '../planchesDeLaPiece';
+import { planchesParPiece } from '../planchesParPiece';
 
 /**
  * DE LA PIÈCE CLIQUÉE EN 3D À SES PLANCHES.
  */
 
 const M = buildProject(P);
-const DOSSIER = buildSheets(M, P, buildBom(P, M), runChecks(P, M));
-const INDEX = indexDesTextes(DOSSIER);
+const OU = planchesParPiece(P);
 const poteau = M.members.find((m) => m.role === 'poteau' && m.assemblage !== m.mark);
 if (!poteau) throw new Error('aucun poteau repéré');
-const PL = planchesDeLaPiece(DOSSIER, INDEX, { debit: poteau.mark, assemblage: poteau.assemblage });
+const PL = planchesDeLaPiece(OU, { debit: poteau.mark, assemblage: poteau.assemblage });
 const ids = PL.map((p) => p.sheet.id);
 
 describe('planches d’une pièce', () => {
@@ -49,9 +46,15 @@ describe('planches d’une pièce', () => {
     }
   });
 
+  it('n’emporte que la table : les planches elles-mêmes restent où elles sont tirées', () => {
+    expect(Object.keys(OU.planches[0] ?? {}).sort()).toEqual(['id', 'kind', 'titre']);
+    const reperes = new Set([...M.members.flatMap((m) => [m.mark, m.assemblage]), ...M.plates.map((t) => t.mark), ...M.haunches.map((j) => j.mark)]);
+    expect([...OU.ou.keys()].filter((r) => !reperes.has(r))).toEqual([]);
+  });
+
   it('trouve aussi les planches d’une tôle', () => {
     const t = M.plates[0];
     if (!t) throw new Error('aucune tôle');
-    expect(planchesDeLaPiece(DOSSIER, INDEX, { debit: t.mark, assemblage: '' }).length).toBeGreaterThan(0);
+    expect(planchesDeLaPiece(OU, { debit: t.mark, assemblage: '' }).length).toBeGreaterThan(0);
   });
 });

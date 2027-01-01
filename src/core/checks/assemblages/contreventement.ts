@@ -91,19 +91,25 @@ export function verifierAttachesDeContreventement(
 }
 
 /**
- * Les diagonales dont un about n'a pas d'attache dans le modèle.
- * ⚠ Leur assemblage manquait simplement à la liste, et leur taux de barre se lisait sans réserve.
+ * Les diagonales dont un about n'a pas d'attache dans le modèle : le générateur n'en a pas trouvé
+ * la place, ou la main l'a effacée. ⚠ Leur assemblage manquait simplement à la liste, et leur taux
+ * de barre se lisait sans réserve.
  */
 export function diagonalesSansAttache(model: StructuralModel, tractions: readonly TractionDiagonale[]): string[] {
   const plats = new Map<string | null, number>();
   for (const pl of model.plates) if (pl.kind === 'plat-tube') plats.set(pl.porteur, (plats.get(pl.porteur) ?? 0) + 1);
-  const seules = new Set(model.members.filter((m) => m.role === 'contreventement' && (plats.get(m.id) ?? 0) < 2).map((m) => m.mark));
-  if (seules.size === 0) return [];
-  const efforts = tractions.filter((t) => seules.has(t.mark)).map((t) => Math.abs(t.n));
-  return [
-    `Diagonales ${[...seules].sort(compareReperes).join(', ')} vérifiées en barre, alors que leurs abouts n’ont pas trouvé d’attache sur les ` +
-      `pièces qu’ils rejoignent : plats, goussets et boulons restent à prévoir au bureau d’études, pour ${decimal(Math.max(0, ...efforts), 1)} kN au plus par diagonale.`,
-  ];
+  const effaces = new Set(model.effaces.toles.filter((pl) => pl.kind === 'plat-tube').map((pl) => pl.porteur));
+  const libres = model.members.filter((m) => m.role === 'contreventement' && (plats.get(m.id) ?? 0) < 2);
+  return ([false, true] as const).flatMap((parLaMain) => {
+    const seules = new Set(libres.filter((m) => effaces.has(m.id) === parLaMain).map((m) => m.mark));
+    if (seules.size === 0) return [];
+    const efforts = tractions.filter((t) => seules.has(t.mark)).map((t) => Math.abs(t.n));
+    const raison = parLaMain ? 'l’attache d’un de leurs abouts a été effacée à la main' : 'leurs abouts n’ont pas trouvé d’attache sur les pièces qu’ils rejoignent';
+    return [
+      `Diagonales ${[...seules].sort(compareReperes).join(', ')} vérifiées en barre, alors que ${raison} : plats, goussets et boulons ` +
+        `restent à prévoir au bureau d’études, pour ${decimal(Math.max(0, ...efforts), 1)} kN au plus par diagonale.`,
+    ];
+  });
 }
 
 /** « contreventement de pignon » pour une diagonale posée au pignon ouest et au pignon est. */

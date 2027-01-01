@@ -79,3 +79,6 @@ export function jourLocal(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+
+/** Un message écrit pour être cité devient une phrase : une majuscule, un point. */
+export const enPhrase = (x: string): string => x.replace(/^\p{Ll}/u, (c) => c.toUpperCase()).replace(/([^.!?…])$/, '$1.');

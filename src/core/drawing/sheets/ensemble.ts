@@ -1,12 +1,12 @@
 import { decimal } from '../../math/nombre';
 import { getProfile } from '../../catalog/index';
+import { abreger, employes, PORTEUSES } from '../../build/employes';
 import { gabaritLibre, type GabaritLibre } from '../../build/gabarit';
 import type { StructuralModel } from '../../build/types';
 import { memberFrame, sectionPointAt, type Member } from '../../geometry/member';
 import { sectionOutline } from '../../geometry/section';
-import { dot, type Vec3 } from '../../math/vec3';
+import { add, dot, scale, sub, v3, type Vec3 } from '../../math/vec3';
 import { rad2deg } from '../../math/tolerance';
-import { profilsDuPortique } from '../../model/frame';
 import { frameStations, leftSlopeRad, ridgeHeight, ridgeY, rightSlopeRad, type GridParams } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { cadrerSurFeuille, type Marges } from '../cadrage';
@@ -17,10 +17,10 @@ import { poserAuMieux, type Boite } from '../encombrement';
 import { DrawScene, pt, unionBbox, type Bbox, type Pt } from '../scene';
 import { etiqueterPieces } from '../reperage';
 import type { Sheet } from '../sheet';
-import { emprise, silhouette, tracer } from '../silhouette';
+import { coinsDeSection, embrasser, emprise, silhouette, tracer } from '../silhouette';
 import { appliquer, project, VUE_TRANSVERSALE, type Transform2D, type ViewDir } from '../view';
-import { HAUTEUR_TRAME, LARGEUR_NIVEAUX, niveauxACote, solSous, trameSousLaVue } from './habillage';
-import { tracerJarrets } from './reperageVues';
+import { axesDansLaVue, HAUTEUR_TRAME, LARGEUR_NIVEAUX, niveauxACote, solSous, trameSousLaVue } from './habillage';
+import { contoursDesJarrets, tracerJarrets } from './reperageVues';
 
 /**
  * COUPES TRANSVERSALES : le portique ou la ferme en vraie forme, les pannes et
@@ -79,16 +79,19 @@ export function sheetCoupe(
   const titre = `Coupe ${lettre}-${lettre} — file ${station + 1}${pignon ? ' (pignon)' : ''}`;
 
   const dansLePlan = model.members.filter((m) => estDansLePlan(m, x0));
-  // Barres traversant le plan : elles se voient en section.
-  const traversantes = model.members.filter(
-    (m) => (m.start.x - x0) * (m.end.x - x0) < -1 || (Math.abs(m.start.x - x0) < 1) !== (Math.abs(m.end.x - x0) < 1),
-  );
+  // Barres traversant le plan : elles se voient en section, là où il les tranche.
+  const traversantes = model.members.filter((m) => traverse(m, x0)).map((m) => ({ m, ou: percee(m, x0) }));
+  const jarrets = contoursDesJarrets(model, x0, v);
 
   /*
    * Le cercle d'un renvoi se mesure sur le bâtiment, sa bulle sur le papier : le
    * premier compte dans l'emprise, la seconde dans les marges.
    */
-  const bati = emprise(dansLePlan, v);
+  const bati = embrasser(emprise(dansLePlan, v), [
+    ...traversantes.flatMap(({ m, ou }) => coinsDeSection(m, v, ou)),
+    ...jarrets.flat(),
+    ...axesDansLaVue(g, v, ridgeHeight(g)),
+  ]);
   const cercles = renvois.map((r) => ({ c: project(r.point, v), r: r.rayon }));
   const objet = cercles.reduce((e, { c, r }) => unionBbox(e, { min: pt(c.x - r, c.y - r), max: pt(c.x + r, c.y + r) }), bati);
   const { format, echelle, t, fenetre } = cadrerSurFeuille(objet, renvois.length > 0 ? MARGES_AVEC_RENVOIS : MARGES, opts.format);
@@ -97,8 +100,8 @@ export function sheetCoupe(
   const dessin: Bbox = { min: appliquer(t, bati.min), max: appliquer(t, bati.max) };
 
   for (const m of dansLePlan) tracer(s, t, silhouette(m, v), m.role === 'contreventement' ? 'contour-fin' : 'contour');
-  for (const m of traversantes) sectionCoupee(s, t, m, v);
-  tracerJarrets(s, t, model, x0, v, true);
+  for (const { m, ou } of traversantes) sectionCoupee(s, t, m, v, ou);
+  tracerJarrets(s, t, jarrets, true);
 
   /*
    * Renvois de détail d'abord : les cotes passent dessous, et les étiquettes des
@@ -115,12 +118,7 @@ export function sheetCoupe(
     coterPassage(s, t, g, gabaritLibre(model, x0), cercles.map(({ c, r }) => ({ c: appliquer(t, c), r: r * t.facteur })));
   }
 
-  // Rappel des profils employés, ceux de cette file.
-  const { poteau, traverse } = profilsDuPortique(p, pignon);
-  const profils = p.frame.enabled
-    ? [`Poteaux ${poteau}`, `Traverses ${traverse}`]
-    : [`Poteaux ${poteau}`, `Membrures ${p.truss.topChordProfile} / ${p.truss.bottomChordProfile}`, `Treillis ${p.truss.diagonalProfile}`];
-  for (const [i, l] of profils.entries()) s.texte(pt(fenetre.min.x, fenetre.max.y - 5 - 4 * i), l, { hauteur: 2.5 });
+  for (const [i, l] of rappelDesProfils(dansLePlan).entries()) s.texte(pt(fenetre.min.x, fenetre.max.y - 5 - 4 * i), l, { hauteur: 2.5 });
 
   /*
    * ⚠ Repérage AVEC LE PROFIL, et pas seulement une bulle portant le repère.
@@ -132,9 +130,27 @@ export function sheetCoupe(
    */
   const cotes = { x0: dessin.max.x + HAUTEURS.egout - 1, x1: fenetre.max.x + 40, y0: fenetre.min.y, y1: fenetre.max.y };
   const trame = { x0: fenetre.min.x - 40, x1: fenetre.max.x + 40, y0: fenetre.min.y - 40, y1: ySol - 1 };
-  etiqueterPieces(s, t, v, [...dansLePlan, ...traversantes], { fenetre, occupe: [...bulles, cotes, trame], cachent: dansLePlan });
+  etiqueterPieces(s, t, v, [...dansLePlan, ...traversantes.map(({ m, ou }) => tranche(m, ou))], { fenetre, occupe: [...bulles, cotes, trame], cachent: dansLePlan });
   return { id: `coupe-${lettre}`, kind: 'coupe', titre, format, echelle, scene: s };
 }
+
+/** Rappel des profils de CE portique : celui du pignon, ou celui que la main a changé, n'a pas ceux des autres. */
+function rappelDesProfils(membres: readonly Member[]): string[] {
+  return PORTEUSES.flatMap(([nom, groupes]) => {
+    const l = [...new Set(groupes.flatMap((roles) => employes(membres, roles)))];
+    return l.length > 0 ? [`${nom} ${abreger(l).join(' / ')}`] : [];
+  });
+}
+
+/** Reste-t-il une pièce à couper à cette file ? La main peut avoir effacé son portique, ou emporté le bâtiment ailleurs. */
+export function coupeQuelqueChose(model: StructuralModel, p: ProjectParams, station: number): boolean {
+  const x0 = frameStations(p.grid)[station] ?? 0;
+  return model.members.some((m) => estDansLePlan(m, x0) || traverse(m, x0));
+}
+
+/** La barre passe-t-elle d'un côté à l'autre du plan de coupe, ou s'y arrête-t-elle ? */
+const traverse = (m: Member, x0: number): boolean =>
+  (m.start.x - x0) * (m.end.x - x0) < -1 || (Math.abs(m.start.x - x0) < 1) !== (Math.abs(m.end.x - x0) < 1);
 
 /** Demi-gousset que deux cornières jumelées peuvent enserrer (mm). */
 const DEMI_GOUSSET = 15;
@@ -152,18 +168,34 @@ function estDansLePlan(m: Member, x0: number): boolean {
   return Math.min(...xs) <= x0 + DEMI_GOUSSET && Math.max(...xs) >= x0 - DEMI_GOUSSET;
 }
 
+/**
+ * Où une barre perce le plan de la coupe.
+ * ⚠ Une barre biaise, posée ou déplacée à la main, était dessinée à son ORIGINE :
+ * parfois à cent mètres de la coupe, et de la feuille.
+ */
+function percee(m: Member, x0: number): Vec3 {
+  const k = Math.min(1, Math.max(0, (x0 - m.start.x) / (m.end.x - m.start.x)));
+  return add(m.start, scale(sub(m.end, m.start), k));
+}
+
+/** Ce que la coupe montre d'une barre biaise : la tranche où accrocher son repère, vue en bout. */
+function tranche(m: Member, ou: Vec3): Member {
+  const biaise = Math.hypot(m.end.y - m.start.y, m.end.z - m.start.z) > 1;
+  return biaise ? { ...m, start: ou, end: add(ou, v3(1, 0, 0)) } : m;
+}
+
 /** Lignes de cote des hauteurs, à droite du dessin (mm papier). */
 const HAUTEURS = { egout: 24, faitage: 32 } as const;
 const MARGES: Marges = { gauche: 28, droite: HAUTEURS.faitage + 3 + LARGEUR_NIVEAUX, haut: 18, bas: HAUTEUR_TRAME };
 /** Au-delà des cercles de renvoi : la ligne de rappel, la bulle et le mot « Détail ». */
 const MARGES_AVEC_RENVOIS: Marges = { ...MARGES, gauche: 32, haut: 20, bas: HAUTEUR_TRAME + 2 };
 
-/** Section hachurée d'une barre traversant le plan de coupe. */
-export function sectionCoupee(s: DrawScene, t: Transform2D, m: Member, v: ViewDir): void {
+/** Section hachurée d'une barre traversant le plan de coupe, au point où il la tranche. */
+export function sectionCoupee(s: DrawScene, t: Transform2D, m: Member, v: ViewDir, ou: Vec3 = m.start): void {
   const profil = getProfile(m.profileId);
   const f = memberFrame(m);
   const contour = sectionOutline(profil, 6);
-  const centre = project(m.start, v);
+  const centre = project(ou, v);
 
   const en2d = (q: { y: number; z: number }): Pt => {
     const offset: Vec3 = {
@@ -244,17 +276,21 @@ const PASSAGE = { duPoteau: [12, 18, 24, 30, 36], duSol: [20, 16, 24, 28, 12] } 
  */
 function coterPassage(s: DrawScene, t: Transform2D, g: GridParams, libre: GabaritLibre, cercles: readonly { readonly c: Pt; readonly r: number }[]): void {
   const P = (y: number, z: number): Pt => appliquer(t, pt(y, z));
-  const [y0, y1] = [(g.span - libre.largeur) / 2, (g.span + libre.largeur) / 2];
+  // Sans poteau d'un côté, il reste la hauteur à coter ; sans toiture, la largeur.
+  const [y0, y1] = libre.largeur > 0 ? libre.nus : [0, g.span];
   const degage = (ecarts: readonly number[], touche: (d: number) => boolean): number => ecarts.find((d) => !touche(d)) ?? (ecarts[0] as number);
 
   const sol = P(0, 0).y;
-  const h = degage(PASSAGE.duSol, (d) => cercles.some(({ c, r }) => Math.abs(sol + d - c.y) < r) || d > 0.4 * (P(0, libre.hauteur).y - sol));
-  poserAuMieux(
-    s,
-    [0.5, 0.25, 0.75].map((position) => (b: DrawScene) => {
-      coteLineaire(b, pt(P(y0, 0).x, sol), pt(P(y1, 0).x, sol), h, libre.largeur, { suffixe: ' entre poteaux', attaches: false, position });
-    }),
-  );
+  const h = degage(PASSAGE.duSol, (d) => cercles.some(({ c, r }) => Math.abs(sol + d - c.y) < r) || d > 0.4 * (P(0, libre.hauteur || g.eaveHeight).y - sol));
+  if (libre.largeur > 0) {
+    poserAuMieux(
+      s,
+      [0.5, 0.25, 0.75].map((position) => (b: DrawScene) => {
+        coteLineaire(b, pt(P(y0, 0).x, sol), pt(P(y1, 0).x, sol), h, libre.largeur, { suffixe: ' entre poteaux', attaches: false, position });
+      }),
+    );
+  }
+  if (libre.hauteur === 0) return;
 
   const [y, sens] = libre.cote === 'droite' ? [y1, 1] : [y0, -1];
   const [pied, haut] = [P(y, 0), P(y, libre.hauteur)];

@@ -189,7 +189,8 @@ describe('vues de bout', () => {
     expect(echelles('vierge PO1A')).toEqual(['1:10', '1:10', '1:10']);
     // Quatre cases de front : la platine de pied, plus large, prend sur ses voisines au lieu de tomber au 1:50.
     expect(echelles('batiment-industriel PO1C')).toEqual(['1:20', '1:20', '1:20', '1:20']);
-    expect(echelles('vierge PO1C')).toEqual(['1:20', '1:20', '1:10', '1:10']);
+    // La vue de tête nomme deux pièces, le plat et l'échantignolle : son titre prend la place d'une coupe au 1:10.
+    expect(echelles('vierge PO1C')).toEqual(['1:20', '1:20', '1:20', '1:10']);
   });
 
   /*

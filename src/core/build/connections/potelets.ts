@@ -2,13 +2,15 @@ import { getProfile } from '../../catalog/index';
 import type { IProfile } from '../../catalog/types';
 import { hole, type Hole } from '../../geometry/holes';
 import { fibreAbscissa, memberFrame, type Member } from '../../geometry/member';
+import { auDessus, enDessous } from '../../math/arrondis';
+import { auMillimetre } from '../../math/nombre';
 import { add, dot, scale, v3, type Vec3 } from '../../math/vec3';
 import { holeDiameter, minEdgeDistance, type BoltSpec } from '../../model/connections';
 import { profilsDuPortique } from '../../model/frame';
 import type { ProjectParams } from '../../model/project';
 import { courseDeTete } from '../secondaire/coiffe';
 import { deportDesPotelets } from '../secondaire/facades';
-import { altitudeDe, faceDuGousset, sousFaces, type SousFace } from '../sousFaces';
+import { altitudeDe, dansLePignon, faceDuGousset, pignonAuDessus, sousFaces, type SousFace } from '../sousFaces';
 import type { Haunch, Plate } from '../types';
 
 /**
@@ -70,10 +72,10 @@ function gousset(profil: IProfile, face: Plage, bolt: BoltSpec): { readonly cent
   const pince = pinceDeTete(bolt);
   const plat = profil.h / 2 - profil.tf - profil.r - 5;
   const [de, a] = [Math.max(-plat, face[0] + 5), Math.min(plat, face[1] - 5)];
-  const largeur = Math.floor((a - de) / 10) * 10;
+  const largeur = enDessous(a - de, 10);
   if (largeur < 2 * pince) return null;
   const xb = largeur / 2 - pince;
-  return { centre: Math.round((de + a) / 2), largeur, trous: 2 * xb < 2.2 * d0 ? [0] : [-xb, xb] };
+  return { centre: auMillimetre((de + a) / 2), largeur, trous: 2 * xb < 2.2 * d0 ? [0] : [-xb, xb] };
 }
 
 const pinceDeTete = (bolt: BoltSpec): number => Math.max(1.5 * holeDiameter(bolt), minEdgeDistance(bolt));
@@ -99,12 +101,15 @@ export function tetesDePotelets(
   const d0 = holeDiameter(bolt);
   const pince = pinceDeTete(bolt);
   const t = p.connections.gusset.thickness;
-  const faces = sousFaces(members, haunches, plates);
 
   for (const po of members.filter((m) => m.role === 'potelet')) {
     const pr = getProfile(po.profileId);
-    if (pr.shape !== 'I') continue;
     const f = memberFrame(po);
+    // Couché à la main, il n'a plus de tête sous la traverse ; tourné sur lui-même, son gousset ne serait plus en travers d'elle.
+    if (pr.shape !== 'I' || f.ax.z < 0.5) continue;
+    const pignon = pignonAuDessus(po, members);
+    if (!pignon || Math.abs(dot(f.ay, pignon.axe)) < D_EQUERRE) continue;
+    const faces = sousFaces(pignon.traverses, haunches, plates, pignon.axe);
     const haut = add(po.start, scale(f.ax, fibreAbscissa(f, po.start, po.cutEnd, { y: 0, z: 0 })));
 
     /*
@@ -118,18 +123,19 @@ export function tetesDePotelets(
 
     for (const cote of [prefere, -prefere]) {
       const decalage = cote * (pr.tw / 2 + t / 2);
-      const plan = add(haut, scale(f.ay, decalage));
+      const axe = add(haut, scale(f.ay, decalage));
+      const plan = dansLePignon(axe, pignon.axe);
       const coiffe = coiffeDuGousset(faces, plan, t);
-      const place = coiffe && gousset(pr, enTravers(coiffe, plan, f.az), bolt);
+      const place = coiffe && gousset(pr, enTravers(coiffe, plan, dansLePignon(f.az, pignon.axe)), bolt);
       if (!coiffe || !place) continue;
 
       const { centre, largeur } = place;
       const zSous = altitudeDe(coiffe, plan.y);
       const zB = haut.z - rangDeTete(p);
-      const hauteur = Math.ceil((zSous - zB + courseDeTete(p) + d0 / 2 + pince) / 10) * 10;
+      const hauteur = auDessus(zSous - zB + courseDeTete(p) + d0 / 2 + pince, 10);
       const id = `${po.id}-GT`;
 
-      const sBoulons = zB - po.start.z;
+      const sBoulons = (zB - po.start.z) / f.ax.z;
       ajouter(
         po.id,
         place.trous.map((x) => hole(sBoulons, { y: 0, z: centre + x }, bolt, 'y', 'ame', id)),
@@ -147,13 +153,13 @@ export function tetesDePotelets(
         ],
         holes: place.trous.map((x) => ({
           // Au millimètre : l'oblong reprend le reste.
-          at: { y: x, z: Math.round(zSous - zB) },
+          at: { y: x, z: auMillimetre(zSous - zB) },
           d: d0,
           oblong: { longueur: d0 + 2 * courseDeTete(p), sens: 'z' as const },
         })),
         pairedWith: null,
         porteur: coiffe.traverse.id,
-        origin: v3(plan.x + f.az.x * centre, plan.y, zSous),
+        origin: { ...add(axe, scale(f.az, centre)), z: zSous },
         u: f.az,
         v: v3(0, 0, -1),
         mark: '',
@@ -164,17 +170,17 @@ export function tetesDePotelets(
   }
 }
 
-/** Au-delà, une traverse n'est plus celle du pignon (mm) : la demi-semelle du plus large des poteaux. */
-const DEPORT_MAXI = 160;
+/** Cosinus au-dessus duquel un gousset est encore en travers de la traverse. */
+const D_EQUERRE = 0.95;
 /** Au-delà, ce qui passe au-dessus de la tête ne la coiffe plus (mm). */
 const HAUTEUR_MAXI = 200;
 
 /**
  * La face sous laquelle se soude un gousset d'épaisseur `t` centré sur `plan`, à l'altitude de la
- * tête du potelet : celle du pignon, dont l'axe du potelet peut s'écarter.
+ * tête du potelet, dans le repère du pignon.
  */
 function coiffeDuGousset(faces: readonly SousFace[], plan: Vec3, t: number): SousFace | null {
-  const f = faceDuGousset(faces.filter((x) => Math.abs(x.de.x - plan.x) <= DEPORT_MAXI), plan.y, t);
+  const f = faceDuGousset(faces, plan.y, t);
   if (!f) return null;
   const jeu = altitudeDe(f, plan.y) - plan.z;
   return jeu < 0 || jeu > HAUTEUR_MAXI ? null : f;

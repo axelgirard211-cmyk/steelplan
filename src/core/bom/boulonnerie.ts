@@ -1,4 +1,5 @@
 import { diametreNominal, epaisseurParoi, listerBoulons, type BoltPlacement } from '../build/bolts';
+import { employes } from '../build/employes';
 import type { StructuralModel } from '../build/types';
 import { getProfile } from '../catalog/index';
 import { RHO_ACIER } from '../math/tolerance';
@@ -97,11 +98,14 @@ export function boltList(p: ProjectParams, model: StructuralModel): BoltLine[] {
    * n'apparaissaient nulle part — le monteur recevait les ronds sans de quoi les
    * serrer. Ce ne sont pas des boulons : ils ne comptent pas dans les boulons posés.
    */
-  const liernes = model.members.filter((m) => m.role === 'lierne');
-  if (liernes.length > 0) {
-    const d = p.secondary.purlins.sagBars.diameter;
-    const ame = epaisseurParoi(getProfile(p.secondary.purlins.profile), { through: 'y' });
-    for (let i = 0; i < 4 * liernes.length; i++) {
+  const panne = employes(model.members, ['panne'])[0];
+  const ame = panne === undefined ? 0 : epaisseurParoi(getProfile(panne), { through: 'y' });
+  for (const m of model.members) {
+    const rond = getProfile(m.profileId);
+    if (m.role !== 'lierne' || rond.shape !== 'ROND') continue;
+    // Le diamètre du rond posé : la main a pu en mettre un plus gros.
+    const d = rond.h;
+    for (let i = 0; i < 4; i++) {
       ajouter(`ecrou|${d}`, {
         designation: `Écrou HM${d} classe 8 + rondelle`,
         piece: 'ecrou',
@@ -128,8 +132,9 @@ export function boltList(p: ProjectParams, model: StructuralModel): BoltLine[] {
 export function boulonCommande(b: BoltPlacement, p: ProjectParams): Omit<BoltLine, 'count' | 'massTotal'> {
   if (b.kind === 'ancrage') {
     const cb = p.connections.columnBase;
-    const d = cb.anchorDiameter;
-    const length = longueurDAncrage(cb, b.grip);
+    // ⚠ Lu sur le trou, comme en 3D et sur les détails : la main a pu en percer de plus gros.
+    const d = diametreNominal(b);
+    const length = longueurDAncrage(cb, b.grip, d);
     return {
       designation: `Tige d’ancrage M${d}×${length} ${classeDuBoulon(b, p)}`,
       piece: 'ancrage',
@@ -157,8 +162,8 @@ export function boulonCommande(b: BoltPlacement, p: ProjectParams): Omit<BoltLin
 }
 
 /** Tige d'ancrage : son scellement, le calage, la platine, et deux diamètres pour l'écrou et ses filets. */
-export function longueurDAncrage(cb: BasePlateParams, platine: number): number {
-  return cb.anchorEmbedment + cb.groutThickness + platine + 2 * cb.anchorDiameter;
+export function longueurDAncrage(cb: BasePlateParams, platine: number, d: number): number {
+  return cb.anchorEmbedment + cb.groutThickness + platine + 2 * d;
 }
 
 /** Classe du boulon, lue sur l'assemblage qui l'a percé. */

@@ -44,9 +44,15 @@ export interface ChargeDeChevetre {
 /** Menuiserie d'un châssis, vitrage compris : elle pose sur la traverse basse (kN/m²). */
 const POIDS_DE_CHASSIS = 0.35;
 
-/** Charges des barres de chevêtre et des lisses de tête, par identifiant de barre ; `bandes` est celui des lisses. */
-export function chargesDesChevetres(p: ProjectParams, model: StructuralModel, q: ActionIntensities, bandes: ReadonlyMap<string, number>): Map<string, ChargeDeChevetre> {
-  const out = new Map<string, ChargeDeChevetre>();
+/**
+ * Charges des barres de chevêtre et des lisses de tête, par identifiant de barre ; `bandes` est celui des lisses.
+ *
+ * `null` : la main a ôté un des deux montants de l'ouverture. Ce que reçoivent l'autre, le
+ * linteau et la lisse qui tenait leurs têtes ne se lit plus sur ce qui reste. ⚠ La lisse
+ * passait pour une lisse courante, déchargée des montants : elle en était d'autant mieux vérifiée.
+ */
+export function chargesDesChevetres(p: ProjectParams, model: StructuralModel, q: ActionIntensities, bandes: ReadonlyMap<string, number>): Map<string, ChargeDeChevetre | null> {
+  const out = new Map<string, ChargeDeChevetre | null>();
   // De la plus basse à la plus haute : une lisse de tête s'appuie sur un montant voisin plus
   // haut qu'elle, jamais l'inverse.
   const ouvertures = ouverturesValides(p)
@@ -60,10 +66,16 @@ export function chargesDesChevetres(p: ProjectParams, model: StructuralModel, q:
   const lisses = model.members.filter((m) => m.role === 'lisse');
   /** Lisses de tête : la réaction des montants qu'elles tiennent. */
   const tetes = new Map<Member, ChargePonctuelle[]>();
+  const lisseDeTete = (montant: Member): Member | undefined => lisses.find((li) => li.holes.some((h) => h.from === `${montant.id}-ALT`));
+  const indeterminees = new Set<string>();
 
   for (const { o, appui } of ouvertures) {
     const [mg, md, lt, tb] = ['MG', 'MD', 'LT', 'TB'].map((x) => parId.get(`${o.id}-${x}`));
-    if (!mg || !md || !lt) continue;
+    if (!mg || !md) {
+      const reste = mg ?? md;
+      for (const m of [reste, lt, tb, reste && lisseDeTete(reste)]) if (m) indeterminees.add(m.id);
+      continue;
+    }
     const le = (v: Vec3): number => (o.face.startsWith('long-pan') ? v.x : v.y);
     const [a, b] = traveeDe(p, o);
     const [sg, sd] = [le(mg.start), le(md.start)];
@@ -89,7 +101,8 @@ export function chargesDesChevetres(p: ProjectParams, model: StructuralModel, q:
       const vent = { reparties: [{ de: 0, a: portee, q: (w * (o.hauteur + voisin)) / 2 }], ponctuelles: [] };
       out.set(m.id, { portee, vent, maintien: portee, poidsEnTravers: lineique(m) + (q.gBardage * voisin) / 2000 + porte, pied: null });
     };
-    couche(lt, dessus - tete, 0);
+    // Le linteau effacé, ce qu'il prenait au vent va toujours aux montants : la façade n'a pas changé.
+    if (lt) couche(lt, dessus - tete, 0);
     if (tb) couche(tb, o.allege - dessous, chassis);
 
     const demi = (sd - sg) / 2;
@@ -107,7 +120,7 @@ export function chargesDesChevetres(p: ProjectParams, model: StructuralModel, q:
           return { s: li.start.z, v };
         }),
         ...dedans.map((li) => ({ s: li.start.z, v: w * hauteurReprise(li.start.z, niveauxDedans) * demi })),
-        { s: lt.start.z, v: (w * (dessus - tete) * demi) / 2 },
+        { s: lt?.start.z ?? tete, v: (w * (dessus - tete) * demi) / 2 },
         ...(tb ? [{ s: tb.start.z, v: (w * (o.allege - dessous) * demi) / 2 }] : []),
       ];
       const vent = { reparties: [{ de: o.allege, a: tete, q: w * demi }], ponctuelles };
@@ -115,7 +128,7 @@ export function chargesDesChevetres(p: ProjectParams, model: StructuralModel, q:
       const kg =
         memberMassKg(m) +
         model.plates.filter((x) => x.porteur === m.id).reduce((t, x) => t + plateMassKg(x), 0) +
-        (memberMassKg(lt) + (tb ? memberMassKg(tb) : 0)) / 2;
+        ((lt ? memberMassKg(lt) : 0) + (tb ? memberMassKg(tb) : 0)) / 2;
       out.set(m.id, {
         portee: appui,
         vent,
@@ -125,7 +138,7 @@ export function chargesDesChevetres(p: ProjectParams, model: StructuralModel, q:
       });
 
       // Sa tête, sur la lisse qui la tient : à mi-distance de ses boulons.
-      const lisse = lisses.find((li) => li.holes.some((h) => h.from === `${m.id}-ALT`));
+      const lisse = lisseDeTete(m);
       if (!lisse) continue;
       const trous = lisse.holes.filter((h) => h.from === `${m.id}-ALT`);
       const tenus = tetes.get(lisse) ?? [];
@@ -146,6 +159,7 @@ export function chargesDesChevetres(p: ProjectParams, model: StructuralModel, q:
       pied: null,
     });
   }
+  for (const id of indeterminees) out.set(id, null);
   return out;
 }
 

@@ -2,12 +2,12 @@ import { getProfile } from '../../catalog/index';
 import { listerBoulons } from '../../build/bolts';
 import { LIBELLE_TOLE, type Plate, type StructuralModel } from '../../build/types';
 import type { Member } from '../../geometry/member';
+import { contient } from '../../geometry/polygone';
 import type { Pt2 } from '../../geometry/section';
 import { designationSoudure } from '../../geometry/weld';
 import { roundMm } from '../../math/tolerance';
 import { add, cross, dot, normalize, scale, sub, type Vec3 } from '../../math/vec3';
-import type { HaunchParams } from '../../model/frame';
-import { buildingLength, type RoofType } from '../../model/grid';
+import { buildingLength, frameStations, type RoofType } from '../../model/grid';
 import type { ProjectParams } from '../../model/project';
 import { chaineDeCotes, coteLineaire } from '../dimension';
 import { poserAuMieux } from '../encombrement';
@@ -16,10 +16,10 @@ import { DrawScene, pt, type Bbox, type Pt } from '../scene';
 import { libelleEchelle } from '../scale';
 import type { Sheet } from '../sheet';
 import { appliquer, project, viewNormal, VUE_LONG_PAN, VUE_TRANSVERSALE, type Transform2D, type ViewDir } from '../view';
-import { dessinerElevationDuNoeud, reperesEnMarge, rupture } from './detailVues';
+import { dessinerElevationDuNoeud, reperesEnMarge, rupture, sommet } from './detailVues';
 import { poserSoudures } from './souduresDuNoeud';
 import { contourJarret } from '../../build/jarret';
-import { tronconSuivant } from '../../build/raccord';
+import { tronconsBoulonnes } from '../../build/connections/raccords';
 import type { Haunch } from '../../build/types';
 import { dessinerNomenclatureDuNoeud, hauteurDeLaNomenclature, lignesDuNoeud } from './detailNomenclature';
 import { dessinerToleAPlat } from './toleAPlat';
@@ -106,8 +106,8 @@ export function sheetDetail(
     (m) => (dansLePlan(m) || traverseLaVue(m)) && distanceAuNoeud(m, noeud) < rayon,
   );
   const enProfondeur = (q: Vec3): boolean => Math.abs(dot(sub(q, noeud), viewNormal(v))) < epaisseurDuPlan + 200;
-  const toles = model.plates.filter((pl) => distance(pl.origin, noeud) < rayon && enProfondeur(pl.origin));
-  const jarrets = model.haunches.filter((h) => Math.abs(h.root.x - noeud.x) < 1 && distance(h.root, noeud) < rayon);
+  const toles = model.plates.filter((pl) => passeAuNoeud(pl, noeud, rayon, v, epaisseurDuPlan + 200));
+  const jarrets = model.haunches.filter((h) => tientAuNoeud(h, noeud, rayon));
   const cordons = model.welds.filter((w) => distance(w.at, noeud) < rayon && enProfondeur(w.at));
   const boulons = listerBoulons(model.members, model.plates).filter(
     (b) => distance(b.at, noeud) < rayon && enProfondeur(b.at),
@@ -161,7 +161,7 @@ export function sheetDetail(
           .filter((m) => vue.ancres.has(m.id))
           .sort((a, b) => loin(b) - loin(a))
           .map((m) => [m.mark, { repere: m.mark, vers: vue.ancres.get(m.id) as Pt }] as const),
-        ...toles.filter((pl) => dansLeCadre(coeurDe(pl))).map((pl) => [pl.mark, { repere: pl.mark, vers: P3(coeurDe(pl)) }] as const),
+        ...toles.filter((pl) => vue.ancres.has(pl.id)).map((pl) => [pl.mark, { repere: pl.mark, vers: vue.ancres.get(pl.id) as Pt }] as const),
         ...jarrets.map((j) => [j.mark, { repere: j.mark, vers: P3(coeurDuJarret(j)) }] as const),
       ],
     ).values(),
@@ -169,11 +169,7 @@ export function sheetDetail(
   reperesEnMarge(s, occupe, cibles);
   // Le cordon d'une pièce hors du dessin n'est pas de ce nœud : l'échantignolle de la panne
   // voisine se soude encore dans le cadre quand elle-même n'y est déjà plus.
-  const montrees = new Set([
-    ...vue.ancres.keys(),
-    ...toles.filter((pl) => dansLeCadre(coeurDe(pl))).map((pl) => pl.id),
-    ...jarrets.map((j) => j.id),
-  ]);
+  const montrees = new Set([...vue.ancres.keys(), ...jarrets.map((j) => j.id)]);
   const duNoeud = cordons.filter((w) => dansLeCadre(w.at) && w.between.every((id) => montrees.has(id)));
   poserSoudures(
     s,
@@ -192,7 +188,7 @@ export function sheetDetail(
   const lignes = lignesDuNoeud(p, {
     barres: barres.filter((m) => vue.ancres.has(m.id)),
     jarrets,
-    toles: toles.filter((pl) => dansLeCadre(coeurDe(pl))),
+    toles: toles.filter((pl) => vue.ancres.has(pl.id)),
     boulons: vue.boulons,
     cordons: duNoeud,
   });
@@ -240,7 +236,7 @@ function platinePrincipale(kind: DetailKind, toles: readonly Plate[], noeud: Vec
 function coterAncrages(s: DrawScene, t: Transform2D, pl: Plate, v: ViewDir, p: ProjectParams, zone: Bbox): void {
   const cb = p.connections.columnBase;
   // Positions dans le modèle : relevées sur le papier, les pinces perdaient un demi-millimètre.
-  const dans = (q: Pt2): Pt => project(sommetDe(pl, q), v);
+  const dans = (q: Pt2): Pt => project(sommet(pl, q), v);
   const bord = pl.outline.map(dans);
   const bas = Math.min(...bord.map((q) => q.y));
   const [gauche, droite] = [Math.min(...bord.map((q) => q.x)), Math.max(...bord.map((q) => q.x))];
@@ -277,6 +273,7 @@ function coterAncrages(s: DrawScene, t: Transform2D, pl: Plate, v: ViewDir, p: P
     [ecrire(d + 27, arase, niveau, 'gauche', 'milieu'), ecrire(d + 3, arase - 1.2, niveau, 'gauche', 'haut'), ecrire(g - 3, arase - 1.2, niveau, 'droite', 'haut')],
     zone,
   );
+  if (tiges.length === 0) return; // ôtées à la main : rien à sceller
   const [x0, x1] = [P(tiges[0] as number, 0).x, P(tiges[tiges.length - 1] as number, 0).x];
   const scellement = `scellement ${cb.anchorEmbedment} mm`;
   poserAuMieux(s, [ecrire(x1 + 5, fond, scellement, 'gauche', 'milieu'), ecrire(x0 - 5, fond, scellement, 'droite', 'milieu')], zone);
@@ -299,25 +296,6 @@ function coterJarret(s: DrawScene, t: Transform2D, j: Haunch, v: ViewDir): void 
   coteLineaire(s, bas, haut, -sens * COTE_DU_JARRET, Math.round(Math.abs(haut.y - bas.y) / t.facteur));
 }
 
-function sommetDe(pl: Plate, q: Pt2): Vec3 {
-  return add(pl.origin, add(scale(pl.u, q.y), scale(pl.v, q.z)));
-}
-
-/**
- * Où pointe la bulle d'une tôle : dans sa matière.
- *
- * ⚠ Pas son ORIGINE : celle d'un gousset est sur son bord soudé — au pied du
- * poteau, pour celui de la palée. La platine de pied est visée à l'écart de son
- * centre : la ligne de repère y barrait l'entraxe des tiges, écrit au milieu.
- */
-function coeurDe(pl: Plate): Vec3 {
-  const ys = pl.outline.map((q) => q.y);
-  const zs = pl.outline.map((q) => q.z);
-  const [y0, y1, z0, z1] = [Math.min(...ys), Math.max(...ys), Math.min(...zs), Math.max(...zs)];
-  const ecart = pl.kind === 'platine-pied' ? 0.35 : 0;
-  return sommetDe(pl, { y: (y0 + y1) / 2 + ((y1 - y0) / 2) * ecart, z: (z0 + z1) / 2 + ((z1 - z0) / 2) * ecart });
-}
-
 /** Le milieu de l'âme d'un jarret. */
 function coeurDuJarret(j: Haunch): Vec3 {
   const k = contourJarret(j);
@@ -334,9 +312,20 @@ function coeurDuJarret(j: Haunch): Vec3 {
  * les bulles de renvoi. La formule était recopiée de part et d'autre : le jour
  * où l'une aurait changé seule, les bulles auraient désigné des nœuds dessinés
  * sur une autre file que celle détaillée.
+ *
+ * ⚠ Son portique effacé ou déplacé à la main, le dossier perdait d'un coup le détail du genou,
+ * du faîtage et du pied, et coupait le bâtiment dans le vide : on prend le portique voisin.
  */
-export function fileDesDetails(p: ProjectParams): number {
-  return Math.max(1, Math.floor(p.grid.nBays / 2));
+export function fileDesDetails(p: ProjectParams, model: StructuralModel): number {
+  const milieu = Math.max(1, Math.floor(p.grid.nBays / 2));
+  const debout = (x: number): boolean => {
+    const l = model.members.filter((m) => Math.abs(m.start.x - x) < 1);
+    return l.some((m) => m.role === 'poteau' && m.start.y === 0) && l.some((m) => m.role === 'traverse' || m.role === 'membrure-sup');
+  };
+  const files = frameStations(p.grid).map((x, i) => ({ x, i }));
+  const pignon = (i: number): boolean => i === 0 || i === files.length - 1;
+  files.sort((a, b) => Number(pignon(a.i)) - Number(pignon(b.i)) || Math.abs(a.i - milieu) - Math.abs(b.i - milieu) || a.i - b.i);
+  return files.find((f) => debout(f.x))?.i ?? milieu;
 }
 
 /**
@@ -365,7 +354,7 @@ export function zoneDeDetail(
 ): { readonly point: Vec3; readonly rayon: number } | null {
   if (kind === 'palee') return zoneDePalee(model, p);
   const point = pointDuNoeud(model, p, kind);
-  return point ? { point, rayon: rayonDeVoisinage(p, kind) } : null;
+  return point ? { point, rayon: rayonDeVoisinage(model, p, kind, point) } : null;
 }
 
 /**
@@ -400,13 +389,8 @@ function zoneDePalee(model: StructuralModel, p: ProjectParams): { point: Vec3; r
   return { point, rayon: Math.max(600, loin + 250) };
 }
 
-/** Point d'une tôle donné dans son repère local. */
-function sommet(pl: Plate, q: Pt2): Vec3 {
-  return add(pl.origin, add(scale(pl.u, q.y), scale(pl.v, q.z)));
-}
-
 function pointDuNoeud(model: StructuralModel, p: ProjectParams, kind: DetailKind): Vec3 | null {
-  const x = fileDesDetails(p) * p.grid.baySpacing;
+  const x = fileDesDetails(p, model) * p.grid.baySpacing;
   const poteau = model.members.find(
     (m) => m.role === 'poteau' && Math.abs(m.start.x - x) < 1 && m.start.y === 0,
   );
@@ -419,8 +403,11 @@ function pointDuNoeud(model: StructuralModel, p: ProjectParams, kind: DetailKind
   const traverses = model.members.filter(
     (m) => m.role === 'traverse' && Math.abs(m.start.x - x) < 1,
   );
-  // Le joint : là où le tronçon « a » rend la main au « b ». D'une traverse d'une pièce, il n'y en a pas.
-  if (kind === 'raccord') return traverses.find((m) => tronconSuivant(m.id) !== null)?.end ?? null;
+  // Le joint : là où un tronçon rend la main au suivant. D'une traverse d'une pièce, il n'y en a pas.
+  if (kind === 'raccord') {
+    const boulonnes = tronconsBoulonnes(model.plates);
+    return traverses.find((m) => boulonnes.has(m.id))?.end ?? null;
+  }
   if (traverses.length === 0) return null;
   const sommets = traverses.flatMap((m) => [m.start, m.end]);
   return sommets.reduce((a, b) => (b.z > a.z ? b : a));
@@ -429,14 +416,37 @@ function pointDuNoeud(model: StructuralModel, p: ProjectParams, kind: DetailKind
 /**
  * Rayon du voisinage à représenter : assez large pour montrer l'assemblage en
  * entier, déduit de la hauteur des pièces assemblées et de la longueur du jarret.
+ *
+ * ⚠ Les jarrets et la platine sont ceux que le MODÈLE porte à ce nœud, pas les
+ * longueurs des paramètres : au poteau haut d'un auvent, au faîtage, ou agrandis à la
+ * main, ils dépassaient la vue — et leurs cotes, prises à leur bout, sortaient de la feuille.
  */
-function rayonDeVoisinage(p: ProjectParams, kind: DetailKind): number {
+function rayonDeVoisinage(model: StructuralModel, p: ProjectParams, kind: DetailKind, noeud: Vec3): number {
   const hPoteau = getProfile(p.frame.columnProfile).h;
   const hTraverse = p.frame.enabled ? getProfile(p.frame.rafterProfile).h : hPoteau;
-  if (kind === 'pied') return Math.max(500, 3 * hPoteau);
-  const avec = (j: HaunchParams): number => (j.enabled ? j.length : 0) + 2 * hTraverse;
-  if (auPoteau(kind, p.grid.roofType)) return Math.max(900, avec(p.frame.haunch));
-  return Math.max(700, 4 * hTraverse, kind === 'faitage' ? avec(p.frame.ridgeHaunch) : 0);
+  const pieces = kind === 'pied' ? Math.max(500, 3 * hPoteau) : auPoteau(kind, p.grid.roofType) ? Math.max(900, 2 * hTraverse) : Math.max(700, 4 * hTraverse);
+  const platine = platinePrincipale(kind, model.plates.filter((pl) => distance(pl.origin, noeud) < pieces), noeud, p.grid.roofType);
+  const bout = Math.max(0, ...(platine?.outline ?? []).map((q) => distance(sommet(platine as Plate, q), noeud)));
+  const jarrets = kind === 'pied' ? [] : model.haunches.filter((h) => tientAuNoeud(h, noeud, pieces)).map((h) => distance(h.root, h.tip));
+  return Math.max(pieces, bout, ...jarrets.map((l) => l + 2 * hTraverse));
+}
+
+/**
+ * Une tôle dont une part au moins est au voisinage du nœud et dans l'épaisseur de la vue.
+ * ⚠ Pas son origine : un plat de six mètres soudé le long de la traverse a la sienne trois
+ * mètres plus loin, et le détail le passait sous silence.
+ */
+function passeAuNoeud(pl: Plate, noeud: Vec3, rayon: number, v: ViewDir, epaisseur: number): boolean {
+  const profondeurs = pl.outline.map((q) => dot(sub(sommet(pl, q), noeud), viewNormal(v)));
+  if (Math.min(...profondeurs) >= epaisseur || Math.max(...profondeurs) <= -epaisseur) return false;
+  const d = sub(noeud, pl.origin);
+  const hauteur = dot(d, normalize(cross(pl.u, pl.v)));
+  return Math.abs(hauteur) < rayon && contient(pl.outline, { y: dot(d, pl.u), z: dot(d, pl.v) }, Math.sqrt(rayon ** 2 - hauteur ** 2));
+}
+
+/** Un jarret dont la racine est dans la file et le voisinage du nœud. */
+function tientAuNoeud(h: Haunch, noeud: Vec3, rayon: number): boolean {
+  return Math.abs(h.root.x - noeud.x) < 1 && distance(h.root, noeud) < rayon;
 }
 
 /** La traverse s'attache-t-elle ici à un poteau ? Au genou, et au sommet d'un toit à une pente : le poteau haut. */

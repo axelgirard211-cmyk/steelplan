@@ -1,5 +1,13 @@
 import { useId, useState } from 'react';
-import { AVERTISSEMENT, RATIO_LABELS, horsDomaineSecondOrdre, type CheckLine } from '../../core/checks/types';
+import {
+  AVERTISSEMENT,
+  RATIO_LABELS,
+  direSansAppui,
+  enumerer,
+  horsDomaineSecondOrdre,
+  resumerVerifications,
+  type CheckLine,
+} from '../../core/checks/types';
 import { AssemblagesVerif } from './AssemblagesVerif';
 import { DimensionnementFiche } from './DimensionnementFiche';
 import { Taux } from './Taux';
@@ -7,7 +15,9 @@ import { useChecksReport } from '../../state/derived';
 import { useProjectStore } from '../../state/store';
 import { useNavigation } from '../../state/navigation';
 import { chargesClimatiques } from '../../core/climat/index';
-import { num } from '../format';
+import { enPhrase, num } from '../format';
+import { modifierEn3d } from '../edition/modifier';
+import { titreDuVerdict } from '../verdict';
 
 /**
  * VÉRIFICATIONS EUROCODE 3.
@@ -26,11 +36,18 @@ export function VerificationsPanel(): JSX.Element {
   const [detail, setDetail] = useState<string | null>(null);
 
   const conforme = rapport.nonVerifies === 0;
+  const taux = rapport.lines.length > 0 ? num(rapport.maxRatio, 2) : '—';
   const tauxAssemblages = Math.max(0, ...rapport.assemblages.map((a) => a.ratio));
   const assemblagesKo = rapport.assemblages.filter((a) => a.ratio > 1).length;
   const aReprendre = rapport.nonVerifies + assemblagesKo;
   // Ossature sous αcr = 3 : aucun taux n'y vaut vérification, le verdict le dit d'abord.
   const horsDomaine = horsDomaineSecondOrdre(rapport);
+  const resume = resumerVerifications(rapport);
+  const { tombent, sansAppui, sansTaux } = resume;
+  /** Ce que la main a laissé sans rien pour le tenir : c'est là qu'il faut aller, aucun profil n'y change rien. */
+  const aTenir = [...rapport.parPiece].flatMap(([id, r]) => (!r.ligne && r.tombe ? [id] : []));
+  // Pièces posées à la main que rien ne vérifie : le verdict des autres ne les couvre pas.
+  const aLaMain = rapport.nonVerifiables.filter((x) => x.retouche).length;
   const l = project.loads.loads;
   const f = project.loads.deflection;
 
@@ -41,24 +58,41 @@ export function VerificationsPanel(): JSX.Element {
         * mêmes que ceux du projet — et la réponse à la seule question qu'on vient
         * poser ici, « ça tient ? », attendait trois fiches plus bas.
         */}
-      <div className={`verdict ${aReprendre === 0 && !horsDomaine ? 'ok' : 'ko'}`} role="status">
+      <div className={`verdict ${aReprendre + rapport.horsCalcul.length + sansAppui > 0 || horsDomaine ? 'ko' : sansTaux ? '' : 'ok'}`} role="status">
         <div>
-          <div className="verdict-titre">
-            {horsDomaine
-              ? 'Ossature hors domaine — non vérifiée'
-              : aReprendre === 0
-                ? 'Bâtiment vérifié'
-                : `${aReprendre} élément${aReprendre > 1 ? 's' : ''} à reprendre`}
-          </div>
+          <div className="verdict-titre">{titreDuVerdict(resume, rapport.nonVerifiables.length > 0)}</div>
+          {rapport.horsCalcul.map((x) => (
+            <div key={x.raison} className="verdict-detail">
+              {enPhrase(x.raison)} Ses pièces n’ont pas de taux.
+            </div>
+          ))}
+          {sansAppui > 0 && (
+            <div className="verdict-detail">
+              {tombent > 0 ? direSansAppui(sansAppui) : 'Un bout, ou les deux, dans le vide'} : {enumerer(rapport.sansAppui.map((x) => x.mark))}.{' '}
+              {sansAppui === 1 ? 'Rendez-lui un appui, ou effacez-la.' : 'Rendez-leur un appui, ou effacez-les.'}
+            </div>
+          )}
           {horsDomaine ? <div className="verdict-detail">{horsDomaine}</div> : null}
-          <div className="verdict-detail">
-            Barres : taux maximal {num(rapport.maxRatio, 2)}
-            {rapport.nonVerifies > 0 ? ` — ${rapport.nonVerifies} au-delà de 1,00` : ''} · Assemblages :{' '}
-            {num(tauxAssemblages, 2)}
-            {assemblagesKo > 0 ? ` — ${assemblagesKo} au-delà de 1,00` : ''} · {rapport.combinations.length} combinaisons
-          </div>
+          {!sansTaux && (
+            <div className="verdict-detail">
+              Barres : taux maximal {taux}
+              {rapport.nonVerifies > 0 ? ` — ${rapport.nonVerifies} au-delà de 1,00` : ''} · Assemblages :{' '}
+              {num(tauxAssemblages, 2)}
+              {assemblagesKo > 0 ? ` — ${assemblagesKo} au-delà de 1,00` : ''} · {rapport.combinations.length} combinaisons
+            </div>
+          )}
+          {aLaMain > 0 && (
+            <div className="verdict-detail">
+              {aLaMain === 1 ? 'Un repère modifié à la main n’est pas vérifié' : `${aLaMain} repères modifiés à la main ne sont pas vérifiés`} : <a href="#pieces-non-verifiees">voir pourquoi</a>.
+            </div>
+          )}
         </div>
-        {aReprendre > 0 && (
+        {aTenir.length > 0 && (
+          <button type="button" className="primaire" onClick={() => void modifierEn3d(aTenir)}>
+            {aTenir.length === 1 ? 'La montrer en 3D' : 'Les montrer en 3D'}
+          </button>
+        )}
+        {aTenir.length === 0 && aReprendre > 0 && (
           <button type="button" className="primaire" onClick={() => document.getElementById('dimensionnement')?.scrollIntoView({ behavior: 'smooth' })}>
             Dimensionner automatiquement
           </button>
@@ -71,7 +105,7 @@ export function VerificationsPanel(): JSX.Element {
           <h3>Synthèse</h3>
           <dl className="paires">
             <dt>Taux de travail maximal</dt>
-            <dd className={conforme ? '' : 'alerte'}>{num(rapport.maxRatio, 2)}</dd>
+            <dd className={conforme ? '' : 'alerte'}>{taux}</dd>
             <dt>Repères dépassant 1,00</dt>
             <dd className={conforme ? '' : 'alerte'}>{rapport.nonVerifies}</dd>
             <dt>Repères vérifiés</dt>

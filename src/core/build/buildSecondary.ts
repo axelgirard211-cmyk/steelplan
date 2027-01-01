@@ -220,7 +220,7 @@ function buildCleats(
             v3(x - (sens * longueur) / 2, centre.y, centre.z),
             v3(x + (sens * longueur) / 2, centre.y, centre.z),
             scale(n, -1),
-            `cornière d’attache — panne ${k + 1} du versant ${cote}, file ${t + 1}`,
+            `échantignolle — panne ${k + 1} du versant ${cote}, file ${t + 1}`,
           ),
         );
       }

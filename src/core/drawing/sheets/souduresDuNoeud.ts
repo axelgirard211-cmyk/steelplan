@@ -45,8 +45,13 @@ const LONGUEURS = [9, 13, 18, 24, 30, 37, 45, 54, 64, 75, 88, 102];
 const ANGLES = Array.from({ length: 24 }, (_, k) => (k + 0.5) * 15 * (Math.PI / 180));
 const DIRECTIONS = ANGLES.map((a) => pt(Math.cos(a), Math.sin(a)));
 
-/** Ce que coûte, en millimètres de ligne de repère, chaque gêne à la lecture. */
-const COUT = { traitSousLeSymbole: 60, symbolesSuperposes: 400, flechesCroisees: 45, flecheSurUnTexte: 45, flecheSurUneBulle: 45, flecheSurUnTrait: 0.6 };
+/**
+ * Ce que coûte, en millimètres de ligne de repère, chaque gêne à la lecture.
+ *
+ * ⚠ Traverser une bulle coûtait autant que croiser une flèche : au poteau haut d'un
+ * auvent, la soudure de l'échantignolle passait à travers « AT1 ».
+ */
+const COUT = { traitSousLeSymbole: 60, symbolesSuperposes: 400, flechesCroisees: 45, flecheSurUnTexte: 45, flecheSurUneBulle: 120, flecheSurUnTrait: 0.6 };
 /** Au-delà, un symbole en gêne un autre, une bulle ou un texte : une ligne longue et quelques traits croisés n'y arrivent guère. */
 const GENE = 60;
 

@@ -4,6 +4,7 @@ import { compareReperes } from '../build/marks';
 import { estUnTroncon } from '../build/raccord';
 import { elementsAFabriquer, tolesLibres } from '../drawing/sheets/element';
 import { cutLengths, type Member, type MemberRole } from '../geometry/member';
+import { estAjoutee } from '../model/retouches3d';
 
 /**
  * COLISAGE — comment l'ouvrage monte sur le camion.
@@ -194,11 +195,12 @@ export function colisage(
     for (const e of aCharger) {
       const n = e.quantite;
       const longueur = e.longueur;
-      if (longueur > transport.longueurUtile) {
-        horsGabarit.push({ mark: e.mark, longueur, masse: e.unitaire * n, remede: e.remede });
+      const unitaire = e.unitaire;
+      // ⚠ Trop longue, ou à elle seule plus lourde que la charge : aucun colis ne la prendra jamais.
+      if (longueur > transport.longueurUtile || unitaire > transport.chargeUtile) {
+        horsGabarit.push({ mark: e.mark, longueur, masse: unitaire * n, remede: e.remede });
         continue;
       }
-      const unitaire = e.unitaire;
 
       /*
        * ⚠ Un repère peut être SCINDÉ entre plusieurs colis : cinquante pannes
@@ -236,8 +238,12 @@ export function colisage(
   };
 }
 
-/** Une traverse d'une pièce se livre en deux tronçons ; une diagonale raccourcit en K. */
+/**
+ * Une traverse d'une pièce se livre en deux tronçons ; une diagonale raccourcit en K.
+ * Aucun de ces réglages n'agit sur une barre ajoutée à la main.
+ */
 function remedeDe(m: Member): HorsGabarit['remede'] {
+  if (estAjoutee(m.id)) return null;
   if (m.role === 'traverse' && !estUnTroncon(m.id)) return 'en-deux';
   return m.role === 'contreventement' && /-d\d$/.test(m.id) ? 'en-k' : null;
 }

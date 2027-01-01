@@ -159,8 +159,8 @@ function cotesDeBarre({ m, s0, longueur, coupes }: BarreNue): string {
  * repère, donc un seul plan de découpe, faux pour l'une des deux.
  */
 export function signatureDeJarret(h: Haunch): string {
-  const l = Math.round(Math.hypot(h.tip.x - h.root.x, h.tip.y - h.root.y, h.tip.z - h.root.z));
-  return `${h.profileId}|${h.grade}|${l}|${Math.round(h.rootDepth)}|${Math.round(longueurSemelleJarret(h))}`;
+  const l = auPas(Math.hypot(h.tip.x - h.root.x, h.tip.y - h.root.y, h.tip.z - h.root.z));
+  return `${h.profileId}|${h.grade}|${l}|${auPas(h.rootDepth)}|${auPas(longueurSemelleJarret(h))}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -206,7 +206,7 @@ export function presentationsDeTole(pl: Plate): Presentation[] {
     const tourne = t(1, 0)[0] === 0;
     const trous = pl.holes.map((h) => {
       const [y, z] = t(h.at.y, h.at.z);
-      const o = h.oblong ? `,${Math.round(h.oblong.longueur)}${(h.oblong.sens === 'y') !== tourne ? 'y' : 'z'}` : '';
+      const o = h.oblong ? `,${auPas(h.oblong.longueur)}${(h.oblong.sens === 'y') !== tourne ? 'y' : 'z'}` : '';
       return `${cle(y, z)},${h.d}${o}`;
     });
     return { contour: c.map(([y, z]) => cle(y, z)).sort().join(';'), trous: trous.sort() };

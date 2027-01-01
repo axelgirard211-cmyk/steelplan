@@ -1,127 +1,11 @@
-import { buildProject } from '../core/build/buildProject';
 import { runChecks } from '../core/checks/index';
 import type { ChecksReport } from '../core/checks/types';
 import type { StructuralModel } from '../core/build/types';
-import { DEFAULT_PROJECT } from '../core/model/defaults';
 import type { ProjectParams } from '../core/model/project';
-import { rubriqueDe, validateProject, type Issue } from '../core/model/validate';
+import { effectif, type EtatModele } from './effectif';
 import { useProjectStore } from './store';
 
-/**
- * PROJET EFFECTIF — celui à partir duquel tout est dérivé.
- *
- * ⚠⚠ UNE SAISIE INVALIDE FAISAIT PLANTER TOUTE L'APPLICATION. Taper une portée
- * de 0 : le générateur lève « Coupe d'onglet impossible : les deux barres sont
- * confondues », l'exception remonte jusqu'au rendu, et l'interface entière
- * disparaît — page blanche, sans un mot. La validation existait pourtant, et
- * signalait bien la portée nulle : simplement, personne ne la consultait avant
- * de construire. Pire, la saisie fautive était aussitôt sauvegardée, et choisir
- * « Restaurer » au rechargement replantait à l'identique.
- *
- * La règle est donc : on ne CONSTRUIT que depuis un projet valide. Une saisie en
- * erreur laisse la 3D, les plans et les calculs sur le DERNIER ÉTAT VALIDE, et
- * l'interface dit pourquoi. Les champs, eux, affichent toujours ce qui a été
- * tapé : c'est le seul moyen de voir — et de corriger — la valeur fautive.
- *
- * La génération est aussi gardée contre ce que la validation ne prévoit pas :
- * une géométrie dégénérée qui lève quand même est traitée comme une erreur, pas
- * comme une panne.
- */
-
-export interface EtatModele {
-  /** Le projet saisi est-il celui que montrent les vues ? */
-  readonly aJour: boolean;
-  /** Pourquoi il ne l'est pas : erreurs de validation ou échec de génération. */
-  readonly raisons: readonly string[];
-}
-
-interface Effectif {
-  readonly saisi: ProjectParams;
-  readonly projet: ProjectParams;
-  readonly modele: StructuralModel;
-  readonly etat: EtatModele;
-}
-
-let cacheEffectif: Effectif | null = null;
-let dernierValide: { projet: ProjectParams; modele: StructuralModel } | null = null;
-let chargementConnu = 0;
-
-/**
- * ⚠ Le dernier état valide appartient au projet OÙ il a été obtenu. Ouvrir un
- * projet B fautif après un projet A valide laissait les vues — et les exports —
- * sur A : un dossier de plans d'un autre bâtiment, sous le nom de B.
- */
-function oublierSiAutreProjet(): void {
-  const n = useProjectStore.getState().chargement;
-  if (n === chargementConnu) return;
-  chargementConnu = n;
-  dernierValide = null;
-  cacheEffectif = null;
-}
-
-function repli(): { projet: ProjectParams; modele: StructuralModel } {
-  /*
-   * Aucun état valide connu : cas d'un projet fautif rouvert au démarrage. On
-   * montre le projet par défaut plutôt que rien — et le bandeau dit qu'il ne
-   * s'agit pas du projet saisi.
-   */
-  if (!dernierValide) dernierValide = { projet: DEFAULT_PROJECT, modele: buildProject(DEFAULT_PROJECT) };
-  return dernierValide;
-}
-
-/** Ce qui n'entre ni dans le modèle, ni dans les calculs, ni dans les planches générées. */
-const SANS_EFFET: ReadonlySet<keyof ProjectParams> = new Set(['retouches', 'variante', 'etats']);
-
-/**
- * Deux saisies décrivent-elles le même ouvrage ?
- *
- * ⚠ Une retouche ne change ni le modèle, ni les calculs, ni les planches
- * générées : elle se pose PAR-DESSUS. Sans ce test, chaque trait tiré dans
- * l'éditeur relançait la génération, les vérifications et la centaine de
- * planches du dossier. Mettre une variante de côté n'y change rien non plus.
- */
-function memeOuvrage(a: ProjectParams, b: ProjectParams): boolean {
-  for (const k of Object.keys(b) as (keyof ProjectParams)[]) {
-    if (!SANS_EFFET.has(k) && a[k] !== b[k]) return false;
-  }
-  return true;
-}
-
-function effectif(p: ProjectParams): Effectif {
-  oublierSiAutreProjet();
-  if (cacheEffectif && (cacheEffectif.saisi === p || memeOuvrage(cacheEffectif.saisi, p))) return cacheEffectif;
-
-  const erreurs = validateProject(p).filter((i: Issue) => i.level === 'erreur');
-  let resultat: Effectif;
-  if (erreurs.length > 0) {
-    const r = repli();
-    resultat = {
-      saisi: p,
-      projet: r.projet,
-      modele: r.modele,
-      etat: { aJour: false, raisons: erreurs.map((i) => `${rubriqueDe(i.path)} — ${i.message}`) },
-    };
-  } else {
-    try {
-      const modele = buildProject(p);
-      dernierValide = { projet: p, modele };
-      resultat = { saisi: p, projet: p, modele, etat: { aJour: true, raisons: [] } };
-    } catch (e) {
-      const r = repli();
-      resultat = {
-        saisi: p,
-        projet: r.projet,
-        modele: r.modele,
-        etat: {
-          aJour: false,
-          raisons: [`Génération impossible : ${e instanceof Error ? e.message : String(e)}`],
-        },
-      };
-    }
-  }
-  cacheEffectif = resultat;
-  return resultat;
-}
+export { essayer, type EtatModele } from './effectif';
 
 /**
  * Mémoïsation du modèle structurel.
@@ -163,6 +47,9 @@ export const SAISIE_INVALIDE =
 export function useEtatModele(): EtatModele {
   return effectif(useProjectStore((s) => s.project)).etat;
 }
+
+/** Le même, hors composant. */
+export const etatModele = (p: ProjectParams): EtatModele => effectif(p).etat;
 
 /**
  * Mémoïsation du rapport de vérification, sur le même principe.

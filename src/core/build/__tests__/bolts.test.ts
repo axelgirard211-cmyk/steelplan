@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { getProfile } from '../../catalog/index';
 import { memberFrame, sectionPointAt } from '../../geometry/member';
-import { tigeDAncrage } from '../../model/connections';
+import { BOLT_DIAMETERS, holeDiameter, tigeDAncrage } from '../../model/connections';
 import { DEFAULT_PROJECT } from '../../model/defaults';
 import { TEMPLATES } from '../../model/templates';
-import { diametreNominal, listerBoulons } from '../bolts';
+import { diametreNominal, listerBoulons, trousSeuls } from '../bolts';
 import { buildProject } from '../buildProject';
+import { projetsDEpreuve, retoucher } from '../retouches/__tests__/outils';
 
 /**
  * IMPLANTATION DE LA BOULONNERIE.
@@ -115,11 +116,46 @@ describe('tiges d’ancrage', () => {
 });
 
 describe('diamètre lu sur le trou', () => {
+  it('retrouve le boulon pour lequel le trou a été percé', () => {
+    for (const d of BOLT_DIAMETERS) expect(diametreNominal({ d: holeDiameter({ d, cls: '8.8' }), kind: 'boulon' })).toBe(d);
+  });
+
+  it('ne commande que des boulons qui se vendent, quel que soit le trou percé à la main', () => {
+    // ⚠ Un trou de 23 commandait des « M21 ».
+    const dans = (d: number): number => diametreNominal({ d, kind: 'boulon' });
+    expect([4, 9, 21, 23, 25, 28, 32, 40].map(dans)).toEqual([3, 8, 18, 20, 22, 24, 27, 36]);
+    // La même tige passe dans un trou de platine de pied plus large de 4 mm.
+    expect([30, 35, 37, 40].map((d) => diametreNominal({ d, kind: 'ancrage' }))).toEqual([24, 27, 30, 33]);
+  });
+
   it('laisse passer les grosses tiges : le trou d’une M42 n’est pas celui d’une M30', () => {
     for (const d of [30, 36, 42, 64]) {
-      const { dTrou } = tigeDAncrage({ ...DEFAULT_PROJECT.connections.columnBase, anchorDiameter: d });
+      const { dTrou } = tigeDAncrage({ ...P.connections.columnBase, anchorDiameter: d });
       expect(dTrou).toBe(d + 3 + 4);
       expect(diametreNominal({ d: dTrou, kind: 'ancrage' })).toBe(d);
     }
+  });
+});
+
+describe('un boulon serre au moins deux pièces', () => {
+  it('ou scelle une platine de pied ; aucun projet du générateur ne laisse un trou seul', () => {
+    for (const [nom, p] of projetsDEpreuve()) {
+      const m = buildProject(p);
+      expect(trousSeuls(m.members, m.plates), nom).toEqual([]);
+      for (const b of listerBoulons(m.members, m.plates)) if (b.kind === 'boulon') expect(new Set(b.pieces).size, nom).toBeGreaterThan(1);
+    }
+  });
+
+  it('et n’en fait qu’un à travers la cale : un potelet aminci sur son axe laisse sa lisse à trente millimètres', () => {
+    const p = TEMPLATES.find((t) => t.id === 'ferme-treillis')?.build();
+    if (!p) throw new Error('gabarit');
+    const m = retoucher(p, { barres: { 'PT-00': { profil: 'IPE 180', face: 'axe' } } });
+    const l = listerBoulons(m.members, m.plates).filter((b) => b.pieces.length === 2 && b.pieces.includes('PT-00'));
+    const deLisse = l.filter((b) => b.pieces.some((x) => m.members.find((y) => y.id === x)?.role === 'lisse'));
+    expect(deLisse.length).toBeGreaterThan(0);
+    // Sa longueur franchit le vide : semelle, cale et tôle de la lisse.
+    const espaces = deLisse.filter((b) => b.grip > 35);
+    expect(espaces.length).toBeGreaterThan(0);
+    for (const b of espaces) expect(b.grip).toBeLessThan(60);
   });
 });

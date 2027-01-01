@@ -4,8 +4,10 @@ import type { Sheet, SheetKind } from '../../core/drawing/sheet';
 import { sheetToSvg, tailleFeuille } from '../../render2d/svgString';
 import { dxfEnOctets, sheetToDxf } from '../../export/dxf';
 import { Visionneuse } from '../Visionneuse';
+import { ajouterEtOuvrir } from '../editeur/ajouter';
 import { Editeur } from '../editeur/Editeur';
-import { appliquerRetouches } from '../../core/drawing/retouches';
+import type { Cible } from '../editeur/seance';
+import { retouchee, suivre } from '../../core/drawing/suiviDesRetouches';
 import { SAISIE_INVALIDE, useEtatModele, useProjetEffectif, useStructuralModel } from '../../state/derived';
 import { useDossier } from '../useDossier';
 import { normaliser } from '../projet/rubriques';
@@ -37,6 +39,7 @@ export const LIBELLES: Record<SheetKind, string> = {
   enveloppe: 'Couverture et bardage',
   nomenclature: 'Nomenclatures',
   atelier: 'Documents de poste',
+  ajoutee: 'Planches ajoutées à la main',
 };
 
 /**
@@ -64,7 +67,7 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
   const { aJour } = useEtatModele();
   const horsExport = aJour ? undefined : SAISIE_INVALIDE;
   const [erreurExport, setErreurExport] = useState<string | null>(null);
-  const [choisie, setChoisie] = useState(0);
+  const [demandee, setChoisie] = useState(0);
   const [fondClair, setFondClair] = useState(true);
 
   const { dossier, retouches: parPlanche } = useDossier();
@@ -88,11 +91,22 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
    * régénère rien.
    */
   const generees = useMemo(() => vues.map((v) => v.sheet), [vues]);
-  const sheets = useMemo(() => generees.map((s) => appliquerRetouches(s, parPlanche.get(s.id)).sheet), [generees, parPlanche]);
-  const indexChoisi = Math.min(choisie, sheets.length - 1);
-  const sheet = (sheets[indexChoisi] ?? sheets[0]) as Sheet;
-  const generee = (generees[indexChoisi] ?? generees[0]) as Sheet;
+  const retouchees = useMemo(() => generees.map((s) => retouchee(s, parPlanche.get(s.id))), [generees, parPlanche]);
+  const sheets = useMemo(() => retouchees.map((x) => x.sheet), [retouchees]);
+  const aRevoir = useMemo(() => retouchees.flatMap((x, i) => (x.aRevoir > 0 ? [i] : [])), [retouchees]);
+  const { orphelines } = useMemo(() => suivre(dossier, parPlanche), [dossier, parPlanche]);
+  // Un dossier qui raccourcit (Ctrl+Z, bâtiment effacé) laisse voir sa dernière planche, sous son vrai numéro.
+  const choisie = Math.max(0, Math.min(demandee, sheets.length - 1));
+  const sheet = sheets[choisie] as Sheet;
+  const generee = generees[choisie] as Sheet;
   const [edition, setEdition] = useState(false);
+  const [cible, setCible] = useState<Cible | null>(null);
+  const modifier = (quoi: Cible | null): void => {
+    setCible(quoi);
+    setEdition(true);
+  };
+  const nARevoir = retouchees[choisie]?.aRevoir ?? 0;
+  const ajoutee = sheet.kind === 'ajoutee';
   const svg = useMemo(
     () =>
       sheetToSvg(sheet, fondClair ? {} : { encre: '#e6e9ef', papier: '#1b1f26' }),
@@ -192,10 +206,28 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
         <div className="poste-courant">
           <span className="titre-groupe">Dossier</span>
           <strong>{poste === 'tous' ? 'Dossier complet' : (POSTES.find((x) => x.id === poste)?.libelle ?? poste)}</strong>
-          <span className="compte">{sheets.length} planches</span>
-          <button type="button" className="plat" onClick={() => choisirPoste(null)}>
-            Changer de poste
-          </button>
+          <span className="compte">
+            {sheets.length} planche{sheets.length > 1 ? 's' : ''}
+          </span>
+          {aRevoir.length > 0 && (
+            // D'une planche à revoir à la suivante, puis de nouveau à la première.
+            <button type="button" className="lien" onClick={() => setChoisie(aRevoir.find((i) => i > choisie) ?? (aRevoir[0] as number))}>
+              ⚠ {aRevoir.length === 1 ? '1 planche à revoir' : `${aRevoir.length} planches à revoir`}
+            </button>
+          )}
+          {orphelines.length > 0 && (
+            <button type="button" className="lien" onClick={() => choisirPoste(null)}>
+              ⚠ {orphelines.length === 1 ? '1 planche retouchée n’est plus au dossier' : `${orphelines.length} planches retouchées ne sont plus au dossier`}
+            </button>
+          )}
+          <div className="gestes">
+            <button type="button" className="plat" onClick={() => choisirPoste(null)}>
+              Changer de poste
+            </button>
+            <button type="button" className="plat" onClick={() => ajouterEtOuvrir(poste === 'tous' ? 'bureau' : poste, sheet)} title="Une feuille blanche avec son cartouche, à la fin du dossier">
+              Ajouter une planche
+            </button>
+          </div>
         </div>
         <input
           type="search"
@@ -219,6 +251,7 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
               {l.map(({ sheet: s, index }) => (
                 <option key={s.id} value={index}>
                   {s.titre}
+                  {aRevoir.includes(index) ? ' ⚠ à revoir' : ''}
                 </option>
               ))}
             </optgroup>
@@ -238,7 +271,14 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
                   >
                     <span>
                       {s.titre}
-                      {parPlanche.has(s.id) ? <span title="Planche retouchée à la main"> ✎</span> : null}
+                      {aRevoir.includes(index) ? (
+                        <span className="a-verifier" title="Le modèle a changé sous ses retouches">
+                          {' '}
+                          ⚠ à revoir
+                        </span>
+                      ) : parPlanche.has(s.id) && kind !== 'ajoutee' ? (
+                        <span title="Planche retouchée à la main"> ✎</span>
+                      ) : null}
                     </span>
                     <span className="compte">{echelleAnnoncee(s)}</span>
                   </button>
@@ -262,7 +302,7 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
           <button
             type="button"
             className="plat"
-            onClick={() => setChoisie((c) => Math.max(0, c - 1))}
+            onClick={() => setChoisie(Math.max(0, choisie - 1))}
             disabled={choisie === 0}
           >
             Précédente
@@ -270,7 +310,7 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
           <button
             type="button"
             className="plat"
-            onClick={() => setChoisie((c) => Math.min(sheets.length - 1, c + 1))}
+            onClick={() => setChoisie(Math.min(sheets.length - 1, choisie + 1))}
             disabled={choisie >= sheets.length - 1}
           >
             Suivante
@@ -303,7 +343,7 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
             </button>
           )}
           {!edition && (
-            <button type="button" className="plat" onClick={() => setEdition(true)} title="Retoucher la planche comme dans un logiciel de DAO">
+            <button type="button" className="plat" onClick={() => modifier(null)} title="Retoucher la planche comme dans un logiciel de DAO">
               Modifier la planche
             </button>
           )}
@@ -321,15 +361,28 @@ function PlanchesDuPoste({ poste }: { poste: Poste | 'tous' }): JSX.Element {
           </p>
         )}
 
+        {nARevoir > 0 && !edition && (
+          <p className="note a-verifier" role="status">
+            ⚠ {ajoutee ? 'Le modèle a changé depuis que vous avez dessiné cette planche' : `Le modèle a changé sous ${nARevoir === 1 ? 'une retouche' : `${nARevoir} retouches`} de cette planche`} : à vérifier avant de l’imprimer.{' '}
+            <button type="button" className="lien" onClick={() => modifier({ reperes: [], aRevoir: true })}>
+              {ajoutee || nARevoir === 1 ? 'La revoir' : 'Les revoir'}
+            </button>
+          </p>
+        )}
+
         {edition ? (
-          <Editeur key={generee.id} sheet={generee} retouches={parPlanche.get(generee.id)} fondClair={fondClair} onQuitter={() => setEdition(false)} />
+          <div className="dao-poste">
+            <Editeur sheet={generee} fondClair={fondClair} cible={cible} onQuitter={() => setEdition(false)} />
+          </div>
         ) : (
           <Visionneuse svg={svg} largeur={taille.largeur} hauteur={taille.hauteur} cle={sheet.id} />
         )}
 
         {!edition && <p className="note">
-          Les cotes portent les valeurs du modèle, pas des mesures du dessin : un défaut de cadrage
-          resterait un défaut de présentation, jamais une cote fausse. Le PDF est vectoriel et
+          {ajoutee
+            ? 'Vous avez dessiné cette planche : ses cotes mesurent ce que vous y avez tracé, et ne suivent pas le modèle.'
+            : 'Les cotes portent les valeurs du modèle, pas des mesures du dessin : un défaut de cadrage resterait un défaut de présentation, jamais une cote fausse.'}{' '}
+          Le PDF est vectoriel et
           produit à l’échelle 1 en millimètres — une cote mesurée à la règle sur le tirage retombe
           sur la valeur du plan. Le DXF est en R12, lisible par tout logiciel de CAO ; ses cotes y
           sont éclatées en traits, ce format n’ayant pas d’entité de cotation.

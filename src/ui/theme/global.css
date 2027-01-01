@@ -206,14 +206,6 @@ a {
   .principal {
     padding: 12px;
   }
-
-  .fiche-selection {
-    width: auto;
-  }
-
-  .scene-et-fiche {
-    flex-direction: column;
-  }
 }
 
 /*
@@ -565,6 +557,32 @@ pre.json {
 
 .etiquette input[type='checkbox'] {
   accent-color: var(--accent);
+}
+
+/* Un choix parmi deux ou trois : la page d'édition, les palettes. */
+.segments {
+  display: inline-flex;
+  border: 1px solid var(--bord-fort);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.segments button {
+  background: var(--fond-panneau);
+  color: var(--texte);
+  border: none;
+  padding: 6px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.segments button + button {
+  border-left: 1px solid var(--bord-fort);
+}
+
+.segments button[aria-pressed='true'] {
+  background: var(--accent);
+  color: #fff;
 }
 
 .separateur {
@@ -1023,6 +1041,7 @@ dd.alerte {
   width: 100%;
   padding: 10px 12px;
   text-align: left;
+  white-space: normal;
   border: 1px solid var(--bord);
   border-radius: 7px;
   background: var(--fond-alt);

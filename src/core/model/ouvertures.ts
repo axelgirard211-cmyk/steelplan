@@ -92,6 +92,13 @@ export const OUVERTURES_PAR_DEFAUT: OuvertureParams = {
   items: [],
 };
 
+/** Le premier repère que ne porte aucune d'elles. */
+export function numeroDOuverture(existantes: readonly Ouverture[]): string {
+  let n = existantes.length + 1;
+  while (existantes.some((x) => x.id === `OU${n}`)) n += 1;
+  return `OU${n}`;
+}
+
 /** Longueur de la façade sur laquelle se mesure l'abscisse d'une ouverture. */
 export function longueurFacade(g: GridParams, face: FaceOuverture): number {
   return face.startsWith('long-pan') ? buildingLength(g) : g.span;

@@ -6,6 +6,7 @@ import type { Profile, SteelGradeId } from '../catalog/types';
 import type { Member } from '../geometry/member';
 import { accorderPignon, pignonsDistincts, type FrameParams } from '../model/frame';
 import type { ProjectParams } from '../model/project';
+import { estAjoutee } from '../model/retouches3d';
 import type { CheckLine } from './types';
 
 /**
@@ -69,7 +70,7 @@ export interface Poste {
  * Le chevêtre garde sa famille quand elle a cette hauteur, et prend sinon le
  * profil des lisses ; son propre poste le renforce ensuite, s'il le faut.
  */
-function chevetreALaHauteurDe(p: ProjectParams, lisse: string): string {
+export function chevetreALaHauteurDe(p: ProjectParams, lisse: string): string {
   const actuel = getProfile(p.ouvertures.profile);
   const convient = (q: Profile): boolean => Math.abs(q.h - getProfile(lisse).h) <= 0.5;
   if (convient(actuel)) return actuel.id;
@@ -278,7 +279,14 @@ export function postesActifs(p: ProjectParams): Poste[] {
     });
   }
 
-  return out;
+  /*
+   * ⚠ Une pièce dont la MAIN a choisi le profil n'obéit plus au projet : changer
+   * le profil des poteaux ne l'allège ni ne la renforce. La garder dans le poste
+   * faisait parcourir tout le catalogue pour un taux qui ne bouge pas, et
+   * conclure qu'aucun poteau ne tient.
+   */
+  const choisie = (id: string): boolean => estAjoutee(id) || p.retouches3d.barres[id]?.profil !== undefined;
+  return out.map((x) => ({ ...x, concerne: (m) => x.concerne(m) && !choisie(m.id) }));
 }
 
 /**

@@ -153,6 +153,54 @@ button.lien-fin:hover {
   margin: 0 0 18px;
 }
 
+/* Ce que le modèle a changé sous la main : avant les cartes, parce qu'il passe avant l'impression. */
+.revoir-avant {
+  max-width: 720px;
+  margin: 0 0 22px;
+  padding: 12px 14px;
+  border: 1px solid var(--alerte);
+  border-radius: var(--rayon-petit);
+  background: var(--fond-panneau);
+}
+
+.revoir-avant h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.revoir-avant ul + h3 {
+  margin-top: 14px;
+}
+
+.revoir-avant .note {
+  margin: 2px 0 8px;
+}
+
+.revoir-avant ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.revoir-avant li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 0;
+  border-top: 1px solid var(--bord);
+}
+
+.a-verifier {
+  color: var(--alerte);
+}
+
+.a-verifier button.lien {
+  display: inline;
+  margin: 0;
+  font-size: inherit;
+}
+
 .grille-postes {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
@@ -303,15 +351,4 @@ button.lien-fin:hover {
   flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 10px;
-}
-
-/* Édition : la même barre de vues, à la taille des outils voisins. */
-.edition3d-outils {
-  align-items: center;
-  gap: 8px;
-}
-
-.edition3d-outils .segment button {
-  padding: 4px 10px;
-  font-size: 12.5px;
 }

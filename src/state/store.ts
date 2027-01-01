@@ -1,9 +1,11 @@
-import { applyPatches, enablePatches, produceWithPatches, type Draft, type Patch } from 'immer';
+import { applyPatches, castDraft, enablePatches, produceWithPatches, type Draft, type Patch } from 'immer';
 import { create } from 'zustand';
 import { controler } from '../core/build/controle';
+import { suivreLeBloc } from '../core/edition3d/bloc';
 import { DEFAULT_PROJECT } from '../core/model/defaults';
 import type { ProjectParams } from '../core/model/project';
-import type { Issue } from '../core/model/validate';
+import { isValid, validateProject, type Issue } from '../core/model/validate';
+import { effectif, memeOuvrage, oublier } from './effectif';
 
 enablePatches();
 
@@ -31,7 +33,7 @@ interface AppState {
    */
   chargement: number;
 
-  /** Applique une modification au projet et l'inscrit dans l'historique. */
+  /** Applique une modification au projet et l'inscrit dans l'historique, avec ce qu'elle entraîne : voir `emmenerLeBloc`. */
   edit(label: string, recipe: (draft: Draft<ProjectParams>) => void): void;
   /** Remplace tout le projet (ouverture de fichier, gabarit) : vide l'historique. */
   loadProject(p: ProjectParams): void;
@@ -47,17 +49,20 @@ export const useProjectStore = create<AppState>((set, get) => ({
   chargement: 0,
 
   edit(label, recipe) {
-    const [next, redo, undo] = produceWithPatches(get().project, recipe);
+    const { project } = get();
+    const [saisi, redo, undo] = produceWithPatches(project, recipe);
     if (redo.length === 0) return; // édition sans effet : on n'encombre pas l'historique
+    const [next, puis, avant] = produceWithPatches(saisi, emmenerLeBloc(project, saisi));
     set((s) => ({
       project: next,
       issues: controler(next),
-      past: [...s.past, { label, redo, undo }],
+      past: [...s.past, { label, redo: [...redo, ...puis], undo: [...avant, ...undo] }],
       future: [],
     }));
   },
 
   loadProject(p) {
+    oublier();
     set((s) => ({ project: p, issues: controler(p), past: [], future: [], chargement: s.chargement + 1 }));
   },
 
@@ -87,6 +92,34 @@ export const useProjectStore = create<AppState>((set, get) => ({
     }));
   },
 }));
+
+/**
+ * Ce que la saisie `apres` change aussi aux retouches : un bâtiment mené ailleurs à la main y reste,
+ * avec ce que ses nouveaux paramètres lui ajoutent.
+ *
+ * ⚠ Compté depuis le dernier projet VALIDE. « 22 000 » se tape sur un champ que l'on vide d'abord : la
+ * portée nulle qui passe entre les deux n'a pas de bâtiment, et n'en déplace aucun.
+ */
+function emmenerLeBloc(avant: ProjectParams, apres: ProjectParams): (d: Draft<ProjectParams>) => void {
+  const rien = (): void => undefined;
+  const aLaMain = (p: ProjectParams): boolean => p.retouches3d === apres.retouches3d && p.freeMembers === apres.freeMembers;
+  // Une retouche dit elle-même où elle mène les pièces.
+  if (!aLaMain(avant) || Object.keys(apres.retouches3d.barres).length === 0) return rien;
+  const { projet, modele } = effectif(avant);
+  if (!aLaMain(projet) || memeOuvrage(projet, apres) || !isValid(validateProject(apres))) return rien;
+  let r: ReturnType<typeof suivreLeBloc>;
+  try {
+    r = suivreLeBloc(projet, modele, apres);
+  } catch {
+    return rien; // Ce que le générateur ne sait pas construire se dit ailleurs : voir `effectif`.
+  }
+  return r === null
+    ? rien
+    : (d) => {
+        d.freeMembers = castDraft(r.freeMembers);
+        d.retouches3d = castDraft(r.retouches3d);
+      };
+}
 
 /** Sélecteurs utilitaires. */
 export const selectCanUndo = (s: AppState): boolean => s.past.length > 0;

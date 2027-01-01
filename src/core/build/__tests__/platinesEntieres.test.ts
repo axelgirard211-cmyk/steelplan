@@ -3,6 +3,7 @@ import { DEFAULT_PROJECT as P } from '../../model/defaults';
 import type { ProjectParams } from '../../model/project';
 import { TEMPLATES } from '../../model/templates';
 import { buildProject } from '../buildProject';
+import { dimensionsPlatineDeFaitage } from '../connections/platines';
 
 /**
  * UNE PLATINE SE TRACE AU MILLIMÈTRE — le traceur reporte des millimètres entiers
@@ -52,4 +53,28 @@ describe('platines au millimètre', () => {
       expect([...fausses]).toEqual([]);
     });
   }
+});
+
+describe('platine de faîtage', () => {
+  // Le potelet sous le faîtage s'arrête d'après ces cotes, sans avoir la platine sous les yeux.
+  it.each([
+    [10, 10, false],
+    [10, 10, true],
+    [10, 16, false],
+    [25, 8, true],
+  ])('est posée aux cotes annoncées : pentes de %i et %i %%, jarret %s', (gauche, droite, jarret) => {
+    const p: ProjectParams = {
+      ...P,
+      grid: { ...P.grid, slope: gauche, slopeRight: droite, asymmetric: gauche !== droite },
+      frame: { ...P.frame, ridgeHaunch: { ...P.frame.ridgeHaunch, enabled: jarret } },
+    };
+    const annonce = dimensionsPlatineDeFaitage(p, p.frame.rafterProfile);
+    const posees = buildProject(p).plates.filter((pl) => pl.id.endsWith('-PLF'));
+    expect(posees).toHaveLength(2 * (p.grid.nBays + 1));
+    for (const pl of posees) {
+      const [ys, zs] = [pl.outline.map((q) => q.y), pl.outline.map((q) => q.z)];
+      expect(Math.max(...ys) - Math.min(...ys)).toBe(annonce.largeur);
+      expect(Math.max(...zs) - Math.min(...zs)).toBe(annonce.hauteur);
+    }
+  });
 });

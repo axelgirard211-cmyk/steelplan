@@ -19,7 +19,7 @@ const tout = (pages: readonly PageDevis[]): string[] => pages.flatMap((p) => tex
 function devis(p: ProjectParams = DEFAULT_PROJECT): Devis {
   const model = buildProject(p);
   const bom = buildBom(p, model);
-  return etablirDevis({ projet: p, bom, gabarit: gabaritLibre(model), valorisation: valoriser(bom, p.finition, p.prix), entreprise: ENTREPRISE_VIDE, aujourdhui: '2026-12-21' });
+  return etablirDevis({ projet: p, bom, charpente: model, gabarit: gabaritLibre(model), valorisation: valoriser(bom, p.finition, p.prix), entreprise: ENTREPRISE_VIDE, aujourdhui: '2026-12-21' });
 }
 
 /** ⚠ Un texte qui sort des marges ne se voit pas dans les données : il se coupe à l'impression. */

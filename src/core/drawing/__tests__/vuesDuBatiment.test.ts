@@ -4,6 +4,7 @@ import { buildProject } from '../../build/buildProject';
 import { gabaritLibre } from '../../build/gabarit';
 import type { StructuralModel } from '../../build/types';
 import { runChecks } from '../../checks/index';
+import { changer } from '../../edition3d/proprietes';
 import { contourJarret } from '../../geometry/jarret';
 import type { Member } from '../../geometry/member';
 import type { Vec3 } from '../../math/vec3';
@@ -21,7 +22,7 @@ import { sheetElevations } from '../sheets/elevations';
 import { sheetCoupe } from '../sheets/ensemble';
 import { sheetFacade, type Face } from '../sheets/facades';
 import { sheetPlan } from '../sheets/plan';
-import { coinsDe, pointsDe } from './textesSuperposes';
+import { coinsDe, pointsDe, textesBarres } from './textesSuperposes';
 
 /**
  * LES VUES DU BÂTIMENT — plan, coupes, façades : les premières planches du dossier.
@@ -129,6 +130,21 @@ describe('coupe', () => {
     // ⚠ « 10 » saisi en degrés s'écrivait « pente 10 % » : 17,6 % en réalité.
     expect(pente({ slopeUnit: 'degres' })).toEqual(['pente 10° (17,6 %)']);
     expect(pente({ asymmetric: true, slope: 5, slopeRight: 25 })).toEqual(['pente 5 % (2,9°)', 'pente 25 % (14,0°)']);
+  });
+
+  it('rappelle les profils du portique coupé, et non ceux des réglages', () => {
+    const rappel = (p: ProjectParams, file: number): string[] => ecrits(coupe(p, file)).filter((x) => /^(Poteaux|Traverses|Membrures|Treillis) /.test(x));
+    expect(rappel(P, 2)).toEqual(['Poteaux IPE 400', 'Traverses IPE 360']);
+    expect(rappel(gabarit('ferme-treillis'), 2)).toEqual(['Poteaux HEA 300', 'Membrures L 120x120x12 / L 100x100x10', 'Treillis L 100x100x10 / L 70x70x7']);
+    // ⚠ Le pignon distinct s'annonçait aux profils des portiques courants, la retouche à ceux d'avant.
+    const distinct = { ...P, frame: { ...P.frame, distinctGableFrame: true, gableColumnProfile: 'HEA 260', gableRafterProfile: 'IPE 300' } };
+    expect(rappel(distinct, 0)).toEqual(['Poteaux HEA 260', 'Traverses IPE 300']);
+    expect(rappel(distinct, 2)).toEqual(['Poteaux IPE 400', 'Traverses IPE 360']);
+    const m = buildProject(P);
+    const un = m.members.find((b) => b.role === 'poteau' && Math.abs(b.start.x - 12_000) < 1)!;
+    const renforce = { ...P, ...changer(P, m, [un.id], { profil: 'HEA 300' }) };
+    expect(rappel(renforce, 2)).toEqual(['Poteaux HEA 300 / IPE 400', 'Traverses IPE 360']);
+    expect(rappel(renforce, 1)).toEqual(['Poteaux IPE 400', 'Traverses IPE 360']);
   });
 
   it('écrit la pente dans un blanc, au-dessus des pannes', () => {
@@ -269,6 +285,16 @@ describe('coupes et façades', () => {
     expect(niveaux('arriere')).toEqual(['±0,000', '+4,960']);
     expect(niveaux('avant')).toEqual(['±0,000', '+4,000', '+4,960']);
     expect(niveaux('ouest')).toEqual(['±0,000', '+4,000', '+4,960']);
+  });
+
+  it('écrit l’un au-dessus de l’autre deux niveaux que l’échelle rapproche', () => {
+    // ⚠ Décalé vers le dehors, « +6,250 » barrait « +6,000 » de son trait et passait le cadre d'une feuille pleine.
+    const s = facade({ ...P, grid: { ...P.grid, span: 10_000, slope: 5, slopeRight: 5 } }, 'avant');
+    const n = textes(s).filter((e) => /^[+−±]\d+,\d{3}$/.test(e.texte)).sort((a, b) => a.at.y - b.at.y);
+    expect(n.map((e) => e.texte)).toEqual(['±0,000', '+6,000', '+6,250']);
+    expect(new Set(n.map((e) => e.at.x)).size).toBe(1);
+    expect(n[2]!.at.y - n[1]!.at.y).toBeCloseTo(5, 6);
+    expect(textesBarres(s.scene.entities).filter((x) => n.some((e) => e.texte === x))).toEqual([]);
   });
 
   it('trace le sol sous les quatre façades', () => {

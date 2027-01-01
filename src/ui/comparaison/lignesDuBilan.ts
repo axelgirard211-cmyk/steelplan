@@ -104,9 +104,13 @@ function ton(l: LigneDuBilan, d: number): Ecart['ton'] {
 }
 
 /** Le verdict d'un état, tel qu'on le lit avant tout le reste. */
-export function verdict(b: Bilan): { readonly texte: string; readonly ton: 'ok' | 'erreur' } {
+export function verdict(b: Bilan): { readonly texte: string; readonly ton: 'ok' | 'erreur' | 'neutre' } {
   if (b.erreurs.length > 0) return { texte: 'Ne se construit pas', ton: 'erreur' };
+  if (b.tombent > 0) return { texte: b.tombent === 1 ? 'Un portique ne tient pas' : `${b.tombent} portiques ne tiennent pas`, ton: 'erreur' };
+  if (b.sansAppui > 0) return { texte: b.sansAppui === 1 ? 'Une barre sans appui' : `${b.sansAppui} barres sans appui`, ton: 'erreur' };
   if (b.horsDomaine) return { texte: 'Hors du domaine de calcul', ton: 'erreur' };
   if (b.enDefaut > 0) return { texte: `${b.enDefaut} en défaut`, ton: 'erreur' };
+  if (b.horsCalcul > 0) return { texte: b.horsCalcul === 1 ? 'Un portique non vérifié' : `${b.horsCalcul} portiques non vérifiés`, ton: 'erreur' };
+  if (b.sansTaux) return { texte: b.pieces === 0 ? 'Rien à vérifier' : 'Aucune pièce vérifiée', ton: 'neutre' };
   return { texte: `Vérifié, taux ${num(Math.max(b.tauxBarres, b.tauxAssemblages), 2)}`, ton: 'ok' };
 }

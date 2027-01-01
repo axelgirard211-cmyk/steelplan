@@ -101,7 +101,37 @@ export interface NonVerifie {
   readonly mark: string;
   readonly role: MemberRole;
   readonly raison: string;
+  /** C'est une retouche à la main qui la met hors du calcul, pas sa nature. */
+  readonly retouche?: true;
 }
+
+/** Résultat d'une pièce désignée par son identifiant : sa ligne, ou pourquoi elle n'en a pas. */
+export type TauxDePiece =
+  | { readonly ligne: CheckLine }
+  /** `tombe` : telle qu'elle est dessinée, rien ne la tient. Ce n'est pas un calcul qui manque. */
+  | { readonly ligne: null; readonly raison: string; readonly tombe?: true };
+
+/** Un portique dont aucune pièce n'a de taux, et pourquoi. */
+export interface PortiqueHorsCalcul {
+  readonly raison: string;
+  /** Il ne tient pas tel qu'il est dessiné ; sinon, c'est le calcul qui ne sait pas le lire. */
+  readonly tombe: boolean;
+}
+
+/** Des repères à la suite, sans doublon ; au-delà de douze, on compte les autres. */
+export function enumerer(reperes: Iterable<string>): string {
+  const l = [...new Set(reperes)];
+  return l.length > 12 ? `${l.slice(0, 11).join(', ')} et ${l.length - 11} autres` : l.join(', ');
+}
+
+/** Une panne, une lisse, un potelet… dont un bout, ou les deux, ne tient plus à rien. */
+export interface BarreSansAppui {
+  readonly id: string;
+  readonly mark: string;
+  readonly bouts: 1 | 2;
+}
+
+export const direSansAppui = (n: number): string => (n === 1 ? 'Une barre n’a plus d’appui' : `${n} barres n’ont plus d’appui`);
 
 /** Réaction d'un pied de façade, articulé : potelet de pignon ou montant d'ouverture (kN). */
 export interface PiedDeFacade {
@@ -160,6 +190,29 @@ export interface ChecksReport {
   readonly nonVerifiables: readonly NonVerifie[];
   /** Taux de travail par repère : la vue 3D s'en sert pour colorer les pièces. */
   readonly byMark: ReadonlyMap<string, number>;
+  /**
+   * Pièce par pièce, dans un modèle retouché à la main ; vide sinon.
+   *
+   * ⚠ Deux pièces de même repère sont interchangeables à l'atelier, plus au
+   * calcul : le poteau d'en face d'un poteau allégé porte davantage que ses
+   * jumeaux des autres files. La ligne du rapport garde la plus chargée ; la vue
+   * 3D et la fiche disent celle que l'on regarde.
+   */
+  readonly parPiece: ReadonlyMap<string, TauxDePiece>;
+  /**
+   * Portiques sans aucun taux, retouchés à la main.
+   *
+   * ⚠ Rien d'autre ne les signale : un poteau effacé laissait un bâtiment « vérifié »,
+   * au taux des portiques encore debout.
+   */
+  readonly horsCalcul: readonly PortiqueHorsCalcul[];
+  /**
+   * Barres dont la main a effacé ou déplacé l'appui, sans taux elles non plus.
+   *
+   * ⚠ Un portique effacé tout entier ne manquait à personne : ses pannes et ses lisses
+   * restaient « vérifiées », un bout dans le vide.
+   */
+  readonly sansAppui: readonly BarreSansAppui[];
   readonly combinations: readonly Combination[];
   /** Hypothèses de calcul, imprimées avec le rapport. */
   readonly hypotheses: readonly string[];
@@ -205,19 +258,42 @@ export function horsDomaineSecondOrdre(rapport: Pick<ChecksReport, 'secondOrdre'
 }
 
 /** Ce qu'on retient d'un rapport quand il n'y a la place que d'un chiffre. */
-export function resumerVerifications(rapport: ChecksReport): {
+export interface ResumeDesVerifications {
   /** Taux maximal des barres et des assemblages. */
   readonly tauxMax: number;
   /** Repères et assemblages au-delà de 1,00. */
   readonly enDefaut: number;
-  /** Ossature sous αcr = 3 : aucun de ses taux n'est une vérification. */
+  /**
+   * Ossature sous αcr = 3 : aucun de ses taux n'est une vérification.
+   *
+   * ⚠ Distinct de `enDefaut`, et prioritaire sur lui à l'affichage : sans ce drapeau, une
+   * ossature hors domaine dont les taux au premier ordre restent sous 1,00 passait au vert.
+   */
   readonly horsDomaine: boolean;
-} {
+  /** Portiques qui ne tiennent pas, tels qu'ils sont dessinés. */
+  readonly tombent: number;
+  /** Portiques que le calcul ne sait pas lire : leurs pièces ne sont pas vérifiées. */
+  readonly horsCalcul: number;
+  /** Barres de l'ossature secondaire dont un bout ne tient plus à rien. */
+  readonly sansAppui: number;
+  /**
+   * Ni barre ni assemblage n'a de taux. ⚠ Une charpente effacée, ou redessinée en barres libres,
+   * s'annonçait « vérifiée, taux 0,00 » : zéro n'est pas ici un taux, c'est une absence.
+   */
+  readonly sansTaux: boolean;
+}
+
+export function resumerVerifications(rapport: ChecksReport): ResumeDesVerifications {
   const assemblages = rapport.assemblages.map((a) => a.ratio);
+  const tombent = rapport.horsCalcul.filter((x) => x.tombe).length;
   return {
+    tombent,
+    horsCalcul: rapport.horsCalcul.length - tombent,
+    sansAppui: rapport.sansAppui.length,
     tauxMax: Math.max(rapport.maxRatio, ...assemblages, 0),
     enDefaut: rapport.nonVerifies + assemblages.filter((r) => r > 1).length,
     horsDomaine: horsDomaineSecondOrdre(rapport) !== null,
+    sansTaux: rapport.lines.length + assemblages.length === 0,
   };
 }
 
@@ -268,4 +344,25 @@ export function pire(r: Ratios): { ratio: number; gouverne: keyof Ratios } {
     }
   }
   return { ratio: Math.max(0, ratio), gouverne };
+}
+
+/**
+ * Le résultat d'une pièce : le sien quand le modèle est retouché, celui de son
+ * repère sinon. `raison` dit pourquoi il n'y en a pas.
+ */
+export function resultatDe(r: Pick<ChecksReport, 'lines' | 'nonVerifiables' | 'parPiece'>, m: { readonly id: string; readonly mark: string }): { readonly ligne: CheckLine | null; readonly raison: string | null } {
+  const sien = r.parPiece.get(m.id);
+  if (sien) return { ligne: sien.ligne, raison: sien.ligne ? null : sien.raison };
+  const ligne = r.lines.find((l) => l.mark === m.mark) ?? null;
+  return { ligne, raison: ligne ? null : (r.nonVerifiables.find((n) => n.mark === m.mark)?.raison ?? null) };
+}
+
+/** Taux d'une pièce, pour la colorer ; `undefined` si elle n'est pas vérifiée. */
+export type TauxDUnePiece = (id: string, mark: string) => number | undefined;
+
+export function tauxParPiece(r: Pick<ChecksReport, 'byMark' | 'parPiece'>): TauxDUnePiece {
+  return (id, mark) => {
+    const sien = r.parPiece.get(id);
+    return sien ? sien.ligne?.ratio : r.byMark.get(mark);
+  };
 }

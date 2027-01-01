@@ -1,0 +1,386 @@
+/* Vue 3D : l'hôte d'une scène, et ce qui se pose par-dessus son image. */
+
+.hote-3d {
+  position: relative;
+}
+
+/*
+ * ⚠ La taille CSS du canvas doit être IMPOSÉE. Le moteur règle sa taille en
+ * pixels physiques (largeur × densité d'écran) sans toucher au style.
+ */
+.hote-3d > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+}
+
+.hote-3d > canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+
+/* Files, cotes et marque d'accrochage : le pointeur passe au travers. */
+.hote-3d > .calque-3d {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Poste sans carte graphique : l'avis prend la place de la vue, et ses commandes s'effacent. */
+.sans-3d {
+  max-width: 46ch;
+  margin: 0 auto;
+  padding: 56px 24px;
+  text-align: center;
+  line-height: 1.55;
+  color: var(--texte-doux);
+}
+
+.sans-3d strong {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--texte);
+}
+
+.cadre-3d:has(.sans-3d) .orientation-3d {
+  display: none;
+}
+
+/* ---- Cadre : la vue, et ses commandes posées dessus ---- */
+
+.cadre-3d {
+  position: relative;
+  flex: 1;
+  /* Les bandeaux se règlent sur la largeur de la vue (`cqw`), pas sur celle de la fenêtre. */
+  container-type: inline-size;
+  min-height: 0;
+  display: flex;
+  --verre: color-mix(in srgb, var(--fond-panneau) 90%, transparent);
+}
+
+/* En plein écran, la vue et ses commandes prennent tout ; pas les fiches. */
+.cadre-3d:fullscreen {
+  background: var(--fond);
+}
+
+.cadre-3d:fullscreen .canevas3d {
+  border: none;
+  border-radius: 0;
+}
+
+/* À droite de la vue : ce qu'on fait de la pièce choisie, sa fiche, et la légende. */
+.vue3d .fiche-selection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vue3d .fiche-selection > * {
+  flex: none;
+  margin: 0;
+}
+
+/* Les quatre actions tiennent sur une ligne, à côté de la barre de défilement. */
+.vue3d .actions-selection button {
+  flex: 1 0 auto;
+  padding-inline: 8px;
+}
+
+/*
+ * Fenêtre étroite : la vue prend toute la largeur, et les fiches passent dessous.
+ * À côté d'elles, sur une tablette en portrait, elle n'avait plus que la moitié de l'écran.
+ */
+@media (max-width: 760px), (max-width: 960px) and (orientation: portrait) {
+  .principal.vue3d {
+    overflow-y: auto;
+  }
+
+  .vue3d .scene-et-fiche {
+    flex: none;
+    flex-direction: column;
+  }
+
+  .vue3d .colonne-3d {
+    flex: none;
+    height: clamp(300px, 56vh, 640px);
+  }
+
+  .vue3d .fiche-selection {
+    width: auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+    align-items: start;
+    overflow: visible;
+  }
+
+  .vue3d .actions-selection {
+    grid-column: 1 / -1;
+  }
+
+  .vue3d .actions-selection button {
+    flex: none;
+    padding-inline: 14px;
+  }
+}
+
+/* ---- Cube de vues ---- */
+
+.orientation-3d {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.cube-3d {
+  width: 118px;
+  height: 118px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.cube-3d:active {
+  cursor: grabbing;
+}
+
+.cube-3d.fuyant {
+  perspective: 340px;
+}
+
+.cube-3d-corps {
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+}
+
+.cube-3d-face {
+  position: absolute;
+  top: calc(50% - 35px);
+  left: calc(50% - 35px);
+  width: 70px;
+  height: 70px;
+  display: grid;
+  grid-template: 14px 1fr 14px / 14px 1fr 14px;
+  background: var(--verre);
+  border: 1px solid var(--bord-fort);
+  border-radius: 3px;
+  backface-visibility: hidden;
+}
+
+.cube-3d-face button {
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.cube-3d-face button.actif {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.cube-3d-face span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--texte);
+  pointer-events: none;
+}
+
+/* Vue d'un téléphone : à sa taille ordinaire, le cube en cachait le tiers. */
+@container (max-width: 480px) {
+  .orientation-3d {
+    align-items: flex-end;
+    top: 6px;
+    right: 6px;
+  }
+
+  .cube-3d {
+    margin: 0 0 -45px -45px;
+    transform: scale(0.62);
+    transform-origin: top right;
+  }
+
+  .cube-3d-face span {
+    font-size: 16px;
+  }
+}
+
+.boutons-3d {
+  display: flex;
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon-petit);
+  background: var(--verre);
+  box-shadow: var(--ombre);
+  overflow: hidden;
+}
+
+.boutons-3d button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--texte-doux);
+  cursor: pointer;
+}
+
+.boutons-3d button + button {
+  border-left: 1px solid var(--bord);
+}
+
+.boutons-3d button:hover {
+  color: var(--accent);
+  background: var(--fond-alt);
+}
+
+/* ---- Outils enfoncés : dans la barre comme sur la vue ---- */
+
+.barre-3d .segment button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.barre-3d button.plat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.barre-3d .segment button[aria-pressed='true'],
+.bandeau-3d .segment button[aria-pressed='true'],
+.boutons-3d button[aria-pressed='true'] {
+  background: var(--accent-doux);
+  color: var(--accent);
+}
+
+/* ---- Bandeaux : coupe, mesure, pièces masquées ---- */
+
+.bandeaux-3d {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  /* Seuls les bandeaux prennent le pointeur, pas le vide autour d'eux. */
+  pointer-events: none;
+}
+
+.bandeau-3d {
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  max-width: 100%;
+  padding: 6px 10px;
+  font-size: 13px;
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon);
+  background: var(--verre);
+  box-shadow: var(--ombre-haute);
+}
+
+.bandeau-3d .segment {
+  box-shadow: none;
+}
+
+.bandeau-3d .segment button {
+  padding: 4px 10px;
+  font-size: 12.5px;
+}
+
+.bandeau-3d button.plat {
+  padding: 4px 10px;
+  font-size: 12.5px;
+  box-shadow: none;
+}
+
+/* La règle prend ce que les boutons lui laissent, pour que tout tienne sur une ligne. */
+.bandeau-3d input[type='range'] {
+  width: clamp(80px, 100cqw - 680px, 240px);
+  accent-color: var(--accent);
+}
+
+/* Fenêtre étroite : ce qui va ensemble passe à la ligne ensemble. */
+.bandeau-3d .d-un-tenant {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* La position change sans cesse sous le curseur : le bandeau ne doit pas bouger. */
+.bandeau-3d .position-de-coupe {
+  min-width: 17ch;
+}
+
+.bandeau-3d .fermer {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: var(--rayon-petit);
+  background: none;
+  color: var(--texte-doux);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.bandeau-3d .fermer:hover {
+  background: var(--fond-alt);
+  color: var(--texte);
+}
+
+.cadre-3d .doux {
+  color: var(--texte-doux);
+}
+
+.cadre-3d .chiffres {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Infobulle de la pièce survolée ---- */
+
+.survol-3d {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.infobulle-3d {
+  position: absolute;
+  max-width: 240px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon-petit);
+  background: var(--verre);
+  box-shadow: var(--ombre-haute);
+}
+
+.infobulle-3d p {
+  margin: 0;
+}
+
+.infobulle-3d .pastille {
+  display: inline-block;
+  vertical-align: -1px;
+  margin-right: 3px;
+}
