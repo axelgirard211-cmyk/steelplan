@@ -4,7 +4,7 @@ import { biaiser } from '../../../core/edition3d/ajuster';
 import { angleDuProfil, boutVisible } from '../../../core/edition3d/barres';
 import { blocDeplace } from '../../../core/edition3d/bloc';
 import { changerTout } from '../../../core/edition3d/ensemble';
-import { degruger } from '../../../core/edition3d/gruger';
+import { degruger, laisserBrute } from '../../../core/edition3d/gruger';
 import type { Proprietes } from '../../../core/edition3d/proprietes';
 import { longueurVisible, mettreALongueur, orienter, placerLAbout } from '../../../core/edition3d/regler';
 import { anglesDeCoupe, BOUTS, lireCoupe, type Bout } from '../../../core/geometry/coupeDAbout';
@@ -211,10 +211,15 @@ function Abouts({ session, b }: { session: Session; b: Member }): JSX.Element {
   );
 }
 
-/** Les entailles taillées à la main se referment ; celles qu'a voulues un assemblage se lisent. */
+/**
+ * Les entailles taillées à la main se referment ; celles qu'a voulues un assemblage se lisent.
+ * Une barre ajoutée se gruge seule contre la poutre où elle arrive : on peut la vouloir brute.
+ */
 function Grugeages({ session, b }: { session: Session; b: Member }): JSX.Element | null {
-  const deLaMain = useProjectStore((s) => s.project.retouches3d.barres[b.id]?.entailles);
-  if (b.notches.length === 0) return null;
+  const fiche = useProjectStore((s) => s.project.retouches3d.barres[b.id]);
+  const deLaMain = fiche?.entailles;
+  const brute = fiche?.sansGrugeage === true;
+  if (b.notches.length === 0 && !b.arretes && !brute) return null;
   const autres = b.notches.length - (deLaMain?.length ?? 0);
   return (
     <Rubrique titre="Grugeages">
@@ -229,7 +234,15 @@ function Grugeages({ session, b }: { session: Session; b: Member }): JSX.Element
             </button>
           </li>
         ))}
-        {autres > 0 && <li>{autres === 1 ? 'Un grugeage posé' : `${autres} grugeages posés`} par l’assemblage.</li>}
+        {autres > 0 && !estAjoutee(b.id) && <li>{autres === 1 ? 'Un grugeage posé' : `${autres} grugeages posés`} par l’assemblage.</li>}
+        {estAjoutee(b.id) && (autres > 0 || b.arretes || brute) && (
+          <li>
+            <span>{brute ? 'Laissée brute contre sa poutre' : autres === 0 ? 'Arrêtée contre l’âme de sa poutre' : autres === 1 ? 'Un grugeage contre sa poutre' : `${autres} grugeages contre ses poutres`}</span>
+            <button type="button" className="dao-mot" onClick={() => void session.executer(brute ? 'Gruger une barre' : 'Laisser une barre brute', (p) => laisserBrute(p, b.id, !brute))}>
+              {brute ? 'Gruger' : 'Laisser brute'}
+            </button>
+          </li>
+        )}
       </ul>
     </Rubrique>
   );

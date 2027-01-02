@@ -158,6 +158,7 @@ function barre(v: unknown, path: string): RetoucheDeBarre {
     ...facultatif(o, 'coupeDebut', path, coupe('start')),
     ...facultatif(o, 'coupeFin', path, coupe('end')),
     ...facultatif(o, 'entailles', path, entailles),
+    ...facultatif(o, 'sansGrugeage', path, vrai),
   };
 }
 

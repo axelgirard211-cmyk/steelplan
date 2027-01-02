@@ -364,6 +364,16 @@ describe('poignées', () => {
     proche(barre(e, 'LIBRE-L2').end, v3(4000, -7000, 0));
   });
 
+  it('garde le coin de deux barres, même tiré par celle qui s’arrête contre l’autre', () => {
+    const e = avecUneBarre('0,-5000,0', '@4000,0,0', '@0,-2000,0');
+    e.s.choisir(['LIBRE-L1', 'LIBRE-L2']);
+    prendre(e, (x) => x.sorte === 'bout' && x.piece === 'LIBRE-L2' && x.bout === 'start');
+    e.clic(v3(4300, -5200, 0));
+    auRepos(e);
+    proche(barre(e, 'LIBRE-L1').end, v3(4300, -5200, 0));
+    proche(barre(e, 'LIBRE-L2').start, v3(4300, -5200, 0));
+  });
+
   it('déplace la pièce par son milieu, ou en laisse une copie', () => {
     const e = avecUneBarre();
     e.s.choisir(['LIBRE-L1']);

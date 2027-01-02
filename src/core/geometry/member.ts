@@ -87,6 +87,11 @@ export interface Member {
    */
   readonly notches: readonly Notch[];
   /**
+   * Abouts d'une barre ajoutée que le générateur a arrêtés contre l'âme d'une poutre.
+   * ⚠ Leur coupe n'est pas à la barre : écrite avec elle, elle la suivrait là où il n'y a plus de poutre.
+   */
+  readonly arretes?: readonly ('start' | 'end')[];
+  /**
    * Fentes d'about d'un tube, où s'engage le plat d'attache. Déduites du plat
    * posé par le générateur d'assemblages — absentes sur toute autre barre.
    */

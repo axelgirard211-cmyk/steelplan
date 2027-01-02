@@ -147,11 +147,11 @@ export class Recopie {
 
   private ajouter(b: Member, x: FreeMember): string {
     const { id: _, ...reste } = x;
-    const { coupeDebut, coupeFin, entailles } = this.p.retouches3d.barres[b.id] ?? {};
+    const { coupeDebut, coupeFin, entailles, sansGrugeage } = this.p.retouches3d.barres[b.id] ?? {};
     const id = this.c.barres.ajouter(reste);
     this.crees.add(id);
     // Une coupe donnée à la main reste une coupe donnée à la main : un nœud ne la reprend pas.
-    if (coupeDebut || coupeFin || entailles) this.c.poser('barres', id, { coupeDebut, coupeFin, entailles });
+    if (coupeDebut || coupeFin || entailles || sansGrugeage) this.c.poser('barres', id, { coupeDebut, coupeFin, entailles, sansGrugeage });
     return id;
   }
 
@@ -339,6 +339,7 @@ export class Recopie {
 /** Une barre du modèle, écrite comme une barre ajoutée : à elle de porter ses coupes et son rôle. */
 export function enBarreLibre(b: Member, champs: Partial<FreeMember>): FreeMember {
   const coupe = (bout: Bout): CoupeDAbout | undefined => {
+    if (b.arretes?.includes(bout)) return undefined; // là où elle va, une autre poutre l'arrêtera, ou aucune
     const c = lireCoupe(b, bout);
     const d = coupeDroite(bout);
     return Math.abs(c.retrait) < 1e-3 && length(sub(c.normale, d.normale)) < 1e-6 ? undefined : { retrait: nanometre(c.retrait), normale: c.normale };
