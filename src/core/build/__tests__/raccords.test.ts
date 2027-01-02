@@ -180,6 +180,15 @@ const BATIMENTS: [string, ProjectParams][] = [
   ['joint demandé près du faîtage', enDeux(D, { position: 80 })],
   ['versants inégaux', enDeux(avec(D, (d) => ({ ...d, grid: { ...d.grid, asymmetric: true, slope: 8, slopeRight: 20 } })))],
   ['une seule pente', enDeux(getTemplate('auvent-monopente')!.build())],
+  ...(['croix', 'k', 'diagonale'] as const).map((shape): [string, ProjectParams] => [
+    `grand versant, poutre au vent en panneaux (${shape})`,
+    enDeux({
+      ...D,
+      grid: { ...D.grid, span: 52_000, nBays: 2 },
+      frame: { ...D.frame, columnProfile: 'HEB 300', rafterProfile: 'IPE 600', haunch: { enabled: true, length: 4000, depth: 1150 } },
+      bracing: { ...D.bracing, roof: { ...D.bracing.roof, shape } },
+    }),
+  ]),
   ['hangar agricole', enDeux(getTemplate('hangar-agricole')!.build())],
   ['bâtiment industriel', enDeux(getTemplate('batiment-industriel')!.build())],
 ];

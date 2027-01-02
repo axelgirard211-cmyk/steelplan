@@ -1,4 +1,6 @@
 import type { BracingShape } from '../../core/model/bracing';
+import { noeudsDePoutreAuVent } from '../../core/model/poutreAuVent';
+import { cotesDeVersant } from '../../core/model/versants';
 import { traveesDePalee } from '../../core/build/palees';
 import { bracedBays } from '../../core/model/bracing';
 import { useProjectStore } from '../../state/store';
@@ -63,6 +65,9 @@ function Jeu({ titre, cle }: { titre: string; cle: 'roof' | 'wall' | 'gable' }):
   const fausse = useProjectStore((s) => s.issues.some((i) => i.level === 'erreur'));
   const retenues = cle === 'wall' && !fausse ? traveesDePalee(project) : bracedBays(set, nBays);
 
+  // Au-delà de 24 m de versant, la poutre au vent se découpe.
+  const panneaux = cle === 'roof' && !fausse ? [...new Set(cotesDeVersant(project).map((c) => noeudsDePoutreAuVent(project, c).length - 1))] : [];
+
   return (
     <>
       <dt>{titre}</dt>
@@ -90,6 +95,12 @@ function Jeu({ titre, cle }: { titre: string; cle: 'roof' | 'wall' | 'gable' }):
               onChange={(v) => edit(`Disposition ${titre}`, (d) => void (d.bracing[cle].shape = v))}
             />
           </dd>
+          {panneaux.some((n) => n > 1) && (
+            <>
+              <dt>— panneaux</dt>
+              <dd>{panneaux.join(' et ')} par versant, de panne en panne</dd>
+            </>
+          )}
           {cle !== 'gable' && (
             <>
               <dt>— travées</dt>

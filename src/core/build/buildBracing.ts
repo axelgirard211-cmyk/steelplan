@@ -2,9 +2,11 @@ import { getProfile } from '../catalog/index';
 import { fibreAbscissa, memberFrame, squareCut, type Member } from '../geometry/member';
 import { EX, EY, add, cross, defaultUp, distance, dot, length, normalize, scale, sub, v3, type Vec3 } from '../math/vec3';
 import { bracedBays, type BracingSet } from '../model/bracing';
-import { frameStations, ridgeHeight, ridgeY, roofNormal, roofZ } from '../model/grid';
+import { frameStations, ridgeHeight, roofNormal, roofZ } from '../model/grid';
+import { noeudsDePoutreAuVent } from '../model/poutreAuVent';
 import type { ProjectParams } from '../model/project';
 import type { RetoucheDeBarre } from '../model/retouches3d';
+import { cotesDeVersant } from '../model/versants';
 import { releveDuPortique } from './buildFrame';
 import { tieLevel, tieZ } from './buildTruss';
 import { aboutDuTube, dispositionDAttache, type AttacheCV, type Disposition, type TypeDAppui } from './connections/contreventement';
@@ -21,7 +23,7 @@ import type { Constat, Haunch } from './types';
  * Ils ne portent pas la toiture : ils empêchent le bâtiment de se coucher.
  * Trois familles, dans trois plans différents :
  *  - la POUTRE AU VENT travaille dans le plan des versants et ramène le vent de
- *    pignon vers les long pans ;
+ *    pignon vers les long pans — en panneaux, de panne en panne, sur un grand versant ;
  *  - les PALÉES DE STABILITÉ travaillent dans le plan des façades long pan et
  *    descendent cet effort aux fondations ;
  *  - le CONTREVENTEMENT DE PIGNON raidit la façade pignon elle-même.
@@ -60,40 +62,37 @@ export function buildBracing(
   for (const t of bracedBays(b.roof, g.nBays)) {
     const x0 = stations[t] as number;
     const x1 = stations[t + 1] as number;
-    const ySommet = g.roofType === 'monopente' ? g.span : ridgeY(g);
-    const versants: [number, number][] =
-      g.roofType === 'monopente'
-        ? [[0, g.span]]
-        : [
-            [0, ySommet],
-            [g.span, ySommet],
-          ];
-
-    for (const [k, [yBas, yHaut]] of versants.entries()) {
-      const bas0 = v3(x0, yBas, roofZ(g, yBas));
-      const bas1 = v3(x1, yBas, roofZ(g, yBas));
-      const haut0 = v3(x0, yHaut, roofZ(g, yHaut));
-      const haut1 = v3(x1, yHaut, roofZ(g, yHaut));
-      const nrm = roofNormal(g, (yBas + yHaut) / 2);
-      croix(
-        ctx,
-        b.roof,
-        `CVT-${t}-${k}`,
-        bas0,
-        haut1,
-        bas1,
-        haut0,
-        `poutre au vent — travée ${t + 1}, versant ${k + 1}`,
-        {
-          normale: v3(0, nrm.y, nrm.z),
-          ...(p.frame.enabled
-            ? // Dans le plan des axes de traverses, attachée sur leur âme.
-              { recul: getProfile(p.frame.rafterProfile).h / 2, decalage: nrm.z * plusHautDesDeux(p, t) }
-            : tubeSansAttache(p, sub(haut1, bas0))),
-          // Sur ferme : deux niveaux contre l'aile dressée de l'arbalétrier.
-          niveaux: niveaux ? { d1: niveaux.dessus, d2: niveaux.dessous ?? niveaux.dessus } : undefined,
-        },
-      );
+    for (const [k, cote] of cotesDeVersant(p).entries()) {
+      const noeudsY = noeudsDePoutreAuVent(p, cote);
+      const enPanneaux = noeudsY.length > 2;
+      for (const [m, yHaut] of noeudsY.slice(1).entries()) {
+        const yBas = noeudsY[m] as number;
+        const bas0 = v3(x0, yBas, roofZ(g, yBas));
+        const bas1 = v3(x1, yBas, roofZ(g, yBas));
+        const haut0 = v3(x0, yHaut, roofZ(g, yHaut));
+        const haut1 = v3(x1, yHaut, roofZ(g, yHaut));
+        const nrm = roofNormal(g, (yBas + yHaut) / 2);
+        croix(
+          ctx,
+          b.roof,
+          // Entière, elle garde son nom : les retouches des projets enregistrés le retrouvent.
+          enPanneaux ? `CVT-${t}-${k}-p${m + 1}` : `CVT-${t}-${k}`,
+          bas0,
+          haut1,
+          bas1,
+          haut0,
+          `poutre au vent — travée ${t + 1}, versant ${k + 1}${enPanneaux ? `, panneau ${m + 1}` : ''}`,
+          {
+            normale: v3(0, nrm.y, nrm.z),
+            ...(p.frame.enabled
+              ? // Dans le plan des axes de traverses, attachée sur leur âme.
+                { recul: getProfile(p.frame.rafterProfile).h / 2, decalage: nrm.z * plusHautDesDeux(p, t) }
+              : tubeSansAttache(p, sub(haut1, bas0))),
+            // Sur ferme : deux niveaux contre l'aile dressée de l'arbalétrier.
+            niveaux: niveaux ? { d1: niveaux.dessus, d2: niveaux.dessous ?? niveaux.dessus } : undefined,
+          },
+        );
+      }
     }
   }
 
