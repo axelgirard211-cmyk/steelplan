@@ -26,7 +26,8 @@ import { axesDe, barreEtiree, tenueDuCadre } from './mouvoir';
  * ses accrochages et sa saisie au clavier, comme les autres.
  */
 export type Poignee = { readonly piece: string; readonly p: Vec3 } & (
-  | { readonly sorte: 'bout'; readonly bout: Bout }
+  /** `trace` : le point tracé, quand la barre s'arrête en deçà, contre l'âme d'une poutre. */
+  | { readonly sorte: 'bout'; readonly bout: Bout; readonly trace?: Vec3 }
   /** Milieu d'une barre, centre d'une tôle ou d'un jarret, boulon, cordon : la pièce entière. */
   | { readonly sorte: 'entier' }
   /** Angle d'une tôle ; ou milieu d'un bord, qui emmène ses deux angles. */
@@ -49,7 +50,8 @@ export function poigneesDe(p: ProjectParams, m: StructuralModel, ids: Iterable<s
     const pl = lx.toles.get(id);
     if (b) {
       const [a, z] = [boutVisible(b, 'start'), boutVisible(b, 'end')];
-      out.push({ piece: id, sorte: 'bout', bout: 'start', p: a }, { piece: id, sorte: 'bout', bout: 'end', p: z }, { piece: id, sorte: 'entier', p: milieu(a, z) });
+      const trace = (bout: Bout): { readonly trace?: Vec3 } => (b.arretes?.includes(bout) ? { trace: b[bout] } : {});
+      out.push({ piece: id, sorte: 'bout', bout: 'start', p: a, ...trace('start') }, { piece: id, sorte: 'bout', bout: 'end', p: z, ...trace('end') }, { piece: id, sorte: 'entier', p: milieu(a, z) });
     } else if (h) {
       const dir = normalize(sub(h.tip, h.root));
       out.push(
@@ -79,8 +81,11 @@ export function poigneesDe(p: ProjectParams, m: StructuralModel, ids: Iterable<s
 /** Ce qui se tire avec cette poignée : elle, et les abouts choisis qui se trouvent au même point. */
 export function solidaires(prise: Poignee, toutes: readonly Poignee[]): Poignee[] {
   if (prise.sorte !== 'bout') return [prise];
-  return toutes.filter((x) => x === prise || (x.sorte === 'bout' && x.piece !== prise.piece && distance(x.p, prise.p) < 1));
+  return toutes.filter((x) => x === prise || (x.sorte === 'bout' && x.piece !== prise.piece && distance(traceDe(x), traceDe(prise)) < 1));
 }
+
+/** Où la main a tracé ce bout : deux barres d'un coin y sont ensemble, même quand l'une s'arrête contre l'autre. */
+const traceDe = (x: Poignee): Vec3 => (x.sorte === 'bout' && x.trace) || x.p;
 
 /** Contour d'une tôle, un angle ou un bord tiré de `pas`. */
 function contourTire(pl: Plate, sorte: 'sommet' | 'bord', rang: number, pas: Vec3): Pt2[] {
@@ -151,7 +156,7 @@ function* tirerLesBouts(poste: Poste, prises: readonly Poignee[]): Commande {
   const m = poste.modele();
   const bouts = prises.flatMap((x) => (x.sorte === 'bout' ? [{ piece: x.piece, bout: x.bout }] : []));
   const barres = bouts.flatMap((x) => m.members.filter((b) => b.id === x.piece).map((b) => ({ b, bout: x.bout })));
-  const de = (prises[0] as Poignee).p;
+  const de = prises.length > 1 ? traceDe(prises[0] as Poignee) : (prises[0] as Poignee).p;
   const seule = barres.length === 1 ? barres[0]?.b : undefined;
   const b = yield* point(poste, {
     invite: `Étirer ${barres.length > 1 ? `${barres.length} barres` : 'la barre'} — nouvelle position du bout, ou distance`,

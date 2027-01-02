@@ -49,6 +49,7 @@ const SENS: Readonly<Record<string, Changement>> = {
   coupeDebut: 'coupe',
   coupeFin: 'coupe',
   entailles: 'grugeage',
+  sansGrugeage: 'grugeage',
   contour: 'contour',
   epaisseur: 'epaisseur',
   longueur: 'dimensions',

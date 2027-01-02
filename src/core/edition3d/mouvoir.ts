@@ -5,7 +5,7 @@ import type { FreeMember, ProjectParams } from '../model/project';
 import { estAjoutee } from '../model/retouches3d';
 import { plateFrame } from '../build/connections/geom';
 import type { StructuralModel } from '../build/types';
-import { attendre, corriger, ecrireBarre, emmenee, LES_DEUX, mener, noeudsDe, placeDe, poserLibre, reprisParUnNoeud, sansSesNoeuds, type Attendu, type Place, type Tenue } from './barres';
+import { attendre, boutVisible, corriger, ecrireBarre, emmenee, LES_DEUX, mener, noeudsDe, placeDe, poserLibre, reprisParUnNoeud, sansSesNoeuds, type Attendu, type Place, type Tenue } from './barres';
 import { auNanometre, Carnet, type Retouche } from './carnet';
 import { estLeBatiment, lexique, SUIVEURS, type Lexique } from './lexique';
 import { translation, type Mouvement } from './mouvement';
@@ -52,6 +52,13 @@ export function mouvoir(p: ProjectParams, m: StructuralModel, d: Designation, t:
   const menee = (id: string): boolean => lx.meneurs(id).some(prise);
   const dUnBloc = (id: string): boolean => entieres.has(id) || bouts.get(id)?.size === 2;
 
+  /*
+   * Un autre about, tiré avec celui-ci, part-il du même point ? ⚠ Relevés avant le premier geste :
+   * le carnet, lui, a déjà mené les barres qui précèdent.
+   */
+  const traces = [...bouts].flatMap(([id, pris]) => [...pris].map((bout) => ({ id, q: (c.barres.lire(id) ?? (lx.barres.get(id) as Member))[bout] })));
+  const enCoin = (id: string, q: Vec3): boolean => traces.some((x) => x.id !== id && distance(x.q, q) < 1);
+
   /* Les barres, chacune vers sa place. */
   const places = new Map<string, Place>();
   const attendus: Attendu[] = [];
@@ -66,7 +73,7 @@ export function mouvoir(p: ProjectParams, m: StructuralModel, d: Designation, t:
     if (menee(id)) continue;
     // Une barre ajoutée part de l'axe que la main a tracé, pas de celui qu'un nœud a repris.
     const libre = c.barres.lire(id);
-    const vers = mener(libre ? { ...placeDe(b), start: libre.start, end: libre.end } : placeDe(b), t, pris);
+    const vers = mener(libre ? { ...placeDe(b), ...pointsTires(b, libre, pris, t, enCoin) } : placeDe(b), t, pris);
     if (distance(vers.start, vers.end) < 1) continue;
     places.set(id, vers);
     ecrireBarre(c, p, m, id, libre || pris.size === 1 ? vers : mener(sansSesNoeuds(p, c, m, b, dUnBloc), t, pris), pris);
@@ -132,6 +139,19 @@ export function mouvoir(p: ProjectParams, m: StructuralModel, d: Designation, t:
 }
 
 const NUL: Vec3 = { x: 0, y: 0, z: 0 };
+
+/**
+ * D'où partent les abouts d'une barre ajoutée que l'on mène.
+ *
+ * ⚠ Arrêté contre l'âme d'une poutre, l'about VISIBLE est en deçà du point tracé, et c'est lui que
+ * la main tire le long de la barre : partie du point tracé, une longueur tapée serait fausse du recul.
+ * Tiré avec celui d'une autre barre, tracé au même point, il y reste avec lui.
+ */
+function pointsTires(b: Member, libre: FreeMember, pris: ReadonlySet<Bout>, t: Mouvement, enCoin: (id: string, q: Vec3) => boolean): Pick<Place, 'start' | 'end'> {
+  const { ax } = memberFrame(b);
+  const tire = (bout: Bout): boolean => pris.size === 1 && pris.has(bout) && t.pas !== null && Math.abs(dot(t.pas, ax)) > 1e-6 && b.arretes?.includes(bout) === true && !enCoin(b.id, libre[bout]);
+  return { start: tire('start') ? boutVisible(b, 'start') : libre.start, end: tire('end') ? boutVisible(b, 'end') : libre.end };
+}
 
 /** Un about scié que l'on tire ailleurs peut de nouveau s'assembler : la coupe reste, et n'est plus franche. */
 function rattacher(c: Carnet, id: string, bout: Bout): void {

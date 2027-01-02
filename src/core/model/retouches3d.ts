@@ -49,6 +49,8 @@ export interface RetoucheDeBarre {
   readonly coupeDebut?: CoupeDAbout;
   readonly coupeFin?: CoupeDAbout;
   readonly entailles?: readonly Entaille[];
+  /** Barre ajoutée que le générateur laisse brute là où elle arrive sur une poutre. */
+  readonly sansGrugeage?: true;
 }
 
 /** Grugeage taillé à la main : un rectangle retiré d'une fibre, sur une portion de la barre. */

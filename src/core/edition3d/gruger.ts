@@ -51,6 +51,13 @@ export function degruger(p: ProjectParams, id: string, rang?: number): Retouche 
   return c.rendre();
 }
 
+/** Laisse une barre ajoutée comme elle est tracée, ou la rend au générateur, qui la gruge où elle arrive sur une poutre. */
+export function laisserBrute(p: ProjectParams, id: string, brute: boolean): Retouche {
+  const c = new Carnet(p);
+  c.completer('barres', id, { sansGrugeage: brute ? true : undefined });
+  return c.rendre();
+}
+
 /** Écrite depuis l'about le plus proche, pour y rester quand la barre change de longueur. */
 export function entailleDe(n: Omit<Notch, 'reason'>, l: number): Entaille {
   const fin = (n.s0 + n.s1) / 2 > l / 2;

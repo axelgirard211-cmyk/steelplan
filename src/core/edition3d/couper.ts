@@ -194,7 +194,7 @@ function remplacer(p: ProjectParams, m: StructuralModel, anciennes: readonly Mem
       c.poser('barres', id, { nuance: t.rendue?.grade === t.de.grade ? undefined : t.de.grade, coupeDebut: d.aLaMain, coupeFin: f.aLaMain, entailles: taillee });
     } else {
       const { id: _, ...neuve } = poserLibre(enBarreLibre(t.de, { label: t.de.position, coupeDebut: d.du, coupeFin: f.du }), { ...placeDe(t.de), start: t.start, end: t.end }) as FreeMember;
-      id = r.neuve(neuve, trous, rebouches, { coupeDebut: d.aLaMain, coupeFin: f.aLaMain, entailles: taillee });
+      id = r.neuve(neuve, trous, rebouches, { coupeDebut: d.aLaMain, coupeFin: f.aLaMain, entailles: taillee, sansGrugeage: retouches.barres[t.de.id]?.sansGrugeage });
     }
     for (const b of anciennes) noms.set(b.id, id);
     return { id, nue };

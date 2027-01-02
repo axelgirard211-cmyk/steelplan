@@ -23,6 +23,7 @@ import { buildColumns, buildSolidRafters } from './buildFrame';
 import { buildSecondary } from './buildSecondary';
 import { buildTruss } from './buildTruss';
 import { compterBoulons as compter } from './bolts';
+import { grugerLesAjoutees } from './grugeages';
 import { haunchMassKg, haunchPaintM2 } from './jarret';
 import { assignAssemblyMarks, assignHaunchMarks, assignMarks, assignPlateMarks } from './marks';
 import { avecPaleesPosees } from './palees';
@@ -56,9 +57,11 @@ export function buildProject(p: ProjectParams): StructuralModel {
    */
   const r = rienDeRetouche(p.retouches3d) && generee.libres.length === 0 ? null : retoucherOssature(p, generee);
   const { ossature, jarrets } = r ?? generee;
-  const porteurs = r ? [...ossature, ...r.libres] : ossature;
+  // Sur les pièces telles que la main les a laissées : une solive se gruge contre sa poutre où qu'elle soit passée.
+  const libres = r ? grugerLesAjoutees(p, r.libres, ossature) : [];
+  const porteurs = r ? [...ossature, ...libres] : ossature;
   const contreventements = buildBracing(avecPaleesPosees(p), porteurs, jarrets, r?.suivre);
-  const ajoutees = accrocherLesDiagonales(p, r?.libres ?? [], porteurs, jarrets);
+  const ajoutees = accrocherLesDiagonales(p, libres, porteurs, jarrets);
 
   const brutes = [...ossature, ...contreventements.members, ...ajoutees.members];
 
